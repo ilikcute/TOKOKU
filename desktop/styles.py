@@ -1,8 +1,10 @@
 import os
 import tkinter as tk
 from tkinter import ttk, font
-from PIL import Image, ImageTk
-import ttkbootstrap as tb
+try:
+    import ttkbootstrap as tb
+except ImportError:
+    tb = None
 
 from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah, get_now_wib, setup_indonesian_locale
 

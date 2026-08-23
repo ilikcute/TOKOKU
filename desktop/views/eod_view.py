@@ -13,6 +13,10 @@ from desktop.styles import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_z_report_text
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
 
 class EODView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -31,7 +35,7 @@ class EODView(tk.Frame):
         tk.Label(form_card, text="EKSEKUSI TUTUP HARI / CLOSE THE DAY (Z-REPORT)", font=(FONT_NAME, 12, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=18, pady=(12, 4))
         tk.Label(form_card, text="Konsolidasi harian seluruh shift kasir dan penguncian permanen data transaksi hari ini (Data Locking):", font=FONT_REGULAR, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=18, pady=(0, 12))
 
-        input_row = ctk.CTkFrame(form_card, fg_color="transparent")
+        input_row = tk.Frame(form_card, bg=BG_SURFACE_CARD)
         input_row.pack(fill="x", padx=18, pady=(0, 15))
 
         tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
@@ -52,10 +56,8 @@ class EODView(tk.Frame):
         self.ent_notes.pack(side="left", padx=(8, 20))
         attach_focus_lifecycle(self.ent_notes)
 
-        self.btn_exec = ctk.CTkButton(
-            input_row, text="🔒 Eksekusi Tutup Hari", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=32, cursor="hand2", command=self._do_close_the_day
+        self.btn_exec = create_btn_danger(
+            input_row, text="🔒 Eksekusi Tutup Hari", command=self._do_close_the_day
         )
         self.btn_exec.pack(side="right")
 
@@ -71,11 +73,8 @@ class EODView(tk.Frame):
 
         tk.Label(hist_head, text="ARSIP LAPORAN Z-REPORT (EOD HISTORICAL ARCHIVE)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
-        btn_view_z = ctk.CTkButton(
-            hist_head, text="📊 Lihat & Cetak Z-Report Resmi", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=28, cursor="hand2", command=self._view_selected_z_report
+        btn_view_z = create_btn_secondary(
+            hist_head, text="📊 Lihat & Cetak Z-Report Resmi", command=self._view_selected_z_report
         )
         btn_view_z.pack(side="right")
 

@@ -15,6 +15,10 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
 
 class ProcurementView(tk.Frame):
     """
@@ -58,10 +62,8 @@ class ProcurementView(tk.Frame):
             bg=BG_SURFACE
         ).pack(side="left")
 
-        btn_refresh = ctk.CTkButton(
-            head_row, text="🔄 Refresh Data", font=(FONT_NAME, 10, "bold"),
-            fg_color="#334155", hover_color="#475569", text_color="white",
-            width=110, height=30, cursor="hand2", command=self.load_all_data
+        btn_refresh = create_btn_secondary(
+            head_row, text="🔄 Refresh Data", command=self.load_all_data
         )
         btn_refresh.pack(side="right")
 
@@ -100,31 +102,23 @@ class ProcurementView(tk.Frame):
         self.cb_pr_filter.pack(side="left", padx=(0, 15), ipady=2)
         self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
 
-        btn_add = ctk.CTkButton(
-            tb, text="+ Buat Pengajuan (PR)", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.open_add_pr_dialog
+        btn_add = create_btn_success(
+            tb, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog
         )
         btn_add.pack(side="left", padx=4)
 
-        btn_appr = ctk.CTkButton(
-            tb, text="✅ Setujui (Approve PR)", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#1d4ed8", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.approve_selected_pr
+        btn_appr = create_btn_primary(
+            tb, text="✅ Setujui (Approve PR)", command=self.approve_selected_pr
         )
         btn_appr.pack(side="left", padx=4)
 
-        btn_rej = ctk.CTkButton(
-            tb, text="❌ Tolak PR", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.reject_selected_pr
+        btn_rej = create_btn_danger(
+            tb, text="❌ Tolak PR", command=self.reject_selected_pr
         )
         btn_rej.pack(side="left", padx=4)
 
-        btn_view = ctk.CTkButton(
-            tb, text="🔍 Detail Item PR", font=(FONT_NAME, 10, "bold"),
-            fg_color="#475569", hover_color="#64748b", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.view_selected_pr_details
+        btn_view = create_btn_secondary(
+            tb, text="🔍 Detail Item PR", command=self.view_selected_pr_details
         )
         btn_view.pack(side="left", padx=4)
 
@@ -195,24 +189,18 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        btn_add = ctk.CTkButton(
-            tb, text="+ Terbitkan PO Resmi", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_PURPLE, hover_color=COLOR_PURPLE_HOVER, text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.open_add_po_dialog
+        btn_add = create_btn_success(
+            tb, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog
         )
         btn_add.pack(side="left", padx=4)
 
-        btn_print = ctk.CTkButton(
-            tb, text="🖨️ Cetak Dokumen PO", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#1d4ed8", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.print_selected_po
+        btn_print = create_btn_primary(
+            tb, text="🖨️ Cetak Dokumen PO", command=self.print_selected_po
         )
         btn_print.pack(side="left", padx=4)
 
-        btn_view = ctk.CTkButton(
-            tb, text="🔍 Detail Item PO", font=(FONT_NAME, 10, "bold"),
-            fg_color="#475569", hover_color="#64748b", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.view_selected_po_details
+        btn_view = create_btn_secondary(
+            tb, text="🔍 Detail Item PO", command=self.view_selected_po_details
         )
         btn_view.pack(side="left", padx=4)
 
@@ -298,24 +286,18 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        btn_add = ctk.CTkButton(
-            tb, text="📥 Terima Barang (Input BPB)", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.open_add_gr_dialog
+        btn_add = create_btn_success(
+            tb, text="📥 Terima Barang (Input BPB)", command=self.open_add_gr_dialog
         )
         btn_add.pack(side="left", padx=4)
 
-        btn_print = ctk.CTkButton(
-            tb, text="🖨️ Cetak Lembar BPB", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#1d4ed8", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.print_selected_gr
+        btn_print = create_btn_primary(
+            tb, text="🖨️ Cetak Lembar BPB", command=self.print_selected_gr
         )
         btn_print.pack(side="left", padx=4)
 
-        btn_view = ctk.CTkButton(
-            tb, text="🔍 Detail Item Diterima", font=(FONT_NAME, 10, "bold"),
-            fg_color="#475569", hover_color="#64748b", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.view_selected_gr_details
+        btn_view = create_btn_secondary(
+            tb, text="🔍 Detail Item Diterima", command=self.view_selected_gr_details
         )
         btn_view.pack(side="left", padx=4)
 
@@ -393,24 +375,18 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        btn_add = ctk.CTkButton(
-            tb, text="📤 Proses Retur Pembelian", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.open_add_ret_dialog
+        btn_add = create_btn_danger(
+            tb, text="📤 Proses Retur Pembelian", command=self.open_add_ret_dialog
         )
         btn_add.pack(side="left", padx=4)
 
-        btn_print = ctk.CTkButton(
-            tb, text="🖨️ Cetak Lembar Retur", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#1d4ed8", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.print_selected_ret
+        btn_print = create_btn_primary(
+            tb, text="🖨️ Cetak Lembar Retur", command=self.print_selected_ret
         )
         btn_print.pack(side="left", padx=4)
 
-        btn_view = ctk.CTkButton(
-            tb, text="🔍 Detail Item Retur", font=(FONT_NAME, 10, "bold"),
-            fg_color="#475569", hover_color="#64748b", text_color=TEXT_ON_DARK,
-            height=30, cursor="hand2", command=self.view_selected_ret_details
+        btn_view = create_btn_secondary(
+            tb, text="🔍 Detail Item Retur", command=self.view_selected_ret_details
         )
         btn_view.pack(side="left", padx=4)
 
@@ -569,10 +545,8 @@ class ProcurementView(tk.Frame):
 
             _refresh_table()
 
-        btn_add_itm = ctk.CTkButton(
-            sel_row, text="+ Tambah ke Daftar", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_CYAN, hover_color="#0284c7", text_color=TEXT_ON_DARK,
-            width=120, height=28, cursor="hand2", command=_add_item
+        btn_add_itm = create_btn_outline(
+            sel_row, text="+ Tambah ke Daftar", size="sm", command=_add_item
         )
         btn_add_itm.pack(side="left", padx=10)
 
@@ -605,10 +579,8 @@ class ProcurementView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_submit = ctk.CTkButton(
-            form, text="KIRIM PENGAJUAN (PR) ➔", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            height=38, cursor="hand2"
+        btn_submit = create_btn_success(
+            form, text="KIRIM PENGAJUAN (PR) ➔", size="lg"
         )
         btn_submit.pack(fill="x", padx=12, pady=(4, 12))
 
@@ -838,10 +810,8 @@ class ProcurementView(tk.Frame):
             })
             _refresh_po_table()
 
-        btn_add_line = ctk.CTkButton(
-            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            width=95, height=28, cursor="hand2", command=_add_po_item
+        btn_add_line = create_btn_outline(
+            sel_row, text="+ Tambah Item", size="sm", command=_add_po_item
         )
         btn_add_line.pack(side="left", padx=8)
 
@@ -885,10 +855,8 @@ class ProcurementView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save_po = ctk.CTkButton(
-            form, text="TERBITKAN PURCHASE ORDER (PO) ➔", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_PURPLE, hover_color=COLOR_PURPLE_HOVER, text_color=TEXT_ON_DARK,
-            height=38, cursor="hand2"
+        btn_save_po = create_btn_success(
+            form, text="TERBITKAN PURCHASE ORDER (PO) ➔", size="lg"
         )
         btn_save_po.pack(fill="x", padx=12, pady=(4, 12))
 
@@ -1089,10 +1057,8 @@ class ProcurementView(tk.Frame):
             })
             _refresh_gr_table()
 
-        btn_add_line = ctk.CTkButton(
-            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_CYAN, hover_color="#0284c7", text_color=TEXT_ON_DARK,
-            width=95, height=28, cursor="hand2", command=_add_gr_item
+        btn_add_line = create_btn_outline(
+            sel_row, text="+ Tambah Item", size="sm", command=_add_gr_item
         )
         btn_add_line.pack(side="left", padx=8)
 
@@ -1136,10 +1102,8 @@ class ProcurementView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save_gr = ctk.CTkButton(
-            form, text="📥 SIMPAN BPB & UPDATE STOK OTOMATIS ➔", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            height=38, cursor="hand2"
+        btn_save_gr = create_btn_success(
+            form, text="📥 SIMPAN BPB & UPDATE STOK OTOMATIS ➔", size="lg"
         )
         btn_save_gr.pack(fill="x", padx=12, pady=(4, 12))
 
@@ -1312,10 +1276,8 @@ class ProcurementView(tk.Frame):
             })
             _refresh_ret_table()
 
-        btn_add_line = ctk.CTkButton(
-            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            width=95, height=28, cursor="hand2", command=_add_ret_item
+        btn_add_line = create_btn_outline(
+            sel_row, text="+ Tambah Item", size="sm", command=_add_ret_item
         )
         btn_add_line.pack(side="left", padx=8)
 
@@ -1362,10 +1324,8 @@ class ProcurementView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save_ret = ctk.CTkButton(
-            form, text="📤 PROSES RETUR & POTONG STOK SEKARANG ➔", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            height=38, cursor="hand2"
+        btn_save_ret = create_btn_danger(
+            form, text="📤 PROSES RETUR & POTONG STOK SEKARANG ➔", size="lg"
         )
         btn_save_ret.pack(fill="x", padx=12, pady=(4, 12))
 

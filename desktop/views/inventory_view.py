@@ -12,6 +12,10 @@ from desktop.styles import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
 
 class InventoryView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -51,25 +55,18 @@ class InventoryView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_rep = ctk.CTkButton(
-            act_frame, text="📥 Muat ke Rak (Replenish)", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_replenish_dialog
+        btn_rep = create_btn_primary(
+            act_frame, text="📥 Muat ke Rak (Replenish)", command=self.open_replenish_dialog
         )
         btn_rep.pack(side="left", padx=4)
 
-        btn_so = ctk.CTkButton(
-            act_frame, text="🔍 Stock Opname", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_stock_opname_dialog
+        btn_so = create_btn_warning(
+            act_frame, text="🔍 Stock Opname", command=self.open_stock_opname_dialog
         )
         btn_so.pack(side="left", padx=4)
 
-        btn_ref = ctk.CTkButton(
-            act_frame, text="🔄", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=30, width=35, cursor="hand2", command=self.load_data
+        btn_ref = create_btn_secondary(
+            act_frame, text="🔄", command=self.load_data
         )
         btn_ref.pack(side="left", padx=2)
 
@@ -217,10 +214,8 @@ class InventoryView(tk.Frame):
         lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
-        btn_confirm = ctk.CTkButton(
-            frame, text="KONFIRMASI MUAT KE RAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_confirm = create_btn_primary(
+            frame, text="KONFIRMASI MUAT KE RAK ➔", size="lg"
         )
         btn_confirm.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -319,10 +314,8 @@ class InventoryView(tk.Frame):
         lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            frame, text="SIMPAN HASIL OPNAME ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_warning(
+            frame, text="SIMPAN HASIL OPNAME ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
 

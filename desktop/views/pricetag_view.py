@@ -15,6 +15,10 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
 
 class PriceTagView(tk.Frame):
     """
@@ -51,29 +55,21 @@ class PriceTagView(tk.Frame):
             font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        act_frame = ctk.CTkFrame(header, fg_color="transparent")
+        act_frame = tk.Frame(header, bg=BG_SURFACE_CARD)
         act_frame.pack(side="right", padx=16, pady=10)
 
-        btn_add_manual = ctk.CTkButton(
-            act_frame, text="➕ Tambah Produk Manual", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=32, cursor="hand2", command=self._open_add_manual_dialog
+        btn_add_manual = create_btn_success(
+            act_frame, text="+ Tambah Produk Manual", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="left", padx=4)
 
-        btn_clear_done = ctk.CTkButton(
-            act_frame, text="🧹 Bersihkan Selesai", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=32, cursor="hand2", command=self._clear_completed
+        btn_clear_done = create_btn_secondary(
+            act_frame, text="🧹 Bersihkan Selesai", command=self._clear_completed
         )
         btn_clear_done.pack(side="left", padx=4)
 
-        btn_ref = ctk.CTkButton(
-            act_frame, text="🔄 Segarkan", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=32, cursor="hand2", command=self.load_data
+        btn_ref = create_btn_secondary(
+            act_frame, text="🔄 Segarkan Data", command=self.load_data
         )
         btn_ref.pack(side="left", padx=4)
 
@@ -143,26 +139,18 @@ class PriceTagView(tk.Frame):
         sel_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=6)
         sel_bar.pack(fill="x", side="bottom")
 
-        btn_sel_all = ctk.CTkButton(
-            sel_bar, text="☑️ Pilih Semua", font=(FONT_NAME, 9, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=4, height=26, cursor="hand2", command=self._select_all
+        btn_sel_all = create_btn_outline(
+            sel_bar, text="✓ Pilih Semua", size="sm", command=self._select_all
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
-        btn_desel = ctk.CTkButton(
-            sel_bar, text="❌ Batal Pilihan", font=(FONT_NAME, 9, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=4, height=26, cursor="hand2", command=self._deselect_all
+        btn_desel = create_btn_outline(
+            sel_bar, text="✗ Batal Pilihan", size="sm", command=self._deselect_all
         )
         btn_desel.pack(side="left", padx=(0, 4))
 
-        btn_del_sel = ctk.CTkButton(
-            sel_bar, text="🗑️ Hapus Antrean Terpilih", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_RED, hover_color="#991b1b", text_color=TEXT_ON_DARK,
-            corner_radius=4, height=26, cursor="hand2", command=self._delete_selected_queue
+        btn_del_sel = create_btn_danger(
+            sel_bar, text="🗑️ Hapus Antrean Terpilih", size="sm", command=self._delete_selected_queue
         )
         btn_del_sel.pack(side="right")
 
@@ -284,10 +272,8 @@ class PriceTagView(tk.Frame):
         attach_focus_lifecycle(self.ent_copies)
 
         # --- BIG PRINT BUTTON ---
-        self.btn_print = ctk.CTkButton(
-            right_content, text="CETAK LABEL HARGA RAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#0284c7", text_color=TEXT_ON_DARK,
-            corner_radius=8, height=44, cursor="hand2", command=self._do_print_selected
+        self.btn_print = create_btn_primary(
+            right_content, text="CETAK LABEL HARGA RAK ➔", size="lg", command=self._do_print_selected
         )
         self.btn_print.pack(fill="x", side="bottom")
 
@@ -513,10 +499,8 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         self.progress = ttk.Progressbar(form, mode="indeterminate")
 
         # Submit Button
-        self.btn_submit = ctk.CTkButton(
-            form, text="MASUKKAN KE ANTREAN CETAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2", command=self._do_submit
+        self.btn_submit = create_btn_success(
+            form, text="MASUKKAN KE ANTREAN CETAK ➔", size="lg", command=self._do_submit
         )
         self.btn_submit.pack(fill="x", padx=15, pady=(0, 15))
 

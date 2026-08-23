@@ -10,6 +10,11 @@ from desktop.styles import (
     center_window, attach_focus_lifecycle, set_entry_state
 )
 
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
+
 class PaymentDialog(ctk.CTkToplevel):
     def __init__(self, parent, grand_total, on_checkout_callback):
         super().__init__(parent)
@@ -28,35 +33,38 @@ class PaymentDialog(ctk.CTkToplevel):
 
     def _build_ui(self):
         # Header Total Tagihan Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_card.pack(fill="x", pady=(0, 10))
+        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
+        header.pack(fill="x")
 
-        tk.Label(header_card, text="TOTAL TAGIHAN BELANJA", font=(FONT_NAME, 11, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(pady=(12, 2))
-        tk.Label(header_card, text=format_rupiah(self.grand_total), font=(FONT_NAME, 26, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=(0, 12))
+        head_inner = tk.Frame(header, bg=BG_SURFACE_CARD, padx=20, pady=12)
+        head_inner.pack(fill="x")
 
-        content = ctk.CTkFrame(self, fg_color="transparent")
-        content.pack(fill="both", expand=True, padx=20, pady=5)
+        tk.Label(head_inner, text="TOTAL PEMBAYARAN KASIR", font=(FONT_NAME, 10, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        self.lbl_grand_total = tk.Label(
+            head_inner, text=format_rupiah(self.grand_total),
+            font=FONT_LARGE_TOTAL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_grand_total.pack(anchor="w", pady=(2, 0))
+
+        content = tk.Frame(self, bg=BG_MAIN, padx=20, pady=15)
+        content.pack(fill="both", expand=True)
 
         # Payment Method Tabs (Segmented Buttons)
         lbl_m = ctk.CTkLabel(content, text="PILIH METODE PEMBAYARAN:", font=(FONT_NAME, 11, "bold"), text_color=TEXT_PRIMARY)
         lbl_m.pack(anchor="w", pady=(0, 6))
 
-        method_frame = ctk.CTkFrame(content, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        method_frame = tk.Frame(content, bg=BG_SURFACE_CARD, padx=6, pady=6)
         method_frame.pack(fill="x", pady=(0, 15))
 
         self.method_buttons = {}
         methods = [("💵 Tunai [F4]", "CASH"), ("📱 QRIS [F8]", "QRIS"), ("💳 Debit [F9]", "DEBIT"), ("💳 Kredit", "CREDIT")]
 
         for text, key in methods:
-            btn = ctk.CTkButton(
-                method_frame, text=text, font=(FONT_NAME, 11, "bold"),
-                fg_color=COLOR_BLUE if key == "CASH" else "transparent",
-                hover_color=COLOR_BLUE_HOVER,
-                text_color=TEXT_ON_DARK if key == "CASH" else TEXT_PRIMARY,
-                corner_radius=8, height=36, cursor="hand2",
-                command=lambda m=key: self._select_method(m)
+            btn = UIButton(
+                method_frame, text=text, variant="primary" if key == "CASH" else "outline",
+                size="md", command=lambda m=key: self._select_method(m)
             )
-            btn.pack(side="left", fill="x", expand=True, padx=4, pady=4)
+            btn.pack(side="left", fill="x", expand=True, padx=3, pady=2)
             self.method_buttons[key] = btn
 
         # Container for Dynamic Panels
@@ -79,17 +87,13 @@ class PaymentDialog(ctk.CTkToplevel):
         attach_focus_lifecycle(self.ent_pay_amount)
 
         # Quick Cash Presets
-        presets_frame = ctk.CTkFrame(self.cash_panel, fg_color="transparent")
+        presets_frame = tk.Frame(self.cash_panel, bg=BG_SURFACE_CARD)
         presets_frame.pack(fill="x", padx=15, pady=(0, 12))
 
         cash_presets = [("Uang Pas", self.grand_total), ("10.000", 10000), ("20.000", 20000), ("50.000", 50000), ("100.000", 100000), ("200.000", 200000)]
         for i, (label, val) in enumerate(cash_presets):
-            btn = ctk.CTkButton(
-                presets_frame, text=label, font=(FONT_NAME, 10, "bold"),
-                fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-                border_width=1, border_color=BORDER_DEFAULT,
-                corner_radius=6, height=30, cursor="hand2",
-                command=lambda v=val: self._set_quick_cash(v)
+            btn = create_btn_outline(
+                presets_frame, text=label, size="sm", command=lambda v=val: self._set_quick_cash(v)
             )
             row, col = divmod(i, 3)
             btn.grid(row=row, column=col, sticky="ew", padx=3, pady=3)
@@ -107,14 +111,14 @@ class PaymentDialog(ctk.CTkToplevel):
 
         # --- QRIS PANEL ---
         self.qris_panel = ctk.CTkFrame(self.container_panel, fg_color="transparent")
-        tk.Label(self.qris_panel, text="📱 QRIS STANDAR PEMBAYARAN NASIONAL", font=(FONT_NAME, 12, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=(20, 5))
+        tk.Label(self.qris_panel, text="📱 QRIS STANDAR PEMBAYARAN NASIONAL", font=(FONT_NAME, 12, "bold"), fg="#3b82f6", bg=BG_SURFACE_CARD).pack(pady=(20, 5))
         tk.Label(self.qris_panel, text="[ SIMULASI QR CODE AKTIF ]", font=(FONT_NAME, 16, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD, pady=25).pack()
         tk.Label(self.qris_panel, text=f"Total: {format_rupiah(self.grand_total)}", font=(FONT_NAME, 14, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack()
         tk.Label(self.qris_panel, text="Pindai menggunakan GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll.", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(pady=(6, 20))
 
         # --- EDC PANEL ---
         self.edc_panel = ctk.CTkFrame(self.container_panel, fg_color="transparent")
-        self.lbl_edc_title = tk.Label(self.edc_panel, text="💳 PEMBAYARAN KARTU EDC", font=(FONT_NAME, 14, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD)
+        self.lbl_edc_title = tk.Label(self.edc_panel, text="💳 PEMBAYARAN KARTU EDC", font=(FONT_NAME, 14, "bold"), fg="#3b82f6", bg=BG_SURFACE_CARD)
         self.lbl_edc_title.pack(pady=(20, 10))
         tk.Label(self.edc_panel, text=f"Nominal Gesek: {format_rupiah(self.grand_total)}", font=(FONT_NAME, 14, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack()
         tk.Label(self.edc_panel, text="Silakan gesek / tap kartu debit/kredit pelanggan pada mesin EDC kasir.", font=FONT_REGULAR, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(pady=(8, 20))
@@ -123,24 +127,19 @@ class PaymentDialog(ctk.CTkToplevel):
         self._select_method("CASH")
 
         # Footer Actions
-        footer = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
+        footer = tk.Frame(self, bg=BG_SURFACE_CARD, padx=20, pady=12)
         footer.pack(fill="x", side="bottom")
 
-        btn_cancel = ctk.CTkButton(
-            footer, text="Batal [Esc]", font=(FONT_NAME, 11, "bold"),
-            fg_color="#475569", hover_color="#334155", text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, width=110,
-            command=self.destroy
+        btn_cancel = create_btn_secondary(
+            footer, text="Batal [Esc]", size="lg", command=self.destroy
         )
-        btn_cancel.pack(side="left", padx=20, pady=12)
+        btn_cancel.pack(side="left", padx=(0, 10))
 
-        btn_submit = ctk.CTkButton(
-            footer, text="SELESAIKAN PEMBAYARAN [F12 / Enter] ➔", font=(FONT_NAME, 12, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40,
-            cursor="hand2", command=self._do_submit
+        btn_submit = create_btn_success(
+            footer, text="SELESAIKAN PEMBAYARAN [F12 / Enter] ➔", size="lg",
+            command=self._do_submit
         )
-        btn_submit.pack(side="right", fill="x", expand=True, padx=(0, 20), pady=12)
+        btn_submit.pack(side="right", fill="x", expand=True)
 
         # Hotkeys
         self.bind("<F4>", lambda e: self._select_method("CASH"))
@@ -156,10 +155,20 @@ class PaymentDialog(ctk.CTkToplevel):
         self.payment_method = method
         for key, btn in self.method_buttons.items():
             is_active = (key == method)
-            btn.configure(
-                fg_color=COLOR_BLUE if is_active else "transparent",
-                text_color=TEXT_ON_DARK if is_active else TEXT_PRIMARY
-            )
+            if is_active:
+                btn.configure(
+                    bg=COLOR_BLUE, fg="#ffffff", activebackground=COLOR_BLUE_HOVER,
+                    activeforeground="#ffffff", relief="flat"
+                )
+                btn._default_bg = COLOR_BLUE
+                btn._hover_bg = COLOR_BLUE_HOVER
+            else:
+                btn.configure(
+                    bg="#ffffff", fg=TEXT_PRIMARY, activebackground="#f1f5f9",
+                    activeforeground=TEXT_PRIMARY, relief="solid"
+                )
+                btn._default_bg = "#ffffff"
+                btn._hover_bg = "#f1f5f9"
 
         self.cash_panel.pack_forget()
         self.qris_panel.pack_forget()

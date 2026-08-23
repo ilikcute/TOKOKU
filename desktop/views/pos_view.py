@@ -13,35 +13,42 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
 
 class POSView(tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.cart = []
+        self.products = []
+        self.categories = []
 
         self._build_ui()
+        self.load_catalog()
 
     def _build_ui(self):
         # 2-Column Split: Left = Scanner & Catalog, Right = Cart & Checkout
-        paned = tk.PanedWindow(self, orient="horizontal", bg=BG_MAIN, sashwidth=6)
+        paned = tk.PanedWindow(self, orient="horizontal", bg=BG_MAIN, bd=0, sashwidth=6)
         paned.pack(fill="both", expand=True, padx=12, pady=12)
 
         # --- LEFT PANEL: SCANNER & CATALOG ---
         left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        paned.add(left_frame, minsize=420, stretch="always")
+        paned.add(left_frame, minsize=520, stretch="always")
 
         # Scan Bar Card
-        scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        scan_box.pack(fill="x", padx=12, pady=(12, 10))
+        scan_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
+        scan_frame.pack(fill="x", padx=12, pady=(12, 6))
 
-        tk.Label(scan_box, text="🔎 SCAN BARCODE [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left", padx=(10, 5), pady=8)
+        tk.Label(scan_frame, text="🔍 SCANNER BARCODE [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.ent_scan = ctk.CTkEntry(
-            scan_box, placeholder_text="Arahkan scanner barcode atau ketik...",
+            scan_frame, placeholder_text="Scan barcode di sini lalu tekan ENTER...",
             font=(FONT_NAME, 13, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=36
+            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=38
         )
-        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(5, 10), pady=6)
+        self.ent_scan.pack(fill="x", pady=(4, 0))
         self.ent_scan.bind("<Return>", lambda e: self._do_scan())
         attach_focus_lifecycle(self.ent_scan)
 
@@ -59,11 +66,8 @@ class POSView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self.load_catalog())
         attach_focus_lifecycle(self.ent_search)
 
-        self.btn_refresh = ctk.CTkButton(
-            filter_frame, text="🔄 Refresh", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=32, width=80, cursor="hand2", command=self.load_catalog
+        self.btn_refresh = create_btn_secondary(
+            filter_frame, text="🔄 Refresh", command=self.load_catalog
         )
         self.btn_refresh.pack(side="right")
 
@@ -142,37 +146,26 @@ class POSView(tk.Frame):
         scroll_cart.pack(side="right", fill="y")
 
         # Cart Quick Actions
-        action_row = ctk.CTkFrame(right_frame, fg_color="transparent")
+        action_row = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
         action_row.pack(fill="x", padx=12, pady=8)
 
-        btn_plus = ctk.CTkButton(
-            action_row, text="➕ Qty (+)", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=30, width=80, cursor="hand2", command=lambda: self._change_cart_qty(1)
+        btn_plus = create_btn_outline(
+            action_row, text="➕ Qty (+)", size="sm", command=lambda: self._change_cart_qty(1)
         )
         btn_plus.pack(side="left", padx=2)
 
-        btn_minus = ctk.CTkButton(
-            action_row, text="➖ Qty (-)", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=30, width=80, cursor="hand2", command=lambda: self._change_cart_qty(-1)
+        btn_minus = create_btn_outline(
+            action_row, text="➖ Qty (-)", size="sm", command=lambda: self._change_cart_qty(-1)
         )
         btn_minus.pack(side="left", padx=2)
 
-        btn_del = ctk.CTkButton(
-            action_row, text="🗑️ Hapus [Del]", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, width=105, cursor="hand2", command=self._remove_selected_cart
+        btn_del = create_btn_danger(
+            action_row, text="🗑️ Hapus [Del]", size="sm", command=self._remove_selected_cart
         )
         btn_del.pack(side="left", padx=4)
 
-        btn_clr = ctk.CTkButton(
-            action_row, text="Kosongkan", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_MUTED,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=30, width=85, cursor="hand2", command=self._clear_cart
+        btn_clr = create_btn_outline(
+            action_row, text="Kosongkan", size="sm", command=self._clear_cart
         )
         btn_clr.pack(side="right")
 
@@ -199,10 +192,8 @@ class POSView(tk.Frame):
         self.lbl_grand_total.pack(side="right")
 
         # Checkout Button
-        btn_pay = ctk.CTkButton(
-            right_frame, text="💰 BAYAR SEKARANG [F4 / F12] ➔", font=(FONT_NAME, 13, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=48, cursor="hand2", command=self.open_checkout
+        btn_pay = create_btn_success(
+            right_frame, text="💰 BAYAR SEKARANG [F4 / F12] ➔", size="xl", command=self.open_checkout
         )
         btn_pay.pack(fill="x", padx=12, pady=(0, 12))
 

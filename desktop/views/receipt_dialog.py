@@ -45,20 +45,18 @@ class ReceiptDialog(ctk.CTkToplevel):
         text_widget.configure(state="disabled")
 
         # Footer Buttons
-        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer = tk.Frame(self, bg=BG_MAIN)
         footer.pack(fill="x", side="bottom", padx=20, pady=(0, 15))
 
-        btn_close = ctk.CTkButton(
-            footer, text="Tutup [Esc]", font=(FONT_NAME, 11, "bold"),
-            fg_color="#475569", hover_color="#334155", text_color=TEXT_ON_DARK, corner_radius=8, height=38,
-            command=self.destroy
+        from desktop.views.button_helper import create_btn_secondary, create_btn_success
+
+        btn_close = create_btn_secondary(
+            footer, text="Tutup [Esc]", size="lg", command=self.destroy
         )
         btn_close.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-        btn_print = ctk.CTkButton(
-            footer, text="🖨️ Cetak Printer", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK, corner_radius=8, height=38,
-            command=self._do_print
+        btn_print = create_btn_success(
+            footer, text="🖨️ Cetak Printer", size="lg", command=self._do_print
         )
         btn_print.pack(side="right", fill="x", expand=True, padx=(6, 0))
 

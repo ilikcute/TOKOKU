@@ -11,6 +11,11 @@ from desktop.styles import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
+
 class DashboardView(tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN_CANVAS)
@@ -27,7 +32,7 @@ class DashboardView(tk.Frame):
         welcome_card = ctk.CTkFrame(container, fg_color="#ffffff", corner_radius=8, border_width=1, border_color="#cbd5e1")
         welcome_card.pack(fill="x", pady=(0, 12))
 
-        top_welcome = ctk.CTkFrame(welcome_card, fg_color="transparent")
+        top_welcome = tk.Frame(welcome_card, bg="#ffffff")
         top_welcome.pack(fill="x", padx=16, pady=(10, 2))
 
         self.lbl_welcome = tk.Label(
@@ -36,11 +41,8 @@ class DashboardView(tk.Frame):
         )
         self.lbl_welcome.pack(side="left")
 
-        self.btn_refresh = ctk.CTkButton(
-            top_welcome, text="🔄 Segarkan Data", font=(FONT_NAME, 10, "bold"),
-            fg_color="#f1f5f9", hover_color="#e2e8f0", text_color="#0f172a",
-            border_width=1, border_color="#cbd5e1",
-            corner_radius=6, height=28, width=120, cursor="hand2", command=self.load_data
+        self.btn_refresh = create_btn_secondary(
+            top_welcome, text="🔄 Segarkan Data", command=self.load_data
         )
         self.btn_refresh.pack(side="right")
 
@@ -79,10 +81,9 @@ class DashboardView(tk.Frame):
             lbl_d = tk.Label(card, text=desc, font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff", wraplength=145, justify="left")
             lbl_d.pack(anchor="w", padx=10, pady=(3, 8))
 
-            btn_go = ctk.CTkButton(
-                card, text="Buka Menu ➔", font=(FONT_NAME, 9, "bold"),
-                fg_color=color, hover_color=hover_c, text_color="#ffffff",
-                corner_radius=6, height=26, cursor="hand2", command=cmd
+            btn_go = UIButton(
+                card, text="Buka Menu ➔", bg=color, hover_bg=hover_c, fg="#ffffff",
+                size="sm", command=cmd
             )
             btn_go.pack(anchor="w", padx=10, pady=(0, 8))
 

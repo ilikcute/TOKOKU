@@ -13,6 +13,10 @@ from desktop.styles import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
 
 class ShiftView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -66,26 +70,23 @@ class ShiftView(tk.Frame):
             self.metrics_frame.columnconfigure(c, weight=1)
 
         # Action Buttons Row
-        self.action_btn_frame = ctk.CTkFrame(self.active_frame, fg_color="transparent")
+        self.action_btn_frame = tk.Frame(self.active_frame, bg=BG_SURFACE)
         self.action_btn_frame.pack(fill="x", padx=18, pady=(0, 15))
 
-        self.btn_open_shift = ctk.CTkButton(
-            self.action_btn_frame, text="➕ BUKA SHIFT KASIR BARU", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color="white",
-            corner_radius=8, height=38, cursor="hand2", command=self.open_shift_dialog
+        self.btn_open_shift = create_btn_success(
+            self.action_btn_frame, text="+ BUKA SHIFT KASIR BARU", size="lg", command=self.open_shift_dialog
         )
+        self.btn_open_shift.pack(side="left", padx=(0, 8))
 
-        self.btn_cash_mov = ctk.CTkButton(
-            self.action_btn_frame, text="💸 CATAT CASH DROP / PAID OUT", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=BG_MAIN,
-            corner_radius=8, height=38, cursor="hand2", command=self.open_cash_movement_dialog
+        self.btn_cash_mov = create_btn_warning(
+            self.action_btn_frame, text="💸 CATAT CASH DROP / PAID OUT", size="lg", command=self.open_cash_movement_dialog
         )
+        self.btn_cash_mov.pack(side="left", padx=(0, 8))
 
-        self.btn_close_shift = ctk.CTkButton(
-            self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color="white",
-            corner_radius=8, height=38, cursor="hand2", command=self.open_close_shift_dialog
+        self.btn_close_shift = create_btn_danger(
+            self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", size="lg", command=self.open_close_shift_dialog
         )
+        self.btn_close_shift.pack(side="left", padx=(0, 8))
 
         # --- BOTTOM SECTION: SHIFT HISTORY ---
         history_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
@@ -96,11 +97,8 @@ class ShiftView(tk.Frame):
 
         tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
-        btn_view_x = ctk.CTkButton(
-            hist_head, text="📑 Cetak X-Report Shift", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=28, cursor="hand2", command=self._view_selected_x_report
+        btn_view_x = create_btn_secondary(
+            hist_head, text="📑 Cetak X-Report Shift", command=self._view_selected_x_report
         )
         btn_view_x.pack(side="right")
 
@@ -240,10 +238,8 @@ class ShiftView(tk.Frame):
         lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
-        btn_start = ctk.CTkButton(
-            frame, text="MULAI BUKA SHIFT ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_start = create_btn_success(
+            frame, text="MULAI BUKA SHIFT ➔", size="lg"
         )
         btn_start.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -339,10 +335,8 @@ class ShiftView(tk.Frame):
         lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            frame, text="SIMPAN MUTASI KAS ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_warning(
+            frame, text="SIMPAN MUTASI KAS ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -381,7 +375,7 @@ class ShiftView(tk.Frame):
                 progress.stop()
                 progress.pack_forget()
                 lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN MUTASI KAS ->")
+                btn_save.configure(state="normal", text="SIMPAN MUTASI KAS ➔")
                 cb_type.configure(state="readonly")
                 ent_amt.configure(state="normal")
                 ent_notes.configure(state="normal")
@@ -447,10 +441,8 @@ class ShiftView(tk.Frame):
         lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
-        btn_close = ctk.CTkButton(
-            frame, text="TUTUP SHIFT & CETAK X-REPORT ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_close = create_btn_danger(
+            frame, text="TUTUP SHIFT & CETAK X-REPORT ➔", size="lg"
         )
         btn_close.pack(fill="x", padx=15, pady=(0, 15))
 

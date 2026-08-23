@@ -12,6 +12,10 @@ from desktop.styles import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
 
 class MasterDataView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -26,7 +30,7 @@ class MasterDataView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=18, pady=15)
+        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
         # Header Title Card
@@ -35,11 +39,8 @@ class MasterDataView(tk.Frame):
 
         tk.Label(header, text="🗂️ MASTER DATA MANAGEMENT (PRODUK, KATEGORI, RAK, SATUAN & PROMOSI)", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
         
-        btn_refresh_all = ctk.CTkButton(
-            header, text="🔄 Segarkan Seluruh Data", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
-            border_width=1, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=30, cursor="hand2", command=self.load_all_data
+        btn_refresh_all = create_btn_secondary(
+            header, text="🔄 Segarkan Seluruh Data", command=self.load_all_data
         )
         btn_refresh_all.pack(side="right", padx=15, pady=8)
 
@@ -87,24 +88,18 @@ class MasterDataView(tk.Frame):
         self.ent_search_prod.bind("<KeyRelease>", lambda e: self._render_products())
         attach_focus_lifecycle(self.ent_search_prod)
 
-        btn_add = ctk.CTkButton(
-            bar, text="➕ Tambah Produk Baru", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_add_product_dialog
+        btn_add = create_btn_success(
+            bar, text="+ Tambah Produk Baru", command=self.open_add_product_dialog
         )
         btn_add.pack(side="left", padx=4)
 
-        btn_edit = ctk.CTkButton(
-            bar, text="✏️ Edit Produk", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_edit_product_dialog
+        btn_edit = create_btn_primary(
+            bar, text="✏️ Edit Produk", command=self.open_edit_product_dialog
         )
         btn_edit.pack(side="left", padx=4)
 
-        btn_del = ctk.CTkButton(
-            bar, text="🗑️ Hapus Produk", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self._delete_selected_product
+        btn_del = create_btn_danger(
+            bar, text="🗑️ Hapus Produk", command=self._delete_selected_product
         )
         btn_del.pack(side="left", padx=4)
 
@@ -185,17 +180,13 @@ class MasterDataView(tk.Frame):
         bar = ctk.CTkFrame(self.tab_category, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         bar.pack(fill="x", pady=(0, 10))
 
-        btn_add = ctk.CTkButton(
-            bar, text="➕ Tambah Kategori Baru", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_add_category_dialog
+        btn_add = create_btn_success(
+            bar, text="+ Tambah Kategori Baru", command=self.open_add_category_dialog
         )
         btn_add.pack(side="left", padx=10, pady=8)
 
-        btn_del = ctk.CTkButton(
-            bar, text="🗑️ Hapus Kategori", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self._delete_selected_category
+        btn_del = create_btn_danger(
+            bar, text="🗑️ Hapus Kategori", command=self._delete_selected_category
         )
         btn_del.pack(side="left", padx=4)
 
@@ -248,17 +239,13 @@ class MasterDataView(tk.Frame):
         bar = ctk.CTkFrame(self.tab_rack, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         bar.pack(fill="x", pady=(0, 10))
 
-        btn_add = ctk.CTkButton(
-            bar, text="➕ Tambah Rak Baru", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_add_rack_dialog
+        btn_add = create_btn_success(
+            bar, text="+ Tambah Rak Baru", command=self.open_add_rack_dialog
         )
         btn_add.pack(side="left", padx=10, pady=8)
 
-        btn_del = ctk.CTkButton(
-            bar, text="🗑️ Hapus Rak", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self._delete_selected_rack
+        btn_del = create_btn_danger(
+            bar, text="🗑️ Hapus Rak", command=self._delete_selected_rack
         )
         btn_del.pack(side="left", padx=4)
 
@@ -315,17 +302,13 @@ class MasterDataView(tk.Frame):
         bar = ctk.CTkFrame(self.tab_promo, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         bar.pack(fill="x", pady=(0, 10))
 
-        btn_add = ctk.CTkButton(
-            bar, text="➕ Tambah Promosi Baru", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self.open_add_promo_dialog
+        btn_add = create_btn_success(
+            bar, text="+ Tambah Promosi Baru", command=self.open_add_promo_dialog
         )
         btn_add.pack(side="left", padx=10, pady=8)
 
-        btn_del = ctk.CTkButton(
-            bar, text="🗑️ Hapus Promosi", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=6, height=30, cursor="hand2", command=self._delete_selected_promo
+        btn_del = create_btn_danger(
+            bar, text="🗑️ Hapus Promosi", command=self._delete_selected_promo
         )
         btn_del.pack(side="left", padx=4)
 
@@ -534,10 +517,8 @@ class MasterDataView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            form, text="SIMPAN PRODUK BARU ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_success(
+            form, text="SIMPAN PRODUK BARU ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -708,10 +689,8 @@ class MasterDataView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            form, text="SIMPAN PERUBAHAN ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_primary(
+            form, text="SIMPAN PERUBAHAN ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(15, 15))
 
@@ -819,10 +798,8 @@ class MasterDataView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            form, text="SIMPAN KATEGORI ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_success(
+            form, text="SIMPAN KATEGORI ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -927,10 +904,8 @@ class MasterDataView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            form, text="SIMPAN RAK BARU ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_PRIMARY, hover_color="#0d5d56", text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_success(
+            form, text="SIMPAN RAK BARU ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -973,7 +948,7 @@ class MasterDataView(tk.Frame):
                 progress.stop()
                 progress.pack_forget()
                 lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN RAK BARU ->")
+                btn_save.configure(state="normal", text="SIMPAN RAK BARU ➔")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
@@ -1081,10 +1056,8 @@ class MasterDataView(tk.Frame):
         lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(form, mode="indeterminate")
 
-        btn_save = ctk.CTkButton(
-            form, text="SIMPAN PROMOSI BARU ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_PURPLE, hover_color=COLOR_PURPLE_HOVER, text_color=TEXT_ON_DARK,
-            corner_radius=8, height=40, cursor="hand2"
+        btn_save = create_btn_success(
+            form, text="SIMPAN PROMOSI BARU ➔", size="lg"
         )
         btn_save.pack(fill="x", padx=15, pady=(10, 15))
 
