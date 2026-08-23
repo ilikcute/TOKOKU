@@ -2,7 +2,14 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
-import openpyxl
+
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    HAS_OPENPYXL = True
+except ImportError:
+    openpyxl = None
+    HAS_OPENPYXL = False
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -554,8 +561,7 @@ class MasterProductView(tk.Frame):
             return
 
         try:
-            if filepath.lower().endswith(".xlsx"):
-                from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+            if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Master Produk"
@@ -596,6 +602,10 @@ class MasterProductView(tk.Frame):
                 wb.save(filepath)
 
             else:
+                # If chosen .xlsx but openpyxl is not available, ensure file is saved with .csv
+                if filepath.lower().endswith(".xlsx"):
+                    filepath = filepath[:-5] + ".csv"
+
                 with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
                     writer = csv.writer(f)
                     headers = ["No", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Batas Min Stok", "Total Stok Fisik"]
@@ -631,8 +641,8 @@ class MasterProductView(tk.Frame):
         filepath = filedialog.asksaveasfilename(
             parent=parent_dlg or self,
             title="Unduh Template Import Produk",
-            initialfile="Template_Import_Produk.xlsx",
-            defaultextension=".xlsx",
+            initialfile="Template_Import_Produk.xlsx" if HAS_OPENPYXL else "Template_Import_Produk.csv",
+            defaultextension=".xlsx" if HAS_OPENPYXL else ".csv",
             filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
         )
         if not filepath:
@@ -647,8 +657,7 @@ class MasterProductView(tk.Frame):
         ]
 
         try:
-            if filepath.lower().endswith(".xlsx"):
-                from openpyxl.styles import Font, PatternFill, Alignment
+            if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Template Import"
@@ -673,6 +682,9 @@ class MasterProductView(tk.Frame):
 
                 wb.save(filepath)
             else:
+                if filepath.lower().endswith(".xlsx"):
+                    filepath = filepath[:-5] + ".csv"
+
                 with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
                     writer = csv.writer(f)
                     writer.writerow(headers)
@@ -789,6 +801,8 @@ class MasterProductView(tk.Frame):
             try:
                 raw_rows = []
                 if fp.lower().endswith(".xlsx"):
+                    if not HAS_OPENPYXL:
+                        raise Exception("Modul 'openpyxl' belum terpasang di environment Python untuk membaca file .xlsx.\n\nSilakan pilih file dengan format .CSV (dapat disimpan dari Excel: Save As -> CSV UTF-8) atau jalankan 'pip install openpyxl' di terminal.")
                     wb = openpyxl.load_workbook(fp, data_only=True)
                     ws = wb.active
                     all_rows = list(ws.iter_rows(values_only=True))
