@@ -63,22 +63,67 @@ def extract_error_message(resp, res_json):
     reason = getattr(resp, "reason", "Permintaan Gagal")
     return f"HTTP Error {status_code}: {reason}"
 
+import queue
+
+_UI_QUEUE = queue.Queue()
+_ACTIVE_PUMP_ROOTS = set()
+
+def start_ui_pump(root, interval_ms=30):
+    """Memulai polling queue UI di main thread Tkinter secara 100% thread-safe tanpa menyentuh Tk dari worker thread."""
+    if not root:
+        return
+    root_id = id(root)
+    if root_id in _ACTIVE_PUMP_ROOTS:
+        return
+    _ACTIVE_PUMP_ROOTS.add(root_id)
+
+    def _pump():
+        # Process all pending tasks in the queue
+        while True:
+            try:
+                task = _UI_QUEUE.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                cb, args = task
+                if cb:
+                    cb(*args)
+            except Exception as err:
+                print(f"[UI Callback Error]: {err}")
+
+        # Check if root is still alive before re-scheduling
+        try:
+            if root.winfo_exists():
+                root.after(interval_ms, _pump)
+            else:
+                _ACTIVE_PUMP_ROOTS.discard(root_id)
+        except Exception:
+            _ACTIVE_PUMP_ROOTS.discard(root_id)
+
+    try:
+        root.after(interval_ms, _pump)
+    except Exception:
+        pass
+
 def run_in_background(task_fn, on_done=None, on_error=None, root=None):
-    """Menjalankan proses I/O network di background thread agar UI Tkinter tetap 60fps responsif tanpa freeze"""
+    """
+    Menjalankan proses I/O network di background thread.
+    Callback dikirimkan ke UI thread melalui thread-safe Queue tanpa memanggil Tkinter dari worker thread.
+    """
+    if root:
+        try:
+            start_ui_pump(root)
+        except Exception:
+            pass
+
     def _worker():
         try:
             res = task_fn()
             if on_done:
-                if root:
-                    root.after(0, lambda: on_done(res))
-                else:
-                    on_done(res)
+                _UI_QUEUE.put((on_done, (res,)))
         except Exception as e:
             if on_error:
-                if root:
-                    root.after(0, lambda: on_error(e))
-                else:
-                    on_error(e)
+                _UI_QUEUE.put((on_error, (e,)))
             else:
                 print(f"[Background Task Error]: {e}")
 

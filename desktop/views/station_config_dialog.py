@@ -412,6 +412,16 @@ class StationConfigDialog(tk.Toplevel):
         )
 
     def _load_initial_data(self):
+        # 1. Immediate sync populate if parent already has stores loaded
+        if hasattr(self.master, "stores") and self.master.stores:
+            self.stores_list = self.master.stores
+            s_vals = [f"{s['id']} - {s['name']} ({s['code']})" for s in self.stores_list]
+            self.cb_store["values"] = s_vals
+            cur_store_id = client_config.get("store_id", 1)
+            sel_idx = next((i for i, s in enumerate(self.stores_list) if s["id"] == cur_store_id), 0)
+            if s_vals:
+                self.cb_store.current(sel_idx)
+
         def _fetch():
             stores = api_client.get_stores() or []
             terminals = api_client.get_terminals() or []
@@ -419,13 +429,18 @@ class StationConfigDialog(tk.Toplevel):
 
         def _on_done(result):
             if not self.winfo_exists(): return
-            self.stores_list, self.terminals_list = result
-
-            # Populate Stores dropdown
-            if self.stores_list:
+            stores, terminals = result
+            if stores:
+                self.stores_list = stores
                 s_vals = [f"{s['id']} - {s['name']} ({s['code']})" for s in self.stores_list]
                 self.cb_store["values"] = s_vals
-                self.cb_store.current(0)
+                cur_store_id = client_config.get("store_id", 1)
+                sel_idx = next((i for i, s in enumerate(self.stores_list) if s["id"] == cur_store_id), 0)
+                if s_vals:
+                    if self.cb_store.current() < 0:
+                        self.cb_store.current(sel_idx)
+
+            self.terminals_list = terminals or []
 
             # Render Terminals table
             self._render_terminals_table()
@@ -440,7 +455,10 @@ class StationConfigDialog(tk.Toplevel):
             else:
                 self._reset_to_new_station()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_err(err):
+            print(f"[StationConfigDialog Error]: {err}")
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_terminals_table(self):
         for item in self.tree.get_children():

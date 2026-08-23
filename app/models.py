@@ -82,6 +82,7 @@ class WarehouseStore(Base):
     shifts = relationship("ShiftLog", back_populates="store")
     transactions = relationship("Transaction", back_populates="store")
     daily_closings = relationship("DailyClosing", back_populates="store")
+    terminals = relationship("POSTerminal", back_populates="store")
 
 class User(Base):
     __tablename__ = "users"
@@ -355,6 +356,8 @@ class POSTerminal(Base):
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    store = relationship("WarehouseStore", back_populates="terminals")
 
 # -----------------------------------------------------------------------------
 # PROCUREMENT & SUPPLY CHAIN MODELS (PR -> PO -> BPB -> RETUR PEMBELIAN)

@@ -12,7 +12,6 @@ router = APIRouter(prefix="/api/terminals", tags=["POS Terminals & Hardware Conf
 @router.get("", response_model=List[TerminalOut])
 def get_all_terminals(
     store_id: Optional[int] = None,
-    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Mengambil seluruh daftar terminal / station POS terdaftar."""
@@ -46,7 +45,6 @@ def get_all_terminals(
 @router.get("/{id}", response_model=TerminalOut)
 def get_terminal_detail(
     id: int,
-    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Mengambil detail station POS berdasarkan ID."""

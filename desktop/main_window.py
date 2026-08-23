@@ -14,7 +14,7 @@ from desktop.styles import (
 )
 from desktop.locale_id import get_now_wib, format_date_id, format_datetime_id, format_rupiah
 from desktop.config import client_config, save_client_config
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, start_ui_pump
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
 from desktop.views.database_config_dialog import DatabaseConfigDialog
@@ -55,6 +55,7 @@ class MainWindow(tk.Tk):
         current_theme = client_config.get("theme", "flatly")
         apply_ttk_theme(self, theme_name=current_theme)
         set_window_icon(self)
+        start_ui_pump(self)
 
         self.current_user = None
         self.active_shift = None

@@ -4,7 +4,8 @@ from datetime import datetime
 
 from app.models import (
     Role, User, WarehouseStore, RackShelf, Category, Product,
-    ProductStock, StockMovement, MovementTypeEnum, StoreTypeEnum
+    ProductStock, StockMovement, MovementTypeEnum, StoreTypeEnum,
+    POSTerminal, Supplier
 )
 from app.auth import get_password_hash
 
@@ -391,6 +392,42 @@ def seed_initial_data(db: Session):
                 payment_terms_days=sp["payment_terms_days"],
                 bank_account=sp["bank_account"],
                 is_active=True
+            ))
+
+    # 7. POS TERMINALS
+    terminals_data = [
+        {
+            "code": "POS-01",
+            "name": "Kasir Station 1",
+            "store_id": main_store.id if main_store else 1,
+            "type": "KASIR_STANDALONE",
+            "printer_name": "POS-58/80 Thermal USB",
+            "scanner_port": "USB HID (Keyboard Wedge - Plug & Play Automatis)",
+            "is_active": True,
+            "notes": "Station Kasir Utama"
+        },
+        {
+            "code": "POS-02",
+            "name": "Kasir Station 2",
+            "store_id": main_store.id if main_store else 1,
+            "type": "KASIR_CLIENT_LAN",
+            "printer_name": "POS-58/80 Thermal USB",
+            "scanner_port": "USB HID (Keyboard Wedge - Plug & Play Automatis)",
+            "is_active": True,
+            "notes": "Station Kasir Tambahan"
+        }
+    ]
+    for t in terminals_data:
+        if not db.query(POSTerminal).filter(POSTerminal.code == t["code"]).first():
+            db.add(POSTerminal(
+                code=t["code"],
+                name=t["name"],
+                store_id=t["store_id"],
+                type=t["type"],
+                printer_name=t["printer_name"],
+                scanner_port=t["scanner_port"],
+                is_active=t["is_active"],
+                notes=t["notes"]
             ))
 
     db.commit()
