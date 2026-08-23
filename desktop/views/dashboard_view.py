@@ -62,7 +62,7 @@ class DashboardView(tk.Frame):
             ("⚡ KASIR POS [F1]", "Layar transaksi kasir, scan barcode & checkout", "#059669", "#047857", lambda: self.main_app.switch_to_tab("pos")),
             ("⏱️ SESI SHIFT", "Buka/tutup shift kasir & cetak X-Report", "#0284c7", "#0369a1", lambda: self.main_app.switch_to_tab("shift")),
             ("📦 INVENTORI & STOK", "Monitoring stok toko & Stock Opname fisik", "#008080", "#006666", lambda: self.main_app.switch_to_tab("inventory")),
-            ("🗂️ MASTER DATA", "Kelola produk, kategori, satuan, rak & promosi", "#7c3aed", "#6d28d9", lambda: self.main_app.switch_to_tab("master_data")),
+            ("🗂️ MASTER DATA", "Kelola produk, kategori, satuan, rak & promosi", "#7c3aed", "#6d28d9", lambda: self.main_app.switch_to_tab("master_products")),
             ("🏷️ LABEL HARGA", "Antrean cetak price tag rak display", "#d97706", "#b45309", lambda: self.main_app.switch_to_tab("pricetag")),
             ("📊 TUTUP HARI (EOD)", "Konsolidasi harian Z-Report & lock data", "#dc2626", "#b91c1c", lambda: self.main_app.switch_to_tab("eod")),
         ]

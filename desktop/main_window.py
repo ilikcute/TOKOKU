@@ -26,7 +26,10 @@ from desktop.views.telegram_config_dialog import TelegramConfigDialog
 from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
-from desktop.views.master_data_view import MasterDataView
+from desktop.views.master_product_view import MasterProductView
+from desktop.views.master_category_view import MasterCategoryView
+from desktop.views.master_rack_view import MasterRackView
+from desktop.views.master_promo_view import MasterPromoView
 from desktop.views.pricetag_view import PriceTagView
 from desktop.views.shift_view import ShiftView
 from desktop.views.eod_view import EODView
@@ -128,10 +131,10 @@ class MainWindow(tk.Tk):
 
         # 4. Master Data
         menu_master = tk.Menu(menubar, tearoff=0)
-        menu_master.add_command(label="📦 Master Data Produk & Satuan", command=lambda: self.switch_to_tab("master_data"))
-        menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_data"))
-        menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_data"))
-        menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_data"))
+        menu_master.add_command(label="📦 Master Data Produk & Satuan", command=lambda: self.switch_to_tab("master_products"))
+        menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
+        menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
+        menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
         menubar.add_cascade(label="Master Data", menu=menu_master)
 
         # 4. Pembelian & Pengadaan (Supply Chain)
@@ -341,12 +344,16 @@ class MainWindow(tk.Tk):
             "dashboard": DashboardView(self.view_stack, self),
             "pos": POSView(self.view_stack, self),
             "inventory": InventoryView(self.view_stack, self),
-            "master_data": MasterDataView(self.view_stack, self),
+            "master_products": MasterProductView(self.view_stack, self),
+            "master_categories": MasterCategoryView(self.view_stack, self),
+            "master_racks": MasterRackView(self.view_stack, self),
+            "master_promos": MasterPromoView(self.view_stack, self),
             "procurement": ProcurementView(self.view_stack, self),
             "pricetag": PriceTagView(self.view_stack, self),
             "shift": ShiftView(self.view_stack, self),
             "eod": EODView(self.view_stack, self)
         }
+        self.views["master_data"] = self.views["master_products"]
 
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")
@@ -426,7 +433,11 @@ class MainWindow(tk.Tk):
             "dashboard": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
             "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
             "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
-            "master_data": "📦 MASTER DATA PRODUK, KATEGORI & RAK",
+            "master_products": "📦 MASTER DATA PRODUK & SATUAN",
+            "master_categories": "🗂️ MASTER DATA KATEGORI PRODUK",
+            "master_racks": "🗄️ MASTER DATA RAK DISPLAY & GUDANG",
+            "master_promos": "🎁 MASTER DATA PROMOSI & DISKON",
+            "master_data": "📦 MASTER DATA PRODUK & SATUAN",
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
             "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR",
@@ -440,7 +451,7 @@ class MainWindow(tk.Tk):
         else:
             self.btn_back_home.pack(side="left", padx=12, pady=5)
 
-        # Trigger async data loader
+        # Trigger async data loader (Only loads what is opened!)
         if tab_name == "dashboard":
             self.views["dashboard"].load_data()
         elif tab_name == "pos":
@@ -448,8 +459,14 @@ class MainWindow(tk.Tk):
             self.views["pos"].focus_scanner()
         elif tab_name == "inventory":
             self.views["inventory"].load_data()
-        elif tab_name == "master_data":
-            self.views["master_data"].load_all_data()
+        elif tab_name in ("master_products", "master_data"):
+            self.views["master_products"].load_data()
+        elif tab_name == "master_categories":
+            self.views["master_categories"].load_data()
+        elif tab_name == "master_racks":
+            self.views["master_racks"].load_data()
+        elif tab_name == "master_promos":
+            self.views["master_promos"].load_data()
         elif tab_name == "procurement":
             self.views["procurement"].load_all_data()
         elif tab_name == "pricetag":
