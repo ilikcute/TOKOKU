@@ -34,7 +34,7 @@ class MasterProductView(tk.Frame):
         self.products = []
         self.categories = []
         self.racks = []
-        self.units = ["PCS", "BKS", "BTL", "KOTAK", "SAK", "POUCH", "KG", "GRAM", "LTR", "PACK", "DUS", "RENCENG", "CUP"]
+        self.units = []
 
         self._build_ui()
 
@@ -135,7 +135,20 @@ class MasterProductView(tk.Frame):
         store_id = client_config.get("store_id", 1)
 
         def _fetch():
-            return api_client.get_products(store_id=store_id)
+            prods = api_client.get_products(store_id=store_id)
+            try:
+                self.categories = api_client.get_categories() or []
+            except Exception:
+                pass
+            try:
+                self.racks = api_client.get_racks(store_id=store_id) or []
+            except Exception:
+                pass
+            try:
+                self.units = api_client.get_units() or []
+            except Exception:
+                pass
+            return prods
 
         def _update_ui(prods):
             if not prods and prods != []:
@@ -175,7 +188,7 @@ class MasterProductView(tk.Frame):
             ))
 
     def open_add_product_dialog(self):
-        # Lazy load categories, racks & units if empty
+        # Lazy load categories, racks & units if empty or invalid format
         if not self.categories:
             try:
                 self.categories = api_client.get_categories() or []
@@ -186,7 +199,7 @@ class MasterProductView(tk.Frame):
                 self.racks = api_client.get_racks(store_id=client_config.get("store_id", 1)) or []
             except Exception:
                 self.racks = []
-        if not self.units:
+        if not self.units or not isinstance(self.units[0], dict):
             try:
                 self.units = api_client.get_units() or []
             except Exception:
@@ -254,7 +267,16 @@ class MasterProductView(tk.Frame):
         cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=3)
 
         tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=5)
-        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
+        unit_vals = []
+        if self.units:
+            for u in self.units:
+                if isinstance(u, dict):
+                    unit_vals.append(f"{u.get('code', '')} - {u.get('name', '')}")
+                else:
+                    unit_vals.append(str(u))
+        if not unit_vals:
+            unit_vals = ["PCS", "BKS", "BTL", "KG", "PACK"]
+
         cb_unit = ttk.Combobox(card, values=unit_vals, state="readonly")
         if unit_vals: cb_unit.current(0)
         cb_unit.grid(row=2, column=3, sticky="ew", pady=5, ipady=3)
@@ -331,7 +353,7 @@ class MasterProductView(tk.Frame):
                 unit_code = unit_raw.split()[0] if unit_raw else "PCS"
                 unit_id = None
                 for u in self.units:
-                    if u.get("code") == unit_code:
+                    if isinstance(u, dict) and u.get("code") == unit_code:
                         unit_id = u.get("id")
                         break
 
@@ -407,7 +429,7 @@ class MasterProductView(tk.Frame):
                 self.categories = api_client.get_categories() or []
             except Exception:
                 self.categories = []
-        if not self.units:
+        if not self.units or not isinstance(self.units[0], dict):
             try:
                 self.units = api_client.get_units() or []
             except Exception:
@@ -483,15 +505,30 @@ class MasterProductView(tk.Frame):
         cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=3)
 
         tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=6)
-        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
+        unit_vals = []
+        if self.units:
+            for u in self.units:
+                if isinstance(u, dict):
+                    unit_vals.append(f"{u.get('code', '')} - {u.get('name', '')}")
+                else:
+                    unit_vals.append(str(u))
+        if not unit_vals:
+            unit_vals = ["PCS", "BKS", "BTL", "KG", "PACK"]
+
         cb_unit = ttk.Combobox(card, values=unit_vals, state="readonly")
         curr_u_idx = 0
         target_u = prod.get("unit", "PCS")
+        target_uid = prod.get("unit_id")
         for i, u in enumerate(self.units):
-            if u.get("code") == target_u or u.get("id") == prod.get("unit_id"):
+            if isinstance(u, dict):
+                if u.get("id") == target_uid or u.get("code") == target_u:
+                    curr_u_idx = i
+                    break
+            elif str(u) == target_u:
                 curr_u_idx = i
                 break
-        if unit_vals: cb_unit.current(curr_u_idx)
+        if unit_vals:
+            cb_unit.current(curr_u_idx if curr_u_idx < len(unit_vals) else 0)
         cb_unit.grid(row=2, column=3, sticky="ew", pady=6, ipady=3)
 
         # Row 3: Harga Beli & Harga Jual
@@ -549,7 +586,7 @@ class MasterProductView(tk.Frame):
                 unit_code = unit_raw.split()[0] if unit_raw else "PCS"
                 unit_id = None
                 for u in self.units:
-                    if u.get("code") == unit_code:
+                    if isinstance(u, dict) and u.get("code") == unit_code:
                         unit_id = u.get("id")
                         break
 
