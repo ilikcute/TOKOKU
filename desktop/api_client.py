@@ -283,8 +283,23 @@ class APIClient:
     def delete_category(self, cat_id):
         return self.request("DELETE", f"/api/products/categories/{cat_id}")
 
+    # --- UNITS (SATUAN PRODUK) ---
     def get_units(self):
-        return self.request("GET", "/api/products/units/list")
+        return self.request("GET", "/api/products/units")
+
+    def create_unit(self, code, name, symbol="", description=""):
+        return self.request("POST", "/api/products/units", data={
+            "code": code,
+            "name": name,
+            "symbol": symbol,
+            "description": description
+        })
+
+    def update_unit(self, unit_id, data):
+        return self.request("PUT", f"/api/products/units/{unit_id}", data=data)
+
+    def delete_unit(self, unit_id):
+        return self.request("DELETE", f"/api/products/units/{unit_id}")
 
     def get_products(self, store_id=None, query=None, category_id=None):
         params = {}

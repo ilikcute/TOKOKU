@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.config import settings
-from app.database import engine, Base, SessionLocal
+from app.database import engine, Base, SessionLocal, ensure_schema_migrations
 from app.seed_data import seed_initial_data
 from app.routers import (
     auth_router,
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
     # Startup: Inisialisasi Tabel & Seeding Data Awal
     logger.info("Menginisialisasi skema tabel database...")
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()
     
     db = SessionLocal()
     try:

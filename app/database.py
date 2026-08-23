@@ -48,6 +48,19 @@ else:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+def ensure_schema_migrations():
+    """Ensure newly added columns exist in existing tables without breaking data."""
+    try:
+        with engine.connect() as conn:
+            # 1. products.unit_id
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN unit_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+    except Exception as e:
+        logger.warning(f"Schema migration info: {e}")
+
 def get_db():
     db = SessionLocal()
     try:

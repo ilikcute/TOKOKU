@@ -27,6 +27,7 @@ from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
 from desktop.views.master_product_view import MasterProductView
+from desktop.views.master_unit_view import MasterUnitView
 from desktop.views.master_category_view import MasterCategoryView
 from desktop.views.master_rack_view import MasterRackView
 from desktop.views.master_promo_view import MasterPromoView
@@ -131,7 +132,8 @@ class MainWindow(tk.Tk):
 
         # 4. Master Data
         menu_master = tk.Menu(menubar, tearoff=0)
-        menu_master.add_command(label="📦 Master Data Produk & Satuan", command=lambda: self.switch_to_tab("master_products"))
+        menu_master.add_command(label="📦 Master Data Produk", command=lambda: self.switch_to_tab("master_products"))
+        menu_master.add_command(label="⚖️ Master Data Satuan", command=lambda: self.switch_to_tab("master_units"))
         menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
         menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
         menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
@@ -345,6 +347,7 @@ class MainWindow(tk.Tk):
             "pos": POSView(self.view_stack, self),
             "inventory": InventoryView(self.view_stack, self),
             "master_products": MasterProductView(self.view_stack, self),
+            "master_units": MasterUnitView(self.view_stack, self),
             "master_categories": MasterCategoryView(self.view_stack, self),
             "master_racks": MasterRackView(self.view_stack, self),
             "master_promos": MasterPromoView(self.view_stack, self),
@@ -433,11 +436,12 @@ class MainWindow(tk.Tk):
             "dashboard": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
             "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
             "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
-            "master_products": "📦 MASTER DATA PRODUK & SATUAN",
+            "master_products": "📦 MASTER DATA PRODUK",
+            "master_units": "⚖️ MASTER DATA SATUAN PRODUK",
             "master_categories": "🗂️ MASTER DATA KATEGORI PRODUK",
             "master_racks": "🗄️ MASTER DATA RAK DISPLAY & GUDANG",
             "master_promos": "🎁 MASTER DATA PROMOSI & DISKON",
-            "master_data": "📦 MASTER DATA PRODUK & SATUAN",
+            "master_data": "📦 MASTER DATA PRODUK",
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
             "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR",
@@ -461,6 +465,8 @@ class MainWindow(tk.Tk):
             self.views["inventory"].load_data()
         elif tab_name in ("master_products", "master_data"):
             self.views["master_products"].load_data()
+        elif tab_name == "master_units":
+            self.views["master_units"].load_data()
         elif tab_name == "master_categories":
             self.views["master_categories"].load_data()
         elif tab_name == "master_racks":

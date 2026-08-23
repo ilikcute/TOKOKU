@@ -130,8 +130,37 @@ class CategoryOut(BaseModel):
     class Config:
         from_attributes = True
 
+# -----------------------------------------------------------------------------
+# UNIT SCHEMAS
+# -----------------------------------------------------------------------------
+class UnitCreate(BaseModel):
+    code: str
+    name: str
+    symbol: Optional[str] = None
+    description: Optional[str] = None
+
+class UnitUpdate(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    symbol: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class UnitOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    symbol: Optional[str] = None
+    description: Optional[str] = None
+    is_active: bool
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
 class ProductCreate(BaseModel):
     category_id: Optional[int] = None
+    unit_id: Optional[int] = None
     sku: str
     barcode: str
     name: str
@@ -148,6 +177,7 @@ class ProductCreate(BaseModel):
 
 class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
+    unit_id: Optional[int] = None
     barcode: Optional[str] = None
     name: Optional[str] = None
     description: Optional[str] = None
@@ -168,6 +198,8 @@ class ProductOut(BaseModel):
     id: int
     category_id: Optional[int] = None
     category_name: Optional[str] = None
+    unit_id: Optional[int] = None
+    unit_name: Optional[str] = None
     sku: str
     barcode: str
     name: str

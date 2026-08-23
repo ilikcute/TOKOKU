@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 
 from app.models import (
-    Role, User, WarehouseStore, RackShelf, Category, Product,
+    Role, User, WarehouseStore, RackShelf, Category, Unit, Product,
     ProductStock, StockMovement, MovementTypeEnum, StoreTypeEnum,
     POSTerminal, Supplier
 )
@@ -112,7 +112,36 @@ def seed_initial_data(db: Session):
             ))
     db.commit()
 
-    admin_user = db.query(User).filter(User.username == "admin").first()
+    # 4.5. UNITS (SATUAN PRODUK STANDAR RETAIL)
+    units_data = [
+        {"code": "PCS", "name": "Pieces (Buah/Satuan)", "symbol": "pcs", "description": "Satuan eceran per buah / piece"},
+        {"code": "BKS", "name": "Bungkus", "symbol": "bks", "description": "Satuan bungkus / sachet"},
+        {"code": "BTL", "name": "Botol", "symbol": "btl", "description": "Satuan kemasan botol"},
+        {"code": "KOTAK", "name": "Kotak / Box", "symbol": "ktk", "description": "Satuan kemasan kotak kecil/sedang"},
+        {"code": "SAK", "name": "Sak / Karung", "symbol": "sak", "description": "Satuan sak atau karung beras/tepung"},
+        {"code": "POUCH", "name": "Kantong / Pouch", "symbol": "pch", "description": "Satuan kemasan pouch isi ulang"},
+        {"code": "KG", "name": "Kilogram", "symbol": "kg", "description": "Satuan berat standar (1000 gram)"},
+        {"code": "GRAM", "name": "Gram", "symbol": "gr", "description": "Satuan berat gram eceran"},
+        {"code": "LTR", "name": "Liter", "symbol": "ltr", "description": "Satuan volume cairan"},
+        {"code": "PACK", "name": "Paket / Pack", "symbol": "pck", "description": "Satuan pak isi beberapa pcs"},
+        {"code": "DUS", "name": "Kardus / Karton", "symbol": "dus", "description": "Satuan karton / dus besar"},
+        {"code": "RENCENG", "name": "Renceng", "symbol": "rcg", "description": "Satuan rentengan sachet"},
+        {"code": "CUP", "name": "Cup / Gelas", "symbol": "cup", "description": "Satuan kemasan cup gelas"},
+        {"code": "ROLL", "name": "Roll / Gulung", "symbol": "roll", "description": "Satuan gulungan tisu / lakban"},
+        {"code": "CAN", "name": "Kaleng", "symbol": "can", "description": "Satuan kemasan kaleng"},
+        {"code": "SET", "name": "Set / Pasang", "symbol": "set", "description": "Satuan satu set / perangkat lengkap"}
+    ]
+    for un in units_data:
+        existing_unit = db.query(Unit).filter(Unit.code == un["code"]).first()
+        if not existing_unit:
+            db.add(Unit(
+                code=un["code"],
+                name=un["name"],
+                symbol=un["symbol"],
+                description=un["description"],
+                is_active=True
+            ))
+    db.commit()
 
     # 5. CATEGORIES
     cat_snack = db.query(Category).filter(Category.name == "Makanan & Snack").first()

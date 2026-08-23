@@ -5,8 +5,8 @@ from typing import List, Optional
 from datetime import datetime
 
 from app.database import get_db
-from app.models import Product, Category, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
-from app.schemas import CategoryCreate, CategoryOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
+from app.models import Product, Category, Unit, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
+from app.schemas import CategoryCreate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
@@ -46,6 +46,94 @@ def delete_category(
     cat.is_active = False
     db.commit()
     return {"message": f"Kategori '{cat.name}' berhasil dinonaktifkan"}
+
+# =============================================================================
+# 1.5. UNITS (SATUAN PRODUK CRUD DENGAN KODE UNIK)
+# =============================================================================
+@router.get("/units", response_model=List[UnitOut])
+def list_units(db: Session = Depends(get_db)):
+    return db.query(Unit).filter(Unit.is_active == True).order_by(Unit.code.asc()).all()
+
+@router.post("/units", response_model=UnitOut)
+def create_unit(
+    payload: UnitCreate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    code_clean = payload.code.strip().upper()
+    if not code_clean:
+        raise HTTPException(status_code=400, detail="Kode satuan wajib diisi!")
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Nama satuan wajib diisi!")
+
+    existing = db.query(Unit).filter(Unit.code == code_clean).first()
+    if existing:
+        if not existing.is_active:
+            existing.is_active = True
+            existing.name = payload.name.strip()
+            existing.symbol = payload.symbol.strip() if payload.symbol else code_clean.lower()
+            existing.description = payload.description
+            db.commit()
+            db.refresh(existing)
+            return existing
+        raise HTTPException(status_code=400, detail=f"Kode satuan '{code_clean}' sudah digunakan!")
+
+    unit = Unit(
+        code=code_clean,
+        name=payload.name.strip(),
+        symbol=payload.symbol.strip() if payload.symbol else code_clean.lower(),
+        description=payload.description
+    )
+    db.add(unit)
+    db.commit()
+    db.refresh(unit)
+    return unit
+
+@router.put("/units/{unit_id}", response_model=UnitOut)
+def update_unit(
+    unit_id: int,
+    payload: UnitUpdate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    unit = db.query(Unit).filter(Unit.id == unit_id).first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Satuan tidak ditemukan")
+
+    if payload.code is not None:
+        code_clean = payload.code.strip().upper()
+        if not code_clean:
+            raise HTTPException(status_code=400, detail="Kode satuan tidak boleh kosong!")
+        dup = db.query(Unit).filter(Unit.code == code_clean, Unit.id != unit_id).first()
+        if dup:
+            raise HTTPException(status_code=400, detail=f"Kode satuan '{code_clean}' sudah digunakan!")
+        unit.code = code_clean
+
+    if payload.name is not None:
+        unit.name = payload.name.strip()
+    if payload.symbol is not None:
+        unit.symbol = payload.symbol.strip()
+    if payload.description is not None:
+        unit.description = payload.description
+    if payload.is_active is not None:
+        unit.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(unit)
+    return unit
+
+@router.delete("/units/{unit_id}")
+def delete_unit(
+    unit_id: int,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    unit = db.query(Unit).filter(Unit.id == unit_id).first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Satuan tidak ditemukan")
+    unit.is_active = False
+    db.commit()
+    return {"message": f"Satuan '{unit.name}' ({unit.code}) berhasil dinonaktifkan"}
 
 
 # =============================================================================
@@ -242,6 +330,8 @@ def list_products(
         Product.id,
         Product.category_id,
         Category.name.label("category_name"),
+        Product.unit_id,
+        Unit.name.label("unit_name"),
         Product.sku,
         Product.barcode,
         Product.name,
@@ -256,6 +346,7 @@ def list_products(
         wh_expr,
         disp_rack_expr
     ).outerjoin(Category, Category.id == Product.category_id)\
+     .outerjoin(Unit, Unit.id == Product.unit_id)\
      .outerjoin(ProductStock, join_cond)\
      .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
      .filter(Product.is_active == True)
@@ -276,6 +367,8 @@ def list_products(
         Product.id,
         Product.category_id,
         Category.name,
+        Product.unit_id,
+        Unit.name,
         Product.sku,
         Product.barcode,
         Product.name,
@@ -302,6 +395,8 @@ def list_products(
             id=r.id,
             category_id=r.category_id,
             category_name=r.category_name or "-",
+            unit_id=r.unit_id,
+            unit_name=r.unit_name or r.unit,
             sku=r.sku,
             barcode=r.barcode,
             name=r.name,
@@ -339,6 +434,8 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
         id=p.id,
         category_id=p.category_id,
         category_name=p.category.name if p.category else "-",
+        unit_id=p.unit_id,
+        unit_name=p.unit_rel.name if p.unit_rel else p.unit,
         sku=p.sku,
         barcode=p.barcode,
         name=p.name,
@@ -370,15 +467,29 @@ def create_product(
         if existing_sku:
             raise HTTPException(status_code=400, detail=f"SKU '{payload.sku}' sudah digunakan!")
 
+    # Resolve Unit Relation
+    unit_id = payload.unit_id
+    unit_code = payload.unit.strip().upper() if payload.unit else "PCS"
+    if unit_id:
+        u = db.query(Unit).filter(Unit.id == unit_id).first()
+        if u:
+            unit_code = u.code
+    elif unit_code:
+        u = db.query(Unit).filter(or_(Unit.code == unit_code, Unit.name == unit_code)).first()
+        if u:
+            unit_id = u.id
+            unit_code = u.code
+
     new_prod = Product(
         category_id=payload.category_id,
+        unit_id=unit_id,
         sku=payload.sku,
         barcode=payload.barcode,
         name=payload.name,
         description=payload.description,
         buy_price=payload.buy_price,
         sell_price=payload.sell_price,
-        unit=payload.unit,
+        unit=unit_code,
         min_warehouse_stock=payload.min_warehouse_stock,
         min_display_stock=payload.min_display_stock,
         is_active=True
@@ -447,6 +558,22 @@ def update_product(
 
     if payload.category_id is not None:
         prod.category_id = payload.category_id
+
+    # Resolve Unit Relation on Update
+    if payload.unit_id is not None:
+        u = db.query(Unit).filter(Unit.id == payload.unit_id).first()
+        if u:
+            prod.unit_id = u.id
+            prod.unit = u.code
+    elif payload.unit is not None:
+        u_code = payload.unit.strip().upper()
+        u = db.query(Unit).filter(or_(Unit.code == u_code, Unit.name == u_code)).first()
+        if u:
+            prod.unit_id = u.id
+            prod.unit = u.code
+        else:
+            prod.unit = u_code
+
     if payload.sku is not None:
         prod.sku = payload.sku
     if payload.barcode is not None:
@@ -473,8 +600,6 @@ def update_product(
             )
             db.add(queue_item)
         prod.sell_price = new_price
-    if payload.unit is not None:
-        prod.unit = payload.unit
     if payload.min_warehouse_stock is not None:
         prod.min_warehouse_stock = payload.min_warehouse_stock
     if payload.min_display_stock is not None:
@@ -518,8 +643,11 @@ def bulk_import_products(
     updated_count = 0
     errors = []
 
-    # Cache categories to minimize DB queries
+    # Cache categories and units to minimize DB queries
     cats = {c.name.strip().lower(): c for c in db.query(Category).all()}
+    units_cache = {u.code.strip().upper(): u for u in db.query(Unit).all()}
+    for u in db.query(Unit).all():
+        units_cache[u.name.strip().lower()] = u
 
     for idx, row in enumerate(items):
         barcode = str(row.get("barcode", "")).strip()
@@ -547,7 +675,30 @@ def bulk_import_products(
                 cats[c_key] = new_cat
                 category_id = new_cat.id
 
-        unit = str(row.get("unit", "PCS")).strip().upper() or "PCS"
+        unit_str = str(row.get("unit", "PCS")).strip().upper() or "PCS"
+        unit_id = None
+        if unit_str in units_cache:
+            unit_obj = units_cache[unit_str]
+            unit_id = unit_obj.id
+            unit_str = unit_obj.code
+        elif unit_str.lower() in units_cache:
+            unit_obj = units_cache[unit_str.lower()]
+            unit_id = unit_obj.id
+            unit_str = unit_obj.code
+        else:
+            # Auto-create new Unit
+            new_unit = Unit(
+                code=unit_str,
+                name=unit_str,
+                symbol=unit_str.lower(),
+                description=f"Satuan otomatis dari Import: {unit_str}"
+            )
+            db.add(new_unit)
+            db.flush()
+            units_cache[unit_str] = new_unit
+            units_cache[unit_str.lower()] = new_unit
+            unit_id = new_unit.id
+
         try:
             buy_price = float(row.get("buy_price", 0) or 0)
             sell_price = float(row.get("sell_price", 0) or 0)
@@ -569,7 +720,8 @@ def bulk_import_products(
             existing_prod.barcode = barcode
             if category_id:
                 existing_prod.category_id = category_id
-            existing_prod.unit = unit
+            existing_prod.unit_id = unit_id
+            existing_prod.unit = unit_str
             existing_prod.buy_price = buy_price
             existing_prod.sell_price = sell_price
             existing_prod.min_warehouse_stock = min_stock
@@ -583,7 +735,8 @@ def bulk_import_products(
                 barcode=barcode,
                 name=name,
                 category_id=category_id,
-                unit=unit,
+                unit_id=unit_id,
+                unit=unit_str,
                 buy_price=buy_price,
                 sell_price=sell_price,
                 min_warehouse_stock=min_stock,

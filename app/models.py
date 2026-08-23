@@ -122,10 +122,23 @@ class Category(Base):
 
     products = relationship("Product", back_populates="category")
 
+class Unit(Base):
+    __tablename__ = "units"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(30), unique=True, nullable=False, index=True)  # Kode unik satuan: PCS, BKS, KG, LSN, dll.
+    name = Column(String(100), nullable=False)                         # Nama lengkap: Pieces, Bungkus, Kilogram, dll.
+    symbol = Column(String(20), nullable=True)                         # Simbol: pcs, bks, kg, dll.
+    description = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    products = relationship("Product", back_populates="unit_rel")
+
 class Product(Base):
     __tablename__ = "products"
     id = Column(Integer, primary_key=True, index=True)
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
+    unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)
     sku = Column(String(50), unique=True, nullable=False, index=True)
     barcode = Column(String(50), unique=True, nullable=False, index=True)
     name = Column(String(150), nullable=False, index=True)
@@ -141,6 +154,7 @@ class Product(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     category = relationship("Category", back_populates="products")
+    unit_rel = relationship("Unit", back_populates="products")
     stocks = relationship("ProductStock", back_populates="product", cascade="all, delete-orphan")
     price_tags = relationship("PriceTagQueue", back_populates="product")
     transaction_details = relationship("TransactionDetail", back_populates="product")

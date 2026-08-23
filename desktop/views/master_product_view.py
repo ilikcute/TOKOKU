@@ -175,7 +175,7 @@ class MasterProductView(tk.Frame):
             ))
 
     def open_add_product_dialog(self):
-        # Lazy load categories & racks if empty
+        # Lazy load categories, racks & units if empty
         if not self.categories:
             try:
                 self.categories = api_client.get_categories() or []
@@ -186,6 +186,11 @@ class MasterProductView(tk.Frame):
                 self.racks = api_client.get_racks(store_id=client_config.get("store_id", 1)) or []
             except Exception:
                 self.racks = []
+        if not self.units:
+            try:
+                self.units = api_client.get_units() or []
+            except Exception:
+                self.units = []
 
         dlg = ctk.CTkToplevel(self)
         dlg.title("Tambah Master Produk & Stok Awal")
@@ -231,8 +236,9 @@ class MasterProductView(tk.Frame):
         cb_cat.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=2)
 
         tk.Label(r3, text="Satuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        cb_unit = ttk.Combobox(r3, values=self.units, state="readonly", width=8)
-        cb_unit.current(0)
+        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
+        cb_unit = ttk.Combobox(r3, values=unit_vals, state="readonly", width=14)
+        if unit_vals: cb_unit.current(0)
         cb_unit.pack(side="left", ipady=2)
 
         # Harga
@@ -302,14 +308,21 @@ class MasterProductView(tk.Frame):
                 cat_id = int(cb_cat.get().split()[0]) if cb_cat.get() else None
                 rack_id = int(cb_init_rack.get().split()[0]) if cb_init_rack.get() else None
                 init_qty = int(ent_init_stock.get().strip() or "0")
-                min_qty = int(ent_min_stk.get().strip() or "10")
+                unit_raw = cb_unit.get().strip()
+                unit_code = unit_raw.split()[0] if unit_raw else "PCS"
+                unit_id = None
+                for u in self.units:
+                    if u.get("code") == unit_code:
+                        unit_id = u.get("id")
+                        break
 
                 payload = {
                     "sku": sku,
                     "barcode": barcode,
                     "name": name,
                     "category_id": cat_id,
-                    "unit": cb_unit.get(),
+                    "unit_id": unit_id,
+                    "unit": unit_code,
                     "buy_price": float(ent_buy.get().strip() or "0"),
                     "sell_price": float(ent_sell.get().strip() or "0"),
                     "min_display_stock": min_qty,
@@ -370,6 +383,11 @@ class MasterProductView(tk.Frame):
                 self.categories = api_client.get_categories() or []
             except Exception:
                 self.categories = []
+        if not self.units:
+            try:
+                self.units = api_client.get_units() or []
+            except Exception:
+                self.units = []
 
         dlg = ctk.CTkToplevel(self)
         dlg.title("Edit Data Produk")
@@ -423,11 +441,15 @@ class MasterProductView(tk.Frame):
         cb_cat.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=2)
 
         tk.Label(r3, text="Satuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        cb_unit = ttk.Combobox(r3, values=self.units, state="readonly", width=8)
-        if prod.get("unit") in self.units:
-            cb_unit.current(self.units.index(prod["unit"]))
-        else:
-            cb_unit.current(0)
+        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
+        cb_unit = ttk.Combobox(r3, values=unit_vals, state="readonly", width=14)
+        curr_u_idx = 0
+        target_u = prod.get("unit", "PCS")
+        for i, u in enumerate(self.units):
+            if u.get("code") == target_u or u.get("id") == prod.get("unit_id"):
+                curr_u_idx = i
+                break
+        if unit_vals: cb_unit.current(curr_u_idx)
         cb_unit.pack(side="left", ipady=2)
 
         # Harga
@@ -478,13 +500,21 @@ class MasterProductView(tk.Frame):
                     cat_id = int(cb_cat.get().split()[0])
 
                 min_val = int(ent_min_stk.get().strip() or "10")
+                unit_raw = cb_unit.get().strip()
+                unit_code = unit_raw.split()[0] if unit_raw else "PCS"
+                unit_id = None
+                for u in self.units:
+                    if u.get("code") == unit_code:
+                        unit_id = u.get("id")
+                        break
 
                 payload = {
                     "sku": sku,
                     "barcode": barcode,
                     "name": name,
                     "category_id": cat_id,
-                    "unit": cb_unit.get(),
+                    "unit_id": unit_id,
+                    "unit": unit_code,
                     "buy_price": float(ent_buy.get().strip() or "0"),
                     "sell_price": float(ent_sell.get().strip() or "0"),
                     "min_display_stock": min_val,
