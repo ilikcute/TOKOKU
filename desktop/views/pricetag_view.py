@@ -443,11 +443,12 @@ class PriceTagView(tk.Frame):
 # =============================================================================
 # DIALOG TAMBAH PRODUK MANUAL KE ANTREAN CETAK PRICE TAG
 # =============================================================================
-class AddPriceTagQueueDialog(ctk.CTkToplevel):
+class AddPriceTagQueueDialog(tk.Toplevel):
     def __init__(self, parent, products, on_success):
         super().__init__(parent)
         self.title("Tambah Produk ke Antrean Cetak Price Tag")
-        self.configure(fg_color=BG_MAIN)
+        self.geometry("560x420")
+        self.configure(bg="#009688")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -456,53 +457,76 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         self.on_success = on_success
 
         self._build_ui()
-        center_window(self, 520, 420, parent)
+        center_window(self, 560, 420, parent)
 
     def _build_ui(self):
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header.pack(fill="x")
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="🏷️", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
 
         tk.Label(
-            header, text="➕ TAMBAH LABEL RAK KE ANTREAN CETAK",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD
-        ).pack(pady=12)
+            title_box, text="Tambah Antrean Cetak Price Tag",
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
 
-        form = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=20, pady=15)
+        tk.Label(
+            title_box, text="Masukkan Produk Toko ke Antrean Label Rak Baru",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(self, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # Select Product
-        tk.Label(form, text="Pilih Produk dari Master Data *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(15, 4))
+        tk.Label(card, text="Pilih Produk dari Master Data *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
 
         prod_vals = [f"{p['id']} - {p['barcode']} - {p['name']} ({format_rupiah(p['sell_price'])})" for p in self.products]
-        self.cb_prod = ttk.Combobox(form, values=prod_vals, state="readonly")
+        self.cb_prod = ttk.Combobox(card, values=prod_vals, state="readonly")
         if prod_vals: self.cb_prod.current(0)
-        self.cb_prod.pack(fill="x", padx=15, pady=(0, 10), ipady=3)
+        self.cb_prod.pack(fill="x", pady=(0, 12), ipady=3)
         self.cb_prod.bind("<<ComboboxSelected>>", self._on_product_selected)
 
         # Price Entry
-        tk.Label(form, text="Harga Jual pada Label Rak (Rp) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        self.ent_price = ctk.CTkEntry(
-            form, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=36
+        tk.Label(card, text="Harga Jual pada Label Rak (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        self.ent_price = tk.Entry(
+            card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a",
+            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
         )
-        self.ent_price.pack(fill="x", padx=15, pady=(0, 10))
-        attach_focus_lifecycle(self.ent_price)
+        self.ent_price.pack(fill="x", pady=(0, 8), ipady=4)
 
         if self.products:
             self.ent_price.insert(0, str(int(self.products[0].get("sell_price", 0))))
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat menambahkan label", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        self.lbl_loading.pack(anchor="w", pady=(0, 4))
 
-        # Progressbar & Loading Status
-        self.lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        self.progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        # Submit Button
-        self.btn_submit = create_btn_success(
-            form, text="MASUKKAN KE ANTREAN CETAK ➔", size="lg", command=self._do_submit
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
         )
-        self.btn_submit.pack(fill="x", padx=15, pady=(0, 15))
+        btn_cancel.pack(side="right")
+
+        self.btn_submit = tk.Button(
+            bottom_bar, text="Masukkan ke Antrean", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=self._do_submit
+        )
+        self.btn_submit.pack(side="right", padx=(0, 8))
 
     def _on_product_selected(self, event=None):
         idx = self.cb_prod.current()
@@ -525,14 +549,10 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
             messagebox.showerror("Error", "Format harga jual tidak valid!", parent=self)
             return
 
-        # Start loading state & disable inputs to prevent multi-clicks
-        self.btn_submit.configure(state="disabled", text="⏳ Memproses Antrean...")
+        self.btn_submit.configure(state="disabled", text="Memproses...")
         self.cb_prod.configure(state="disabled")
         self.ent_price.configure(state="disabled")
         self.lbl_loading.configure(text="Sedang memasukkan produk ke antrean cetak...")
-        self.lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=self.btn_submit)
-        self.progress.pack(fill="x", padx=15, pady=(0, 10), before=self.btn_submit)
-        self.progress.start(10)
 
         def _task():
             return api_client.add_to_price_tag_queue(prod["id"], old_price, new_price)
@@ -540,7 +560,6 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.progress.stop()
             messagebox.showinfo("Sukses", res["message"], parent=self)
             self.on_success()
             self.destroy()
@@ -548,10 +567,8 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.progress.stop()
-            self.progress.pack_forget()
-            self.lbl_loading.pack_forget()
-            self.btn_submit.configure(state="normal", text="MASUKKAN KE ANTREAN CETAK ->")
+            self.lbl_loading.configure(text="")
+            self.btn_submit.configure(state="normal", text="Masukkan ke Antrean")
             self.cb_prod.configure(state="readonly")
             self.ent_price.configure(state="normal")
             messagebox.showerror("Gagal", str(err), parent=self)

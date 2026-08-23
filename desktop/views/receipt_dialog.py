@@ -1,39 +1,57 @@
 import tkinter as tk
 from tkinter import messagebox
-import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, COLOR_BLUE, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_PRIMARY,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK, BORDER_DEFAULT,
-    FONT_NAME, FONT_TITLE, FONT_BOLD, FONT_MONO, FONT_MONO_NAME,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    FONT_NAME, FONT_MONO_NAME,
     center_window
 )
 from desktop.config import client_config
 
-class ReceiptDialog(ctk.CTkToplevel):
+class ReceiptDialog(tk.Toplevel):
     def __init__(self, parent, title, text_content):
         super().__init__(parent)
         self.title(title)
-        self.configure(fg_color=BG_MAIN)
+        self.geometry("480x640")
+        self.resizable(False, False)
+        self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
 
         self._build_ui(title, text_content)
-        center_window(self, 460, 620, parent)
+        center_window(self, 480, 640, parent)
 
     def _build_ui(self, title, text_content):
-        # Header
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header.pack(fill="x")
-        tk.Label(header, text=title, font=FONT_TITLE, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        # Receipt Paper Simulation Card
-        paper_card = ctk.CTkFrame(self, fg_color="#ffffff", corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        paper_card.pack(fill="both", expand=True, padx=20, pady=12)
+        lbl_badge = tk.Label(
+            header, text="🧾", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text=title[:30],
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Pratinjau Dokumen / Struk Cetak Transaksi",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        paper_card = tk.Frame(self, bg="#ffffff", padx=12, pady=12, relief="solid", bd=1)
+        paper_card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         text_widget = tk.Text(
-            paper_card, font=(FONT_MONO_NAME, 9), bg="#ffffff", fg=TEXT_PRIMARY,
-            wrap="none", borderwidth=0, padx=12, pady=12
+            paper_card, font=(FONT_MONO_NAME, 9), bg="#f8fafc", fg="#0f172a",
+            wrap="none", relief="solid", bd=1, padx=12, pady=12
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
         text_widget.configure(yscrollcommand=scroll_y.set)
@@ -44,21 +62,23 @@ class ReceiptDialog(ctk.CTkToplevel):
         text_widget.insert("1.0", text_content)
         text_widget.configure(state="disabled")
 
-        # Footer Buttons
-        footer = tk.Frame(self, bg=BG_MAIN)
-        footer.pack(fill="x", side="bottom", padx=20, pady=(0, 15))
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        from desktop.views.button_helper import create_btn_secondary, create_btn_success
-
-        btn_close = create_btn_secondary(
-            footer, text="Tutup [Esc]", size="lg", command=self.destroy
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=6, command=self.destroy
         )
-        btn_close.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        btn_close.pack(side="left")
 
-        btn_print = create_btn_success(
-            footer, text="🖨️ Cetak Printer", size="lg", command=self._do_print
+        btn_print = tk.Button(
+            bottom_bar, text="🖨️ Cetak ke Printer", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6, command=self._do_print
         )
-        btn_print.pack(side="right", fill="x", expand=True, padx=(6, 0))
+        btn_print.pack(side="right")
 
         self.bind("<Escape>", lambda e: self.destroy())
 

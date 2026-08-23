@@ -192,110 +192,129 @@ class MasterProductView(tk.Frame):
             except Exception:
                 self.units = []
 
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Tambah Master Produk & Stok Awal")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("680x570")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="TAMBAH MASTER PRODUK & STOK AWAL", font=(FONT_NAME, 13, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=20, pady=15)
-
-        # SKU & Barcode
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=15, pady=(15, 6))
-        tk.Label(r1, text="SKU Produk *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_sku = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_sku.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_sku)
-
-        tk.Label(r1, text="Barcode *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        ent_bc = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_bc.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_bc)
-
-        # Nama
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=15, pady=6)
-        tk.Label(r2, text="Nama Produk *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_name = ctk.CTkEntry(r2, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_name.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_name)
-
-        # Kategori & Satuan
-        r3 = ctk.CTkFrame(form, fg_color="transparent")
-        r3.pack(fill="x", padx=15, pady=6)
-        tk.Label(r3, text="Kategori *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
-        cb_cat = ttk.Combobox(r3, values=cat_vals, state="readonly")
-        if cat_vals: cb_cat.current(0)
-        cb_cat.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=2)
-
-        tk.Label(r3, text="Satuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
-        cb_unit = ttk.Combobox(r3, values=unit_vals, state="readonly", width=14)
-        if unit_vals: cb_unit.current(0)
-        cb_unit.pack(side="left", ipady=2)
-
-        # Harga
-        r4 = ctk.CTkFrame(form, fg_color="transparent")
-        r4.pack(fill="x", padx=15, pady=6)
-        tk.Label(r4, text="Harga Beli *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_buy = ctk.CTkEntry(r4, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_buy.insert(0, "0")
-        ent_buy.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_buy)
-
-        tk.Label(r4, text="Harga Jual *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        ent_sell = ctk.CTkEntry(r4, font=(FONT_NAME, 11, "bold"), fg_color=BG_INPUT_FIELD, text_color=COLOR_GREEN, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_sell.insert(0, "0")
-        ent_sell.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_sell)
-
-        # Min Stocks
-        r5 = ctk.CTkFrame(form, fg_color="transparent")
-        r5.pack(fill="x", padx=15, pady=6)
-        tk.Label(r5, text="Batas Min Stok:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_min_stk = ctk.CTkEntry(r5, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_min_stk.insert(0, "10")
-        ent_min_stk.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_min_stk)
-
-        # Initial Stocks Box
-        init_box = ctk.CTkFrame(form, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        init_box.pack(fill="x", padx=15, pady=(10, 10))
-
-        tk.Label(init_box, text="Stok Awal Produk (Opsional):", font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=10, pady=(8, 4))
-
-        r_init = ctk.CTkFrame(init_box, fg_color="transparent")
-        r_init.pack(fill="x", padx=10, pady=(0, 8))
-
-        tk.Label(r_init, text="Jumlah Stok:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_init_stock = ctk.CTkEntry(r_init, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=80, height=28)
-        ent_init_stock.insert(0, "50")
-        ent_init_stock.pack(side="left", padx=(4, 10))
-        attach_focus_lifecycle(ent_init_stock)
-
-        tk.Label(r_init, text="Lokasi Rak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
-        rack_vals = [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks]
-        cb_init_rack = ttk.Combobox(r_init, values=rack_vals, state="readonly", width=18)
-        if rack_vals: cb_init_rack.current(0)
-        cb_init_rack.pack(side="left", padx=(4, 0), ipady=2)
-
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat menyimpan data master", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
-
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
-
-        btn_save = create_btn_success(
-            form, text="SIMPAN PRODUK BARU ➔", size="lg"
+        lbl_badge = tk.Label(
+            header, text="📦", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        btn_save.pack(fill="x", padx=15, pady=(0, 15))
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Tambah Master Produk & Stok Awal",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, dan Saldo Stok Awal",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(1, weight=1)
+        card.columnconfigure(2, weight=0, minsize=100)
+        card.columnconfigure(3, weight=1)
+
+        # Row 0: SKU & Barcode
+        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
+        ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
+        ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_bc.grid(row=0, column=3, sticky="ew", pady=5, ipady=4)
+
+        # Row 1: Nama Produk (Spans across)
+        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=5)
+        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=5, ipady=4)
+
+        # Row 2: Kategori & Satuan
+        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=5)
+        cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
+        cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
+        if cat_vals: cb_cat.current(0)
+        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=3)
+
+        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=5)
+        unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
+        cb_unit = ttk.Combobox(card, values=unit_vals, state="readonly")
+        if unit_vals: cb_unit.current(0)
+        cb_unit.grid(row=2, column=3, sticky="ew", pady=5, ipady=3)
+
+        # Row 3: Harga Beli & Harga Jual
+        tk.Label(card, text="Harga Beli (Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=5)
+        ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_buy.insert(0, "0")
+        ent_buy.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=5)
+        ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_sell.insert(0, "0")
+        ent_sell.grid(row=3, column=3, sticky="ew", pady=5, ipady=4)
+
+        # Row 4: Batas Min Stok
+        tk.Label(card, text="Batas Min Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=5)
+        ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_min_stk.insert(0, "10")
+        ent_min_stk.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        # Sub-Card: Stok Awal & Rak Display
+        sub_card = tk.Frame(card, bg="#f1f5f9", padx=14, pady=10, relief="solid", bd=1)
+        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(10, 4))
+        sub_card.columnconfigure(0, weight=0, minsize=120)
+        sub_card.columnconfigure(1, weight=1)
+        sub_card.columnconfigure(2, weight=0, minsize=90)
+        sub_card.columnconfigure(3, weight=1)
+
+        tk.Label(sub_card, text="Saldo Stok Awal", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f1f5f9").grid(row=0, column=0, sticky="w", pady=3)
+        ent_init_stock = tk.Entry(sub_card, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_init_stock.insert(0, "50")
+        ent_init_stock.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=3, ipady=3)
+
+        tk.Label(sub_card, text="Lokasi Rak", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f1f5f9").grid(row=0, column=2, sticky="w", pady=3)
+        rack_vals = [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks]
+        cb_init_rack = ttk.Combobox(sub_card, values=rack_vals, state="readonly")
+        if rack_vals: cb_init_rack.current(0)
+        cb_init_rack.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
+
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Produk", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
             try:
@@ -325,8 +344,8 @@ class MasterProductView(tk.Frame):
                     "unit": unit_code,
                     "buy_price": float(ent_buy.get().strip() or "0"),
                     "sell_price": float(ent_sell.get().strip() or "0"),
-                    "min_display_stock": min_qty,
-                    "min_warehouse_stock": min_qty,
+                    "min_display_stock": int(ent_min_stk.get().strip() or "10"),
+                    "min_warehouse_stock": int(ent_min_stk.get().strip() or "10"),
                     "initial_warehouse_stock": init_qty,
                     "initial_display_stock": 0,
                     "initial_rack_id": rack_id,
@@ -336,11 +355,13 @@ class MasterProductView(tk.Frame):
                 messagebox.showerror("Gagal", str(e), parent=dlg)
                 return
 
-            btn_save.configure(state="disabled", text="⏳ Mendaftarkan Produk...")
-            lbl_loading.configure(text="Sedang menyimpan data produk dan saldo awal...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_save)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_save)
-            progress.start(10)
+            btn_save.configure(state="disabled", text="Menyimpan...")
+            ent_sku.configure(state="disabled")
+            ent_bc.configure(state="disabled")
+            ent_name.configure(state="disabled")
+            ent_buy.configure(state="disabled")
+            ent_sell.configure(state="disabled")
+            lbl_loading.configure(text="Sedang mendaftarkan data produk & stok awal...")
 
             def _task():
                 return api_client.create_product(payload)
@@ -348,7 +369,6 @@ class MasterProductView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 messagebox.showinfo("Sukses", f"Produk '{name}' berhasil didaftarkan!", parent=dlg)
                 dlg.destroy()
                 self.load_data()
@@ -356,26 +376,30 @@ class MasterProductView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN PRODUK BARU ->")
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Simpan Produk")
+                ent_sku.configure(state="normal")
+                ent_bc.configure(state="normal")
+                ent_name.configure(state="normal")
+                ent_buy.configure(state="normal")
+                ent_sell.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 560, 560, self.winfo_toplevel())
+        center_window(dlg, 680, 570, self.winfo_toplevel())
 
     def open_edit_product_dialog(self):
         selected = self.tree.selection()
         if not selected:
-            messagebox.showinfo("Pilih Produk", "Pilih produk dari tabel yang ingin diedit!", parent=self)
+            messagebox.showinfo("Pilih Produk", "Pilih produk yang ingin diedit terlebih dahulu!", parent=self)
             return
 
         prod_id = int(selected[0])
         prod = next((p for p in self.products if p["id"] == prod_id), None)
         if not prod:
+            messagebox.showerror("Error", "Data produk tidak ditemukan!", parent=self)
             return
 
         if not self.categories:
@@ -389,60 +413,78 @@ class MasterProductView(tk.Frame):
             except Exception:
                 self.units = []
 
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Edit Data Produk")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("680x520")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text=f"EDIT PRODUK: {prod['name']}", font=(FONT_NAME, 13, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=20, pady=15)
+        lbl_badge = tk.Label(
+            header, text="✏️", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
 
-        # SKU & Barcode
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=15, pady=(15, 6))
-        tk.Label(r1, text="SKU Produk *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_sku = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text=f"Edit Produk: {prod['name']}",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Perbarui Informasi SKU, Barcode, Kategori, Satuan, dan Harga",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(1, weight=1)
+        card.columnconfigure(2, weight=0, minsize=100)
+        card.columnconfigure(3, weight=1)
+
+        # Row 0: SKU & Barcode
+        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
+        ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sku.insert(0, prod.get("sku", ""))
-        ent_sku.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_sku)
+        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
 
-        tk.Label(r1, text="Barcode *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        ent_bc = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=6)
+        ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_bc.insert(0, prod["barcode"])
-        ent_bc.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_bc)
+        ent_bc.grid(row=0, column=3, sticky="ew", pady=6, ipady=4)
 
-        # Nama
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=15, pady=6)
-        tk.Label(r2, text="Nama Produk *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_name = ctk.CTkEntry(r2, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        # Row 1: Nama
+        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=6)
+        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_name.insert(0, prod["name"])
-        ent_name.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_name)
+        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=6, ipady=4)
 
-        # Kategori & Satuan
-        r3 = ctk.CTkFrame(form, fg_color="transparent")
-        r3.pack(fill="x", padx=15, pady=6)
-        tk.Label(r3, text="Kategori *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
+        # Row 2: Kategori & Satuan
+        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=6)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
-        cb_cat = ttk.Combobox(r3, values=cat_vals, state="readonly")
+        cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
         curr_cat_idx = 0
         for i, c in enumerate(self.categories):
             if c["id"] == prod.get("category_id"):
                 curr_cat_idx = i
                 break
         if cat_vals: cb_cat.current(curr_cat_idx)
-        cb_cat.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=2)
+        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=3)
 
-        tk.Label(r3, text="Satuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
+        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=6)
         unit_vals = [f"{u['code']} - {u['name']}" for u in self.units] if self.units else ["PCS", "BKS", "BTL", "KG", "PACK"]
-        cb_unit = ttk.Combobox(r3, values=unit_vals, state="readonly", width=14)
+        cb_unit = ttk.Combobox(card, values=unit_vals, state="readonly")
         curr_u_idx = 0
         target_u = prod.get("unit", "PCS")
         for i, u in enumerate(self.units):
@@ -450,42 +492,45 @@ class MasterProductView(tk.Frame):
                 curr_u_idx = i
                 break
         if unit_vals: cb_unit.current(curr_u_idx)
-        cb_unit.pack(side="left", ipady=2)
+        cb_unit.grid(row=2, column=3, sticky="ew", pady=6, ipady=3)
 
-        # Harga
-        r4 = ctk.CTkFrame(form, fg_color="transparent")
-        r4.pack(fill="x", padx=15, pady=6)
-        tk.Label(r4, text="Harga Beli *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_buy = ctk.CTkEntry(r4, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        # Row 3: Harga Beli & Harga Jual
+        tk.Label(card, text="Harga Beli (Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=6)
+        ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_buy.insert(0, str(prod.get("buy_price", 0)))
-        ent_buy.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_buy)
+        ent_buy.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
 
-        tk.Label(r4, text="Harga Jual *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=8, anchor="w").pack(side="left")
-        ent_sell = ctk.CTkEntry(r4, font=(FONT_NAME, 11, "bold"), fg_color=BG_INPUT_FIELD, text_color=COLOR_GREEN, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=6)
+        ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sell.insert(0, str(prod.get("sell_price", 0)))
-        ent_sell.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_sell)
+        ent_sell.grid(row=3, column=3, sticky="ew", pady=6, ipady=4)
 
-        # Min Stocks
-        r5 = ctk.CTkFrame(form, fg_color="transparent")
-        r5.pack(fill="x", padx=15, pady=6)
-        tk.Label(r5, text="Batas Min Stok:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_min_stk = ctk.CTkEntry(r5, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
+        # Row 4: Min Stok
+        tk.Label(card, text="Batas Min Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=6)
+        ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_min_stk.insert(0, str(prod.get("min_warehouse_stock", 10)))
-        ent_min_stk.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_min_stk)
+        ent_min_stk.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat menyimpan perubahan", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(4, 8))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 0))
 
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_save = create_btn_primary(
-            form, text="SIMPAN PERUBAHAN ➔", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
         )
-        btn_save.pack(fill="x", padx=15, pady=(15, 15))
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_edit_prod():
             try:
@@ -524,11 +569,13 @@ class MasterProductView(tk.Frame):
                 messagebox.showerror("Gagal", str(e), parent=dlg)
                 return
 
-            btn_save.configure(state="disabled", text="⏳ Memperbarui Produk...")
-            lbl_loading.configure(text="Sedang menyimpan perubahan data produk...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_save)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_save)
-            progress.start(10)
+            btn_save.configure(state="disabled", text="Menyimpan...")
+            ent_sku.configure(state="disabled")
+            ent_bc.configure(state="disabled")
+            ent_name.configure(state="disabled")
+            ent_buy.configure(state="disabled")
+            ent_sell.configure(state="disabled")
+            lbl_loading.configure(text="Sedang menyimpan perubahan data produk ke server...")
 
             def _task():
                 return api_client.update_product(prod["id"], payload)
@@ -536,7 +583,6 @@ class MasterProductView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 messagebox.showinfo("Sukses", f"Data produk '{name}' berhasil diperbarui!", parent=dlg)
                 dlg.destroy()
                 self.load_data()
@@ -544,16 +590,19 @@ class MasterProductView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN PERUBAHAN ->")
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Simpan Perubahan")
+                ent_sku.configure(state="normal")
+                ent_bc.configure(state="normal")
+                ent_name.configure(state="normal")
+                ent_buy.configure(state="normal")
+                ent_sell.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_edit_prod)
-        center_window(dlg, 560, 450, self.winfo_toplevel())
+        center_window(dlg, 680, 520, self.winfo_toplevel())
 
     def _delete_selected_product(self):
         selected = self.tree.selection()
@@ -733,44 +782,70 @@ class MasterProductView(tk.Frame):
     # IMPORT PRODUCTS DIALOG (EXCEL / CSV)
     # =========================================================================
     def open_import_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Import Data Master Produk (Excel / CSV)")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("860x600")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
         parsed_data = []
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="📤 IMPORT MASTER PRODUK DARI EXCEL / CSV", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        body = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        body.pack(fill="both", expand=True, padx=20, pady=15)
+        lbl_badge = tk.Label(
+            header, text="📤", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Import Data Master Produk (Excel / CSV)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Unggah File Spreadsheet .xlsx atau .csv untuk Menambah & Memperbarui Produk",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # File Selection & Template Bar
-        ctrl_frame = ctk.CTkFrame(body, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        ctrl_frame.pack(fill="x", padx=15, pady=(15, 10))
+        ctrl_frame = tk.Frame(card, bg="#f1f5f9", padx=12, pady=10, relief="solid", bd=1)
+        ctrl_frame.pack(fill="x", pady=(0, 10))
 
-        btn_pick = create_btn_primary(
-            ctrl_frame, text="📂 Pilih File Excel / CSV...", size="md"
+        btn_pick = tk.Button(
+            ctrl_frame, text="📂 Pilih File Excel / CSV...", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=12, pady=4
         )
-        btn_pick.pack(side="left", padx=10, pady=10)
+        btn_pick.pack(side="left", padx=(0, 10))
 
-        btn_dl = create_btn_outline(
-            ctrl_frame, text="📋 Unduh Template Contoh", size="md",
+        btn_dl = tk.Button(
+            ctrl_frame, text="📋 Unduh Template Contoh", font=(FONT_NAME, 9, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=12, pady=4,
             command=lambda: self.download_template(dlg)
         )
-        btn_dl.pack(side="left", padx=4, pady=10)
+        btn_dl.pack(side="left", padx=(0, 10))
 
-        lbl_file_info = tk.Label(ctrl_frame, text="Belum ada file yang dipilih", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
-        lbl_file_info.pack(side="left", padx=12, pady=10)
+        lbl_file_info = tk.Label(ctrl_frame, text="Belum ada file yang dipilih", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg="#f1f5f9")
+        lbl_file_info.pack(side="left", padx=4)
 
         # Preview Table Section
-        tk.Label(body, text="Preview Data Terdeteksi:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(4, 4))
+        tk.Label(card, text="Preview Data Terdeteksi:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
 
-        preview_box = tk.Frame(body, bg=BG_SURFACE_CARD)
-        preview_box.pack(fill="both", expand=True, padx=15, pady=(0, 10))
+        preview_box = tk.Frame(card, bg="#ffffff")
+        preview_box.pack(fill="both", expand=True, pady=(0, 8))
 
         prev_cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock", "init_stock")
         tree_prev = ttk.Treeview(preview_box, columns=prev_cols, show="headings", selectmode="browse", height=9)
@@ -802,21 +877,30 @@ class MasterProductView(tk.Frame):
         tree_prev.pack(side="left", fill="both", expand=True)
         scroll_prev_y.pack(side="right", fill="y")
 
-        # Status and Action Frame
-        act_box = ctk.CTkFrame(body, fg_color="transparent")
-        act_box.pack(fill="x", padx=15, pady=(0, 15))
+        lbl_summary = tk.Label(card, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg="#ffffff")
+        lbl_summary.pack(anchor="w", pady=(0, 2))
 
-        lbl_summary = tk.Label(act_box, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        lbl_summary.pack(anchor="w", pady=(0, 8))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(act_box, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(act_box, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_exec = create_btn_success(
-            act_box, text="🚀 EKSEKUSI IMPORT PRODUK", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_exec = tk.Button(
+            bottom_bar, text="🚀 Eksekusi Import Produk", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
         )
         btn_exec.configure(state="disabled")
-        btn_exec.pack(fill="x")
+        btn_exec.pack(side="right", padx=(0, 8))
 
         def _pick_file():
             nonlocal parsed_data
@@ -864,9 +948,7 @@ class MasterProductView(tk.Frame):
                 # Normalize keys
                 parsed_data = []
                 for r in raw_rows:
-                    # Find barcode
                     bc = r.get("barcode") or r.get("kode barcode") or r.get("kode_barcode") or ""
-                    # strip leading apostrophe if present
                     bc = str(bc).strip().lstrip("'")
                     
                     sku = r.get("sku") or r.get("kode") or r.get("kode produk") or r.get("kode_produk") or bc
@@ -881,7 +963,6 @@ class MasterProductView(tk.Frame):
                     unit = r.get("satuan") or r.get("unit") or "PCS"
                     unit = str(unit).strip().upper() or "PCS"
 
-                    # Numeric parsers
                     def _parse_num(v, default=0.0):
                         if v is None or v == "": return default
                         s = str(v).strip().replace("Rp", "").replace(".", "").replace(",", ".")
@@ -932,7 +1013,7 @@ class MasterProductView(tk.Frame):
                     text=f"✅ Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk dengan barcode/SKU sama akan diperbarui.",
                     fg=COLOR_GREEN
                 )
-                btn_exec.configure(state="normal", text=f"🚀 EKSEKUSI IMPORT ({len(parsed_data)} PRODUK)")
+                btn_exec.configure(state="normal", text=f"🚀 Eksekusi Import ({len(parsed_data)} Produk)")
 
             except Exception as e:
                 parsed_data = []
@@ -945,12 +1026,9 @@ class MasterProductView(tk.Frame):
             if not parsed_data:
                 return
 
-            btn_exec.configure(state="disabled", text="⏳ Sedang Mengimport...")
+            btn_exec.configure(state="disabled", text="Sedang Mengimport...")
             btn_pick.configure(state="disabled")
             lbl_loading.configure(text=f"Sedang memproses {len(parsed_data)} produk ke database...")
-            lbl_loading.pack(fill="x", pady=(0, 4), before=btn_exec)
-            progress.pack(fill="x", pady=(0, 8), before=btn_exec)
-            progress.start(10)
 
             store_id = client_config.get("store_id", 1)
 
@@ -960,7 +1038,6 @@ class MasterProductView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 created = res.get("created_count", 0)
                 updated = res.get("updated_count", 0)
                 errors = res.get("errors", [])
@@ -985,14 +1062,12 @@ class MasterProductView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_exec.configure(state="normal", text=f"🚀 EKSEKUSI IMPORT ({len(parsed_data)} PRODUK)")
+                lbl_loading.configure(text="")
+                btn_exec.configure(state="normal", text=f"🚀 Eksekusi Import ({len(parsed_data)} Produk)")
                 btn_pick.configure(state="normal")
                 messagebox.showerror("Gagal Import", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_exec.configure(command=_execute_import)
-        center_window(dlg, 780, 580, self.winfo_toplevel())
+        center_window(dlg, 860, 600, self.winfo_toplevel())

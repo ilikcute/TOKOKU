@@ -152,86 +152,110 @@ class MasterPromoView(tk.Frame):
             except Exception:
                 self.products = []
 
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Tambah Master Promosi / Diskon")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("640x530")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="TAMBAH PROMOSI & DISKON BARU", font=(FONT_NAME, 13, "bold"), fg=COLOR_PURPLE, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=20, pady=15)
-
-        # Kode & Nama Promo
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=15, pady=(15, 6))
-        tk.Label(r1, text="Kode Promo *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_code = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_code.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_code)
-
-        tk.Label(r1, text="Nama Promo *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_name = ctk.CTkEntry(r1, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_name.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_name)
-
-        # Target Produk & Tipe
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=15, pady=6)
-        tk.Label(r2, text="Target Produk:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        prod_vals = ["(Semua Produk / Transaksi)"] + [f"{p['id']} - {p['name']}" for p in self.products]
-        cb_prod = ttk.Combobox(r2, values=prod_vals, state="readonly")
-        cb_prod.current(0)
-        cb_prod.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=2)
-
-        tk.Label(r2, text="Tipe Promo *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        cb_type = ttk.Combobox(r2, values=["DIRECT_DISCOUNT", "BUY_X_GET_Y", "MIN_PURCHASE"], state="readonly")
-        cb_type.current(0)
-        cb_type.pack(side="left", fill="x", expand=True, ipady=2)
-
-        # Nilai Diskon
-        r3 = ctk.CTkFrame(form, fg_color="transparent")
-        r3.pack(fill="x", padx=15, pady=6)
-        tk.Label(r3, text="Diskon Persen (%):", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=14, anchor="w").pack(side="left")
-        ent_pct = ctk.CTkEntry(r3, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_pct.insert(0, "0")
-        ent_pct.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_pct)
-
-        tk.Label(r3, text="Diskon Rupiah:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_amt = ctk.CTkEntry(r3, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_amt.insert(0, "0")
-        ent_amt.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_amt)
-
-        # Min Qty & Min Belanja
-        r4 = ctk.CTkFrame(form, fg_color="transparent")
-        r4.pack(fill="x", padx=15, pady=6)
-        tk.Label(r4, text="Min Qty (Pcs):", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=14, anchor="w").pack(side="left")
-        ent_qty = ctk.CTkEntry(r4, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_qty.insert(0, "1")
-        ent_qty.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        attach_focus_lifecycle(ent_qty)
-
-        tk.Label(r4, text="Min Belanja (Rp):", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=12, anchor="w").pack(side="left")
-        ent_min_spend = ctk.CTkEntry(r4, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_min_spend.insert(0, "0")
-        ent_min_spend.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(ent_min_spend)
-
-        # Legend
-        tk.Label(form, text="* Wajib diisi saat menyimpan promosi", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(4, 0))
-
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
-
-        btn_save = create_btn_success(
-            form, text="SIMPAN PROMOSI BARU ➔", size="lg"
+        lbl_badge = tk.Label(
+            header, text="🎁", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        btn_save.pack(fill="x", padx=15, pady=(10, 15))
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Tambah Master Promosi & Diskon Baru",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Konfigurasi Kode Promo, Diskon Persen/Nominal, dan Syarat Belanja",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(1, weight=1)
+        card.columnconfigure(2, weight=0, minsize=110)
+        card.columnconfigure(3, weight=1)
+
+        # Row 0: Kode Promo & Nama Promo
+        tk.Label(card, text="Kode Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
+        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        tk.Label(card, text="Nama Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
+        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_name.grid(row=0, column=3, sticky="ew", pady=5, ipady=4)
+
+        # Row 1: Target Produk
+        tk.Label(card, text="Target Produk", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=5)
+        prod_vals = ["(Semua Produk / Transaksi)"] + [f"{p['id']} - {p['name']}" for p in self.products]
+        cb_prod = ttk.Combobox(card, values=prod_vals, state="readonly")
+        cb_prod.current(0)
+        cb_prod.grid(row=1, column=1, columnspan=3, sticky="ew", pady=5, ipady=3)
+
+        # Row 2: Tipe Promo
+        tk.Label(card, text="Tipe Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=5)
+        cb_type = ttk.Combobox(card, values=["DIRECT_DISCOUNT", "BUY_X_GET_Y", "MIN_PURCHASE"], state="readonly")
+        cb_type.current(0)
+        cb_type.grid(row=2, column=1, columnspan=3, sticky="ew", pady=5, ipady=3)
+
+        # Row 3: Diskon Persen & Diskon Rupiah
+        tk.Label(card, text="Diskon Persen (%)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=5)
+        ent_pct = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_pct.insert(0, "0")
+        ent_pct.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        tk.Label(card, text="Diskon Rupiah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=5)
+        ent_amt = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_amt.insert(0, "0")
+        ent_amt.grid(row=3, column=3, sticky="ew", pady=5, ipady=4)
+
+        # Row 4: Min Qty & Min Belanja
+        tk.Label(card, text="Min Qty (Pcs)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=5)
+        ent_qty = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_qty.insert(0, "1")
+        ent_qty.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+
+        tk.Label(card, text="Min Belanja (Rp)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=5)
+        ent_min_spend = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_min_spend.insert(0, "0")
+        ent_min_spend.grid(row=4, column=3, sticky="ew", pady=5, ipady=4)
+
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Promosi", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_promo():
             try:
@@ -259,17 +283,14 @@ class MasterPromoView(tk.Frame):
                 messagebox.showerror("Gagal", str(e), parent=dlg)
                 return
 
-            btn_save.configure(state="disabled", text="⏳ Menyimpan Promosi...")
+            btn_save.configure(state="disabled", text="Menyimpan...")
             ent_code.configure(state="disabled")
             ent_name.configure(state="disabled")
             ent_pct.configure(state="disabled")
             ent_amt.configure(state="disabled")
             ent_qty.configure(state="disabled")
             ent_min_spend.configure(state="disabled")
-            lbl_loading.configure(text="Sedang mendaftarkan skema promosi...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_save)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_save)
-            progress.start(10)
+            lbl_loading.configure(text="Sedang mendaftarkan skema promosi ke database...")
 
             def _task():
                 return api_client.create_promotion(payload)
@@ -277,7 +298,6 @@ class MasterPromoView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 messagebox.showinfo("Sukses", f"Promosi '{name}' berhasil didaftarkan!", parent=dlg)
                 dlg.destroy()
                 self.load_data()
@@ -285,10 +305,8 @@ class MasterPromoView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN PROMOSI BARU ->")
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Simpan Promosi")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_pct.configure(state="normal")
@@ -300,7 +318,7 @@ class MasterPromoView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_promo)
-        center_window(dlg, 560, 460, self.winfo_toplevel())
+        center_window(dlg, 640, 530, self.winfo_toplevel())
 
     def _delete_selected_promo(self):
         selected = self.tree.selection()

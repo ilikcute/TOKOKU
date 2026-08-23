@@ -172,45 +172,77 @@ class InventoryView(tk.Frame):
         if not prod:
             return
 
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Stock Opname (Penyesuaian Fisik)")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("560x440")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="PENYESUAIAN FISIK STOK (OPNAME)", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        frame.pack(fill="both", expand=True, padx=20, pady=15)
-
-        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        info_box.pack(fill="x", padx=15, pady=(15, 10))
-        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(info_box, text=f"Total Stok Sistem: {prod['total_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(0, 8))
-
-        tk.Label(frame, text="Jumlah Fisik Sebenarnya Dihitung *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_act = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=36)
-        ent_act.insert(0, str(prod["total_stock"]))
-        ent_act.pack(fill="x", padx=15, pady=(0, 10))
-        attach_focus_lifecycle(ent_act)
-
-        tk.Label(frame, text="Catatan / Alasan Audit:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_notes = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=34)
-        ent_notes.insert(0, "Stock Opname Fisik")
-        ent_notes.pack(fill="x", padx=15, pady=(0, 10))
-        attach_focus_lifecycle(ent_notes)
-
-        tk.Label(frame, text="* Wajib diisi saat menyimpan hasil opname", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
-
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(frame, mode="indeterminate")
-
-        btn_save = create_btn_warning(
-            frame, text="SIMPAN HASIL OPNAME ➔", size="lg"
+        lbl_badge = tk.Label(
+            header, text="🔍", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        btn_save.pack(fill="x", padx=15, pady=(0, 15))
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Stock Opname (Penyesuaian Fisik)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Audit & Sesuaikan Saldo Stok Sistem dengan Jumlah Fisik Nyata",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        # Product Info Sub-card
+        info_box = tk.Frame(card, bg="#f1f5f9", padx=12, pady=8, relief="solid", bd=1)
+        info_box.pack(fill="x", pady=(0, 10))
+        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f1f5f9").pack(anchor="w")
+        tk.Label(info_box, text=f"Total Stok Sistem: {prod['total_stock']} {prod['unit']}", font=(FONT_NAME, 9), fg="#0f766e", bg="#f1f5f9").pack(anchor="w", pady=(2, 0))
+
+        tk.Label(card, text=f"Jumlah Fisik Sebenarnya ({prod['unit']}) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        ent_act = tk.Entry(card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_act.insert(0, str(prod["total_stock"]))
+        ent_act.pack(fill="x", pady=(0, 10), ipady=4)
+
+        tk.Label(card, text="Catatan / Alasan Audit Opname", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_notes.insert(0, "Stock Opname Fisik")
+        ent_notes.pack(fill="x", pady=(0, 8), ipady=4)
+
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
+
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Hasil Opname", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_opname():
             try:
@@ -220,13 +252,10 @@ class InventoryView(tk.Frame):
                 messagebox.showerror("Gagal", "Jumlah fisik harus berupa angka bulat!", parent=dlg)
                 return
 
-            btn_save.configure(state="disabled", text="⏳ Memproses Opname...")
+            btn_save.configure(state="disabled", text="Memproses...")
             ent_act.configure(state="disabled")
             ent_notes.configure(state="disabled")
             lbl_loading.configure(text="Sedang menyesuaikan saldo stok fisik...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_save)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_save)
-            progress.start(10)
 
             def _task():
                 return api_client.stock_opname(prod["id"], client_config.get("store_id", 1), act_val, notes)
@@ -234,7 +263,6 @@ class InventoryView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 messagebox.showinfo("Sukses", f"Stock opname berhasil disimpan! Selisih: {res['difference']} {prod['unit']}", parent=dlg)
                 dlg.destroy()
                 self.load_data()
@@ -242,10 +270,8 @@ class InventoryView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN HASIL OPNAME ->")
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Simpan Hasil Opname")
                 ent_act.configure(state="normal")
                 ent_notes.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
@@ -253,6 +279,6 @@ class InventoryView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_opname)
-        center_window(dlg, 460, 440, self.winfo_toplevel())
+        center_window(dlg, 560, 440, self.winfo_toplevel())
 
 FONT_NAME = "Segoe UI"

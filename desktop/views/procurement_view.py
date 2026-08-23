@@ -473,53 +473,71 @@ class ProcurementView(tk.Frame):
 
     # =========================================================================
     # DIALOGS & ACTIONS
-    # =========================================================================
-    # --- PR Actions ---
+    # ==============    # --- PR Actions ---
     def open_add_pr_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Buat Pengajuan Permintaan Pembelian (PR)")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("720x540")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST)", font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=10)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=15, pady=10)
+        lbl_badge = tk.Label(
+            header, text="📝", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Pengajuan Permintaan Pembelian (PR)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Buat Formulir Permintaan Pengadaan Barang Retail ke Purchasing",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # Header fields
-        top_row = ctk.CTkFrame(form, fg_color="transparent")
-        top_row.pack(fill="x", padx=12, pady=(10, 6))
+        top_row = tk.Frame(card, bg="#ffffff")
+        top_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_due = ctk.CTkEntry(top_row, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=110, height=28)
+        tk.Label(top_row, text="Tgl Dibutuhkan *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
         ent_due.insert(0, date.today().strftime("%Y-%m-%d"))
-        ent_due.pack(side="left", padx=(6, 15))
-        attach_focus_lifecycle(ent_due)
+        ent_due.pack(side="left", padx=(6, 15), ipady=3)
 
-        tk.Label(top_row, text="Catatan Keperluan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_notes = ctk.CTkEntry(top_row, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        tk.Label(top_row, text="Catatan Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        ent_notes = tk.Entry(top_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_notes.insert(0, "Pengisian stok reguler toko")
-        ent_notes.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        attach_focus_lifecycle(ent_notes)
+        ent_notes.pack(side="left", fill="x", expand=True, padx=(6, 0), ipady=3)
 
         # Item Selector Row
-        sel_row = ctk.CTkFrame(form, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        sel_row.pack(fill="x", padx=12, pady=6)
+        sel_row = tk.Frame(card, bg="#f1f5f9", padx=10, pady=8, relief="solid", bd=1)
+        sel_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(sel_row, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=8, pady=8)
+        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in self.products]
-        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=35)
+        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=32)
         if p_vals: cb_prod.current(0)
-        cb_prod.pack(side="left", padx=4, pady=8, ipady=2)
+        cb_prod.pack(side="left", padx=4, ipady=2)
 
-        tk.Label(sel_row, text="Qty Permintaan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=8)
-        ent_qty = ctk.CTkEntry(sel_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=70, height=28)
+        tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(8, 4))
+        ent_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=8)
         ent_qty.insert(0, "10")
-        ent_qty.pack(side="left", padx=4)
-        attach_focus_lifecycle(ent_qty)
+        ent_qty.pack(side="left", padx=4, ipady=3)
 
         items_table_data = []
 
@@ -536,7 +554,6 @@ class ProcurementView(tk.Frame):
                 messagebox.showerror("Error", "Qty permintaan harus bilangan bulat > 0!", parent=dlg)
                 return
 
-            # Cek jika sudah ada
             existing = next((it for it in items_table_data if it["product_id"] == p_id), None)
             if existing:
                 existing["qty"] += q
@@ -545,14 +562,16 @@ class ProcurementView(tk.Frame):
 
             _refresh_table()
 
-        btn_add_itm = create_btn_outline(
-            sel_row, text="+ Tambah ke Daftar", size="sm", command=_add_item
+        btn_add_itm = tk.Button(
+            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=3, command=_add_item
         )
-        btn_add_itm.pack(side="left", padx=10)
+        btn_add_itm.pack(side="left", padx=8)
 
         # Table of items to request
-        tbl_frame = tk.Frame(form, bg=BG_SURFACE_CARD)
-        tbl_frame.pack(fill="both", expand=True, padx=12, pady=6)
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 6))
 
         cols = ("no", "name", "unit", "qty")
         tree_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
@@ -562,9 +581,9 @@ class ProcurementView(tk.Frame):
         tree_items.heading("qty", text="Qty Diminta")
 
         tree_items.column("no", width=35, anchor="center")
-        tree_items.column("name", width=280, anchor="w")
-        tree_items.column("unit", width=60, anchor="center")
-        tree_items.column("qty", width=80, anchor="center")
+        tree_items.column("name", width=320, anchor="w")
+        tree_items.column("unit", width=70, anchor="center")
+        tree_items.column("qty", width=90, anchor="center")
         tree_items.pack(fill="both", expand=True)
 
         def _refresh_table():
@@ -573,16 +592,26 @@ class ProcurementView(tk.Frame):
             for idx, it in enumerate(items_table_data):
                 tree_items.insert("", "end", iid=str(idx), values=(idx + 1, it["name"], it["unit"], it["qty"]))
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat mengajukan PR", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(2, 0))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_submit = create_btn_success(
-            form, text="KIRIM PENGAJUAN (PR) ➔", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
         )
-        btn_submit.pack(fill="x", padx=12, pady=(4, 12))
+        btn_cancel.pack(side="right")
+
+        btn_submit = tk.Button(
+            bottom_bar, text="Kirim Pengajuan (PR)", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_submit.pack(side="right", padx=(0, 8))
 
         def _submit():
             if not items_table_data:
@@ -596,33 +625,27 @@ class ProcurementView(tk.Frame):
                 "items": [{"product_id": it["product_id"], "requested_qty": it["qty"]} for it in items_table_data]
             }
 
-            btn_submit.configure(state="disabled", text="⏳ Mengirim Pengajuan PR...")
+            btn_submit.configure(state="disabled", text="Mengirim PR...")
             lbl_loading.configure(text="Sedang menyimpan permohonan pembelian...")
-            lbl_loading.pack(fill="x", padx=12, pady=(0, 4), before=btn_submit)
-            progress.pack(fill="x", padx=12, pady=(0, 8), before=btn_submit)
-            progress.start(10)
 
             def _task(): return api_client.create_purchase_request(payload)
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                progress.stop()
                 messagebox.showinfo("Sukses", res["message"], parent=dlg)
                 dlg.destroy()
                 self.load_all_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_submit.configure(state="normal", text="KIRIM PENGAJUAN (PR) ➔")
+                lbl_loading.configure(text="")
+                btn_submit.configure(state="normal", text="Kirim Pengajuan (PR)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_submit.configure(command=_submit)
-        center_window(dlg, 620, 480, self.winfo_toplevel())
+        center_window(dlg, 720, 540, self.winfo_toplevel())
 
     def approve_selected_pr(self):
         sel = self.tree_pr.selection()
@@ -688,72 +711,91 @@ class ProcurementView(tk.Frame):
 
     # --- PO Actions ---
     def open_add_po_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Penerbitan Purchase Order (PO Supplier)")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("740x560")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="PENERBITAN PURCHASE ORDER (PO) RESMI KE SUPPLIER", font=(FONT_NAME, 12, "bold"), fg=COLOR_PURPLE, bg=BG_SURFACE_CARD).pack(pady=10)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=15, pady=10)
+        lbl_badge = tk.Label(
+            header, text="📑", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Penerbitan Purchase Order (PO)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Terbitkan Surat Pesanan Resmi PO ke Supplier Mitra",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # Row 1: Supplier & Termin
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=12, pady=(10, 6))
+        r1 = tk.Frame(card, bg="#ffffff")
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(r1, text="Pilih Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r1, text="Pilih Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
-        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=32)
+        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=30)
         if s_vals: cb_supp.current(0)
         cb_supp.pack(side="left", padx=(6, 15), ipady=2)
 
-        tk.Label(r1, text="Termin Bayar *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r1, text="Termin Bayar *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_term = ttk.Combobox(r1, values=["CASH", "TEMPO"], state="readonly", width=10)
         cb_term.current(0)
         cb_term.pack(side="left", padx=(6, 0), ipady=2)
 
         # Row 2: Rujukan PR & Est Kirim
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=12, pady=6)
+        r2 = tk.Frame(card, bg="#ffffff")
+        r2.pack(fill="x", pady=(0, 8))
 
         approved_prs = [r for r in self.pr_list if r["status"] == "APPROVED"]
         pr_vals = ["(Tanpa PR - PO Langsung)"] + [f"{r['id']} - {r['request_no']} ({r['requester_name']})" for r in approved_prs]
-        tk.Label(r2, text="Rujukan PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        cb_pr_ref = ttk.Combobox(r2, values=pr_vals, state="readonly", width=32)
+        tk.Label(r2, text="Rujukan PR", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        cb_pr_ref = ttk.Combobox(r2, values=pr_vals, state="readonly", width=30)
         cb_pr_ref.current(0)
         cb_pr_ref.pack(side="left", padx=(6, 15), ipady=2)
 
-        tk.Label(r2, text="Est. Tgl Kirim *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_exp_date = ctk.CTkEntry(r2, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=110, height=28)
+        tk.Label(r2, text="Est. Tgl Kirim *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        ent_exp_date = tk.Entry(r2, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
         ent_exp_date.insert(0, date.today().strftime("%Y-%m-%d"))
-        ent_exp_date.pack(side="left", padx=(6, 0))
-        attach_focus_lifecycle(ent_exp_date)
+        ent_exp_date.pack(side="left", padx=(6, 0), ipady=3)
 
         # Item Selector Row
-        sel_row = ctk.CTkFrame(form, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        sel_row.pack(fill="x", padx=12, pady=6)
+        sel_row = tk.Frame(card, bg="#f1f5f9", padx=10, pady=8, relief="solid", bd=1)
+        sel_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4), pady=8)
+        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']}" for p in self.products]
-        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=25)
+        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=24)
         if p_vals: cb_prod.current(0)
-        cb_prod.pack(side="left", padx=4, pady=8, ipady=2)
+        cb_prod.pack(side="left", padx=4, ipady=2)
 
-        tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 2))
-        ent_qty = ctk.CTkEntry(sel_row, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=60, height=28)
+        tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
+        ent_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_qty.insert(0, "20")
-        ent_qty.pack(side="left", padx=2)
-        attach_focus_lifecycle(ent_qty)
+        ent_qty.pack(side="left", padx=2, ipady=3)
 
-        tk.Label(sel_row, text="Harga Beli (Rp) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 2))
-        ent_price = ctk.CTkEntry(sel_row, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=90, height=28)
+        tk.Label(sel_row, text="Harga Beli *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
+        ent_price = tk.Entry(sel_row, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=10)
         ent_price.insert(0, "0")
-        ent_price.pack(side="left", padx=2)
-        attach_focus_lifecycle(ent_price)
+        ent_price.pack(side="left", padx=2, ipady=3)
 
         def _on_prod_change(e=None):
             if cb_prod.get():
@@ -767,7 +809,6 @@ class ProcurementView(tk.Frame):
 
         po_items_data = []
 
-        # Otomatis muat item dari PR jika PR dipilih
         def _on_pr_selected(e=None):
             if cb_pr_ref.current() > 0:
                 pr_id = int(cb_pr_ref.get().split()[0])
@@ -810,14 +851,16 @@ class ProcurementView(tk.Frame):
             })
             _refresh_po_table()
 
-        btn_add_line = create_btn_outline(
-            sel_row, text="+ Tambah Item", size="sm", command=_add_po_item
+        btn_add_line = tk.Button(
+            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=3, command=_add_po_item
         )
         btn_add_line.pack(side="left", padx=8)
 
         # Table
-        tbl_frame = tk.Frame(form, bg=BG_SURFACE_CARD)
-        tbl_frame.pack(fill="both", expand=True, padx=12, pady=6)
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 4))
 
         cols = ("no", "name", "qty", "price", "subtotal")
         tree_po_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
@@ -828,14 +871,14 @@ class ProcurementView(tk.Frame):
         tree_po_items.heading("subtotal", text="Subtotal")
 
         tree_po_items.column("no", width=35, anchor="center")
-        tree_po_items.column("name", width=260, anchor="w")
-        tree_po_items.column("qty", width=75, anchor="center")
+        tree_po_items.column("name", width=280, anchor="w")
+        tree_po_items.column("qty", width=80, anchor="center")
         tree_po_items.column("price", width=110, anchor="e")
         tree_po_items.column("subtotal", width=120, anchor="e")
         tree_po_items.pack(fill="both", expand=True)
 
-        lbl_total = tk.Label(form, text="Total Estimasi PO: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        lbl_total.pack(anchor="e", padx=15, pady=(4, 6))
+        lbl_total = tk.Label(card, text="Total Estimasi PO: Rp 0", font=(FONT_NAME, 10, "bold"), fg="#0f766e", bg="#ffffff")
+        lbl_total.pack(anchor="e", pady=(2, 2))
 
         def _refresh_po_table():
             for r in tree_po_items.get_children():
@@ -849,16 +892,26 @@ class ProcurementView(tk.Frame):
                 ))
             lbl_total.configure(text=f"Total Estimasi PO: {format_rupiah(tot)}")
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat menerbitkan PO", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(0, 0))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_save_po = create_btn_success(
-            form, text="TERBITKAN PURCHASE ORDER (PO) ➔", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
         )
-        btn_save_po.pack(fill="x", padx=12, pady=(4, 12))
+        btn_cancel.pack(side="right")
+
+        btn_save_po = tk.Button(
+            bottom_bar, text="Terbitkan Purchase Order (PO)", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save_po.pack(side="right", padx=(0, 8))
 
         def _submit_po():
             if not po_items_data:
@@ -882,33 +935,27 @@ class ProcurementView(tk.Frame):
                 "items": [{"product_id": it["product_id"], "ordered_qty": it["qty"], "buy_price": it["buy_price"]} for it in po_items_data]
             }
 
-            btn_save_po.configure(state="disabled", text="⏳ Menerbitkan PO Supplier...")
+            btn_save_po.configure(state="disabled", text="Menerbitkan PO...")
             lbl_loading.configure(text="Sedang membuat nomor Purchase Order resmi...")
-            lbl_loading.pack(fill="x", padx=12, pady=(0, 4), before=btn_save_po)
-            progress.pack(fill="x", padx=12, pady=(0, 8), before=btn_save_po)
-            progress.start(10)
 
             def _task(): return api_client.create_purchase_order(payload)
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                progress.stop()
                 messagebox.showinfo("Sukses", res["message"], parent=dlg)
                 dlg.destroy()
                 self.load_all_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save_po.configure(state="normal", text="TERBITKAN PURCHASE ORDER (PO) ➔")
+                lbl_loading.configure(text="")
+                btn_save_po.configure(state="normal", text="Terbitkan Purchase Order (PO)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_po.configure(command=_submit_po)
-        center_window(dlg, 680, 530, self.winfo_toplevel())
+        center_window(dlg, 740, 560, self.winfo_toplevel())
 
     def print_selected_po(self):
         sel = self.tree_po.selection()
@@ -944,67 +991,87 @@ class ProcurementView(tk.Frame):
 
     # --- BPB Actions (Penerimaan Barang -> UPDATE STOK) ---
     def open_add_gr_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (Bukti Penerimaan Barang - BPB)")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("740x560")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="PENERIMAAN BARANG & BUKTI PENERIMAAN BARANG (BPB)", font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=10)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=15, pady=10)
+        lbl_badge = tk.Label(
+            header, text="📥", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Bukti Penerimaan Barang (BPB)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Verifikasi Fisik Barang Masuk & Tambah Saldo Stok Otomatis ke Gudang",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # Row 1: Pilih PO Rujukan
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=12, pady=(10, 6))
+        r1 = tk.Frame(card, bg="#ffffff")
+        r1.pack(fill="x", pady=(0, 6))
 
         open_pos = [p for p in self.po_list if p["status"] in ["ORDERED", "PARTIAL_RECEIVED"]]
         po_vals = ["(Penerimaan Langsung Tanpa PO)"] + [f"{p['id']} - {p['po_no']} ({p['supplier_name']})" for p in open_pos]
-        tk.Label(r1, text="Pilih Rujukan PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        cb_po_ref = ttk.Combobox(r1, values=po_vals, state="readonly", width=34)
+        tk.Label(r1, text="Rujukan PO", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        cb_po_ref = ttk.Combobox(r1, values=po_vals, state="readonly", width=30)
         cb_po_ref.current(0)
         cb_po_ref.pack(side="left", padx=(6, 15), ipady=2)
 
-        tk.Label(r1, text="Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r1, text="Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=25)
         if s_vals: cb_supp.current(0)
         cb_supp.pack(side="left", padx=(6, 0), ipady=2)
 
         # Row 2: Surat Jalan & Rak Simpan
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=12, pady=6)
+        r2 = tk.Frame(card, bg="#ffffff")
+        r2.pack(fill="x", pady=(0, 8))
 
-        tk.Label(r2, text="No. Surat Jalan / DO *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_sj = ctk.CTkEntry(r2, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=140, height=28)
+        tk.Label(r2, text="No. Surat Jalan *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=16)
         ent_sj.insert(0, "SJ-SUP-001")
-        ent_sj.pack(side="left", padx=(6, 15))
-        attach_focus_lifecycle(ent_sj)
+        ent_sj.pack(side="left", padx=(6, 15), ipady=3)
 
-        tk.Label(r2, text="Rak Tujuan Simpan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r2, text="Rak Tujuan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         rack_vals = ["(Gudang Belakang Umum)"] + [f"{rk['id']} - {rk['name']}" for rk in self.racks]
         cb_dest_rack = ttk.Combobox(r2, values=rack_vals, state="readonly", width=25)
         cb_dest_rack.current(0)
         cb_dest_rack.pack(side="left", padx=(6, 0), ipady=2)
 
         # Item Selector Row
-        sel_row = ctk.CTkFrame(form, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        sel_row.pack(fill="x", padx=12, pady=6)
+        sel_row = tk.Frame(card, bg="#f1f5f9", padx=10, pady=8, relief="solid", bd=1)
+        sel_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4), pady=8)
+        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']}" for p in self.products]
         cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=25)
         if p_vals: cb_prod.current(0)
-        cb_prod.pack(side="left", padx=4, pady=8, ipady=2)
+        cb_prod.pack(side="left", padx=4, ipady=2)
 
-        tk.Label(sel_row, text="Qty Terima *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 2))
-        ent_rec_qty = ctk.CTkEntry(sel_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=60, height=28)
+        tk.Label(sel_row, text="Qty Terima *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
+        ent_rec_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_rec_qty.insert(0, "10")
-        ent_rec_qty.pack(side="left", padx=2)
-        attach_focus_lifecycle(ent_rec_qty)
+        ent_rec_qty.pack(side="left", padx=2, ipady=3)
 
         gr_items_data = []
 
@@ -1057,14 +1124,16 @@ class ProcurementView(tk.Frame):
             })
             _refresh_gr_table()
 
-        btn_add_line = create_btn_outline(
-            sel_row, text="+ Tambah Item", size="sm", command=_add_gr_item
+        btn_add_line = tk.Button(
+            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=3, command=_add_gr_item
         )
         btn_add_line.pack(side="left", padx=8)
 
         # Table
-        tbl_frame = tk.Frame(form, bg=BG_SURFACE_CARD)
-        tbl_frame.pack(fill="both", expand=True, padx=12, pady=6)
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 4))
 
         cols = ("no", "name", "qty", "price", "subtotal")
         tree_gr_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
@@ -1075,14 +1144,14 @@ class ProcurementView(tk.Frame):
         tree_gr_items.heading("subtotal", text="Subtotal")
 
         tree_gr_items.column("no", width=35, anchor="center")
-        tree_gr_items.column("name", width=260, anchor="w")
+        tree_gr_items.column("name", width=280, anchor="w")
         tree_gr_items.column("qty", width=80, anchor="center")
         tree_gr_items.column("price", width=110, anchor="e")
         tree_gr_items.column("subtotal", width=120, anchor="e")
         tree_gr_items.pack(fill="both", expand=True)
 
-        lbl_total = tk.Label(form, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
-        lbl_total.pack(anchor="e", padx=15, pady=(4, 6))
+        lbl_total = tk.Label(card, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 10, "bold"), fg="#059669", bg="#ffffff")
+        lbl_total.pack(anchor="e", pady=(2, 2))
 
         def _refresh_gr_table():
             for r in tree_gr_items.get_children():
@@ -1096,16 +1165,26 @@ class ProcurementView(tk.Frame):
                 ))
             lbl_total.configure(text=f"Total Nilai BPB: {format_rupiah(tot)}")
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat menyimpan BPB", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(0, 0))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_save_gr = create_btn_success(
-            form, text="📥 SIMPAN BPB & UPDATE STOK OTOMATIS ➔", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
         )
-        btn_save_gr.pack(fill="x", padx=12, pady=(4, 12))
+        btn_cancel.pack(side="right")
+
+        btn_save_gr = tk.Button(
+            bottom_bar, text="Simpan Penerimaan (BPB)", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save_gr.pack(side="right", padx=(0, 8))
 
         def _submit_gr():
             if not gr_items_data:
@@ -1135,33 +1214,27 @@ class ProcurementView(tk.Frame):
                 ]
             }
 
-            btn_save_gr.configure(state="disabled", text="⏳ Memproses Penerimaan & Menambah Stok...")
+            btn_save_gr.configure(state="disabled", text="Memproses BPB...")
             lbl_loading.configure(text="Sedang mengupdate ProductStock & mencatat Stock Movement...")
-            lbl_loading.pack(fill="x", padx=12, pady=(0, 4), before=btn_save_gr)
-            progress.pack(fill="x", padx=12, pady=(0, 8), before=btn_save_gr)
-            progress.start(10)
 
             def _task(): return api_client.create_goods_receipt(payload)
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                progress.stop()
                 messagebox.showinfo("Sukses", res["message"], parent=dlg)
                 dlg.destroy()
                 self.load_all_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save_gr.configure(state="normal", text="📥 SIMPAN BPB & UPDATE STOK OTOMATIS ➔")
+                lbl_loading.configure(text="")
+                btn_save_gr.configure(state="normal", text="Simpan Penerimaan (BPB)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_gr.configure(command=_submit_gr)
-        center_window(dlg, 680, 530, self.winfo_toplevel())
+        center_window(dlg, 740, 560, self.winfo_toplevel())
 
     def print_selected_gr(self):
         sel = self.tree_gr.selection()
@@ -1196,59 +1269,80 @@ class ProcurementView(tk.Frame):
 
     # --- Purchase Return Actions (MENGURANGI STOK) ---
     def open_add_ret_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Retur Pembelian Barang ke Supplier")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("740x560")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="PENGEMBALIAN BARANG / RETUR PEMBELIAN KE SUPPLIER", font=(FONT_NAME, 12, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD).pack(pady=10)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=15, pady=10)
+        lbl_badge = tk.Label(
+            header, text="📤", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Retur Pembelian Barang ke Supplier",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Pengembalian Barang Rusak/Expired & Pengurangan Stok Gudang",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # Row 1: Supplier & Alasan
-        r1 = ctk.CTkFrame(form, fg_color="transparent")
-        r1.pack(fill="x", padx=12, pady=(10, 6))
+        r1 = tk.Frame(card, bg="#ffffff")
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(r1, text="Pilih Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r1, text="Pilih Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
-        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=30)
+        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=28)
         if s_vals: cb_supp.current(0)
         cb_supp.pack(side="left", padx=(6, 15), ipady=2)
 
-        tk.Label(r1, text="Alasan Retur *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r1, text="Alasan Retur *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_reason = ttk.Combobox(r1, values=["Barang Rusak / Cacat Pabrik", "Barang Kadaluarsa / Expired", "Barang Tidak Sesuai Pesanan", "Kemasan Bocor / Pecah"], state="readonly", width=25)
         cb_reason.current(0)
         cb_reason.pack(side="left", padx=(6, 0), ipady=2)
 
         # Row 2: Rujukan BPB
-        r2 = ctk.CTkFrame(form, fg_color="transparent")
-        r2.pack(fill="x", padx=12, pady=6)
+        r2 = tk.Frame(card, bg="#ffffff")
+        r2.pack(fill="x", pady=(0, 8))
 
         gr_vals = ["(Retur Bebas / Stok Rusak Toko)"] + [f"{g['id']} - {g['receipt_no']} ({g['supplier_name']})" for g in self.gr_list]
-        tk.Label(r2, text="Rujukan BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(r2, text="Rujukan BPB", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_gr_ref = ttk.Combobox(r2, values=gr_vals, state="readonly", width=32)
         cb_gr_ref.current(0)
         cb_gr_ref.pack(side="left", padx=(6, 15), ipady=2)
 
         # Item Selector Row
-        sel_row = ctk.CTkFrame(form, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        sel_row.pack(fill="x", padx=12, pady=6)
+        sel_row = tk.Frame(card, bg="#f1f5f9", padx=10, pady=8, relief="solid", bd=1)
+        sel_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4), pady=8)
+        tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']}" for p in self.products]
         cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=25)
         if p_vals: cb_prod.current(0)
-        cb_prod.pack(side="left", padx=4, pady=8, ipady=2)
+        cb_prod.pack(side="left", padx=4, ipady=2)
 
-        tk.Label(sel_row, text="Qty Retur *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 2))
-        ent_ret_qty = ctk.CTkEntry(sel_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=60, height=28)
+        tk.Label(sel_row, text="Qty Retur *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
+        ent_ret_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_ret_qty.insert(0, "1")
-        ent_ret_qty.pack(side="left", padx=2)
-        attach_focus_lifecycle(ent_ret_qty)
+        ent_ret_qty.pack(side="left", padx=2, ipady=3)
 
         ret_items_data = []
 
@@ -1276,14 +1370,16 @@ class ProcurementView(tk.Frame):
             })
             _refresh_ret_table()
 
-        btn_add_line = create_btn_outline(
-            sel_row, text="+ Tambah Item", size="sm", command=_add_ret_item
+        btn_add_line = tk.Button(
+            sel_row, text="+ Tambah Item", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=3, command=_add_ret_item
         )
         btn_add_line.pack(side="left", padx=8)
 
         # Table
-        tbl_frame = tk.Frame(form, bg=BG_SURFACE_CARD)
-        tbl_frame.pack(fill="both", expand=True, padx=12, pady=6)
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 4))
 
         cols = ("no", "name", "qty", "price", "subtotal", "reason")
         tree_ret_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
@@ -1302,8 +1398,8 @@ class ProcurementView(tk.Frame):
         tree_ret_items.column("reason", width=140, anchor="w")
         tree_ret_items.pack(fill="both", expand=True)
 
-        lbl_total = tk.Label(form, text="Total Nilai Retur: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD)
-        lbl_total.pack(anchor="e", padx=15, pady=(4, 6))
+        lbl_total = tk.Label(card, text="Total Nilai Retur: Rp 0", font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg="#ffffff")
+        lbl_total.pack(anchor="e", pady=(2, 2))
 
         def _refresh_ret_table():
             for r in tree_ret_items.get_children():
@@ -1318,16 +1414,26 @@ class ProcurementView(tk.Frame):
                 ))
             lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
 
-        # Form Legend
-        tk.Label(form, text="* Wajib diisi saat memproses retur", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(0, 0))
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        btn_save_ret = create_btn_danger(
-            form, text="📤 PROSES RETUR & POTONG STOK SEKARANG ➔", size="lg"
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
         )
-        btn_save_ret.pack(fill="x", padx=12, pady=(4, 12))
+        btn_cancel.pack(side="right")
+
+        btn_save_ret = tk.Button(
+            bottom_bar, text="Proses Retur Pembelian", font=(FONT_NAME, 10, "bold"),
+            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save_ret.pack(side="right", padx=(0, 8))
 
         def _submit_ret():
             if not ret_items_data:
@@ -1356,33 +1462,27 @@ class ProcurementView(tk.Frame):
                 ]
             }
 
-            btn_save_ret.configure(state="disabled", text="⏳ Memproses Retur & Memotong Stok...")
+            btn_save_ret.configure(state="disabled", text="Memproses Retur...")
             lbl_loading.configure(text="Sedang memotong saldo ProductStock & mencatat Retur...")
-            lbl_loading.pack(fill="x", padx=12, pady=(0, 4), before=btn_save_ret)
-            progress.pack(fill="x", padx=12, pady=(0, 8), before=btn_save_ret)
-            progress.start(10)
 
             def _task(): return api_client.create_purchase_return(payload)
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                progress.stop()
                 messagebox.showinfo("Sukses", res["message"], parent=dlg)
                 dlg.destroy()
                 self.load_all_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save_ret.configure(state="normal", text="📤 PROSES RETUR & POTONG STOK SEKARANG ➔")
+                lbl_loading.configure(text="")
+                btn_save_ret.configure(state="normal", text="Proses Retur Pembelian")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_ret.configure(command=_submit_ret)
-        center_window(dlg, 680, 530, self.winfo_toplevel())
+        center_window(dlg, 740, 560, self.winfo_toplevel())
 
     def print_selected_ret(self):
         sel = self.tree_ret.selection()

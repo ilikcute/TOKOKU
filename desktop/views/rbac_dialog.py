@@ -269,60 +269,68 @@ class UserFormDialog(tk.Toplevel):
         center_window(self, 520, 540, parent)
 
     def _build_ui(self):
-        # Header
-        header = tk.Frame(self, bg="#004d40", height=60, padx=18, pady=10)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="👤", font=(FONT_NAME, 16),
+            header, text="👤", font=(FONT_NAME, 18),
             bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        lbl_icon.pack(side="left", padx=(0, 10))
+        lbl_icon.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
 
         title_txt = "Edit Data Pengguna" if self.user else "Tambah Pengguna Baru"
         tk.Label(
-            header, text=title_txt, font=(FONT_NAME, 15, "bold"),
+            title_box, text=title_txt, font=(FONT_NAME, 14, "bold"),
             fg="#38bdf8", bg="#004d40"
-        ).pack(side="left")
+        ).pack(anchor="w")
 
-        # Form Body
-        body = tk.Frame(self, bg="#009688", padx=24, pady=16)
-        body.pack(fill="both", expand=True)
+        tk.Label(
+            title_box, text="Atur Kredensial Login, Role Hak Akses, & Lokasi Toko",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(self, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         # 1. Username
-        tk.Label(body, text="Username", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_username = tk.Entry(body, font=(FONT_NAME, 10), bg="#ffffff", fg="#000000", width=28, relief="solid", bd=1)
+        tk.Label(card, text="Username *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=4)
+        self.ent_username = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         self.ent_username.grid(row=0, column=1, sticky="w", padx=6, pady=4, ipady=3)
         if self.user:
             self.ent_username.insert(0, self.user.get("username", ""))
             self.ent_username.configure(state="disabled")
 
         # 2. Password
-        pwd_lbl = "Password Baru" if self.user else "Password"
-        tk.Label(body, text=pwd_lbl, font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_password = tk.Entry(body, font=(FONT_NAME, 10), bg="#ffffff", fg="#000000", width=28, relief="solid", bd=1, show="*")
+        pwd_lbl = "Password Baru" if self.user else "Password *"
+        tk.Label(card, text=pwd_lbl, font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=4)
+        self.ent_password = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", width=28, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor="#0284c7")
         self.ent_password.grid(row=1, column=1, sticky="w", padx=6, pady=4, ipady=3)
         if self.user:
-            tk.Label(body, text="*Kosongkan jika tidak ingin mengubah password", font=(FONT_NAME, 8, "italic"), fg="#e0f2fe", bg="#009688").grid(row=2, column=1, sticky="w", padx=6)
+            tk.Label(card, text="*Kosongkan jika tidak ingin mengubah password", font=(FONT_NAME, 8, "italic"), fg="#64748b", bg="#ffffff").grid(row=2, column=1, sticky="w", padx=6)
 
         # 3. Nama Lengkap
         row_offset = 3 if self.user else 2
-        tk.Label(body, text="Nama Lengkap", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=4)
-        self.ent_fullname = tk.Entry(body, font=(FONT_NAME, 10), bg="#ffffff", fg="#000000", width=28, relief="solid", bd=1)
+        tk.Label(card, text="Nama Lengkap *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=4)
+        self.ent_fullname = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         self.ent_fullname.grid(row=row_offset, column=1, sticky="w", padx=6, pady=4, ipady=3)
         if self.user:
             self.ent_fullname.insert(0, self.user.get("full_name", ""))
 
         # 4. Email
-        tk.Label(body, text="Email", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=row_offset+1, column=0, sticky="w", pady=4)
-        self.ent_email = tk.Entry(body, font=(FONT_NAME, 10), bg="#ffffff", fg="#000000", width=28, relief="solid", bd=1)
+        tk.Label(card, text="Email", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=row_offset+1, column=0, sticky="w", pady=4)
+        self.ent_email = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         self.ent_email.grid(row=row_offset+1, column=1, sticky="w", padx=6, pady=4, ipady=3)
         if self.user and self.user.get("email"):
             self.ent_email.insert(0, self.user.get("email", ""))
 
         # 5. Role / Hak Akses
-        tk.Label(body, text="Hak Akses (Role)", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=row_offset+2, column=0, sticky="w", pady=4)
-        self.cb_role = ttk.Combobox(body, state="readonly", width=26)
+        tk.Label(card, text="Hak Akses (Role) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=row_offset+2, column=0, sticky="w", pady=4)
+        self.cb_role = ttk.Combobox(card, state="readonly", width=26)
         self.cb_role.grid(row=row_offset+2, column=1, sticky="w", padx=6, pady=4, ipady=3)
 
         role_names = [r["name"] for r in self.roles] if self.roles else ["Admin", "Supervisor", "Cashier", "Warehouse"]
@@ -337,8 +345,8 @@ class UserFormDialog(tk.Toplevel):
             self.cb_role.current(2 if len(role_names) > 2 else 0)
 
         # 6. Cabang Toko
-        tk.Label(body, text="Cabang Toko", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=row_offset+3, column=0, sticky="w", pady=4)
-        self.cb_store = ttk.Combobox(body, state="readonly", width=26)
+        tk.Label(card, text="Cabang Toko", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=row_offset+3, column=0, sticky="w", pady=4)
+        self.cb_store = ttk.Combobox(card, state="readonly", width=26)
         self.cb_store.grid(row=row_offset+3, column=1, sticky="w", padx=6, pady=4, ipady=3)
 
         store_vals = ["Semua Cabang (Pusat)"] + [f"{s['id']} - {s['name']}" for s in self.stores]
@@ -357,26 +365,28 @@ class UserFormDialog(tk.Toplevel):
 
         # 7. Status Akun
         if self.user:
-            tk.Label(body, text="Status Akun", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=row_offset+4, column=0, sticky="w", pady=4)
-            self.cb_status = ttk.Combobox(body, state="readonly", width=26, values=["Aktif", "Nonaktif"])
+            tk.Label(card, text="Status Akun", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w", width=16).grid(row=row_offset+4, column=0, sticky="w", pady=4)
+            self.cb_status = ttk.Combobox(card, state="readonly", width=26, values=["Aktif", "Nonaktif"])
             self.cb_status.grid(row=row_offset+4, column=1, sticky="w", padx=6, pady=4, ipady=3)
             self.cb_status.set("Aktif" if self.user.get("is_active", True) else "Nonaktif")
 
-        # Action Buttons
-        btn_frame = tk.Frame(body, bg="#009688")
-        btn_frame.grid(row=row_offset+5, column=1, sticky="e", padx=6, pady=(20, 10))
-
-        btn_save = tk.Button(
-            btn_frame, text="Simpan", font=(FONT_NAME, 10, "bold"),
-            bg="#e0e0e0", fg="#000000", width=11, relief="raised", cursor="hand2", command=self._do_save
-        )
-        btn_save.pack(side="left", padx=(0, 8), ipady=3)
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = tk.Button(
-            btn_frame, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#e0e0e0", fg="#000000", width=11, relief="raised", cursor="hand2", command=self.destroy
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
         )
-        btn_cancel.pack(side="left", ipady=3)
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Pengguna", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=self._do_save
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
     def _do_save(self):
         u_name = self.ent_username.get().strip()

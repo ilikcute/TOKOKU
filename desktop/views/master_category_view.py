@@ -128,36 +128,74 @@ class MasterCategoryView(tk.Frame):
             ))
 
     def open_add_category_dialog(self):
-        dlg = ctk.CTkToplevel(self)
+        dlg = tk.Toplevel(self)
         dlg.title("Tambah Kategori Produk")
-        dlg.configure(fg_color=BG_MAIN)
+        dlg.geometry("540x380")
+        dlg.resizable(False, False)
+        dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="TAMBAH KATEGORI PRODUK", font=(FONT_NAME, 13, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=12)
+        # 1. HEADER (DEEP TEAL WITH BADGE)
+        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
 
-        form = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        form.pack(fill="both", expand=True, padx=20, pady=15)
-
-        tk.Label(form, text="Nama Kategori Produk *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(15, 4))
-        ent_name = ctk.CTkEntry(form, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_name.pack(fill="x", padx=15, pady=(0, 10))
-        attach_focus_lifecycle(ent_name)
-
-        tk.Label(form, text="Deskripsi (Opsional):", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_desc = ctk.CTkEntry(form, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32)
-        ent_desc.pack(fill="x", padx=15, pady=(0, 15))
-        attach_focus_lifecycle(ent_desc)
-
-        lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(form, mode="indeterminate")
-
-        btn_save = create_btn_success(
-            form, text="SIMPAN KATEGORI ➔", size="lg"
+        lbl_badge = tk.Label(
+            header, text="🗂️", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        btn_save.pack(fill="x", padx=15, pady=(0, 15))
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Tambah Kategori Produk Baru",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Daftarkan Pengelompokan Kategori Barang Retail",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(1, weight=1)
+
+        # Row 0: Nama Kategori
+        tk.Label(card, text="Nama Kategori *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
+        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_name.grid(row=0, column=1, sticky="ew", pady=6, ipady=4)
+
+        # Row 1: Deskripsi
+        tk.Label(card, text="Deskripsi", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=6)
+        ent_desc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_desc.grid(row=1, column=1, sticky="ew", pady=6, ipady=4)
+
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+
+        # 3. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Kategori", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_cat():
             try:
@@ -169,13 +207,10 @@ class MasterCategoryView(tk.Frame):
                 messagebox.showerror("Gagal", str(e), parent=dlg)
                 return
 
-            btn_save.configure(state="disabled", text="⏳ Menyimpan Kategori...")
+            btn_save.configure(state="disabled", text="Menyimpan...")
             ent_name.configure(state="disabled")
             ent_desc.configure(state="disabled")
-            lbl_loading.configure(text="Sedang menyimpan data kategori...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_save)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_save)
-            progress.start(10)
+            lbl_loading.configure(text="Sedang mendaftarkan kategori ke database...")
 
             def _task():
                 return api_client.create_category(name, desc)
@@ -183,7 +218,6 @@ class MasterCategoryView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
                 messagebox.showinfo("Sukses", f"Kategori '{name}' berhasil ditambahkan!", parent=dlg)
                 dlg.destroy()
                 self.load_data()
@@ -191,10 +225,8 @@ class MasterCategoryView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_save.configure(state="normal", text="SIMPAN KATEGORI ->")
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Simpan Kategori")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
@@ -202,7 +234,7 @@ class MasterCategoryView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_cat)
-        center_window(dlg, 440, 340, self.winfo_toplevel())
+        center_window(dlg, 540, 380, self.winfo_toplevel())
 
     def _delete_selected_category(self):
         selected = self.tree.selection()
