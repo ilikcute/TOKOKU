@@ -1,6 +1,8 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
+import csv
+import openpyxl
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -72,6 +74,17 @@ class MasterProductView(tk.Frame):
             bar, text="🗑️ Hapus Produk", command=self._delete_selected_product
         )
         btn_del.pack(side="left", padx=4)
+
+        # Import & Export Buttons
+        btn_export = create_btn_outline(
+            bar, text="📥 Export Excel/CSV", command=self.export_products
+        )
+        btn_export.pack(side="left", padx=6)
+
+        btn_import = create_btn_warning(
+            bar, text="📤 Import Excel/CSV", command=self.open_import_dialog
+        )
+        btn_import.pack(side="left", padx=2)
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -522,3 +535,420 @@ class MasterProductView(tk.Frame):
                 self.load_data()
             except Exception as e:
                 messagebox.showerror("Gagal", str(e), parent=self)
+
+    # =========================================================================
+    # EXPORT PRODUCTS TO EXCEL / CSV
+    # =========================================================================
+    def export_products(self):
+        if not self.products:
+            messagebox.showinfo("Tidak Ada Data", "Tidak ada data produk untuk diekspor!", parent=self)
+            return
+
+        filepath = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export Data Master Produk",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
+        )
+        if not filepath:
+            return
+
+        try:
+            if filepath.lower().endswith(".xlsx"):
+                from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = "Master Produk"
+
+                headers = ["No", "SKU / Kode", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Batas Min Stok", "Total Stok Fisik"]
+                ws.append(headers)
+
+                header_fill = PatternFill(start_color="0284C7", end_color="0284C7", fill_type="solid")
+                header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+
+                for col_idx, h in enumerate(headers, 1):
+                    cell = ws.cell(row=1, column=col_idx)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+
+                for idx, p in enumerate(self.products, 1):
+                    min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
+                    tot_stk = p.get("total_stock", 0)
+                    ws.append([
+                        idx,
+                        str(p.get("sku", "-")),
+                        str(p.get("barcode", "-")),
+                        str(p.get("name", "-")),
+                        str(p.get("category_name", "-")),
+                        str(p.get("unit", "PCS")),
+                        float(p.get("buy_price", 0)),
+                        float(p.get("sell_price", 0)),
+                        int(min_stk),
+                        int(tot_stk)
+                    ])
+
+                for col in ws.columns:
+                    max_len = max(len(str(cell.value or '')) for cell in col)
+                    col_letter = openpyxl.utils.get_column_letter(col[0].column)
+                    ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+
+                wb.save(filepath)
+
+            else:
+                with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+                    writer = csv.writer(f)
+                    headers = ["No", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Batas Min Stok", "Total Stok Fisik"]
+                    writer.writerow(headers)
+                    for idx, p in enumerate(self.products, 1):
+                        min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
+                        tot_stk = p.get("total_stock", 0)
+                        writer.writerow([
+                            idx,
+                            p.get("sku", "-"),
+                            f"'{p.get('barcode', '-')}",
+                            p.get("name", "-"),
+                            p.get("category_name", "-"),
+                            p.get("unit", "PCS"),
+                            p.get("buy_price", 0),
+                            p.get("sell_price", 0),
+                            min_stk,
+                            tot_stk
+                        ])
+
+            messagebox.showinfo(
+                "Export Berhasil",
+                f"Berhasil mengekspor {len(self.products)} data produk ke:\n{filepath}",
+                parent=self
+            )
+        except Exception as e:
+            messagebox.showerror("Gagal Export", f"Terjadi kesalahan saat mengekspor data: {e}", parent=self)
+
+    # =========================================================================
+    # DOWNLOAD SAMPLE TEMPLATE (EXCEL / CSV)
+    # =========================================================================
+    def download_template(self, parent_dlg=None):
+        filepath = filedialog.asksaveasfilename(
+            parent=parent_dlg or self,
+            title="Unduh Template Import Produk",
+            initialfile="Template_Import_Produk.xlsx",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
+        )
+        if not filepath:
+            return
+
+        headers = ["SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Min Stok", "Stok Awal"]
+        samples = [
+            ["BRG-001", "8991001100110", "Indomie Goreng Spesial 85g", "Makanan & Snack", "PCS", 2800, 3500, 10, 50],
+            ["BRG-002", "8992002200220", "Ultra Milk Cokelat 250ml", "Minuman & Juice", "BTL", 5500, 7000, 10, 30],
+            ["BRG-003", "8993003300330", "Minyak Goreng Bimoli 2L", "Sembako & Dapur", "POUCH", 32000, 38000, 5, 20],
+            ["BRG-004", "8994004400440", "Sabun Lifebuoy Total 10 85g", "Perawatan & Rumah Tangga", "PCS", 3500, 4500, 12, 40],
+        ]
+
+        try:
+            if filepath.lower().endswith(".xlsx"):
+                from openpyxl.styles import Font, PatternFill, Alignment
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = "Template Import"
+
+                ws.append(headers)
+                header_fill = PatternFill(start_color="16A34A", end_color="16A34A", fill_type="solid")
+                header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+
+                for col_idx in range(1, len(headers) + 1):
+                    cell = ws.cell(row=1, column=col_idx)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+
+                for row in samples:
+                    ws.append(row)
+
+                for col in ws.columns:
+                    max_len = max(len(str(cell.value or '')) for cell in col)
+                    col_letter = openpyxl.utils.get_column_letter(col[0].column)
+                    ws.column_dimensions[col_letter].width = max(max_len + 4, 14)
+
+                wb.save(filepath)
+            else:
+                with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(headers)
+                    for row in samples:
+                        writer.writerow([row[0], f"'{row[1]}"] + row[2:])
+
+            messagebox.showinfo(
+                "Template Berhasil Disimpan",
+                f"Template import contoh berhasil disimpan ke:\n{filepath}\n\nSilakan isi data produk sesuai kolom yang tersedia lalu gunakan tombol 'Pilih File' pada dialog Import.",
+                parent=parent_dlg or self
+            )
+        except Exception as e:
+            messagebox.showerror("Gagal Simpan Template", f"Terjadi kesalahan saat menyimpan template: {e}", parent=parent_dlg or self)
+
+    # =========================================================================
+    # IMPORT PRODUCTS DIALOG (EXCEL / CSV)
+    # =========================================================================
+    def open_import_dialog(self):
+        dlg = ctk.CTkToplevel(self)
+        dlg.title("Import Data Master Produk (Excel / CSV)")
+        dlg.configure(fg_color=BG_MAIN)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        parsed_data = []
+
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
+        header_box.pack(fill="x")
+        tk.Label(header_box, text="📤 IMPORT MASTER PRODUK DARI EXCEL / CSV", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).pack(pady=12)
+
+        body = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        body.pack(fill="both", expand=True, padx=20, pady=15)
+
+        # File Selection & Template Bar
+        ctrl_frame = ctk.CTkFrame(body, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        ctrl_frame.pack(fill="x", padx=15, pady=(15, 10))
+
+        btn_pick = create_btn_primary(
+            ctrl_frame, text="📂 Pilih File Excel / CSV...", size="md"
+        )
+        btn_pick.pack(side="left", padx=10, pady=10)
+
+        btn_dl = create_btn_outline(
+            ctrl_frame, text="📋 Unduh Template Contoh", size="md",
+            command=lambda: self.download_template(dlg)
+        )
+        btn_dl.pack(side="left", padx=4, pady=10)
+
+        lbl_file_info = tk.Label(ctrl_frame, text="Belum ada file yang dipilih", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_file_info.pack(side="left", padx=12, pady=10)
+
+        # Preview Table Section
+        tk.Label(body, text="Preview Data Terdeteksi:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(4, 4))
+
+        preview_box = tk.Frame(body, bg=BG_SURFACE_CARD)
+        preview_box.pack(fill="both", expand=True, padx=15, pady=(0, 10))
+
+        prev_cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock", "init_stock")
+        tree_prev = ttk.Treeview(preview_box, columns=prev_cols, show="headings", selectmode="browse", height=9)
+        tree_prev.heading("no", text="No.")
+        tree_prev.heading("sku", text="SKU")
+        tree_prev.heading("barcode", text="Barcode")
+        tree_prev.heading("name", text="Nama Produk")
+        tree_prev.heading("category", text="Kategori")
+        tree_prev.heading("unit", text="Satuan")
+        tree_prev.heading("buy_price", text="Harga Beli")
+        tree_prev.heading("sell_price", text="Harga Jual")
+        tree_prev.heading("min_stock", text="Min Stok")
+        tree_prev.heading("init_stock", text="Stok Awal")
+
+        tree_prev.column("no", width=35, anchor="center")
+        tree_prev.column("sku", width=80, anchor="w")
+        tree_prev.column("barcode", width=110, anchor="w")
+        tree_prev.column("name", width=200, anchor="w")
+        tree_prev.column("category", width=110, anchor="w")
+        tree_prev.column("unit", width=55, anchor="center")
+        tree_prev.column("buy_price", width=85, anchor="e")
+        tree_prev.column("sell_price", width=85, anchor="e")
+        tree_prev.column("min_stock", width=65, anchor="center")
+        tree_prev.column("init_stock", width=65, anchor="center")
+
+        scroll_prev_y = ttk.Scrollbar(preview_box, orient="vertical", command=tree_prev.yview)
+        tree_prev.configure(yscrollcommand=scroll_prev_y.set)
+
+        tree_prev.pack(side="left", fill="both", expand=True)
+        scroll_prev_y.pack(side="right", fill="y")
+
+        # Status and Action Frame
+        act_box = ctk.CTkFrame(body, fg_color="transparent")
+        act_box.pack(fill="x", padx=15, pady=(0, 15))
+
+        lbl_summary = tk.Label(act_box, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        lbl_summary.pack(anchor="w", pady=(0, 8))
+
+        lbl_loading = tk.Label(act_box, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        progress = ttk.Progressbar(act_box, mode="indeterminate")
+
+        btn_exec = create_btn_success(
+            act_box, text="🚀 EKSEKUSI IMPORT PRODUK", size="lg"
+        )
+        btn_exec.configure(state="disabled")
+        btn_exec.pack(fill="x")
+
+        def _pick_file():
+            nonlocal parsed_data
+            fp = filedialog.askopenfilename(
+                parent=dlg,
+                title="Pilih File Excel / CSV Master Produk",
+                filetypes=[("Semua Format Didukung", "*.xlsx;*.csv"), ("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
+            )
+            if not fp:
+                return
+
+            try:
+                raw_rows = []
+                if fp.lower().endswith(".xlsx"):
+                    wb = openpyxl.load_workbook(fp, data_only=True)
+                    ws = wb.active
+                    all_rows = list(ws.iter_rows(values_only=True))
+                    if not all_rows or len(all_rows) < 2:
+                        raise Exception("File Excel kosong atau tidak memiliki baris data!")
+                    
+                    headers = [str(h or "").strip().lower() for h in all_rows[0]]
+                    for r in all_rows[1:]:
+                        if not any(r):
+                            continue
+                        row_dict = {}
+                        for idx, h in enumerate(headers):
+                            if idx < len(r):
+                                row_dict[h] = r[idx]
+                        raw_rows.append(row_dict)
+                else:
+                    # CSV Reader
+                    with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                        sample = f.read(2048)
+                        f.seek(0)
+                        delim = ";" if ";" in sample and "," not in sample else ","
+                        reader = csv.DictReader(f, delimiter=delim)
+                        for r in reader:
+                            if not any(r.values()):
+                                continue
+                            clean_r = {str(k or "").strip().lower(): v for k, v in r.items()}
+                            raw_rows.append(clean_r)
+
+                # Normalize keys
+                parsed_data = []
+                for r in raw_rows:
+                    # Find barcode
+                    bc = r.get("barcode") or r.get("kode barcode") or r.get("kode_barcode") or ""
+                    # strip leading apostrophe if present
+                    bc = str(bc).strip().lstrip("'")
+                    
+                    sku = r.get("sku") or r.get("kode") or r.get("kode produk") or r.get("kode_produk") or bc
+                    sku = str(sku).strip()
+
+                    name = r.get("nama produk") or r.get("nama_produk") or r.get("nama") or r.get("name") or ""
+                    name = str(name).strip()
+
+                    cat = r.get("kategori") or r.get("category") or r.get("kategori produk") or ""
+                    cat = str(cat).strip()
+
+                    unit = r.get("satuan") or r.get("unit") or "PCS"
+                    unit = str(unit).strip().upper() or "PCS"
+
+                    # Numeric parsers
+                    def _parse_num(v, default=0.0):
+                        if v is None or v == "": return default
+                        s = str(v).strip().replace("Rp", "").replace(".", "").replace(",", ".")
+                        try:
+                            return float(s)
+                        except Exception:
+                            return default
+
+                    buy_p = _parse_num(r.get("harga beli") or r.get("harga_beli") or r.get("buy_price") or 0)
+                    sell_p = _parse_num(r.get("harga jual") or r.get("harga_jual") or r.get("sell_price") or 0)
+                    min_stk = int(_parse_num(r.get("min stok") or r.get("min_stok") or r.get("min stock") or 10, default=10))
+                    init_stk = int(_parse_num(r.get("stok awal") or r.get("stok_awal") or r.get("initial stock") or 0, default=0))
+
+                    if bc or name:
+                        parsed_data.append({
+                            "sku": sku or bc,
+                            "barcode": bc,
+                            "name": name,
+                            "category_name": cat,
+                            "unit": unit,
+                            "buy_price": buy_p,
+                            "sell_price": sell_p,
+                            "min_stock": min_stk,
+                            "initial_stock": init_stk
+                        })
+
+                # Populate Preview
+                for row in tree_prev.get_children():
+                    tree_prev.delete(row)
+
+                for idx, p in enumerate(parsed_data[:100]):
+                    tree_prev.insert("", "end", values=(
+                        idx + 1,
+                        p["sku"],
+                        p["barcode"],
+                        p["name"],
+                        p["category_name"] or "-",
+                        p["unit"],
+                        format_rupiah(p["buy_price"]),
+                        format_rupiah(p["sell_price"]),
+                        p["min_stock"],
+                        p["initial_stock"]
+                    ))
+
+                filename = fp.split("/")[-1].split("\\")[-1]
+                lbl_file_info.configure(text=f"📄 {filename} ({len(parsed_data)} baris)")
+                lbl_summary.configure(
+                    text=f"✅ Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk dengan barcode/SKU sama akan diperbarui.",
+                    fg=COLOR_GREEN
+                )
+                btn_exec.configure(state="normal", text=f"🚀 EKSEKUSI IMPORT ({len(parsed_data)} PRODUK)")
+
+            except Exception as e:
+                parsed_data = []
+                btn_exec.configure(state="disabled")
+                messagebox.showerror("Gagal Membaca File", f"Gagal memproses file:\n{e}", parent=dlg)
+
+        btn_pick.configure(command=_pick_file)
+
+        def _execute_import():
+            if not parsed_data:
+                return
+
+            btn_exec.configure(state="disabled", text="⏳ Sedang Mengimport...")
+            btn_pick.configure(state="disabled")
+            lbl_loading.configure(text=f"Sedang memproses {len(parsed_data)} produk ke database...")
+            lbl_loading.pack(fill="x", pady=(0, 4), before=btn_exec)
+            progress.pack(fill="x", pady=(0, 8), before=btn_exec)
+            progress.start(10)
+
+            store_id = client_config.get("store_id", 1)
+
+            def _task():
+                return api_client.bulk_import_products(parsed_data, store_id=store_id)
+
+            def _on_done(res):
+                if not dlg.winfo_exists():
+                    return
+                progress.stop()
+                created = res.get("created_count", 0)
+                updated = res.get("updated_count", 0)
+                errors = res.get("errors", [])
+
+                err_msg = ""
+                if errors:
+                    err_msg = "\n\nCatatan Peringatan:\n" + "\n".join(errors[:5])
+                    if len(errors) > 5:
+                        err_msg += f"\n... dan {len(errors) - 5} kesalahan lainnya."
+
+                messagebox.showinfo(
+                    "Import Berhasil!",
+                    f"🎉 Berhasil memproses data import!\n\n"
+                    f"• Produk Baru Dibuat: {created}\n"
+                    f"• Produk Diperbarui: {updated}"
+                    f"{err_msg}",
+                    parent=dlg
+                )
+                dlg.destroy()
+                self.load_data()
+
+            def _on_err(err):
+                if not dlg.winfo_exists():
+                    return
+                progress.stop()
+                progress.pack_forget()
+                lbl_loading.pack_forget()
+                btn_exec.configure(state="normal", text=f"🚀 EKSEKUSI IMPORT ({len(parsed_data)} PRODUK)")
+                btn_pick.configure(state="normal")
+                messagebox.showerror("Gagal Import", str(err), parent=dlg)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+        btn_exec.configure(command=_execute_import)
+        center_window(dlg, 780, 580, self.winfo_toplevel())

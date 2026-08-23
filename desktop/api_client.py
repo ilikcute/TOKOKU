@@ -302,6 +302,12 @@ class APIClient:
     def delete_product(self, product_id):
         return self.request("DELETE", f"/api/products/{product_id}")
 
+    def bulk_import_products(self, items, store_id=1):
+        return self.request("POST", "/api/products/bulk-import", data={
+            "items": items,
+            "store_id": store_id
+        })
+
     def scan_product(self, code, store_id):
         return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id})
 

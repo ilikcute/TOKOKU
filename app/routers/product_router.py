@@ -498,3 +498,127 @@ def delete_product(
     prod.is_active = False
     db.commit()
     return {"message": f"Produk '{prod.name}' berhasil dinonaktifkan"}
+
+# =============================================================================
+# 4. BULK IMPORT EXCEL & CSV (UPSERT WITH AUTO-CATEGORY & STOCK INITIALIZATION)
+# =============================================================================
+@router.post("/bulk-import")
+def bulk_import_products(
+    payload: dict,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    items = payload.get("items", [])
+    store_id = payload.get("store_id", 1)
+    
+    if not items:
+        raise HTTPException(status_code=400, detail="Data produk untuk diimport tidak boleh kosong!")
+
+    created_count = 0
+    updated_count = 0
+    errors = []
+
+    # Cache categories to minimize DB queries
+    cats = {c.name.strip().lower(): c for c in db.query(Category).all()}
+
+    for idx, row in enumerate(items):
+        barcode = str(row.get("barcode", "")).strip()
+        sku = str(row.get("sku", "")).strip()
+        name = str(row.get("name", "")).strip()
+
+        if not barcode or not name:
+            errors.append(f"Baris {idx + 1}: Barcode dan Nama Produk wajib diisi!")
+            continue
+
+        if not sku:
+            sku = barcode
+
+        cat_name = str(row.get("category_name", "")).strip()
+        category_id = None
+        if cat_name:
+            c_key = cat_name.lower()
+            if c_key in cats:
+                category_id = cats[c_key].id
+            else:
+                # Auto-create new category
+                new_cat = Category(name=cat_name, description=f"Kategori dibuat otomatis dari Import: {cat_name}")
+                db.add(new_cat)
+                db.flush()
+                cats[c_key] = new_cat
+                category_id = new_cat.id
+
+        unit = str(row.get("unit", "PCS")).strip().upper() or "PCS"
+        try:
+            buy_price = float(row.get("buy_price", 0) or 0)
+            sell_price = float(row.get("sell_price", 0) or 0)
+            min_stock = int(row.get("min_stock", 10) or 10)
+            initial_stock = int(row.get("initial_stock", 0) or 0)
+        except (ValueError, TypeError) as e:
+            errors.append(f"Baris {idx + 1} ({name}): Format harga atau stok tidak valid!")
+            continue
+
+        # Check if product exists by barcode or SKU
+        existing_prod = db.query(Product).filter(
+            or_(Product.barcode == barcode, Product.sku == sku)
+        ).first()
+
+        if existing_prod:
+            # Update existing product (Upsert)
+            existing_prod.name = name
+            existing_prod.sku = sku
+            existing_prod.barcode = barcode
+            if category_id:
+                existing_prod.category_id = category_id
+            existing_prod.unit = unit
+            existing_prod.buy_price = buy_price
+            existing_prod.sell_price = sell_price
+            existing_prod.min_warehouse_stock = min_stock
+            existing_prod.min_display_stock = min_stock
+            existing_prod.is_active = True
+            updated_count += 1
+        else:
+            # Create new product
+            new_prod = Product(
+                sku=sku,
+                barcode=barcode,
+                name=name,
+                category_id=category_id,
+                unit=unit,
+                buy_price=buy_price,
+                sell_price=sell_price,
+                min_warehouse_stock=min_stock,
+                min_display_stock=min_stock,
+                is_active=True
+            )
+            db.add(new_prod)
+            db.flush()
+
+            if initial_stock > 0 and store_id:
+                stock_rec = ProductStock(
+                    product_id=new_prod.id,
+                    warehouse_store_id=store_id,
+                    rack_shelf_id=None,
+                    stock_qty=initial_stock
+                )
+                db.add(stock_rec)
+                db.add(StockMovement(
+                    movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}",
+                    product_id=new_prod.id,
+                    to_store_id=store_id,
+                    qty=initial_stock,
+                    movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                    reference_no="BULK-IMPORT",
+                    notes="Saldo Stok Awal Hasil Import Excel/CSV",
+                    created_by=current_user.id
+                ))
+            created_count += 1
+
+    db.commit()
+
+    return {
+        "message": f"Proses import selesai: {created_count} produk baru ditambahkan, {updated_count} produk diperbarui.",
+        "total_processed": len(items),
+        "created_count": created_count,
+        "updated_count": updated_count,
+        "errors": errors
+    }
