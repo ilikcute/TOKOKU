@@ -1,0 +1,397 @@
+import logging
+from sqlalchemy.orm import Session
+from datetime import datetime
+
+from app.models import (
+    Role, User, WarehouseStore, RackShelf, Category, Product,
+    ProductStock, StockMovement, MovementTypeEnum, StoreTypeEnum
+)
+from app.auth import get_password_hash
+
+logger = logging.getLogger(__name__)
+
+def seed_initial_data(db: Session):
+    logger.info("Memulai pengecekan & seeding data awal ritel...")
+
+    # 1. ROLES
+    roles_data = [
+        {"name": "Admin", "description": "Administrator Sistem & Pemilik Toko"},
+        {"name": "Supervisor", "description": "Supervisor Toko & Otorisasi Transaksi/EOD"},
+        {"name": "Cashier", "description": "Kasir Station POS"},
+        {"name": "Warehouse", "description": "Staff Gudang & Logistik"}
+    ]
+    for r in roles_data:
+        if not db.query(Role).filter(Role.name == r["name"]).first():
+            db.add(Role(name=r["name"], description=r["description"]))
+    db.commit()
+
+    # 2. STORES & WAREHOUSES
+    stores_data = [
+        {
+            "code": "TKO-01",
+            "name": "EMS SOFT",
+            "type": StoreTypeEnum.STORE,
+            "address": "GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
+            "phone": "Telp. 082243311441"
+        },
+        {
+            "code": "TKO-02",
+            "name": "EMS SOFT - Cabang 2",
+            "type": StoreTypeEnum.STORE,
+            "address": "Jl. Jendral Sudirman Kav. 20, Semarang",
+            "phone": "Telp. 024-5558899"
+        },
+        {
+            "code": "GDG-01",
+            "name": "Gudang Distribusi Pusat (DC)",
+            "type": StoreTypeEnum.WAREHOUSE,
+            "address": "Kawasan Industri Pulo Gadung Blok B-12",
+            "phone": "021-4601122"
+        }
+    ]
+    for s in stores_data:
+        existing_store = db.query(WarehouseStore).filter(WarehouseStore.code == s["code"]).first()
+        if not existing_store:
+            db.add(WarehouseStore(
+                code=s["code"],
+                name=s["name"],
+                type=s["type"],
+                address=s["address"],
+                phone=s["phone"]
+            ))
+        else:
+            existing_store.name = s["name"]
+            existing_store.address = s["address"]
+            existing_store.phone = s["phone"]
+    db.commit()
+
+    main_store = db.query(WarehouseStore).filter(WarehouseStore.code == "TKO-01").first()
+
+    # 3. RACKS & SHELVES (UNTUK CABANG UTAMA)
+    racks_data = [
+        {"code": "RAK-SNACK-01", "name": "Rak Display A1 - Makanan & Snack", "is_display": True, "desc": "Lorong 1 Sisi Kiri"},
+        {"code": "RAK-DRINK-01", "name": "Rak Display B1 - Minuman & Cooler", "is_display": True, "desc": "Chiller & Rak Minuman"},
+        {"code": "RAK-GROCERY-01", "name": "Rak Display C1 - Sembako & Dapur", "is_display": True, "desc": "Lorong 2 Sisi Kanan"},
+        {"code": "RAK-CARE-01", "name": "Rak Display D1 - Sabun & Perawatan", "is_display": True, "desc": "Lorong 3"},
+        {"code": "RAK-GDG-BACK", "name": "Rak Gudang Belakang Toko", "is_display": False, "desc": "Stok Cadangan Belakang Kasir"}
+    ]
+    for r in racks_data:
+        if not db.query(RackShelf).filter(RackShelf.warehouse_store_id == main_store.id, RackShelf.code == r["code"]).first():
+            db.add(RackShelf(
+                warehouse_store_id=main_store.id,
+                code=r["code"],
+                name=r["name"],
+                is_display_rack=r["is_display"],
+                description=r["desc"]
+            ))
+    db.commit()
+
+    # 4. DEFAULT USERS
+    admin_role = db.query(Role).filter(Role.name == "Admin").first()
+    spv_role = db.query(Role).filter(Role.name == "Supervisor").first()
+    cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
+    wh_role = db.query(Role).filter(Role.name == "Warehouse").first()
+
+    users_data = [
+        {"username": "admin", "password": "admin123", "name": "Super Administrator", "role_id": admin_role.id, "store_id": main_store.id, "email": "admin@tokoku.local"},
+        {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id, "store_id": main_store.id, "email": "kasir1@tokoku.local"},
+        {"username": "spv1", "password": "spv123", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id, "store_id": main_store.id, "email": "spv1@tokoku.local"},
+        {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id, "store_id": main_store.id, "email": "gudang@tokoku.local"}
+    ]
+    for u in users_data:
+        if not db.query(User).filter(User.username == u["username"]).first():
+            db.add(User(
+                username=u["username"],
+                password_hash=get_password_hash(u["password"]),
+                full_name=u["name"],
+                role_id=u["role_id"],
+                warehouse_store_id=u["store_id"],
+                email=u["email"],
+                is_active=True
+            ))
+    db.commit()
+
+    admin_user = db.query(User).filter(User.username == "admin").first()
+
+    # 5. CATEGORIES
+    cat_snack = db.query(Category).filter(Category.name == "Makanan & Snack").first()
+    if not cat_snack:
+        cat_snack = Category(name="Makanan & Snack", description="Aneka biskuit, keripik, mie instan")
+        db.add(cat_snack)
+
+    cat_drink = db.query(Category).filter(Category.name == "Minuman & Juice").first()
+    if not cat_drink:
+        cat_drink = Category(name="Minuman & Juice", description="Air mineral, teh kemasan, kopi botol")
+        db.add(cat_drink)
+
+    cat_grocery = db.query(Category).filter(Category.name == "Sembako & Dapur").first()
+    if not cat_grocery:
+        cat_grocery = Category(name="Sembako & Dapur", description="Minyak, beras, gula, bumbu masak")
+        db.add(cat_grocery)
+
+    cat_care = db.query(Category).filter(Category.name == "Perawatan & Rumah Tangga").first()
+    if not cat_care:
+        cat_care = Category(name="Perawatan & Rumah Tangga", description="Sabun, shampoo, deterjen")
+        db.add(cat_care)
+    db.commit()
+
+    # 6. PRODUCTS & INITIAL STOCKS
+    rack_snack = db.query(RackShelf).filter(RackShelf.code == "RAK-SNACK-01").first()
+    rack_drink = db.query(RackShelf).filter(RackShelf.code == "RAK-DRINK-01").first()
+    rack_grocery = db.query(RackShelf).filter(RackShelf.code == "RAK-GROCERY-01").first()
+    rack_care = db.query(RackShelf).filter(RackShelf.code == "RAK-CARE-01").first()
+
+    sample_products = [
+        {
+            "category_id": cat_snack.id,
+            "sku": "SKU-IDM-01",
+            "barcode": "8998866200213",
+            "name": "Indomie Goreng Spesial 85g",
+            "buy_price": 2800,
+            "sell_price": 3500,
+            "unit": "BKS",
+            "min_wh": 50,
+            "min_disp": 20,
+            "wh_stock": 200,
+            "disp_rack": rack_snack.id,
+            "disp_stock": 45
+        },
+        {
+            "category_id": cat_snack.id,
+            "sku": "SKU-CHT-01",
+            "barcode": "8992745100010",
+            "name": "Chitato Sapi Panggang 68g",
+            "buy_price": 9200,
+            "sell_price": 11500,
+            "unit": "BKS",
+            "min_wh": 30,
+            "min_disp": 10,
+            "wh_stock": 60,
+            "disp_rack": rack_snack.id,
+            "disp_stock": 18
+        },
+        {
+            "category_id": cat_drink.id,
+            "sku": "SKU-LMN-01",
+            "barcode": "8996001600269",
+            "name": "Le Minerale 600ml",
+            "buy_price": 2700,
+            "sell_price": 3500,
+            "unit": "BTL",
+            "min_wh": 100,
+            "min_disp": 24,
+            "wh_stock": 150,
+            "disp_rack": rack_drink.id,
+            "disp_stock": 30
+        },
+        {
+            "category_id": cat_drink.id,
+            "sku": "SKU-ULT-01",
+            "barcode": "8998009010214",
+            "name": "Ultra Milk Cokelat 250ml",
+            "buy_price": 5500,
+            "sell_price": 6800,
+            "unit": "KOTAK",
+            "min_wh": 40,
+            "min_disp": 15,
+            "wh_stock": 80,
+            "disp_rack": rack_drink.id,
+            "disp_stock": 22
+        },
+        {
+            "category_id": cat_drink.id,
+            "sku": "SKU-THB-01",
+            "barcode": "8992388110013",
+            "name": "Teh Botol Sosro 350ml",
+            "buy_price": 3800,
+            "sell_price": 5000,
+            "unit": "BTL",
+            "min_wh": 50,
+            "min_disp": 20,
+            "wh_stock": 90,
+            "disp_rack": rack_drink.id,
+            "disp_stock": 25
+        },
+        {
+            "category_id": cat_grocery.id,
+            "sku": "SKU-BML-02",
+            "barcode": "8992741910015",
+            "name": "Minyak Goreng Bimoli 2L Pouch",
+            "buy_price": 32000,
+            "sell_price": 37500,
+            "unit": "POUCH",
+            "min_wh": 30,
+            "min_disp": 10,
+            "wh_stock": 50,
+            "disp_rack": rack_grocery.id,
+            "disp_stock": 14
+        },
+        {
+            "category_id": cat_grocery.id,
+            "sku": "SKU-GLK-01",
+            "barcode": "8993175100012",
+            "name": "Gula Pasir Gulaku Tebu 1Kg",
+            "buy_price": 14500,
+            "sell_price": 17500,
+            "unit": "BKS",
+            "min_wh": 40,
+            "min_disp": 15,
+            "wh_stock": 70,
+            "disp_rack": rack_grocery.id,
+            "disp_stock": 20
+        },
+        {
+            "category_id": cat_grocery.id,
+            "sku": "SKU-BRS-05",
+            "barcode": "8997012300050",
+            "name": "Beras Ramos Super Premium 5Kg",
+            "buy_price": 68000,
+            "sell_price": 76000,
+            "unit": "SAK",
+            "min_wh": 20,
+            "min_disp": 8,
+            "wh_stock": 40,
+            "disp_rack": rack_grocery.id,
+            "disp_stock": 10
+        },
+        {
+            "category_id": cat_care.id,
+            "sku": "SKU-LBF-01",
+            "barcode": "8999999052028",
+            "name": "Sabun Mandi Lifebuoy Total 10 85g",
+            "buy_price": 3500,
+            "sell_price": 4500,
+            "unit": "PCS",
+            "min_wh": 40,
+            "min_disp": 15,
+            "wh_stock": 100,
+            "disp_rack": rack_care.id,
+            "disp_stock": 28
+        }
+    ]
+
+    for p_data in sample_products:
+        prod = db.query(Product).filter(Product.barcode == p_data["barcode"]).first()
+        if not prod:
+            prod = Product(
+                category_id=p_data["category_id"],
+                sku=p_data["sku"],
+                barcode=p_data["barcode"],
+                name=p_data["name"],
+                buy_price=p_data["buy_price"],
+                sell_price=p_data["sell_price"],
+                unit=p_data["unit"],
+                min_warehouse_stock=p_data["min_wh"],
+                min_display_stock=p_data["min_disp"],
+                is_active=True
+            )
+            db.add(prod)
+            db.flush()
+
+            # Stok Gudang (Umum)
+            if p_data["wh_stock"] > 0:
+                wh_stock = ProductStock(
+                    product_id=prod.id,
+                    warehouse_store_id=main_store.id,
+                    rack_shelf_id=None,
+                    stock_qty=p_data["wh_stock"]
+                )
+                db.add(wh_stock)
+
+            # Stok Display Rak
+            if p_data["disp_stock"] > 0 and p_data["disp_rack"]:
+                disp_stock = ProductStock(
+                    product_id=prod.id,
+                    warehouse_store_id=main_store.id,
+                    rack_shelf_id=p_data["disp_rack"],
+                    stock_qty=p_data["disp_stock"]
+                )
+                db.add(disp_stock)
+
+    # 6. Sample Promotions
+    from app.models import Promotion, PromotionTypeEnum
+    if not db.query(Promotion).first():
+        idm = db.query(Product).filter(Product.sku == "SKU-IDM-01").first()
+        db.add(Promotion(
+            code="PROMO-IDM-HEMAT",
+            name="Promo Beli Indomie Diskon Rp 500",
+            promo_type=PromotionTypeEnum.DIRECT_DISCOUNT,
+            product_id=idm.id if idm else None,
+            discount_amount=500,
+            discount_percent=0,
+            min_purchase_qty=5,
+            min_purchase_amount=0,
+            is_active=True
+        ))
+        db.add(Promotion(
+            code="PROMO-BELANJA-50K",
+            name="Diskon Belanja Min 50 Ribu Potongan 5%",
+            promo_type=PromotionTypeEnum.MIN_PURCHASE,
+            product_id=None,
+            discount_amount=0,
+            discount_percent=5.0,
+            min_purchase_qty=1,
+            min_purchase_amount=50000,
+            is_active=True
+        ))
+
+    # 7. Sample Suppliers
+    from app.models import Supplier
+    suppliers_data = [
+        {
+            "code": "SUP-INDF",
+            "name": "PT Indofood CBP Sukses Makmur Tbk",
+            "contact_person": "Hendra Kurniawan",
+            "phone": "021-57958822",
+            "email": "sales@indofood.co.id",
+            "address": "Sudirman Plaza, Indofood Tower Lt. 23, Jakarta",
+            "payment_terms_days": 14,
+            "bank_account": "BCA 001-987654321 a/n PT Indofood CBP"
+        },
+        {
+            "code": "SUP-UNVR",
+            "name": "PT Unilever Indonesia Tbk",
+            "contact_person": "Rina Marlina",
+            "phone": "021-80827000",
+            "email": "order@unilever.co.id",
+            "address": "BSD Green Office Park Kav. 3, Tangerang",
+            "payment_terms_days": 30,
+            "bank_account": "Mandiri 123-00998877 a/n PT Unilever Indonesia"
+        },
+        {
+            "code": "SUP-MYOR",
+            "name": "PT Mayora Indah Tbk",
+            "contact_person": "Agus Salim",
+            "phone": "021-80657000",
+            "email": "distribution@mayora.co.id",
+            "address": "Jl. Tomang Raya 21-23, Jakarta Barat",
+            "payment_terms_days": 0,
+            "bank_account": "BCA 221-55443322 a/n PT Mayora Indah"
+        },
+        {
+            "code": "SUP-WNGS",
+            "name": "PT Wings Surya",
+            "contact_person": "Denny Setiawan",
+            "phone": "031-5312345",
+            "email": "cs@wingscorp.com",
+            "address": "Jl. Kalisosok Kidul No. 2, Surabaya",
+            "payment_terms_days": 14,
+            "bank_account": "BCA 018-88776655 a/n Wings Surya"
+        }
+    ]
+    for sp in suppliers_data:
+        if not db.query(Supplier).filter(Supplier.code == sp["code"]).first():
+            db.add(Supplier(
+                code=sp["code"],
+                name=sp["name"],
+                contact_person=sp["contact_person"],
+                phone=sp["phone"],
+                email=sp["email"],
+                address=sp["address"],
+                payment_terms_days=sp["payment_terms_days"],
+                bank_account=sp["bank_account"],
+                is_active=True
+            ))
+
+    db.commit()
+    logger.info("Seeding data awal berhasil diselesaikan!")

@@ -1,0 +1,390 @@
+import json
+import urllib.request
+import urllib.error
+import threading
+from desktop.config import client_config
+
+try:
+    import requests
+    HAS_REQUESTS = True
+except ImportError:
+    HAS_REQUESTS = False
+
+def run_in_background(task_fn, on_done=None, on_error=None, root=None):
+    """Menjalankan proses I/O network di background thread agar UI Tkinter tetap 60fps responsif tanpa freeze"""
+    def _worker():
+        try:
+            res = task_fn()
+            if on_done:
+                if root:
+                    root.after(0, lambda: on_done(res))
+                else:
+                    on_done(res)
+        except Exception as e:
+            if on_error:
+                if root:
+                    root.after(0, lambda: on_error(e))
+                else:
+                    on_error(e)
+            else:
+                print(f"[Background Task Error]: {e}")
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+
+class APIClient:
+    def __init__(self, base_url=None):
+        self.base_url = (base_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
+        self.token = None
+        self.user = None
+        self.session = requests.Session() if HAS_REQUESTS else None
+
+    def set_token(self, token, user=None):
+        self.token = token
+        self.user = user
+        if self.session:
+            if token:
+                self.session.headers.update({"Authorization": f"Bearer {token}"})
+            else:
+                self.session.headers.pop("Authorization", None)
+
+    def _headers(self):
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
+
+    def request(self, method, path, data=None, params=None):
+        url = f"{self.base_url}{path}"
+
+        if HAS_REQUESTS:
+            try:
+                if method.upper() == "GET":
+                    resp = self.session.get(url, params=params, timeout=5)
+                elif method.upper() == "POST":
+                    resp = self.session.post(url, json=data, params=params, timeout=5)
+                elif method.upper() == "PUT":
+                    resp = self.session.put(url, json=data, params=params, timeout=5)
+                elif method.upper() == "DELETE":
+                    resp = self.session.delete(url, params=params, timeout=5)
+                else:
+                    resp = self.session.request(method, url, json=data, params=params, timeout=5)
+
+                res_json = resp.json() if resp.content else {}
+                if not resp.ok:
+                    err_msg = res_json.get("detail", f"HTTP Error {resp.status_code}")
+                    raise Exception(err_msg)
+                return res_json
+            except requests.exceptions.ConnectionError:
+                raise Exception(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!")
+            except Exception as e:
+                raise e
+        else:
+            # Fallback to urllib standard library
+            if params:
+                query_str = "&".join(f"{k}={urllib.request.quote(str(v))}" for k, v in params.items() if v is not None)
+                if query_str:
+                    url = f"{url}?{query_str}"
+
+            body_bytes = json.dumps(data).encode("utf-8") if data is not None else None
+            req = urllib.request.Request(url, data=body_bytes, headers=self._headers(), method=method.upper())
+            try:
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    content = response.read().decode("utf-8")
+                    return json.loads(content) if content else {}
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8")
+                try:
+                    err_json = json.loads(err_body)
+                    raise Exception(err_json.get("detail", str(e)))
+                except json.JSONDecodeError:
+                    raise Exception(str(e))
+            except urllib.error.URLError:
+                raise Exception(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!")
+
+    # --- AUTH ---
+    def login(self, username, password):
+        res = self.request("POST", "/api/auth/login", data={"username": username, "password": password})
+        self.set_token(res.get("access_token"), res.get("user"))
+        return res
+
+    # --- STORES & RACKS ---
+    def get_stores(self):
+        return self.request("GET", "/api/stores")
+
+    def create_store(self, store_data):
+        return self.request("POST", "/api/stores", data=store_data)
+
+    def update_store(self, store_id, store_data):
+        return self.request("PUT", f"/api/stores/{store_id}", data=store_data)
+
+    def delete_store(self, store_id):
+        return self.request("DELETE", f"/api/stores/{store_id}")
+
+    def get_racks(self, store_id=None, is_display_rack=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if is_display_rack is not None: params["is_display_rack"] = is_display_rack
+        return self.request("GET", "/api/stores/racks", params=params)
+
+    def create_rack(self, store_id, code, name, is_display_rack=True, description=""):
+        return self.request("POST", "/api/stores/racks", data={
+            "warehouse_store_id": store_id,
+            "code": code,
+            "name": name,
+            "is_display_rack": is_display_rack,
+            "description": description
+        })
+
+    def delete_rack(self, rack_id):
+        return self.request("DELETE", f"/api/stores/racks/{rack_id}")
+
+    # --- PRODUCTS & CATEGORIES ---
+    def get_categories(self):
+        return self.request("GET", "/api/products/categories")
+
+    def create_category(self, name, description=""):
+        return self.request("POST", "/api/products/categories", data={"name": name, "description": description})
+
+    def delete_category(self, cat_id):
+        return self.request("DELETE", f"/api/products/categories/{cat_id}")
+
+    def get_units(self):
+        return self.request("GET", "/api/products/units/list")
+
+    def get_products(self, store_id=None, query=None, category_id=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if query: params["q"] = query
+        if category_id: params["category_id"] = category_id
+        return self.request("GET", "/api/products", params=params)
+
+    def create_product(self, data):
+        return self.request("POST", "/api/products", data=data)
+
+    def update_product(self, product_id, data):
+        return self.request("PUT", f"/api/products/{product_id}", data=data)
+
+    def delete_product(self, product_id):
+        return self.request("DELETE", f"/api/products/{product_id}")
+
+    def scan_product(self, code, store_id):
+        return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id})
+
+    # --- PRICE TAGS (LABEL HARGA RAK) ---
+    def get_price_tag_queue(self, status=None):
+        params = {}
+        if status: params["status"] = status
+        return self.request("GET", "/api/products/price-tags/queue", params=params)
+
+    def add_to_price_tag_queue(self, product_id, old_price, new_price):
+        return self.request("POST", "/api/products/price-tags/queue", data={
+            "product_id": product_id,
+            "old_price": old_price,
+            "new_price": new_price
+        })
+
+    def mark_price_tags_printed(self, ids):
+        return self.request("POST", "/api/products/price-tags/mark-printed", data={"ids": ids})
+
+    def delete_price_tag_queue(self, queue_id):
+        return self.request("DELETE", f"/api/products/price-tags/queue/{queue_id}")
+
+    def clear_completed_price_tags(self):
+        return self.request("DELETE", "/api/products/price-tags/clear-completed")
+
+    # --- PROMOTIONS ---
+    def get_promotions(self):
+        return self.request("GET", "/api/products/promotions/list")
+
+    def create_promotion(self, data):
+        return self.request("POST", "/api/products/promotions", data=data)
+
+    def delete_promotion(self, promo_id):
+        return self.request("DELETE", f"/api/products/promotions/{promo_id}")
+
+    # --- SHIFTS ---
+    def get_active_shift(self, register_no=None):
+        return self.request("GET", "/api/shifts/active", params={"register_no": register_no})
+
+    def open_shift(self, store_id, shift_number, register_no, initial_float):
+        return self.request("POST", "/api/shifts/open", data={
+            "store_id": store_id,
+            "shift_number": shift_number,
+            "register_no": register_no,
+            "initial_cash_float": float(initial_float)
+        })
+
+    def record_cash_movement(self, shift_id, movement_type, amount, notes):
+        return self.request("POST", "/api/shifts/cash-movement", data={
+            "shift_id": shift_id,
+            "movement_type": movement_type,
+            "amount": float(amount),
+            "notes": notes
+        })
+
+    def close_shift(self, shift_id, actual_cash, discrepancy_note=""):
+        return self.request("POST", "/api/shifts/close", data={
+            "shift_id": shift_id,
+            "actual_cash_counted": float(actual_cash),
+            "discrepancy_note": discrepancy_note
+        })
+
+    def get_x_report(self, shift_id):
+        return self.request("GET", f"/api/shifts/{shift_id}/x-report")
+
+    def get_shift_history(self, store_id=None):
+        return self.request("GET", "/api/shifts", params={"store_id": store_id})
+
+    # --- POS CHECKOUT ---
+    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items):
+        return self.request("POST", "/api/pos/checkout", data={
+            "shift_id": shift_id,
+            "store_id": store_id,
+            "customer_name": customer_name,
+            "payment_method": payment_method,
+            "pay_amount": float(pay_amount),
+            "items": items
+        })
+
+    # --- INVENTORY & REPLENISHMENT ---
+    def load_to_display(self, product_id, store_id, target_rack_id, qty, notes=""):
+        return self.request("POST", "/api/inventory/replenishment", data={
+            "product_id": product_id,
+            "store_id": store_id,
+            "target_rack_id": target_rack_id,
+            "qty": int(qty),
+            "notes": notes
+        })
+
+    def stock_opname(self, product_id, store_id, actual_qty, notes=""):
+        return self.request("POST", "/api/inventory/stock-opname", data={
+            "product_id": product_id,
+            "store_id": store_id,
+            "actual_stock_qty": int(actual_qty),
+            "notes": notes
+        })
+
+    def get_low_stock_alerts(self, store_id=None):
+        return self.request("GET", "/api/inventory/low-stock-alerts", params={"store_id": store_id})
+
+    # --- PRICE TAG QUEUE ---
+    def get_price_tag_queue(self, status="PENDING"):
+        return self.request("GET", "/api/products/price-tags/queue", params={"status": status})
+
+    def mark_price_tags_printed(self, queue_ids):
+        return self.request("POST", "/api/products/price-tags/mark-printed", data=queue_ids)
+
+    # --- EOD & Z-REPORT ---
+    def close_the_day(self, store_id, closing_date, notes=""):
+        return self.request("POST", "/api/eod/close-the-day", data={
+            "store_id": store_id,
+            "closing_date": closing_date,
+            "notes": notes
+        })
+
+    def get_eod_history(self, store_id=None):
+        return self.request("GET", "/api/eod/history", params={"store_id": store_id})
+
+    def get_z_report(self, closing_no):
+        return self.request("GET", f"/api/eod/z-report/{closing_no}")
+
+    # --- DASHBOARD SUMMARY ---
+    def get_dashboard_summary(self, store_id=None):
+        return self.request("GET", "/api/dashboard/summary", params={"store_id": store_id})
+
+    # --- RBAC & USER MANAGEMENT ---
+    def get_available_permissions(self):
+        return self.request("GET", "/api/auth/permissions/list")
+
+    def get_roles(self):
+        return self.request("GET", "/api/auth/roles")
+
+    def create_role(self, role_data):
+        return self.request("POST", "/api/auth/roles", data=role_data)
+
+    def update_role(self, role_id, role_data):
+        return self.request("PUT", f"/api/auth/roles/{role_id}", data=role_data)
+
+    def delete_role(self, role_id):
+        return self.request("DELETE", f"/api/auth/roles/{role_id}")
+
+    def get_users(self):
+        return self.request("GET", "/api/auth/users")
+
+    def create_user(self, user_data):
+        return self.request("POST", "/api/auth/users", data=user_data)
+
+    def update_user(self, user_id, user_data):
+        return self.request("PUT", f"/api/auth/users/{user_id}", data=user_data)
+
+    def delete_user(self, user_id):
+        return self.request("DELETE", f"/api/auth/users/{user_id}")
+
+    # --- POS TERMINALS & HARDWARE STATIONS ---
+    def get_terminals(self, store_id=None):
+        return self.request("GET", "/api/terminals", params={"store_id": store_id})
+
+    def get_terminal(self, terminal_id):
+        return self.request("GET", f"/api/terminals/{terminal_id}")
+
+    # --- PROCUREMENT & SUPPLY CHAIN ---
+    def get_suppliers(self, q=None):
+        return self.request("GET", "/api/procurement/suppliers", params={"q": q} if q else None)
+
+    def create_supplier(self, data):
+        return self.request("POST", "/api/procurement/suppliers", data=data)
+
+    def update_supplier(self, supplier_id, data):
+        return self.request("PUT", f"/api/procurement/suppliers/{supplier_id}", data=data)
+
+    def delete_supplier(self, supplier_id):
+        return self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}")
+
+    # Purchase Requests (PR)
+    def get_purchase_requests(self, store_id=None, status_filter=None):
+        return self.request("GET", "/api/procurement/requests", params={"store_id": store_id, "status_filter": status_filter})
+
+    def create_purchase_request(self, data):
+        return self.request("POST", "/api/procurement/requests", data=data)
+
+    def approve_purchase_request(self, request_id, status="APPROVED", approved_items=None, notes=""):
+        return self.request("PUT", f"/api/procurement/requests/{request_id}/approve", data={
+            "status": status,
+            "approved_items": approved_items,
+            "notes": notes
+        })
+
+    # Purchase Orders (PO)
+    def get_purchase_orders(self, store_id=None, supplier_id=None, status_filter=None):
+        return self.request("GET", "/api/procurement/orders", params={
+            "store_id": store_id,
+            "supplier_id": supplier_id,
+            "status_filter": status_filter
+        })
+
+    def create_purchase_order(self, data):
+        return self.request("POST", "/api/procurement/orders", data=data)
+
+    # Goods Receipts (BPB / LPB)
+    def get_goods_receipts(self, store_id=None, supplier_id=None):
+        return self.request("GET", "/api/procurement/receipts", params={
+            "store_id": store_id,
+            "supplier_id": supplier_id
+        })
+
+    def create_goods_receipt(self, data):
+        return self.request("POST", "/api/procurement/receipts", data=data)
+
+    # Purchase Returns
+    def get_purchase_returns(self, store_id=None, supplier_id=None):
+        return self.request("GET", "/api/procurement/returns", params={
+            "store_id": store_id,
+            "supplier_id": supplier_id
+        })
+
+    def create_purchase_return(self, data):
+        return self.request("POST", "/api/procurement/returns", data=data)
+
+api_client = APIClient()
+

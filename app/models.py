@@ -1,0 +1,540 @@
+from datetime import datetime, date
+from enum import Enum
+from sqlalchemy import (
+    Column, Integer, String, Numeric, DateTime, Date, 
+    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint
+)
+from sqlalchemy.orm import relationship
+from app.database import Base
+
+# -----------------------------------------------------------------------------
+# ENUMS
+# -----------------------------------------------------------------------------
+class StoreTypeEnum(str, Enum):
+    STORE = "STORE"
+    WAREHOUSE = "WAREHOUSE"
+
+class MovementTypeEnum(str, Enum):
+    PURCHASE_RECEIPT = "PURCHASE_RECEIPT"     # Penerimaan barang supplier
+    DISPLAY_LOAD = "DISPLAY_LOAD"             # Replenishment Gudang -> Rak Display
+    CASHIER_SALE = "CASHIER_SALE"             # Penjualan Kasir
+    SALES_RETURN = "SALES_RETURN"             # Retur Konsumen
+    SUPPLIER_RETURN = "SUPPLIER_RETURN"       # Retur ke Supplier
+    STOCK_OPNAME = "STOCK_OPNAME"             # Penyesuaian Selisih Fisik
+    INTER_STORE_TRANSFER = "TRANSFER"         # Mutasi Antar Cabang
+
+class PaymentMethodEnum(str, Enum):
+    CASH = "CASH"
+    QRIS = "QRIS"
+    DEBIT = "DEBIT"
+    CREDIT = "CREDIT"
+
+class ShiftStatusEnum(str, Enum):
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    VERIFIED = "VERIFIED"
+
+class CashMovementEnum(str, Enum):
+    FLOAT_ADD = "FLOAT_ADD"   # Tambah modal tengah shift
+    PAID_OUT = "PAID_OUT"     # Pengeluaran operasional kasir
+    CASH_DROP = "CASH_DROP"   # Setoran brankas kasir
+
+class ClosingStatusEnum(str, Enum):
+    CLOSED = "CLOSED"
+    AUDITED = "AUDITED"
+    LOCKED = "LOCKED"
+
+class PriceTagStatusEnum(str, Enum):
+    PENDING = "PENDING"
+    PRINTED = "PRINTED"
+
+class PromotionTypeEnum(str, Enum):
+    DIRECT_DISCOUNT = "DIRECT_DISCOUNT"       # Potongan harga langsung (Nominal / Persentase)
+    BUY_X_GET_Y = "BUY_X_GET_Y"               # Beli X dapat Y
+    MIN_PURCHASE = "MIN_PURCHASE"             # Minimal belanja Rp X diskon Rp Y
+
+# -----------------------------------------------------------------------------
+# MASTER MODELS
+# -----------------------------------------------------------------------------
+class Role(Base):
+    __tablename__ = "roles"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(50), unique=True, nullable=False) # Admin, Supervisor, Cashier, Warehouse
+    description = Column(String(255), nullable=True)
+    permissions = Column(Text, nullable=True) # JSON list of permission keys
+
+    users = relationship("User", back_populates="role")
+
+class WarehouseStore(Base):
+    __tablename__ = "warehouses_stores"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(20), unique=True, nullable=False)   # Misal: TKO-01, GDG-PST
+    name = Column(String(100), nullable=False)
+    type = Column(SQLEnum(StoreTypeEnum), default=StoreTypeEnum.STORE)
+    address = Column(Text, nullable=True)
+    phone = Column(String(30), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    users = relationship("User", back_populates="store")
+    racks = relationship("RackShelf", back_populates="store")
+    stocks = relationship("ProductStock", back_populates="store")
+    shifts = relationship("ShiftLog", back_populates="store")
+    transactions = relationship("Transaction", back_populates="store")
+    daily_closings = relationship("DailyClosing", back_populates="store")
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    full_name = Column(String(100), nullable=False)
+    email = Column(String(100), nullable=True)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
+    warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    role = relationship("Role", back_populates="users")
+    store = relationship("WarehouseStore", back_populates="users")
+    shifts = relationship("ShiftLog", back_populates="user")
+    transactions = relationship("Transaction", back_populates="user")
+
+class RackShelf(Base):
+    __tablename__ = "racks_shelves"
+    id = Column(Integer, primary_key=True, index=True)
+    warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    code = Column(String(30), nullable=False) # Misal: RAK-A1, RAK-SNACK-01
+    name = Column(String(100), nullable=False)
+    is_display_rack = Column(Boolean, default=True) # True: Rak Toko (Display), False: Gudang Belakang
+    description = Column(String(255), nullable=True)
+
+    store = relationship("WarehouseStore", back_populates="racks")
+    stocks = relationship("ProductStock", back_populates="rack")
+
+class Category(Base):
+    __tablename__ = "categories"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), unique=True, nullable=False)
+    description = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True)
+
+    products = relationship("Product", back_populates="category")
+
+class Product(Base):
+    __tablename__ = "products"
+    id = Column(Integer, primary_key=True, index=True)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
+    sku = Column(String(50), unique=True, nullable=False, index=True)
+    barcode = Column(String(50), unique=True, nullable=False, index=True)
+    name = Column(String(150), nullable=False, index=True)
+    description = Column(Text, nullable=True)
+    buy_price = Column(Numeric(15, 2), default=0.00)
+    sell_price = Column(Numeric(15, 2), default=0.00)
+    unit = Column(String(20), default="PCS")
+    min_warehouse_stock = Column(Integer, default=10)
+    min_display_stock = Column(Integer, default=5)
+    image_url = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    category = relationship("Category", back_populates="products")
+    stocks = relationship("ProductStock", back_populates="product", cascade="all, delete-orphan")
+    price_tags = relationship("PriceTagQueue", back_populates="product")
+    transaction_details = relationship("TransactionDetail", back_populates="product")
+
+class Promotion(Base):
+    __tablename__ = "promotions"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    promo_type = Column(SQLEnum(PromotionTypeEnum), default=PromotionTypeEnum.DIRECT_DISCOUNT)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # None = Diskon Seluruh Item
+    discount_percent = Column(Float, default=0.0) # misal 10%
+    discount_amount = Column(Numeric(15, 2), default=0.00) # misal Rp 2.000
+    min_purchase_qty = Column(Integer, default=1)
+    min_purchase_amount = Column(Numeric(15, 2), default=0.00)
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    product = relationship("Product")
+
+# -----------------------------------------------------------------------------
+# INVENTORY & MOVEMENT MODELS
+# -----------------------------------------------------------------------------
+class ProductStock(Base):
+    __tablename__ = "product_stocks"
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True) # None = Stok Umum Gudang
+    stock_qty = Column(Integer, default=0, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        Index("idx_store_product_rack", "warehouse_store_id", "product_id", "rack_shelf_id"),
+    )
+
+    product = relationship("Product", back_populates="stocks")
+    store = relationship("WarehouseStore", back_populates="stocks")
+    rack = relationship("RackShelf", back_populates="stocks")
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    id = Column(Integer, primary_key=True, index=True)
+    movement_no = Column(String(50), unique=True, nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    from_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
+    from_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    to_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
+    to_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    qty = Column(Integer, nullable=False)
+    movement_type = Column(SQLEnum(MovementTypeEnum), nullable=False)
+    reference_no = Column(String(100), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+    product = relationship("Product")
+    user = relationship("User")
+
+class PriceTagQueue(Base):
+    __tablename__ = "price_tag_queues"
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    old_price = Column(Numeric(15, 2), default=0.00)
+    new_price = Column(Numeric(15, 2), default=0.00)
+    status = Column(SQLEnum(PriceTagStatusEnum), default=PriceTagStatusEnum.PENDING)
+    created_at = Column(DateTime, default=datetime.now)
+    printed_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    product = relationship("Product", back_populates="price_tags")
+
+# -----------------------------------------------------------------------------
+# SHIFT & CASHIER FINANCIAL MODELS
+# -----------------------------------------------------------------------------
+class ShiftLog(Base):
+    __tablename__ = "shift_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    shift_number = Column(String(20), nullable=False) # Shift 1, Shift 2, dll
+    register_no = Column(String(20), default="POS-01") # Station kasir
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    start_time = Column(DateTime, default=datetime.now)
+    end_time = Column(DateTime, nullable=True)
+    initial_cash_float = Column(Numeric(15, 2), default=0.00)
+    expected_cash_end = Column(Numeric(15, 2), default=0.00)
+    actual_cash_counted = Column(Numeric(15, 2), default=0.00)
+    discrepancy_amount = Column(Numeric(15, 2), default=0.00)
+    discrepancy_note = Column(Text, nullable=True)
+    total_cash_sales = Column(Numeric(15, 2), default=0.00)
+    total_qris_sales = Column(Numeric(15, 2), default=0.00)
+    total_debit_sales = Column(Numeric(15, 2), default=0.00)
+    total_credit_sales = Column(Numeric(15, 2), default=0.00)
+    status = Column(SQLEnum(ShiftStatusEnum), default=ShiftStatusEnum.OPEN)
+
+    __table_args__ = (
+        Index("idx_shift_user_status", "user_id", "status"),
+        Index("idx_shift_store_status_date", "store_id", "status", "start_time"),
+    )
+
+    store = relationship("WarehouseStore", back_populates="shifts")
+    user = relationship("User", back_populates="shifts")
+    cash_movements = relationship("CashMovement", back_populates="shift")
+    transactions = relationship("Transaction", back_populates="shift")
+
+class CashMovement(Base):
+    __tablename__ = "cash_movements"
+    id = Column(Integer, primary_key=True, index=True)
+    shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=False)
+    movement_type = Column(SQLEnum(CashMovementEnum), nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    shift = relationship("ShiftLog", back_populates="cash_movements")
+    user = relationship("User")
+
+# -----------------------------------------------------------------------------
+# TRANSACTION & CHECKOUT MODELS
+# -----------------------------------------------------------------------------
+class Transaction(Base):
+    __tablename__ = "transactions"
+    id = Column(Integer, primary_key=True, index=True)
+    transaction_no = Column(String(50), unique=True, nullable=False, index=True)
+    idempotency_key = Column(String(36), unique=True, nullable=True, index=True)
+    shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=False)
+    daily_closing_id = Column(Integer, ForeignKey("daily_closings.id"), nullable=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    customer_name = Column(String(100), default="Umum")
+    subtotal = Column(Numeric(15, 2), nullable=False)
+    discount_promo = Column(Numeric(15, 2), default=0.00)
+    tax = Column(Numeric(15, 2), default=0.00)
+    grand_total = Column(Numeric(15, 2), nullable=False)
+    payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
+    pay_amount = Column(Numeric(15, 2), nullable=False)
+    change_amount = Column(Numeric(15, 2), default=0.00)
+    status = Column(String(20), default="COMPLETED") # COMPLETED, REFUNDED, VOID
+    created_at = Column(DateTime, default=datetime.now, index=True)
+
+    shift = relationship("ShiftLog", back_populates="transactions")
+    store = relationship("WarehouseStore", back_populates="transactions")
+    user = relationship("User", back_populates="transactions")
+    daily_closing = relationship("DailyClosing", back_populates="transactions")
+    details = relationship("TransactionDetail", back_populates="transaction", cascade="all, delete-orphan")
+
+class TransactionDetail(Base):
+    __tablename__ = "transaction_details"
+    id = Column(Integer, primary_key=True, index=True)
+    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    qty = Column(Integer, nullable=False)
+    sell_price = Column(Numeric(15, 2), nullable=False)
+    discount_amount = Column(Numeric(15, 2), default=0.00)
+    subtotal = Column(Numeric(15, 2), nullable=False)
+
+    transaction = relationship("Transaction", back_populates="details")
+    product = relationship("Product", back_populates="transaction_details")
+    rack = relationship("RackShelf")
+
+# -----------------------------------------------------------------------------
+# CLOSE THE DAY / END OF DAY (Z-REPORT) MODEL
+# -----------------------------------------------------------------------------
+class DailyClosing(Base):
+    __tablename__ = "daily_closings"
+    id = Column(Integer, primary_key=True, index=True)
+    closing_no = Column(String(50), unique=True, nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    closing_date = Column(Date, nullable=False, index=True)
+    total_shifts = Column(Integer, default=0)
+    total_transactions = Column(Integer, default=0)
+    grand_total_sales = Column(Numeric(15, 2), default=0.00)
+    total_cash = Column(Numeric(15, 2), default=0.00)
+    total_qris = Column(Numeric(15, 2), default=0.00)
+    total_debit = Column(Numeric(15, 2), default=0.00)
+    total_credit = Column(Numeric(15, 2), default=0.00)
+    total_cash_float = Column(Numeric(15, 2), default=0.00)
+    total_discrepancy = Column(Numeric(15, 2), default=0.00)
+    closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.CLOSED)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "closing_date", name="uq_store_closing_date"),
+    )
+
+    store = relationship("WarehouseStore", back_populates="daily_closings")
+    user = relationship("User")
+    transactions = relationship("Transaction", back_populates="daily_closing")
+
+# -----------------------------------------------------------------------------
+# POS REGISTER / TERMINAL HARDWARE IDENTIFIER MODEL
+# -----------------------------------------------------------------------------
+class POSTerminal(Base):
+    __tablename__ = "pos_terminals"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True) # Misal: POS-01, POS-02
+    name = Column(String(100), nullable=False)                        # Misal: Kasir Utama Lantai 1
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    type = Column(String(50), default="KASIR_STANDALONE")              # KASIR_STANDALONE, KASIR_LAN, SUPERVISOR, BACKOFFICE
+    hostname = Column(String(100), nullable=True)                     # Nama Komputer Windows
+    mac_address = Column(String(50), nullable=True)                  # Hardware MAC Address
+    ip_address = Column(String(50), nullable=True)                   # IP Address Lokal
+    os_info = Column(String(100), nullable=True)                     # Windows 11 Pro / OS Version
+    printer_name = Column(String(100), nullable=True)                # Printer Thermal Kasir
+    scanner_port = Column(String(50), nullable=True)                 # USB HID / COM Port
+    is_active = Column(Boolean, default=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+# -----------------------------------------------------------------------------
+# PROCUREMENT & SUPPLY CHAIN MODELS (PR -> PO -> BPB -> RETUR PEMBELIAN)
+# -----------------------------------------------------------------------------
+class PRStatusEnum(str, Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CONVERTED_TO_PO = "CONVERTED_TO_PO"
+
+class POStatusEnum(str, Enum):
+    DRAFT = "DRAFT"
+    ORDERED = "ORDERED"
+    PARTIAL_RECEIVED = "PARTIAL_RECEIVED"
+    RECEIVED = "RECEIVED"
+    CANCELLED = "CANCELLED"
+
+class PaymentTermEnum(str, Enum):
+    CASH = "CASH"
+    TEMPO = "TEMPO"
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(30), unique=True, nullable=False, index=True) # Misal: SUP-001, SUP-INDOFOOD
+    name = Column(String(150), nullable=False)
+    contact_person = Column(String(100), nullable=True)
+    phone = Column(String(30), nullable=True)
+    email = Column(String(100), nullable=True)
+    address = Column(Text, nullable=True)
+    payment_terms_days = Column(Integer, default=0) # 0 = Cash, 14 = Tempo 14 hari, 30 = Tempo 30 hari
+    bank_account = Column(String(150), nullable=True) # BCA 123456789 a/n PT ABC
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    purchase_orders = relationship("PurchaseOrder", back_populates="supplier")
+    goods_receipts = relationship("GoodsReceipt", back_populates="supplier")
+    purchase_returns = relationship("PurchaseReturn", back_populates="supplier")
+
+class PurchaseRequest(Base):
+    __tablename__ = "purchase_requests"
+    id = Column(Integer, primary_key=True, index=True)
+    request_no = Column(String(50), unique=True, nullable=False, index=True) # PR-YYYYMMDD-XXXX
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    approver_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    request_date = Column(Date, default=date.today)
+    required_date = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    status = Column(SQLEnum(PRStatusEnum), default=PRStatusEnum.PENDING)
+    created_at = Column(DateTime, default=datetime.now)
+
+    store = relationship("WarehouseStore")
+    requester = relationship("User", foreign_keys=[requester_id])
+    approver = relationship("User", foreign_keys=[approver_id])
+    details = relationship("PurchaseRequestDetail", back_populates="request", cascade="all, delete-orphan")
+    purchase_order = relationship("PurchaseOrder", back_populates="purchase_request", uselist=False)
+
+class PurchaseRequestDetail(Base):
+    __tablename__ = "purchase_request_details"
+    id = Column(Integer, primary_key=True, index=True)
+    request_id = Column(Integer, ForeignKey("purchase_requests.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    requested_qty = Column(Integer, nullable=False)
+    approved_qty = Column(Integer, default=0)
+    notes = Column(String(255), nullable=True)
+
+    request = relationship("PurchaseRequest", back_populates="details")
+    product = relationship("Product")
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+    id = Column(Integer, primary_key=True, index=True)
+    po_no = Column(String(50), unique=True, nullable=False, index=True) # PO-YYYYMMDD-XXXX
+    request_id = Column(Integer, ForeignKey("purchase_requests.id"), nullable=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Pembuat PO
+    order_date = Column(Date, default=date.today)
+    expected_delivery_date = Column(Date, nullable=True)
+    payment_term = Column(SQLEnum(PaymentTermEnum), default=PaymentTermEnum.CASH)
+    payment_due_date = Column(Date, nullable=True)
+    subtotal = Column(Numeric(15, 2), default=0.00)
+    tax_amount = Column(Numeric(15, 2), default=0.00)
+    grand_total = Column(Numeric(15, 2), default=0.00)
+    status = Column(SQLEnum(POStatusEnum), default=POStatusEnum.ORDERED)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    purchase_request = relationship("PurchaseRequest", back_populates="purchase_order")
+    store = relationship("WarehouseStore")
+    supplier = relationship("Supplier", back_populates="purchase_orders")
+    user = relationship("User")
+    details = relationship("PurchaseOrderDetail", back_populates="purchase_order", cascade="all, delete-orphan")
+    goods_receipts = relationship("GoodsReceipt", back_populates="purchase_order")
+
+class PurchaseOrderDetail(Base):
+    __tablename__ = "purchase_order_details"
+    id = Column(Integer, primary_key=True, index=True)
+    po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    ordered_qty = Column(Integer, nullable=False)
+    received_qty = Column(Integer, default=0)
+    buy_price = Column(Numeric(15, 2), default=0.00)
+    subtotal = Column(Numeric(15, 2), default=0.00)
+
+    purchase_order = relationship("PurchaseOrder", back_populates="details")
+    product = relationship("Product")
+
+class GoodsReceipt(Base):
+    __tablename__ = "goods_receipts"
+    id = Column(Integer, primary_key=True, index=True)
+    receipt_no = Column(String(50), unique=True, nullable=False, index=True) # BPB-YYYYMMDD-XXXX
+    po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Penerima barang
+    delivery_note_no = Column(String(100), nullable=True) # Nomor Surat Jalan Supplier
+    receipt_date = Column(Date, default=date.today)
+    total_amount = Column(Numeric(15, 2), default=0.00)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    purchase_order = relationship("PurchaseOrder", back_populates="goods_receipts")
+    store = relationship("WarehouseStore")
+    supplier = relationship("Supplier", back_populates="goods_receipts")
+    user = relationship("User")
+    details = relationship("GoodsReceiptDetail", back_populates="receipt", cascade="all, delete-orphan")
+    purchase_returns = relationship("PurchaseReturn", back_populates="goods_receipt")
+
+class GoodsReceiptDetail(Base):
+    __tablename__ = "goods_receipt_details"
+    id = Column(Integer, primary_key=True, index=True)
+    receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True) # Lokasi simpan awal
+    received_qty = Column(Integer, nullable=False)
+    buy_price = Column(Numeric(15, 2), default=0.00)
+    subtotal = Column(Numeric(15, 2), default=0.00)
+    notes = Column(String(255), nullable=True)
+
+    receipt = relationship("GoodsReceipt", back_populates="details")
+    product = relationship("Product")
+    rack = relationship("RackShelf")
+
+class PurchaseReturn(Base):
+    __tablename__ = "purchase_returns"
+    id = Column(Integer, primary_key=True, index=True)
+    return_no = Column(String(50), unique=True, nullable=False, index=True) # RET-YYYYMMDD-XXXX
+    receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=True)
+    po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
+    return_date = Column(Date, default=date.today)
+    total_amount = Column(Numeric(15, 2), default=0.00)
+    reason = Column(String(255), nullable=True) # Rusak / Expired / Salah Kirim
+    notes = Column(Text, nullable=True)
+    status = Column(String(30), default="COMPLETED") # COMPLETED, PENDING_SUPPLIER_REPLACEMENT
+    created_at = Column(DateTime, default=datetime.now)
+
+    goods_receipt = relationship("GoodsReceipt", back_populates="purchase_returns")
+    purchase_order = relationship("PurchaseOrder")
+    store = relationship("WarehouseStore")
+    supplier = relationship("Supplier", back_populates="purchase_returns")
+    user = relationship("User")
+    details = relationship("PurchaseReturnDetail", back_populates="purchase_return", cascade="all, delete-orphan")
+
+class PurchaseReturnDetail(Base):
+    __tablename__ = "purchase_return_details"
+    id = Column(Integer, primary_key=True, index=True)
+    return_id = Column(Integer, ForeignKey("purchase_returns.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    return_qty = Column(Integer, nullable=False)
+    buy_price = Column(Numeric(15, 2), default=0.00)
+    subtotal = Column(Numeric(15, 2), default=0.00)
+    reason = Column(String(255), nullable=True)
+
+    purchase_return = relationship("PurchaseReturn", back_populates="details")
+    product = relationship("Product")
+    rack = relationship("RackShelf")
+

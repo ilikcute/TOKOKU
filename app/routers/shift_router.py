@@ -1,0 +1,335 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from typing import List, Optional
+from datetime import datetime, date
+from decimal import Decimal
+
+from app.database import get_db
+from app.models import ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User, DailyClosing, ClosingStatusEnum
+from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema
+from app.auth import get_current_user, require_role
+
+router = APIRouter(prefix="/api/shifts", tags=["Cashier Shifts & X-Report"])
+
+@router.get("/active")
+def get_active_shift(
+    register_no: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    query = db.query(ShiftLog).filter(
+        ShiftLog.user_id == current_user.id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    )
+    if register_no:
+        query = query.filter(ShiftLog.register_no == register_no)
+
+    shift = query.first()
+    if not shift:
+        return {"has_active_shift": False, "shift": None}
+
+    # Hitung total cash drops & paid outs berjalan
+    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or Decimal("0.00")
+
+    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.PAID_OUT
+    ).scalar() or Decimal("0.00")
+
+    float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or Decimal("0.00")
+
+    current_expected_cash = (
+        Decimal(str(shift.initial_cash_float or 0))
+        + Decimal(str(shift.total_cash_sales or 0))
+        + Decimal(str(float_adds))
+        - Decimal(str(cash_drops))
+        - Decimal(str(paid_outs))
+    )
+
+    return {
+        "has_active_shift": True,
+        "shift": {
+            "id": shift.id,
+            "shift_number": shift.shift_number,
+            "register_no": shift.register_no,
+            "store_id": shift.store_id,
+            "store_name": shift.store.name if shift.store else "-",
+            "user_id": shift.user_id,
+            "user_name": shift.user.full_name if shift.user else "-",
+            "start_time": shift.start_time,
+            "initial_cash_float": float(shift.initial_cash_float),
+            "total_cash_sales": float(shift.total_cash_sales),
+            "total_qris_sales": float(shift.total_qris_sales),
+            "total_debit_sales": float(shift.total_debit_sales),
+            "total_credit_sales": float(shift.total_credit_sales),
+            "total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
+            "cash_drops": float(cash_drops),
+            "paid_outs": float(paid_outs),
+            "float_adds": float(float_adds),
+            "expected_cash_drawer": float(current_expected_cash)
+        }
+    }
+
+@router.post("/open")
+def open_shift(
+    payload: OpenShiftSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    today_dt = date.today()
+
+    # ⚡ EOD-001: POST-EOD MUTATION LOCKOUT
+    # Tolak pembukaan shift jika Tutup Hari (EOD) untuk tanggal hari ini di toko target sudah dikunci
+    locked_eod = db.query(DailyClosing).filter(
+        DailyClosing.store_id == payload.store_id,
+        DailyClosing.closing_date == today_dt,
+        DailyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+    ).first()
+
+    if locked_eod:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tutup Hari (Close The Day) untuk tanggal hari ini ({today_dt}) di toko ini sudah selesai dan data dikunci (No: {locked_eod.closing_no}). Tidak dapat membuka shift kasir baru."
+        )
+
+    active_shift = db.query(ShiftLog).filter(
+        ShiftLog.user_id == current_user.id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).first()
+
+    if active_shift:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"
+        )
+
+    new_shift = ShiftLog(
+        shift_number=payload.shift_number,
+        register_no=payload.register_no,
+        store_id=payload.store_id,
+        user_id=current_user.id,
+        start_time=datetime.now(),
+        initial_cash_float=payload.initial_cash_float,
+        status=ShiftStatusEnum.OPEN
+    )
+    db.add(new_shift)
+    db.commit()
+    db.refresh(new_shift)
+
+    return {
+        "message": "Shift kasir berhasil dibuka",
+        "shift_id": new_shift.id,
+        "shift_number": new_shift.shift_number,
+        "register_no": new_shift.register_no,
+        "initial_float": float(payload.initial_cash_float)
+    }
+
+@router.post("/cash-movement")
+def record_cash_movement(
+    payload: CashMovementSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if payload.amount <= 0:
+        raise HTTPException(status_code=400, detail="Nominal kas harus lebih dari 0!")
+
+    # ⚡ LEVEL 2 GLOBAL LOCK: Lock ShiftLog with with_for_update()
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == payload.shift_id
+    ).with_for_update().first()
+
+    if not shift or shift.status != ShiftStatusEnum.OPEN:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Sesi shift aktif tidak ditemukan atau sudah ditutup!")
+
+    movement = CashMovement(
+        shift_id=payload.shift_id,
+        movement_type=payload.movement_type,
+        amount=payload.amount,
+        notes=payload.notes,
+        created_by=current_user.id
+    )
+    db.add(movement)
+    db.commit()
+
+    return {
+        "message": f"Pencatatan kas ({payload.movement_type.value}) berhasil disimpan",
+        "amount": payload.amount,
+        "notes": payload.notes
+    }
+
+@router.post("/close")
+def close_shift(
+    payload: CloseShiftSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    # ⚡ POS-002: LEVEL 2 GLOBAL LOCK (Pessimistic Row Lock & Linearizable State Transition)
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == payload.shift_id
+    ).with_for_update().first()
+
+    if not shift or shift.status != ShiftStatusEnum.OPEN:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Sesi shift kasir ini tidak aktif atau sudah ditutup sebelumnya!")
+
+    # Verifikasi Otorisasi: Pemilik shift atau Supervisor/Admin
+    user_role = current_user.role.name if current_user.role else ""
+    if shift.user_id != current_user.id and "Admin" not in user_role and "Supervisor" not in user_role:
+        db.rollback()
+        raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat menutup shift milik Anda sendiri!")
+
+    # Agregasi Cash Movements
+    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or Decimal("0.00")
+
+    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.PAID_OUT
+    ).scalar() or Decimal("0.00")
+
+    float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or Decimal("0.00")
+
+    # ⚡ POS-002: DECIMAL-SAFE FINANCIAL ARITHMETIC (NO IEEE-754 ROUNDING DRIFT)
+    init_float = Decimal(str(shift.initial_cash_float or 0))
+    cash_sales = Decimal(str(shift.total_cash_sales or 0))
+    f_adds = Decimal(str(float_adds))
+    c_drops = Decimal(str(cash_drops))
+    p_outs = Decimal(str(paid_outs))
+    actual_counted = Decimal(str(payload.actual_cash_counted or 0))
+
+    expected_cash = init_float + cash_sales + f_adds - c_drops - p_outs
+    discrepancy = actual_counted - expected_cash
+
+    shift.end_time = datetime.now()
+    shift.expected_cash_end = float(expected_cash)
+    shift.actual_cash_counted = float(actual_counted)
+    shift.discrepancy_amount = float(discrepancy)
+    shift.discrepancy_note = payload.discrepancy_note
+    shift.status = ShiftStatusEnum.CLOSED
+
+    db.commit()
+
+    total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
+
+    return {
+        "message": "Shift kasir berhasil ditutup (X-Report Generated)",
+        "x_report": {
+            "shift_id": shift.id,
+            "shift_number": shift.shift_number,
+            "register_no": shift.register_no,
+            "cashier_name": shift.user.full_name if shift.user else "-",
+            "store_name": shift.store.name if shift.store else "-",
+            "start_time": shift.start_time.strftime("%Y-%m-%d %H:%M:%S"),
+            "end_time": shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "-",
+            "total_transactions": total_trx,
+            "initial_float": float(init_float),
+            "float_adds": float(f_adds),
+            "total_cash_sales": float(cash_sales),
+            "total_qris_sales": float(shift.total_qris_sales),
+            "total_debit_sales": float(shift.total_debit_sales),
+            "total_credit_sales": float(shift.total_credit_sales),
+            "grand_total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
+            "cash_drops": float(c_drops),
+            "paid_outs": float(p_outs),
+            "expected_cash_in_drawer": float(expected_cash),
+            "actual_cash_counted": float(actual_counted),
+            "discrepancy": float(discrepancy),
+            "discrepancy_note": payload.discrepancy_note
+        }
+    }
+
+@router.get("/{shift_id}/x-report")
+def get_x_report(
+    shift_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+    if not shift:
+        raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
+
+    user_role = current_user.role.name if current_user.role else ""
+    if shift.user_id != current_user.id and "Admin" not in user_role and "Supervisor" not in user_role:
+        raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat X-Report shift milik Anda sendiri!")
+
+    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or 0.0
+
+    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.PAID_OUT
+    ).scalar() or 0.0
+
+    float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or 0.0
+
+    total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
+
+    return {
+        "shift_id": shift.id,
+        "shift_number": shift.shift_number,
+        "register_no": shift.register_no,
+        "cashier_name": shift.user.full_name if shift.user else "-",
+        "store_name": shift.store.name if shift.store else "-",
+        "start_time": shift.start_time.strftime("%Y-%m-%d %H:%M:%S") if shift.start_time else "-",
+        "end_time": shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "Masih Terbuka",
+        "status": shift.status.value,
+        "total_transactions": total_trx,
+        "initial_float": float(shift.initial_cash_float),
+        "float_adds": float(float_adds),
+        "total_cash_sales": float(shift.total_cash_sales),
+        "total_qris_sales": float(shift.total_qris_sales),
+        "total_debit_sales": float(shift.total_debit_sales),
+        "total_credit_sales": float(shift.total_credit_sales),
+        "grand_total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
+        "cash_drops": float(cash_drops),
+        "paid_outs": float(paid_outs),
+        "expected_cash_in_drawer": float(shift.expected_cash_end),
+        "actual_cash_counted": float(shift.actual_cash_counted),
+        "discrepancy": float(shift.discrepancy_amount),
+        "discrepancy_note": shift.discrepancy_note
+    }
+
+@router.get("")
+def list_shifts(
+    store_id: Optional[int] = None,
+    limit: int = 30,
+    db: Session = Depends(get_db)
+):
+    query = db.query(ShiftLog)
+    if store_id:
+        query = query.filter(ShiftLog.store_id == store_id)
+    
+    shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
+    results = []
+    for s in shifts:
+        results.append({
+            "id": s.id,
+            "shift_number": s.shift_number,
+            "register_no": s.register_no,
+            "store_name": s.store.name if s.store else "-",
+            "cashier_name": s.user.full_name if s.user else "-",
+            "start_time": s.start_time.strftime("%Y-%m-%d %H:%M:%S") if s.start_time else "-",
+            "end_time": s.end_time.strftime("%Y-%m-%d %H:%M:%S") if s.end_time else "-",
+            "grand_total_sales": float(s.total_cash_sales + s.total_qris_sales + s.total_debit_sales + s.total_credit_sales),
+            "discrepancy": float(s.discrepancy_amount),
+            "status": s.status.value
+        })
+    return results

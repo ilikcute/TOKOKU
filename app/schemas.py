@@ -1,0 +1,437 @@
+from pydantic import BaseModel, Field
+from typing import List, Optional, Any
+from datetime import datetime, date
+from app.models import MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum, ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum
+
+# -----------------------------------------------------------------------------
+# AUTH & USER SCHEMAS
+# -----------------------------------------------------------------------------
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user: dict
+
+class TokenData(BaseModel):
+    username: Optional[str] = None
+    role: Optional[str] = None
+
+class LoginSchema(BaseModel):
+    username: str
+    password: str
+
+class UserCreateSchema(BaseModel):
+    username: str
+    password: str
+    full_name: str
+    email: Optional[str] = None
+    role_id: int
+    warehouse_store_id: Optional[int] = None
+
+class UserUpdateSchema(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    role_id: Optional[int] = None
+    warehouse_store_id: Optional[int] = None
+    password: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class RoleCreateSchema(BaseModel):
+    name: str
+    description: Optional[str] = None
+    permissions: Optional[List[str]] = None
+
+class RoleUpdateSchema(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    permissions: Optional[List[str]] = None
+
+class RoleOut(BaseModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+    permissions: Optional[List[str]] = None
+
+    class Config:
+        from_attributes = True
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    full_name: str
+    email: Optional[str] = None
+    role_name: Optional[str] = None
+    store_name: Optional[str] = None
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+# -----------------------------------------------------------------------------
+# MASTER STORE & RACK SCHEMAS
+# -----------------------------------------------------------------------------
+class StoreCreate(BaseModel):
+    code: str
+    name: str
+    type: StoreTypeEnum = StoreTypeEnum.STORE
+    address: Optional[str] = None
+    phone: Optional[str] = None
+
+class StoreUpdate(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    type: Optional[StoreTypeEnum] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class StoreOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    type: str
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+class RackCreate(BaseModel):
+    warehouse_store_id: int
+    code: str
+    name: str
+    is_display_rack: bool = True
+    description: Optional[str] = None
+
+class RackOut(BaseModel):
+    id: int
+    warehouse_store_id: int
+    code: str
+    name: str
+    is_display_rack: bool
+    description: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+# -----------------------------------------------------------------------------
+# CATEGORY & PRODUCT SCHEMAS
+# -----------------------------------------------------------------------------
+class CategoryCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+class CategoryOut(BaseModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+class ProductCreate(BaseModel):
+    category_id: Optional[int] = None
+    sku: str
+    barcode: str
+    name: str
+    description: Optional[str] = None
+    buy_price: float = 0.0
+    sell_price: float = 0.0
+    unit: str = "PCS"
+    min_warehouse_stock: int = 10
+    min_display_stock: int = 5
+    initial_warehouse_stock: int = 0
+    initial_display_rack_id: Optional[int] = None
+    initial_display_stock: int = 0
+    store_id: Optional[int] = None
+
+class ProductUpdate(BaseModel):
+    category_id: Optional[int] = None
+    barcode: Optional[str] = None
+    name: Optional[str] = None
+    description: Optional[str] = None
+    buy_price: Optional[float] = None
+    sell_price: Optional[float] = None
+    unit: Optional[str] = None
+    min_warehouse_stock: Optional[int] = None
+    min_display_stock: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class ProductStockDetail(BaseModel):
+    rack_id: Optional[int] = None
+    rack_name: Optional[str] = None
+    is_display: bool = False
+    stock_qty: int
+
+class ProductOut(BaseModel):
+    id: int
+    category_id: Optional[int] = None
+    category_name: Optional[str] = None
+    sku: str
+    barcode: str
+    name: str
+    description: Optional[str] = None
+    buy_price: float
+    sell_price: float
+    unit: str
+    min_warehouse_stock: int
+    min_display_stock: int
+    total_warehouse_stock: int = 0
+    total_display_stock: int = 0
+    total_stock: int = 0
+    display_rack_id: Optional[int] = None
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+# -----------------------------------------------------------------------------
+# INVENTORY & REPLENISHMENT SCHEMAS
+# -----------------------------------------------------------------------------
+class ReplenishmentRequest(BaseModel):
+    product_id: int
+    store_id: int
+    target_rack_id: int
+    qty: int
+    notes: Optional[str] = "Replenishment dari Gudang ke Rak Display Toko"
+
+class PurchaseReceiptItem(BaseModel):
+    product_id: int
+    qty: int
+    buy_price: Optional[float] = None
+
+class PurchaseReceiptRequest(BaseModel):
+    store_id: int
+    supplier_name: str
+    reference_no: str
+    items: List[PurchaseReceiptItem]
+    target_rack_id: Optional[int] = None # None = Masuk Gudang Umum
+    notes: Optional[str] = None
+
+class StockOpnameRequest(BaseModel):
+    product_id: int
+    store_id: int
+    rack_id: Optional[int] = None
+    actual_qty: int
+    notes: str
+
+class PriceTagQueueOut(BaseModel):
+    id: int
+    product_id: int
+    product_name: str
+    barcode: str
+    old_price: float
+    new_price: float
+    status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+# -----------------------------------------------------------------------------
+# SHIFT SCHEMAS
+# -----------------------------------------------------------------------------
+class OpenShiftSchema(BaseModel):
+    store_id: int
+    shift_number: str
+    register_no: str = "POS-01"
+    initial_cash_float: float
+
+class CloseShiftSchema(BaseModel):
+    shift_id: int
+    actual_cash_counted: float
+    discrepancy_note: Optional[str] = None
+
+class CashMovementSchema(BaseModel):
+    shift_id: int
+    movement_type: CashMovementEnum
+    amount: float
+    notes: Optional[str] = None
+
+# -----------------------------------------------------------------------------
+# POS CHECKOUT SCHEMAS
+# -----------------------------------------------------------------------------
+class CartItemSchema(BaseModel):
+    product_id: int
+    rack_shelf_id: Optional[int] = None
+    qty: int
+    sell_price: float
+    discount_amount: float = 0.0
+
+class POSCheckoutSchema(BaseModel):
+    idempotency_key: Optional[str] = None
+    shift_id: int
+    store_id: int
+    customer_name: Optional[str] = "Umum"
+    payment_method: PaymentMethodEnum
+    pay_amount: float
+    items: List[CartItemSchema]
+
+# -----------------------------------------------------------------------------
+# EOD / CLOSE THE DAY SCHEMAS
+# -----------------------------------------------------------------------------
+class CloseTheDaySchema(BaseModel):
+    store_id: int
+    closing_date: str  # Format YYYY-MM-DD
+    notes: Optional[str] = None
+
+# -----------------------------------------------------------------------------
+# POS TERMINAL / STATION SCHEMAS
+# -----------------------------------------------------------------------------
+class TerminalCreateSchema(BaseModel):
+    code: str
+    name: str
+    store_id: int
+    type: Optional[str] = "KASIR_STANDALONE"
+    hostname: Optional[str] = None
+    mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
+    os_info: Optional[str] = None
+    printer_name: Optional[str] = None
+    scanner_port: Optional[str] = None
+    is_active: Optional[bool] = True
+    notes: Optional[str] = None
+
+class TerminalUpdateSchema(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    store_id: Optional[int] = None
+    type: Optional[str] = None
+    hostname: Optional[str] = None
+    mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
+    os_info: Optional[str] = None
+    printer_name: Optional[str] = None
+    scanner_port: Optional[str] = None
+    is_active: Optional[bool] = None
+    notes: Optional[str] = None
+
+class TerminalOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    store_id: int
+    store_name: Optional[str] = None
+    type: Optional[str] = "KASIR_STANDALONE"
+    hostname: Optional[str] = None
+    mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
+    os_info: Optional[str] = None
+    printer_name: Optional[str] = None
+    scanner_port: Optional[str] = None
+    is_active: bool = True
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+# -----------------------------------------------------------------------------
+# PROCUREMENT & SUPPLY CHAIN SCHEMAS
+# -----------------------------------------------------------------------------
+class SupplierCreate(BaseModel):
+    code: str
+    name: str
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    payment_terms_days: Optional[int] = 0
+    bank_account: Optional[str] = None
+
+class SupplierUpdate(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    payment_terms_days: Optional[int] = None
+    bank_account: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class SupplierOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    payment_terms_days: int = 0
+    bank_account: Optional[str] = None
+    is_active: bool = True
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+# 1. Purchase Request (PR)
+class PRItemSchema(BaseModel):
+    product_id: int
+    requested_qty: int
+    notes: Optional[str] = None
+
+class PRCreateSchema(BaseModel):
+    store_id: int
+    required_date: Optional[str] = None # YYYY-MM-DD
+    notes: Optional[str] = None
+    items: List[PRItemSchema]
+
+class PRApprovalSchema(BaseModel):
+    status: str # APPROVED, REJECTED
+    approved_items: Optional[List[dict]] = None # [{"product_id": 1, "approved_qty": 10}]
+    notes: Optional[str] = None
+
+# 2. Purchase Order (PO)
+class POItemSchema(BaseModel):
+    product_id: int
+    ordered_qty: int
+    buy_price: float
+
+class POCreateSchema(BaseModel):
+    request_id: Optional[int] = None
+    store_id: int
+    supplier_id: int
+    expected_delivery_date: Optional[str] = None
+    payment_term: Optional[str] = "CASH" # CASH, TEMPO
+    payment_due_date: Optional[str] = None
+    tax_percent: Optional[float] = 0.0
+    notes: Optional[str] = None
+    items: List[POItemSchema]
+
+# 3. Goods Receipt / BPB
+class ReceiptItemSchema(BaseModel):
+    product_id: int
+    rack_shelf_id: Optional[int] = None
+    received_qty: int
+    buy_price: Optional[float] = None
+    notes: Optional[str] = None
+
+class GoodsReceiptCreateSchema(BaseModel):
+    po_id: Optional[int] = None
+    store_id: int
+    supplier_id: int
+    delivery_note_no: Optional[str] = None
+    receipt_date: Optional[str] = None
+    notes: Optional[str] = None
+    items: List[ReceiptItemSchema]
+
+# 4. Purchase Return
+class ReturnItemSchema(BaseModel):
+    product_id: int
+    rack_shelf_id: Optional[int] = None
+    return_qty: int
+    buy_price: float
+    reason: Optional[str] = None
+
+class PurchaseReturnCreateSchema(BaseModel):
+    receipt_id: Optional[int] = None
+    po_id: Optional[int] = None
+    store_id: int
+    supplier_id: int
+    reason: Optional[str] = None
+    notes: Optional[str] = None
+    items: List[ReturnItemSchema]
+

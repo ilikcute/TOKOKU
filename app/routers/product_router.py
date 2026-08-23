@@ -1,0 +1,500 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_, func
+from typing import List, Optional
+from datetime import datetime
+
+from app.database import get_db
+from app.models import Product, Category, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
+from app.schemas import CategoryCreate, CategoryOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
+from app.auth import get_current_user, require_role
+
+router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
+
+# =============================================================================
+# 1. CATEGORIES (STATIC SUBROUTES)
+# =============================================================================
+@router.get("/categories", response_model=List[CategoryOut])
+def list_categories(db: Session = Depends(get_db)):
+    return db.query(Category).filter(Category.is_active == True).all()
+
+@router.post("/categories", response_model=CategoryOut)
+def create_category(
+    payload: CategoryCreate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    existing = db.query(Category).filter(Category.name == payload.name).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Nama kategori sudah ada!")
+    
+    category = Category(name=payload.name, description=payload.description)
+    db.add(category)
+    db.commit()
+    db.refresh(category)
+    return category
+
+@router.delete("/categories/{cat_id}")
+def delete_category(
+    cat_id: int,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    cat = db.query(Category).filter(Category.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
+    cat.is_active = False
+    db.commit()
+    return {"message": f"Kategori '{cat.name}' berhasil dinonaktifkan"}
+
+
+# =============================================================================
+# 2. PRICE TAG QUEUE (LABEL HARGA RAK)
+# =============================================================================
+@router.get("/price-tags/queue", response_model=List[PriceTagQueueOut])
+def get_price_tag_queue(status: Optional[str] = None, db: Session = Depends(get_db)):
+    query = db.query(PriceTagQueue)
+    if status and status != "ALL":
+        query = query.filter(PriceTagQueue.status == status)
+    
+    queues = query.order_by(PriceTagQueue.created_at.desc()).all()
+    result = []
+    for q in queues:
+        result.append(PriceTagQueueOut(
+            id=q.id,
+            product_id=q.product_id,
+            product_name=q.product.name if q.product else "-",
+            barcode=q.product.barcode if q.product else "-",
+            old_price=float(q.old_price),
+            new_price=float(q.new_price),
+            status=q.status.value,
+            created_at=q.created_at
+        ))
+    return result
+
+@router.post("/price-tags/queue")
+def add_to_price_tag_queue(payload: dict, db: Session = Depends(get_db)):
+    product_id = payload.get("product_id")
+    prod = db.query(Product).filter(Product.id == product_id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+    
+    new_price = float(payload.get("new_price", prod.sell_price))
+    old_price = float(payload.get("old_price", prod.sell_price))
+
+    queue_item = PriceTagQueue(
+        product_id=prod.id,
+        old_price=old_price,
+        new_price=new_price,
+        status=PriceTagStatusEnum.PENDING
+    )
+    db.add(queue_item)
+    db.commit()
+    db.refresh(queue_item)
+    return {"message": f"Produk '{prod.name}' berhasil ditambahkan ke antrean cetak label rak", "id": queue_item.id}
+
+@router.post("/price-tags/mark-printed")
+def mark_price_tags_printed(payload: dict, db: Session = Depends(get_db)):
+    ids = payload.get("ids", [])
+    if ids:
+        db.query(PriceTagQueue).filter(PriceTagQueue.id.in_(ids)).update(
+            {PriceTagQueue.status: PriceTagStatusEnum.PRINTED},
+            synchronize_session=False
+        )
+        db.commit()
+    return {"message": f"{len(ids)} label harga berhasil ditandai telah dicetak"}
+
+@router.delete("/price-tags/queue/{queue_id}")
+def delete_price_tag_queue(queue_id: int, db: Session = Depends(get_db)):
+    q = db.query(PriceTagQueue).filter(PriceTagQueue.id == queue_id).first()
+    if q:
+        db.delete(q)
+        db.commit()
+    return {"message": "Antrean label harga berhasil dihapus"}
+
+@router.delete("/price-tags/clear-completed")
+def clear_completed_price_tags(db: Session = Depends(get_db)):
+    deleted = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED).delete()
+    db.commit()
+    return {"message": f"{deleted} riwayat antrean selesai telah dibersihkan"}
+
+
+# =============================================================================
+# 3. UNITS & PROMOTIONS (STATIC SUBROUTES)
+# =============================================================================
+@router.get("/units/list")
+def list_standard_units():
+    return ["PCS", "BKS", "BTL", "KOTAK", "SAK", "POUCH", "KG", "GRAM", "LTR", "PACK", "DUS", "RENCENG", "CUP", "TUBE", "ROLL"]
+
+@router.get("/promotions/list")
+def list_promotions(db: Session = Depends(get_db)):
+    promos = db.query(Promotion).filter(Promotion.is_active == True).all()
+    results = []
+    for pr in promos:
+        results.append({
+            "id": pr.id,
+            "code": pr.code,
+            "name": pr.name,
+            "promo_type": pr.promo_type.value,
+            "product_id": pr.product_id,
+            "product_name": pr.product.name if pr.product else "Seluruh Produk (Nota)",
+            "product_barcode": pr.product.barcode if pr.product else "-",
+            "discount_percent": pr.discount_percent,
+            "discount_amount": float(pr.discount_amount),
+            "min_purchase_qty": pr.min_purchase_qty,
+            "min_purchase_amount": float(pr.min_purchase_amount),
+            "start_date": str(pr.start_date) if pr.start_date else "-",
+            "end_date": str(pr.end_date) if pr.end_date else "-",
+            "is_active": pr.is_active
+        })
+    return results
+
+@router.post("/promotions")
+def create_promotion(
+    payload: dict,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    code = payload.get("code")
+    name = payload.get("name")
+    if not code or not name:
+        raise HTTPException(status_code=400, detail="Kode dan nama promo wajib diisi!")
+
+    if db.query(Promotion).filter(Promotion.code == code).first():
+        raise HTTPException(status_code=400, detail=f"Kode promo '{code}' sudah digunakan!")
+
+    new_promo = Promotion(
+        code=code,
+        name=name,
+        promo_type=PromotionTypeEnum(payload.get("promo_type", "DIRECT_DISCOUNT")),
+        product_id=payload.get("product_id") or None,
+        discount_percent=float(payload.get("discount_percent", 0)),
+        discount_amount=float(payload.get("discount_amount", 0)),
+        min_purchase_qty=int(payload.get("min_purchase_qty", 1)),
+        min_purchase_amount=float(payload.get("min_purchase_amount", 0)),
+        is_active=True
+    )
+    db.add(new_promo)
+    db.commit()
+    db.refresh(new_promo)
+    return {"message": "Promosi berhasil dibuat", "id": new_promo.id}
+
+@router.delete("/promotions/{promo_id}")
+def delete_promotion(
+    promo_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    pr = db.query(Promotion).filter(Promotion.id == promo_id).first()
+    if not pr:
+        raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
+    pr.is_active = False
+    db.commit()
+    return {"message": f"Promosi '{pr.name}' dinonaktifkan"}
+
+
+# =============================================================================
+# 4. PRODUCTS CRUD & PARAMETERIZED ROUTES
+# =============================================================================
+@router.get("", response_model=List[ProductOut])
+@router.get("", response_model=List[ProductOut])
+def list_products(
+    q: Optional[str] = None,
+    category_id: Optional[int] = None,
+    store_id: Optional[int] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    from sqlalchemy import case
+
+    # Single SQL conditional aggregation query (O(1)) with strict partition rules & store scoping
+    disp_expr = func.coalesce(
+        func.sum(
+            case(
+                (and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == True), ProductStock.stock_qty),
+                else_=0
+            )
+        ), 0
+    ).label("total_display_stock")
+
+    wh_expr = func.coalesce(
+        func.sum(
+            case(
+                (or_(ProductStock.rack_shelf_id.is_(None), and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == False)), ProductStock.stock_qty),
+                else_=0
+            )
+        ), 0
+    ).label("total_warehouse_stock")
+
+    disp_rack_expr = func.max(
+        case(
+            (and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == True), ProductStock.rack_shelf_id),
+            else_=None
+        )
+    ).label("display_rack_id")
+
+    join_cond = (ProductStock.product_id == Product.id)
+    if store_id:
+        join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
+
+    query = db.query(
+        Product.id,
+        Product.category_id,
+        Category.name.label("category_name"),
+        Product.sku,
+        Product.barcode,
+        Product.name,
+        Product.description,
+        Product.buy_price,
+        Product.sell_price,
+        Product.unit,
+        Product.min_warehouse_stock,
+        Product.min_display_stock,
+        Product.is_active,
+        disp_expr,
+        wh_expr,
+        disp_rack_expr
+    ).outerjoin(Category, Category.id == Product.category_id)\
+     .outerjoin(ProductStock, join_cond)\
+     .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
+     .filter(Product.is_active == True)
+
+    if q:
+        search_fmt = f"%{q}%"
+        query = query.filter(
+            or_(
+                Product.barcode.ilike(search_fmt),
+                Product.sku.ilike(search_fmt),
+                Product.name.ilike(search_fmt)
+            )
+        )
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+
+    query = query.group_by(
+        Product.id,
+        Product.category_id,
+        Category.name,
+        Product.sku,
+        Product.barcode,
+        Product.name,
+        Product.description,
+        Product.buy_price,
+        Product.sell_price,
+        Product.unit,
+        Product.min_warehouse_stock,
+        Product.min_display_stock,
+        Product.is_active
+    ).order_by(Product.name.asc())
+
+    if offset:
+        query = query.offset(offset)
+    if limit:
+        query = query.limit(limit)
+
+    rows = query.all()
+    results = []
+    for r in rows:
+        disp_qty = int(r.total_display_stock)
+        wh_qty = int(r.total_warehouse_stock)
+        results.append(ProductOut(
+            id=r.id,
+            category_id=r.category_id,
+            category_name=r.category_name or "-",
+            sku=r.sku,
+            barcode=r.barcode,
+            name=r.name,
+            description=r.description,
+            buy_price=float(r.buy_price),
+            sell_price=float(r.sell_price),
+            unit=r.unit,
+            min_warehouse_stock=r.min_warehouse_stock,
+            min_display_stock=r.min_display_stock,
+            total_warehouse_stock=wh_qty,
+            total_display_stock=disp_qty,
+            total_stock=wh_qty + disp_qty,
+            display_rack_id=r.display_rack_id,
+            is_active=r.is_active
+        ))
+
+    return results
+
+@router.get("/{product_id}", response_model=ProductOut)
+def get_product(product_id: int, store_id: Optional[int] = None, db: Session = Depends(get_db)):
+    p = db.query(Product).filter(Product.id == product_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+
+    stock_query = db.query(ProductStock).filter(ProductStock.product_id == p.id)
+    if store_id:
+        stock_query = stock_query.filter(ProductStock.warehouse_store_id == store_id)
+    
+    all_stocks = stock_query.all()
+    wh_stock = sum(s.stock_qty for s in all_stocks if not s.rack_shelf_id or (s.rack and not s.rack.is_display_rack))
+    display_stock = sum(s.stock_qty for s in all_stocks if s.rack and s.rack.is_display_rack)
+    display_rack_id = next((s.rack_shelf_id for s in all_stocks if s.rack and s.rack.is_display_rack), None)
+
+    return ProductOut(
+        id=p.id,
+        category_id=p.category_id,
+        category_name=p.category.name if p.category else "-",
+        sku=p.sku,
+        barcode=p.barcode,
+        name=p.name,
+        description=p.description,
+        buy_price=float(p.buy_price),
+        sell_price=float(p.sell_price),
+        unit=p.unit,
+        min_warehouse_stock=p.min_warehouse_stock,
+        min_display_stock=p.min_display_stock,
+        total_warehouse_stock=wh_stock,
+        total_display_stock=display_stock,
+        total_stock=wh_stock + display_stock,
+        display_rack_id=display_rack_id,
+        is_active=p.is_active
+    )
+
+@router.post("", response_model=ProductOut)
+def create_product(
+    payload: ProductCreate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    existing = db.query(Product).filter(Product.barcode == payload.barcode).first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Barcode '{payload.barcode}' sudah digunakan untuk produk '{existing.name}'!")
+
+    if payload.sku:
+        existing_sku = db.query(Product).filter(Product.sku == payload.sku).first()
+        if existing_sku:
+            raise HTTPException(status_code=400, detail=f"SKU '{payload.sku}' sudah digunakan!")
+
+    new_prod = Product(
+        category_id=payload.category_id,
+        sku=payload.sku,
+        barcode=payload.barcode,
+        name=payload.name,
+        description=payload.description,
+        buy_price=payload.buy_price,
+        sell_price=payload.sell_price,
+        unit=payload.unit,
+        min_warehouse_stock=payload.min_warehouse_stock,
+        min_display_stock=payload.min_display_stock,
+        is_active=True
+    )
+    db.add(new_prod)
+    db.commit()
+    db.refresh(new_prod)
+
+    # Initial stock distribution
+    store_id = payload.store_id
+    if store_id:
+        # Gudang stock
+        if payload.initial_warehouse_stock > 0:
+            wh_stock = ProductStock(
+                product_id=new_prod.id,
+                warehouse_store_id=store_id,
+                rack_shelf_id=None,
+                stock_qty=payload.initial_warehouse_stock
+            )
+            db.add(wh_stock)
+            # Log movement
+            db.add(StockMovement(
+                product_id=new_prod.id,
+                warehouse_store_id=store_id,
+                movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                qty=payload.initial_warehouse_stock,
+                reference_no="INIT-WH",
+                notes="Saldo Stok Awal Gudang"
+            ))
+
+        # Display stock
+        if payload.initial_display_stock > 0 and payload.initial_rack_id:
+            disp_stock = ProductStock(
+                product_id=new_prod.id,
+                warehouse_store_id=store_id,
+                rack_shelf_id=payload.initial_rack_id,
+                stock_qty=payload.initial_display_stock
+            )
+            db.add(disp_stock)
+            # Log movement
+            db.add(StockMovement(
+                product_id=new_prod.id,
+                warehouse_store_id=store_id,
+                rack_shelf_id=payload.initial_rack_id,
+                movement_type=MovementTypeEnum.REPLENISH_TO_DISPLAY,
+                qty=payload.initial_display_stock,
+                reference_no="INIT-DISP",
+                notes="Saldo Stok Awal Rak Display"
+            ))
+        db.commit()
+
+    return get_product(new_prod.id, store_id, db)
+
+@router.put("/{product_id}", response_model=ProductOut)
+def update_product(
+    product_id: int,
+    payload: ProductUpdate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    prod = db.query(Product).filter(Product.id == product_id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+
+    old_sell_price = prod.sell_price
+
+    if payload.category_id is not None:
+        prod.category_id = payload.category_id
+    if payload.sku is not None:
+        prod.sku = payload.sku
+    if payload.barcode is not None:
+        # Check duplicate
+        dup = db.query(Product).filter(Product.barcode == payload.barcode, Product.id != product_id).first()
+        if dup:
+            raise HTTPException(status_code=400, detail="Barcode sudah digunakan produk lain!")
+        prod.barcode = payload.barcode
+    if payload.name is not None:
+        prod.name = payload.name
+    if payload.description is not None:
+        prod.description = payload.description
+    if payload.buy_price is not None:
+        prod.buy_price = payload.buy_price
+    if payload.sell_price is not None:
+        new_price = payload.sell_price
+        if new_price != old_sell_price:
+            # Add to price tag queue for printing!
+            queue_item = PriceTagQueue(
+                product_id=prod.id,
+                old_price=old_sell_price,
+                new_price=new_price,
+                status=PriceTagStatusEnum.PENDING
+            )
+            db.add(queue_item)
+        prod.sell_price = new_price
+    if payload.unit is not None:
+        prod.unit = payload.unit
+    if payload.min_warehouse_stock is not None:
+        prod.min_warehouse_stock = payload.min_warehouse_stock
+    if payload.min_display_stock is not None:
+        prod.min_display_stock = payload.min_display_stock
+    if payload.is_active is not None:
+        prod.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(prod)
+    return get_product(prod.id, None, db)
+
+@router.delete("/{product_id}")
+def delete_product(
+    product_id: int,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    prod = db.query(Product).filter(Product.id == product_id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+    prod.is_active = False
+    db.commit()
+    return {"message": f"Produk '{prod.name}' berhasil dinonaktifkan"}

@@ -1,0 +1,688 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_, desc
+from typing import List, Optional
+from datetime import datetime, date, timedelta
+
+from app.database import get_db
+from app.models import (
+    Supplier, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum,
+    PurchaseOrder, PurchaseOrderDetail, POStatusEnum, PaymentTermEnum,
+    GoodsReceipt, GoodsReceiptDetail, PurchaseReturn, PurchaseReturnDetail,
+    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, User
+)
+from app.schemas import (
+    SupplierCreate, SupplierUpdate, SupplierOut,
+    PRCreateSchema, PRApprovalSchema,
+    POCreateSchema,
+    GoodsReceiptCreateSchema,
+    PurchaseReturnCreateSchema
+)
+from app.auth import get_current_user, require_role
+
+router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
+
+# =============================================================================
+# 1. SUPPLIERS CRUD
+# =============================================================================
+@router.get("/suppliers", response_model=List[SupplierOut])
+def list_suppliers(
+    q: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(Supplier).filter(Supplier.is_active == True)
+    if q:
+        search_fmt = f"%{q}%"
+        query = query.filter(or_(Supplier.code.ilike(search_fmt), Supplier.name.ilike(search_fmt)))
+    return query.order_by(Supplier.name.asc()).all()
+
+@router.post("/suppliers", response_model=SupplierOut)
+def create_supplier(
+    payload: SupplierCreate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
+    existing = db.query(Supplier).filter(Supplier.code == payload.code.strip()).first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah terdaftar!")
+
+    supp = Supplier(
+        code=payload.code.strip().upper(),
+        name=payload.name.strip(),
+        contact_person=payload.contact_person,
+        phone=payload.phone,
+        email=payload.email,
+        address=payload.address,
+        payment_terms_days=payload.payment_terms_days or 0,
+        bank_account=payload.bank_account,
+        is_active=True
+    )
+    db.add(supp)
+    db.commit()
+    db.refresh(supp)
+    return supp
+
+@router.put("/suppliers/{supplier_id}", response_model=SupplierOut)
+def update_supplier(
+    supplier_id: int,
+    payload: SupplierUpdate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supp:
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+
+    if payload.code:
+        dup = db.query(Supplier).filter(Supplier.code == payload.code.strip(), Supplier.id != supplier_id).first()
+        if dup:
+            raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah digunakan supplier lain!")
+        supp.code = payload.code.strip().upper()
+
+    if payload.name: supp.name = payload.name.strip()
+    if payload.contact_person is not None: supp.contact_person = payload.contact_person
+    if payload.phone is not None: supp.phone = payload.phone
+    if payload.email is not None: supp.email = payload.email
+    if payload.address is not None: supp.address = payload.address
+    if payload.payment_terms_days is not None: supp.payment_terms_days = payload.payment_terms_days
+    if payload.bank_account is not None: supp.bank_account = payload.bank_account
+    if payload.is_active is not None: supp.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(supp)
+    return supp
+
+@router.delete("/suppliers/{supplier_id}")
+def delete_supplier(
+    supplier_id: int,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supp:
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    supp.is_active = False
+    db.commit()
+    return {"message": f"Supplier '{supp.name}' dinonaktifkan"}
+
+
+# =============================================================================
+# 2. PURCHASE REQUESTS (PR)
+# =============================================================================
+@router.get("/requests")
+def list_purchase_requests(
+    store_id: Optional[int] = None,
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(PurchaseRequest)
+    if store_id:
+        query = query.filter(PurchaseRequest.store_id == store_id)
+    if status_filter and status_filter != "ALL":
+        query = query.filter(PurchaseRequest.status == status_filter)
+
+    reqs = query.order_by(desc(PurchaseRequest.created_at)).all()
+    results = []
+    for r in reqs:
+        items = []
+        for d in r.details:
+            items.append({
+                "id": d.id,
+                "product_id": d.product_id,
+                "product_name": d.product.name if d.product else "-",
+                "barcode": d.product.barcode if d.product else "-",
+                "unit": d.product.unit if d.product else "PCS",
+                "buy_price": float(d.product.buy_price) if d.product else 0,
+                "requested_qty": d.requested_qty,
+                "approved_qty": d.approved_qty,
+                "notes": d.notes or "-"
+            })
+        results.append({
+            "id": r.id,
+            "request_no": r.request_no,
+            "store_id": r.store_id,
+            "store_name": r.store.name if r.store else "-",
+            "requester_id": r.requester_id,
+            "requester_name": r.requester.full_name if r.requester else "-",
+            "approver_name": r.approver.full_name if r.approver else "-",
+            "request_date": str(r.request_date),
+            "required_date": str(r.required_date) if r.required_date else "-",
+            "status": r.status.value,
+            "notes": r.notes or "-",
+            "items_count": len(items),
+            "items": items
+        })
+    return results
+
+@router.post("/requests")
+def create_purchase_request(
+    payload: PRCreateSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    db: Session = Depends(get_db)
+):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Daftar item pengajuan tidak boleh kosong!")
+
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(PurchaseRequest).filter(PurchaseRequest.request_no.like(f"PR-{today_str}-%")).count() + 1
+    req_no = f"PR-{today_str}-{count_today:04d}"
+
+    req_date = date.today()
+    req_due = None
+    if payload.required_date:
+        try:
+            req_due = datetime.strptime(payload.required_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    new_pr = PurchaseRequest(
+        request_no=req_no,
+        store_id=payload.store_id,
+        requester_id=current_user.id,
+        request_date=req_date,
+        required_date=req_due,
+        notes=payload.notes,
+        status=PRStatusEnum.PENDING
+    )
+    db.add(new_pr)
+    db.commit()
+    db.refresh(new_pr)
+
+    for itm in payload.items:
+        det = PurchaseRequestDetail(
+            request_id=new_pr.id,
+            product_id=itm.product_id,
+            requested_qty=itm.requested_qty,
+            approved_qty=itm.requested_qty, # Default approved sama dengan request
+            notes=itm.notes
+        )
+        db.add(det)
+
+    db.commit()
+    return {"message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan", "id": new_pr.id, "request_no": req_no}
+
+@router.put("/requests/{request_id}/approve")
+def approve_purchase_request(
+    request_id: int,
+    payload: PRApprovalSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
+    if not pr:
+        raise HTTPException(status_code=404, detail="Pengajuan Pembelian tidak ditemukan")
+
+    if payload.status.upper() == "APPROVED":
+        pr.status = PRStatusEnum.APPROVED
+        pr.approver_id = current_user.id
+        if payload.approved_items:
+            for item in payload.approved_items:
+                p_id = item.get("product_id")
+                qty = item.get("approved_qty", 0)
+                det = db.query(PurchaseRequestDetail).filter(
+                    PurchaseRequestDetail.request_id == pr.id,
+                    PurchaseRequestDetail.product_id == p_id
+                ).first()
+                if det:
+                    det.approved_qty = qty
+    else:
+        pr.status = PRStatusEnum.REJECTED
+        pr.approver_id = current_user.id
+
+    if payload.notes:
+        pr.notes = f"{pr.notes or ''} [Catatan Approval: {payload.notes}]"
+
+    db.commit()
+    return {"message": f"Pengajuan Pembelian '{pr.request_no}' telah di-{pr.status.value}"}
+
+
+# =============================================================================
+# 3. PURCHASE ORDERS (PO KE SUPPLIER)
+# =============================================================================
+@router.get("/orders")
+def list_purchase_orders(
+    store_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(PurchaseOrder)
+    if store_id:
+        query = query.filter(PurchaseOrder.store_id == store_id)
+    if supplier_id:
+        query = query.filter(PurchaseOrder.supplier_id == supplier_id)
+    if status_filter and status_filter != "ALL":
+        query = query.filter(PurchaseOrder.status == status_filter)
+
+    pos = query.order_by(desc(PurchaseOrder.created_at)).all()
+    results = []
+    for po in pos:
+        items = []
+        for d in po.details:
+            items.append({
+                "id": d.id,
+                "product_id": d.product_id,
+                "product_name": d.product.name if d.product else "-",
+                "barcode": d.product.barcode if d.product else "-",
+                "unit": d.product.unit if d.product else "PCS",
+                "ordered_qty": d.ordered_qty,
+                "received_qty": d.received_qty,
+                "remaining_qty": max(0, d.ordered_qty - d.received_qty),
+                "buy_price": float(d.buy_price),
+                "subtotal": float(d.subtotal)
+            })
+        results.append({
+            "id": po.id,
+            "po_no": po.po_no,
+            "request_id": po.request_id,
+            "store_id": po.store_id,
+            "store_name": po.store.name if po.store else "-",
+            "supplier_id": po.supplier_id,
+            "supplier_name": po.supplier.name if po.supplier else "-",
+            "supplier_phone": po.supplier.phone if po.supplier else "-",
+            "order_date": str(po.order_date),
+            "expected_delivery_date": str(po.expected_delivery_date) if po.expected_delivery_date else "-",
+            "payment_term": po.payment_term.value,
+            "payment_due_date": str(po.payment_due_date) if po.payment_due_date else "-",
+            "subtotal": float(po.subtotal),
+            "tax_amount": float(po.tax_amount),
+            "grand_total": float(po.grand_total),
+            "status": po.status.value,
+            "notes": po.notes or "-",
+            "created_by": po.user.full_name if po.user else "-",
+            "items": items
+        })
+    return results
+
+@router.post("/orders")
+def create_purchase_order(
+    payload: POCreateSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Daftar barang dalam PO tidak boleh kosong!")
+
+    supp = db.query(Supplier).filter(Supplier.id == payload.supplier_id).first()
+    if not supp:
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(PurchaseOrder).filter(PurchaseOrder.po_no.like(f"PO-{today_str}-%")).count() + 1
+    po_no = f"PO-{today_str}-{count_today:04d}"
+
+    exp_date = None
+    if payload.expected_delivery_date:
+        try:
+            exp_date = datetime.strptime(payload.expected_delivery_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    # Hitung Jatuh Tempo jika tempo
+    p_term = PaymentTermEnum.TEMPO if payload.payment_term == "TEMPO" else PaymentTermEnum.CASH
+    due_date = None
+    if p_term == PaymentTermEnum.TEMPO:
+        if payload.payment_due_date:
+            try: due_date = datetime.strptime(payload.payment_due_date, "%Y-%m-%d").date()
+            except Exception: pass
+        if not due_date and supp.payment_terms_days:
+            due_date = date.today() + timedelta(days=supp.payment_terms_days)
+
+    subtotal = 0.0
+    for itm in payload.items:
+        subtotal += itm.ordered_qty * itm.buy_price
+
+    tax_rate = payload.tax_percent or 0.0
+    tax_amt = subtotal * (tax_rate / 100.0)
+    grand_tot = subtotal + tax_amt
+
+    new_po = PurchaseOrder(
+        po_no=po_no,
+        request_id=payload.request_id,
+        store_id=payload.store_id,
+        supplier_id=payload.supplier_id,
+        user_id=current_user.id,
+        order_date=date.today(),
+        expected_delivery_date=exp_date,
+        payment_term=p_term,
+        payment_due_date=due_date,
+        subtotal=subtotal,
+        tax_amount=tax_amt,
+        grand_total=grand_tot,
+        status=POStatusEnum.ORDERED,
+        notes=payload.notes
+    )
+    db.add(new_po)
+    db.commit()
+    db.refresh(new_po)
+
+    for itm in payload.items:
+        line_sub = itm.ordered_qty * itm.buy_price
+        det = PurchaseOrderDetail(
+            po_id=new_po.id,
+            product_id=itm.product_id,
+            ordered_qty=itm.ordered_qty,
+            received_qty=0,
+            buy_price=itm.buy_price,
+            subtotal=line_sub
+        )
+        db.add(det)
+
+    # Update status PR jika ada
+    if payload.request_id:
+        pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
+        if pr:
+            pr.status = PRStatusEnum.CONVERTED_TO_PO
+
+    db.commit()
+    return {"message": f"Purchase Order '{po_no}' berhasil diterbitkan", "id": new_po.id, "po_no": po_no}
+
+
+# =============================================================================
+# 4. PENERIMAAN BARANG (BPB / LPB) -> MENAMBAH STOK
+# =============================================================================
+@router.get("/receipts")
+def list_goods_receipts(
+    store_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(GoodsReceipt)
+    if store_id:
+        query = query.filter(GoodsReceipt.store_id == store_id)
+    if supplier_id:
+        query = query.filter(GoodsReceipt.supplier_id == supplier_id)
+
+    receipts = query.order_by(desc(GoodsReceipt.created_at)).all()
+    results = []
+    for gr in receipts:
+        items = []
+        for d in gr.details:
+            items.append({
+                "id": d.id,
+                "product_id": d.product_id,
+                "product_name": d.product.name if d.product else "-",
+                "barcode": d.product.barcode if d.product else "-",
+                "unit": d.product.unit if d.product else "PCS",
+                "rack_name": d.rack.name if d.rack else "Gudang Utama",
+                "received_qty": d.received_qty,
+                "buy_price": float(d.buy_price),
+                "subtotal": float(d.subtotal),
+                "notes": d.notes or "-"
+            })
+        results.append({
+            "id": gr.id,
+            "receipt_no": gr.receipt_no,
+            "po_id": gr.po_id,
+            "po_no": gr.purchase_order.po_no if gr.purchase_order else "-",
+            "supplier_name": gr.supplier.name if gr.supplier else "-",
+            "delivery_note_no": gr.delivery_note_no or "-",
+            "receipt_date": str(gr.receipt_date),
+            "total_amount": float(gr.total_amount),
+            "received_by": gr.user.full_name if gr.user else "-",
+            "notes": gr.notes or "-",
+            "items": items
+        })
+    return results
+
+@router.post("/receipts")
+def create_goods_receipt(
+    payload: GoodsReceiptCreateSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Daftar barang yang diterima tidak boleh kosong!")
+
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(GoodsReceipt).filter(GoodsReceipt.receipt_no.like(f"BPB-{today_str}-%")).count() + 1
+    receipt_no = f"BPB-{today_str}-{count_today:04d}"
+
+    rec_date = date.today()
+    if payload.receipt_date:
+        try:
+            rec_date = datetime.strptime(payload.receipt_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    total_amt = 0.0
+    for itm in payload.items:
+        b_price = itm.buy_price or 0.0
+        if b_price == 0:
+            prod = db.query(Product).filter(Product.id == itm.product_id).first()
+            if prod: b_price = float(prod.buy_price)
+        total_amt += itm.received_qty * b_price
+
+    new_gr = GoodsReceipt(
+        receipt_no=receipt_no,
+        po_id=payload.po_id,
+        store_id=payload.store_id,
+        supplier_id=payload.supplier_id,
+        user_id=current_user.id,
+        delivery_note_no=payload.delivery_note_no,
+        receipt_date=rec_date,
+        total_amount=total_amt,
+        notes=payload.notes
+    )
+    db.add(new_gr)
+    db.flush()
+
+    # ⚡ DETERMINISTIC LOCK ORDERING & ATOMIC MUTATION UNTUK SETIAP ITEM BPB
+    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+
+    for itm in sorted_items:
+        prod = db.query(Product).filter(Product.id == itm.product_id).first()
+        if not prod:
+            continue
+
+        b_price = itm.buy_price or float(prod.buy_price)
+        if b_price > 0:
+            prod.buy_price = b_price # Update harga beli terkini
+
+        line_sub = itm.received_qty * b_price
+
+        gr_detail = GoodsReceiptDetail(
+            receipt_id=new_gr.id,
+            product_id=itm.product_id,
+            rack_shelf_id=itm.rack_shelf_id,
+            received_qty=itm.received_qty,
+            buy_price=b_price,
+            subtotal=line_sub,
+            notes=itm.notes
+        )
+        db.add(gr_detail)
+
+        # 1. Tambah saldo stok ke ProductStock dengan Pessimistic Lock
+        stock_rec = db.query(ProductStock).filter(
+            ProductStock.product_id == itm.product_id,
+            ProductStock.warehouse_store_id == payload.store_id,
+            ProductStock.rack_shelf_id == itm.rack_shelf_id
+        ).with_for_update().first()
+
+        if stock_rec:
+            stock_rec.stock_qty += itm.received_qty
+        else:
+            stock_rec = ProductStock(
+                product_id=itm.product_id,
+                warehouse_store_id=payload.store_id,
+                rack_shelf_id=itm.rack_shelf_id,
+                stock_qty=itm.received_qty
+            )
+            db.add(stock_rec)
+
+        # 2. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
+        mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+        db.add(StockMovement(
+            movement_no=mov_no,
+            product_id=itm.product_id,
+            to_store_id=payload.store_id,
+            to_rack_id=itm.rack_shelf_id,
+            qty=itm.received_qty,
+            movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+            reference_no=receipt_no,
+            notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {payload.supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
+            created_by=current_user.id
+        ))
+
+        # 3. Update Qty Received pada PO Detail jika ada
+        if payload.po_id:
+            po_det = db.query(PurchaseOrderDetail).filter(
+                PurchaseOrderDetail.po_id == payload.po_id,
+                PurchaseOrderDetail.product_id == itm.product_id
+            ).first()
+            if po_det:
+                po_det.received_qty += itm.received_qty
+
+    # Update Status PO
+    if payload.po_id:
+        po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+        if po:
+            all_received = True
+            partially_received = False
+            for d in po.details:
+                if d.received_qty < d.ordered_qty:
+                    all_received = False
+                if d.received_qty > 0:
+                    partially_received = True
+
+            if all_received:
+                po.status = POStatusEnum.RECEIVED
+            elif partially_received:
+                po.status = POStatusEnum.PARTIAL_RECEIVED
+
+    db.commit()
+    return {"message": f"Penerimaan Barang '{receipt_no}' berhasil disimpan dan stok otomatis bertambah!", "receipt_no": receipt_no}
+
+
+# =============================================================================
+# 5. RETUR PEMBELIAN (PURCHASE RETURN) -> MENGURANGI STOK
+# =============================================================================
+@router.get("/returns")
+def list_purchase_returns(
+    store_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(PurchaseReturn)
+    if store_id:
+        query = query.filter(PurchaseReturn.store_id == store_id)
+    if supplier_id:
+        query = query.filter(PurchaseReturn.supplier_id == supplier_id)
+
+    returns = query.order_by(desc(PurchaseReturn.created_at)).all()
+    results = []
+    for ret in returns:
+        items = []
+        for d in ret.details:
+            items.append({
+                "id": d.id,
+                "product_id": d.product_id,
+                "product_name": d.product.name if d.product else "-",
+                "barcode": d.product.barcode if d.product else "-",
+                "unit": d.product.unit if d.product else "PCS",
+                "return_qty": d.return_qty,
+                "buy_price": float(d.buy_price),
+                "subtotal": float(d.subtotal),
+                "reason": d.reason or "-"
+            })
+        results.append({
+            "id": ret.id,
+            "return_no": ret.return_no,
+            "receipt_id": ret.receipt_id,
+            "supplier_name": ret.supplier.name if ret.supplier else "-",
+            "return_date": str(ret.return_date),
+            "total_amount": float(ret.total_amount),
+            "reason": ret.reason or "-",
+            "notes": ret.notes or "-",
+            "processed_by": ret.user.full_name if ret.user else "-",
+            "items": items
+        })
+    return results
+
+@router.post("/returns")
+def create_purchase_return(
+    payload: PurchaseReturnCreateSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Daftar barang yang diretur tidak boleh kosong!")
+
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(PurchaseReturn).filter(PurchaseReturn.return_no.like(f"RET-{today_str}-%")).count() + 1
+    return_no = f"RET-{today_str}-{count_today:04d}"
+
+    total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
+
+    new_ret = PurchaseReturn(
+        return_no=return_no,
+        receipt_id=payload.receipt_id,
+        po_id=payload.po_id,
+        store_id=payload.store_id,
+        supplier_id=payload.supplier_id,
+        user_id=current_user.id,
+        return_date=date.today(),
+        total_amount=total_amt,
+        reason=payload.reason,
+        notes=payload.notes,
+        status="COMPLETED"
+    )
+    db.add(new_ret)
+    db.flush()
+
+    # ⚡ DETERMINISTIC LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
+    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+
+    for itm in sorted_items:
+        prod = db.query(Product).filter(Product.id == itm.product_id).first()
+        if not prod:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
+
+        line_sub = itm.return_qty * itm.buy_price
+
+        ret_detail = PurchaseReturnDetail(
+            return_id=new_ret.id,
+            product_id=itm.product_id,
+            rack_shelf_id=itm.rack_shelf_id,
+            return_qty=itm.return_qty,
+            buy_price=itm.buy_price,
+            subtotal=line_sub,
+            reason=itm.reason or payload.reason
+        )
+        db.add(ret_detail)
+
+        # 1. Kurangi stok di ProductStock dengan Pessimistic Lock
+        stock_rec = db.query(ProductStock).filter(
+            ProductStock.product_id == itm.product_id,
+            ProductStock.warehouse_store_id == payload.store_id,
+            ProductStock.rack_shelf_id == itm.rack_shelf_id
+        ).with_for_update().first()
+
+        current_avail = stock_rec.stock_qty if stock_rec else 0
+        if current_avail < itm.return_qty:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Stok tidak mencukupi untuk retur '{prod.name}' ({prod.barcode})! "
+                       f"Tersedia: {current_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
+            )
+
+        stock_rec.stock_qty -= itm.return_qty
+
+        # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
+        mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+        db.add(StockMovement(
+            movement_no=mov_no,
+            product_id=itm.product_id,
+            from_store_id=payload.store_id,
+            from_rack_id=itm.rack_shelf_id,
+            qty=-itm.return_qty,
+            movement_type=MovementTypeEnum.SUPPLIER_RETURN,
+            reference_no=return_no,
+            notes=f"Retur Pembelian #{return_no} ke Supplier ID {payload.supplier_id}. Alasan: {payload.reason or '-'}",
+            created_by=current_user.id
+        ))
+
+    db.commit()
+    return {"message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!", "return_no": return_no}

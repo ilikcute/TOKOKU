@@ -1,0 +1,22 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+class Settings:
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "mysql+pymysql://root:@localhost:3306/pos_inventory_db")
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "tokoku_super_secure_key_2026_default")
+    ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
+    APP_NAME: str = os.getenv("APP_NAME", "TOKOKU POS & Retail Inventory")
+    HOST: str = os.getenv("HOST", "0.0.0.0")
+    PORT: int = int(os.getenv("PORT", "8000"))
+    ALLOWED_ORIGINS: list = [
+        orig.strip() for orig in os.getenv(
+            "ALLOWED_ORIGINS",
+            "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
+        ).split(",") if orig.strip()
+    ]
+    DEBUG: bool = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
+
+settings = Settings()

@@ -1,0 +1,196 @@
+import uuid
+import logging
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request, HTTPException, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.config import settings
+from app.database import engine, Base, SessionLocal
+from app.seed_data import seed_initial_data
+from app.routers import (
+    auth_router,
+    store_router,
+    terminal_router,
+    product_router,
+    inventory_router,
+    procurement_router,
+    shift_router,
+    pos_router,
+    eod_router,
+    dashboard_router
+)
+
+logger = logging.getLogger("tokoku")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # ⚡ SEC-003: JWT Production Secret Hardening
+    if not settings.DEBUG and settings.SECRET_KEY == "tokoku_super_secure_key_2026_default":
+        raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
+
+    # Startup: Inisialisasi Tabel & Seeding Data Awal
+    logger.info("Menginisialisasi skema tabel database...")
+    Base.metadata.create_all(bind=engine)
+    
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+    except Exception as e:
+        logger.warning(f"Seeding info: {e}")
+    finally:
+        db.close()
+    
+    logger.info(f"=== {settings.APP_NAME} Siap Digunakan ===")
+    yield
+    logger.info("Mematikan server TOKOKU...")
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version="1.0.0",
+    description="Backend Server POS Kasir & Inventori Retail Standar Enterprise dengan Multi-Station & Multi-Store.",
+    lifespan=lifespan
+)
+
+# ⚡ SEC-004: CORS Configuration (Safe explicitly configured origins, allow_credentials=False for Bearer Auth)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+# ⚡ SEC-004: Security Headers Middleware
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none';"
+    return response
+
+# ⚡ CODE-001: STANDARDIZED GLOBAL EXCEPTION HANDLERS
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    code_map = {
+        400: "BAD_REQUEST",
+        401: "UNAUTHENTICATED",
+        403: "FORBIDDEN",
+        404: "NOT_FOUND",
+        409: "CONFLICT",
+        422: "UNPROCESSABLE_ENTITY"
+    }
+    code = code_map.get(exc.status_code, f"HTTP_{exc.status_code}")
+    
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=exc.headers,
+        content={
+            "error": {
+                "code": code,
+                "message": str(exc.detail),
+                "details": None,
+                "request_id": req_id
+            }
+        }
+    )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    err_messages = []
+    for err in exc.errors():
+        loc = " -> ".join([str(l) for l in err.get("loc", []) if l != "body"])
+        msg = err.get("msg", "Invalid value")
+        err_messages.append(f"{loc}: {msg}" if loc else msg)
+    
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Data input tidak valid. Silakan periksa formulir.",
+                "details": err_messages,
+                "request_id": req_id
+            }
+        }
+    )
+
+@app.exception_handler(IntegrityError)
+async def integrity_exception_handler(request: Request, exc: IntegrityError):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    logger.error(f"[{req_id}] Database IntegrityError: {exc}")
+    
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": {
+                "code": "DATABASE_INTEGRITY_CONFLICT",
+                "message": "Konflik integritas database (duplikasi data atau pelanggaran referensi).",
+                "details": None,
+                "request_id": req_id
+            }
+        }
+    )
+
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    logger.exception(f"[{req_id}] Unhandled Server Exception: {exc}")
+    
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "INTERNAL_SERVER_ERROR",
+                "message": "Terjadi kesalahan internal pada server. Silakan hubungi administrator.",
+                "details": None,
+                "request_id": req_id
+            }
+        }
+    )
+
+# Registrasi Router API
+app.include_router(auth_router.router)
+app.include_router(store_router.router)
+app.include_router(terminal_router.router)
+app.include_router(product_router.router)
+app.include_router(inventory_router.router)
+app.include_router(procurement_router.router)
+app.include_router(shift_router.router)
+app.include_router(pos_router.router)
+app.include_router(eod_router.router)
+app.include_router(dashboard_router.router)
+
+@app.get("/")
+def root():
+    return JSONResponse({
+        "status": "Online",
+        "app": settings.APP_NAME,
+        "version": "1.0.0",
+        "message": "TOKOKU POS & Inventory Backend Server is running.",
+        "docs_url": "/docs"
+    })
+
+@app.get("/api/health")
+def health_check():
+    return {
+        "status": "Healthy",
+        "app": settings.APP_NAME,
+        "database": str(engine.url).split("@")[-1] if "@" in str(engine.url) else "connected"
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=settings.DEBUG
+    )
