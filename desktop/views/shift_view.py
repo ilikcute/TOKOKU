@@ -25,88 +25,89 @@ class ShiftView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=18, pady=15)
+        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         container.pack(fill="both", expand=True)
 
-        # --- TOP SECTION: ACTIVE SHIFT CARD ---
-        self.active_frame = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
-        self.active_frame.pack(fill="x", pady=(0, 15))
+        # --- TOP SECTION: ACTIVE SHIFT CARD (COMPACT HEADER + INTEGRATED ACTIONS) ---
+        self.active_frame = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        self.active_frame.pack(fill="x", pady=(0, 10))
 
-        top_bar = ctk.CTkFrame(self.active_frame, fg_color="transparent")
-        top_bar.pack(fill="x", padx=18, pady=(12, 6))
+        top_bar = tk.Frame(self.active_frame, bg=BG_SURFACE_CARD)
+        top_bar.pack(fill="x", padx=14, pady=(8, 6))
 
-        tk.Label(top_bar, text="STATUS SESI SHIFT KASIR AKTIF (X-REPORT LIVE)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
+        status_box = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
+        status_box.pack(side="left", fill="y")
 
-        self.lbl_shift_status = tk.Label(top_bar, text="Memeriksa status shift...", font=(FONT_NAME, 14, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE)
-        self.lbl_shift_status.pack(anchor="w", pady=(4, 0))
+        tk.Label(status_box, text="STATUS SESI SHIFT KASIR AKTIF (X-REPORT LIVE)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
 
-        # Metrics Grid
-        self.metrics_frame = tk.Frame(self.active_frame, bg=BG_SURFACE)
-        self.metrics_frame.pack(fill="x", padx=18, pady=(4, 12))
+        self.lbl_shift_status = tk.Label(status_box, text="Memeriksa status shift...", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        self.lbl_shift_status.pack(anchor="w", pady=(1, 0))
+
+        # Integrated Action Buttons Row (Right Aligned in Top Bar)
+        self.action_btn_frame = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
+        self.action_btn_frame.pack(side="right", pady=2)
+
+        self.btn_open_shift = create_btn_success(
+            self.action_btn_frame, text="+ BUKA SHIFT KASIR BARU", size="md", command=self.open_shift_dialog
+        )
+        self.btn_open_shift.pack(side="left")
+
+        self.btn_cash_mov = create_btn_warning(
+            self.action_btn_frame, text="💸 CATAT CASH DROP / PAID OUT", size="md", command=self.open_cash_movement_dialog
+        )
+
+        self.btn_close_shift = create_btn_danger(
+            self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", size="md", command=self.open_close_shift_dialog
+        )
+
+        # Metrics Grid (Compact 2 Rows x 4 Columns)
+        self.metrics_frame = tk.Frame(self.active_frame, bg=BG_SURFACE_CARD)
+        self.metrics_frame.pack(fill="x", padx=14, pady=(0, 8))
 
         self.cards = {}
         metric_configs = [
-            ("No. Shift & Station", "lbl_no", "#38bdf8"),
-            ("Modal Awal (Float)", "lbl_float", "#ffffff"),
+            ("No. Shift & Station", "lbl_no", "#0284c7"),
+            ("Modal Awal (Float)", "lbl_float", TEXT_PRIMARY),
             ("Total Omset Shift", "lbl_sales", COLOR_GREEN),
-            ("Ekspektasi Uang di Laci", "lbl_drawer", COLOR_YELLOW),
-            ("Penerimaan Tunai", "lbl_cash", "#ffffff"),
-            ("Penerimaan QRIS", "lbl_qris", "#38bdf8"),
-            ("Penerimaan EDC", "lbl_edc", "#ffffff"),
+            ("Ekspektasi Uang di Laci", "lbl_drawer", "#b45309"),
+            ("Penerimaan Tunai", "lbl_cash", TEXT_PRIMARY),
+            ("Penerimaan QRIS", "lbl_qris", "#0284c7"),
+            ("Penerimaan EDC", "lbl_edc", TEXT_PRIMARY),
             ("Cash Drop / Paid Out", "lbl_drops", COLOR_RED),
         ]
 
         for i, (title, key, color) in enumerate(metric_configs):
-            box = ctk.CTkFrame(self.metrics_frame, fg_color=BG_INPUT, corner_radius=6, border_width=1, border_color="#334155")
+            box = tk.Frame(self.metrics_frame, bg=BG_INPUT_MUTED, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=3)
             row, col = divmod(i, 4)
-            box.grid(row=row, column=col, padx=3, pady=3, sticky="nsew")
+            box.grid(row=row, column=col, padx=3, pady=2, sticky="nsew")
 
-            tk.Label(box, text=title, font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT).pack(anchor="w", padx=8, pady=(6, 0))
-            lbl_val = tk.Label(box, text="-", font=(FONT_NAME, 11, "bold"), fg=color, bg=BG_INPUT)
-            lbl_val.pack(anchor="w", padx=8, pady=(2, 6))
+            tk.Label(box, text=title, font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            lbl_val = tk.Label(box, text="-", font=(FONT_NAME, 10, "bold"), fg=color, bg=BG_INPUT_MUTED)
+            lbl_val.pack(anchor="w", pady=(1, 0))
             self.cards[key] = lbl_val
 
         for c in range(4):
             self.metrics_frame.columnconfigure(c, weight=1)
 
-        # Action Buttons Row
-        self.action_btn_frame = tk.Frame(self.active_frame, bg=BG_SURFACE)
-        self.action_btn_frame.pack(fill="x", padx=18, pady=(0, 15))
-
-        self.btn_open_shift = create_btn_success(
-            self.action_btn_frame, text="+ BUKA SHIFT KASIR BARU", size="lg", command=self.open_shift_dialog
-        )
-        self.btn_open_shift.pack(side="left", padx=(0, 8))
-
-        self.btn_cash_mov = create_btn_warning(
-            self.action_btn_frame, text="💸 CATAT CASH DROP / PAID OUT", size="lg", command=self.open_cash_movement_dialog
-        )
-        self.btn_cash_mov.pack(side="left", padx=(0, 8))
-
-        self.btn_close_shift = create_btn_danger(
-            self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", size="lg", command=self.open_close_shift_dialog
-        )
-        self.btn_close_shift.pack(side="left", padx=(0, 8))
-
         # --- BOTTOM SECTION: SHIFT HISTORY ---
-        history_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        history_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         history_card.pack(fill="both", expand=True)
 
-        hist_head = ctk.CTkFrame(history_card, fg_color="transparent")
-        hist_head.pack(fill="x", padx=18, pady=(12, 6))
+        hist_head = tk.Frame(history_card, bg=BG_SURFACE_CARD)
+        hist_head.pack(fill="x", padx=14, pady=(8, 4))
 
-        tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
 
         btn_view_x = create_btn_secondary(
-            hist_head, text="📑 Cetak X-Report Shift", command=self._view_selected_x_report
+            hist_head, text="📑 Cetak X-Report Shift", size="sm", command=self._view_selected_x_report
         )
         btn_view_x.pack(side="right")
 
         table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=18, pady=(0, 4))
+        table_box.pack(fill="both", expand=True, padx=14, pady=(0, 2))
 
         cols = ("no", "shift_num", "station", "cashier", "start", "end", "total_sales", "status")
-        self.tree_history = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=10)
+        self.tree_history = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse")
         self.tree_history.heading("no", text="No.")
         self.tree_history.heading("shift_num", text="Shift")
         self.tree_history.heading("station", text="Station")
@@ -133,7 +134,7 @@ class ShiftView(tk.Frame):
 
         from desktop.views.pagination_helper import TablePaginator
         self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=18, pady=(0, 8))
+        self.paginator.pack(fill="x", side="bottom", padx=14, pady=(2, 6))
 
         self.shift_history = []
 
@@ -158,7 +159,7 @@ class ShiftView(tk.Frame):
             self.cards["lbl_edc"].configure(text=format_rupiah(shift['total_debit_sales'] + shift['total_credit_sales']))
             self.cards["lbl_drops"].configure(text=f"-{format_rupiah(shift['cash_drops'] + shift['paid_outs'])}")
 
-            self.btn_cash_mov.pack(side="left", padx=(0, 10))
+            self.btn_cash_mov.pack(side="left", padx=(0, 8))
             self.btn_close_shift.pack(side="left")
         else:
             self.lbl_shift_status.configure(text="🟠 SHIFT KASIR SEDANG DITUTUP", fg=COLOR_YELLOW)
