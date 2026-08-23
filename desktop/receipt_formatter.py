@@ -1,0 +1,242 @@
+import re
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Dict, Any, List, Optional
+from datetime import datetime
+
+class ReceiptWidth:
+    """Logical Character Width Profiles for POS Printers"""
+    CHARS_58 = 32  # Standard 58mm printer logical layout width
+    CHARS_80 = 48  # Standard 80mm printer logical layout width
+
+def format_rupiah_decimal(val: Any) -> str:
+    """
+    Format angka moneter Indonesia berbasis Decimal presisi tanpa IEEE-754 floating point drift.
+    Contoh:
+      Decimal("3500") -> "Rp 3.500"
+      Decimal("3500.50") -> "Rp 3.500,50"
+      Decimal("0") -> "Rp 0"
+      Decimal("-3500") -> "-Rp 3.500"
+    """
+    if val is None:
+        return "Rp 0"
+
+    try:
+        d = Decimal(str(val)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except Exception:
+        return "Rp 0"
+
+    is_negative = d < 0
+    d_abs = abs(d)
+    parts = str(d_abs).split(".")
+    int_str = f"{int(parts[0]):,}".replace(",", ".")
+
+    if len(parts) > 1 and parts[1] != "00":
+        formatted = f"Rp {int_str},{parts[1]}"
+    else:
+        formatted = f"Rp {int_str}"
+
+    return f"-{formatted}" if is_negative else formatted
+
+def wrap_text(text: str, width: int) -> List[str]:
+    """Membungkus teks panjang ke beberapa baris tanpa memotong kata sembarangan"""
+    if not text:
+        return [""]
+    words = text.split(" ")
+    lines = []
+    current_line = []
+    current_len = 0
+
+    for word in words:
+        if not word:
+            continue
+        word_len = len(word)
+        if current_len + word_len + (1 if current_line else 0) <= width:
+            current_line.append(word)
+            current_len += word_len + (1 if len(current_line) > 1 else 0)
+        else:
+            if current_line:
+                lines.append(" ".join(current_line))
+            # Jika kata itu sendiri lebih panjang dari width, potong paksa
+            while len(word) > width:
+                lines.append(word[:width])
+                word = word[width:]
+            current_line = [word]
+            current_len = len(word)
+
+    if current_line:
+        lines.append(" ".join(current_line))
+    return lines or [""]
+
+def align_line(left: str, right: str, width: int) -> str:
+    """Menggabungkan teks kiri dan kanan dengan spasi pengisi yang presisi"""
+    left = str(left)
+    right = str(right)
+    space_needed = width - len(left) - len(right)
+    if space_needed < 1:
+        # Jika tidak muat dalam 1 baris, tempatkan left di atas dan right di baris bawah
+        return f"{left}\n{' ' * (width - len(right))}{right}"
+    return f"{left}{' ' * space_needed}{right}"
+
+def center_line(text: str, width: int, fill: str = " ") -> str:
+    """Memposisikan teks di tengah baris"""
+    text = str(text)
+    if len(text) >= width:
+        return text[:width]
+    total_fill = width - len(text)
+    left_fill = total_fill // 2
+    right_fill = total_fill - left_fill
+    return f"{fill * left_fill}{text}{fill * right_fill}"
+
+class ReceiptFormatter:
+    @staticmethod
+    def format_sale_receipt(receipt_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
+        """
+        Memformat data struk penjualan menjadi format teks monospaced presisi.
+        Mendukung profile lebar 32 kolom (58mm) dan 48 kolom (80mm).
+        """
+        lines = []
+        div_single = "-" * width
+        div_double = "=" * width
+
+        # 1. Header Toko
+        store_name = receipt_data.get("store_name", "TOKOKU RETAIL")
+        store_address = receipt_data.get("store_address", "Jl. Toko Ku No. 123")
+        store_phone = receipt_data.get("store_phone", "Telp: 0812-3456-7890")
+
+        lines.append(center_line(store_name.upper(), width))
+        for addr_l in wrap_text(store_address, width):
+            lines.append(center_line(addr_l, width))
+        if store_phone:
+            lines.append(center_line(store_phone, width))
+
+        lines.append(div_double)
+
+        # 2. Metadata Transaksi
+        trx_no = receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-")
+        created_at = receipt_data.get("created_at")
+        if isinstance(created_at, str) and "T" in created_at:
+            created_at = created_at.replace("T", " ").split(".")[0]
+        elif not created_at:
+            created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        cashier = receipt_data.get("cashier_name", "Kasir")
+        customer = receipt_data.get("customer_name", "Umum")
+
+        lines.append(align_line("No. Trx :", trx_no, width))
+        lines.append(align_line("Waktu   :", str(created_at), width))
+        lines.append(align_line("Kasir   :", str(cashier), width))
+        lines.append(align_line("Pelanggan:", str(customer), width))
+        lines.append(div_single)
+
+        # 3. Item List
+        items = receipt_data.get("items", [])
+        for it in items:
+            name = it.get("product_name") or it.get("name", "Item")
+            qty = Decimal(str(it.get("qty", 1)))
+            sell_price = Decimal(str(it.get("sell_price", 0)))
+            discount = Decimal(str(it.get("discount_amount", 0)))
+            subtotal = Decimal(str(it.get("subtotal", (qty * sell_price) - discount)))
+
+            # Baris Nama Produk (Wrap jika panjang)
+            name_lines = wrap_text(name, width)
+            for nl in name_lines:
+                lines.append(nl)
+
+            # Baris Qty x Harga = Subtotal
+            qty_str = f"{qty:g}" if qty == qty.to_integral() else str(qty)
+            price_str = format_rupiah_decimal(sell_price).replace("Rp ", "")
+            subtotal_str = format_rupiah_decimal(subtotal)
+            qty_calc = f"  {qty_str} x {price_str}"
+
+            if discount > 0:
+                disc_str = f" (Disc -{format_rupiah_decimal(discount).replace('Rp ', '')})"
+                lines.append(align_line(qty_calc + disc_str, subtotal_str, width))
+            else:
+                lines.append(align_line(qty_calc, subtotal_str, width))
+
+        lines.append(div_single)
+
+        # 4. Totals & Payment Breakdown
+        subtotal_val = Decimal(str(receipt_data.get("subtotal", 0)))
+        total_discount = Decimal(str(receipt_data.get("discount_promo", receipt_data.get("total_discount", 0))))
+        tax_val = Decimal(str(receipt_data.get("tax", 0)))
+        grand_total = Decimal(str(receipt_data.get("grand_total", receipt_data.get("final_amount", 0))))
+        pay_amount = Decimal(str(receipt_data.get("pay_amount", grand_total)))
+        change_amount = Decimal(str(receipt_data.get("change_amount", 0)))
+        payment_method = receipt_data.get("payment_method", "CASH")
+
+        lines.append(align_line("Subtotal", format_rupiah_decimal(subtotal_val), width))
+        if total_discount > 0:
+            lines.append(align_line("Diskon Promo", f"-{format_rupiah_decimal(total_discount)}", width))
+        if tax_val > 0:
+            lines.append(align_line("PPN / Pajak", format_rupiah_decimal(tax_val), width))
+
+        lines.append(div_double)
+        lines.append(align_line("TOTAL TAGIHAN", format_rupiah_decimal(grand_total), width))
+        lines.append(align_line(f"Bayar ({payment_method})", format_rupiah_decimal(pay_amount), width))
+        lines.append(align_line("Kembalian", format_rupiah_decimal(change_amount), width))
+        lines.append(div_single)
+
+        # 5. Footer & Barcode Representation
+        lines.append(center_line("TERIMA KASIH ATAS KUNJUNGAN ANDA", width))
+        lines.append(center_line("Barang yang sudah dibeli", width))
+        lines.append(center_line("tidak dapat ditukar/dikembalikan", width))
+        lines.append("")
+        lines.append(center_line(f"*{trx_no}*", width))
+
+        return "\n".join(lines)
+
+    @staticmethod
+    def format_z_report(eod_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
+        """
+        Memformat Z-Report Tutup Hari resmi menjadi format monospaced presisi.
+        """
+        lines = []
+        div_single = "-" * width
+        div_double = "=" * width
+
+        store_name = eod_data.get("store_name", "TOKOKU RETAIL")
+        closing_no = eod_data.get("closing_no", "-")
+        closing_date = eod_data.get("closing_date", "-")
+        closed_by = eod_data.get("closed_by", "-")
+
+        lines.append(center_line(store_name.upper(), width))
+        lines.append(center_line("LAPORAN TUTUP HARI (Z-REPORT)", width))
+        lines.append(center_line("DOKUMEN RESMI FINANCIAL AUDIT", width))
+        lines.append(div_double)
+
+        lines.append(align_line("No. Closing:", str(closing_no), width))
+        lines.append(align_line("Tanggal    :", str(closing_date), width))
+        lines.append(align_line("Otorisator :", str(closed_by), width))
+        lines.append(align_line("Status     :", str(eod_data.get("status", "LOCKED")), width))
+        lines.append(div_single)
+
+        # Summary Counts
+        lines.append(align_line("Total Shift Kasir", str(eod_data.get("total_shifts_processed", eod_data.get("total_shifts", 0))), width))
+        lines.append(align_line("Total Transaksi", str(eod_data.get("total_transactions", 0)), width))
+        lines.append(div_single)
+
+        # Financial Breakdown (Decimal Safe)
+        grand_sales = Decimal(str(eod_data.get("grand_total_sales", 0)))
+        total_cash = Decimal(str(eod_data.get("total_cash", 0)))
+        total_qris = Decimal(str(eod_data.get("total_qris", 0)))
+        total_debit = Decimal(str(eod_data.get("total_debit", 0)))
+        total_credit = Decimal(str(eod_data.get("total_credit", 0)))
+        total_float = Decimal(str(eod_data.get("total_cash_float", 0)))
+        total_disc = Decimal(str(eod_data.get("total_discrepancy", 0)))
+
+        lines.append(align_line("OMSET PENJUALAN", format_rupiah_decimal(grand_sales), width))
+        lines.append(align_line(" - Penjualan Tunai", format_rupiah_decimal(total_cash), width))
+        lines.append(align_line(" - QRIS Standar", format_rupiah_decimal(total_qris), width))
+        lines.append(align_line(" - Kartu Debit", format_rupiah_decimal(total_debit), width))
+        lines.append(align_line(" - Kartu Kredit", format_rupiah_decimal(total_credit), width))
+        lines.append(div_single)
+
+        lines.append(align_line("Total Modal Awal (Float)", format_rupiah_decimal(total_float), width))
+        lines.append(align_line("Total Selisih Kas (Varian)", format_rupiah_decimal(total_disc), width))
+        lines.append(div_double)
+
+        lines.append(center_line("[ DATA TELAH DIKUNCI & TERKONSOLIDASI ]", width))
+        lines.append(center_line(f"Waktu Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", width))
+
+        return "\n".join(lines)

@@ -85,10 +85,10 @@ def pos_checkout(
         # Pre-check existing idempotency di database
         existing_trx = db.query(Transaction).filter(Transaction.idempotency_key == payload.idempotency_key).first()
         if existing_trx:
-            if existing_trx.store_id != payload.store_id:
+            if existing_trx.store_id != payload.store_id or existing_trx.customer_name != (payload.customer_name or "Umum"):
                 raise HTTPException(
                     status_code=409,
-                    detail="Idempotency key telah digunakan pada transaksi atau cabang toko yang berbeda!"
+                    detail="Idempotency key telah digunakan pada transaksi dengan parameter atau cabang toko yang berbeda!"
                 )
 
             # Return receipt transaksi pemenang eksisting
@@ -117,7 +117,8 @@ def pos_checkout(
                     "grand_total": float(existing_trx.grand_total),
                     "payment_method": existing_trx.payment_method.value,
                     "pay_amount": float(existing_trx.pay_amount),
-                    "change_amount": float(existing_trx.change_amount)
+                    "change_amount": float(existing_trx.change_amount),
+                    "is_idempotent_replay": True
                 }
             }
 

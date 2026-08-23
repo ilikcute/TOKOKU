@@ -5,7 +5,7 @@ from typing import List, Optional
 from datetime import datetime, date
 
 from app.database import get_db
-from app.models import DailyClosing, ShiftLog, Transaction, ShiftStatusEnum, ClosingStatusEnum, User
+from app.models import DailyClosing, ShiftLog, Transaction, ShiftStatusEnum, ClosingStatusEnum, User, WarehouseStore
 from app.schemas import CloseTheDaySchema
 from app.auth import get_current_user, require_role
 
@@ -22,19 +22,30 @@ def close_the_day(
     except ValueError:
         raise HTTPException(status_code=400, detail="Format tanggal tidak valid! Gunakan format YYYY-MM-DD")
 
-    # Cek apakah tanggal ini sudah pernah di-close
+    # ⚡ CONC-003: LEVEL 0 GLOBAL LOCK (Store-Level Canonical Serialization Anchor)
+    # Kunci baris toko target dengan with_for_update() secara kontinu hingga commit
+    store = db.query(WarehouseStore).filter(
+        WarehouseStore.id == payload.store_id
+    ).with_for_update().first()
+
+    if not store:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
+
+    # Cek apakah tanggal ini sudah pernah di-close di bawah proteksi Store Lock
     existing_closing = db.query(DailyClosing).filter(
         DailyClosing.store_id == payload.store_id,
         DailyClosing.closing_date == target_date
     ).first()
 
     if existing_closing:
+        db.rollback()
         raise HTTPException(
             status_code=400,
             detail=f"Tutup Hari (Close The Day) untuk tanggal {payload.closing_date} di toko ini sudah pernah dilakukan (No: {existing_closing.closing_no})!"
         )
 
-    # ⚡ LEVEL 1 GLOBAL LOCK: Kunci seluruh baris ShiftLog toko pada tanggal target dengan with_for_update()
+    # ⚡ LEVEL 2 GLOBAL LOCK: Kunci seluruh baris ShiftLog toko pada tanggal target dengan with_for_update()
     all_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == payload.store_id,
         func.date(ShiftLog.start_time) == target_date

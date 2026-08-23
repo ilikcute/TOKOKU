@@ -6,7 +6,7 @@ from datetime import datetime, date
 from decimal import Decimal
 
 from app.database import get_db
-from app.models import ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User, DailyClosing, ClosingStatusEnum
+from app.models import ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User, DailyClosing, ClosingStatusEnum, WarehouseStore
 from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema
 from app.auth import get_current_user, require_role
 
@@ -85,8 +85,18 @@ def open_shift(
 ):
     today_dt = date.today()
 
+    # ⚡ CONC-003: LEVEL 0 GLOBAL LOCK (Store-Level Canonical Serialization Anchor)
+    # Kunci baris toko target dengan with_for_update() secara kontinu hingga commit
+    store = db.query(WarehouseStore).filter(
+        WarehouseStore.id == payload.store_id
+    ).with_for_update().first()
+
+    if not store:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
+
     # ⚡ EOD-001: POST-EOD MUTATION LOCKOUT
-    # Tolak pembukaan shift jika Tutup Hari (EOD) untuk tanggal hari ini di toko target sudah dikunci
+    # Evaluasi status DailyClosing di bawah proteksi Store Lock
     locked_eod = db.query(DailyClosing).filter(
         DailyClosing.store_id == payload.store_id,
         DailyClosing.closing_date == today_dt,
@@ -94,6 +104,7 @@ def open_shift(
     ).first()
 
     if locked_eod:
+        db.rollback()
         raise HTTPException(
             status_code=400,
             detail=f"Tutup Hari (Close The Day) untuk tanggal hari ini ({today_dt}) di toko ini sudah selesai dan data dikunci (No: {locked_eod.closing_no}). Tidak dapat membuka shift kasir baru."
@@ -102,9 +113,10 @@ def open_shift(
     active_shift = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
-    ).first()
+    ).with_for_update().first()
 
     if active_shift:
+        db.rollback()
         raise HTTPException(
             status_code=400,
             detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"

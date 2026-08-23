@@ -78,3 +78,5 @@ pyvenv.cfg
 scratch/
 tmp/
 *.tmp
+backups/
+*.sha256

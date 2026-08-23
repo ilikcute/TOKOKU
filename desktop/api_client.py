@@ -10,6 +10,59 @@ try:
 except ImportError:
     HAS_REQUESTS = False
 
+class APIError(Exception):
+    def __init__(self, message, status_code=500, error_code=None, raw_response=None):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code
+        self.raw_response = raw_response
+
+class UnauthenticatedError(APIError):
+    pass
+
+class ForbiddenError(APIError):
+    pass
+
+class ConflictError(APIError):
+    pass
+
+def extract_error_message(resp, res_json):
+    """Ekstraktor pesan kesalahan dengan resolusi 4-tingkat backward-compatible"""
+    if isinstance(res_json, dict):
+        # Tier 1: Standardized Phase 3 Error Envelope {"error": {"code": "...", "message": "...", "details": ...}}
+        err_obj = res_json.get("error")
+        if isinstance(err_obj, dict):
+            msg = err_obj.get("message")
+            details = err_obj.get("details")
+            if msg and details:
+                if isinstance(details, list):
+                    clean_details = [str(d) for d in details if d]
+                    if clean_details:
+                        return f"{msg}\n• " + "\n• ".join(clean_details)
+                elif isinstance(details, dict):
+                    clean_details = [f"{k}: {v}" for k, v in details.items() if v]
+                    if clean_details:
+                        return f"{msg}\n• " + "\n• ".join(clean_details)
+            if msg:
+                return str(msg)
+
+        # Tier 2: Legacy FastAPI {"detail": ...}
+        detail = res_json.get("detail")
+        if detail is not None:
+            if isinstance(detail, list):
+                return "\n• ".join([f"{d.get('loc', [''])[0]}: {d.get('msg', '')}" if isinstance(d, dict) else str(d) for d in detail])
+            return str(detail)
+
+    # Tier 3: Non-JSON / Plaintext fallback
+    if hasattr(resp, "text") and resp.text and len(resp.text) < 250 and not resp.text.startswith("<!DOCTYPE") and not resp.text.startswith("<html"):
+        return resp.text.strip()
+
+    # Tier 4: HTTP Status Fallback
+    status_code = getattr(resp, "status_code", getattr(resp, "code", 500))
+    reason = getattr(resp, "reason", "Permintaan Gagal")
+    return f"HTTP Error {status_code}: {reason}"
+
 def run_in_background(task_fn, on_done=None, on_error=None, root=None):
     """Menjalankan proses I/O network di background thread agar UI Tkinter tetap 60fps responsif tanpa freeze"""
     def _worker():
@@ -38,6 +91,11 @@ class APIClient:
         self.token = None
         self.user = None
         self.session = requests.Session() if HAS_REQUESTS else None
+        self._on_session_expired = None
+
+    def set_session_expired_handler(self, handler):
+        """Registrasi callback event saat 401 Unauthorized terjadi (Decoupled dari Tkinter)"""
+        self._on_session_expired = handler
 
     def set_token(self, token, user=None):
         self.token = token
@@ -70,15 +128,36 @@ class APIClient:
                 else:
                     resp = self.session.request(method, url, json=data, params=params, timeout=5)
 
-                res_json = resp.json() if resp.content else {}
+                try:
+                    res_json = resp.json() if resp.content else {}
+                except Exception:
+                    res_json = {}
+
                 if not resp.ok:
-                    err_msg = res_json.get("detail", f"HTTP Error {resp.status_code}")
-                    raise Exception(err_msg)
+                    err_msg = extract_error_message(resp, res_json)
+                    err_code = res_json.get("error", {}).get("code") if isinstance(res_json, dict) else None
+
+                    if resp.status_code == 401:
+                        if self._on_session_expired and path != "/api/auth/login":
+                            try:
+                                self._on_session_expired()
+                            except Exception as cb_err:
+                                print(f"[Session Expired Handler Error]: {cb_err}")
+                        raise UnauthenticatedError(err_msg, status_code=401, error_code=err_code, raw_response=res_json)
+                    elif resp.status_code == 403:
+                        raise ForbiddenError(err_msg, status_code=403, error_code=err_code, raw_response=res_json)
+                    elif resp.status_code == 409:
+                        raise ConflictError(err_msg, status_code=409, error_code=err_code, raw_response=res_json)
+                    else:
+                        raise APIError(err_msg, status_code=resp.status_code, error_code=err_code, raw_response=res_json)
+
                 return res_json
+            except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
+                raise
             except requests.exceptions.ConnectionError:
-                raise Exception(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!")
+                raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
             except Exception as e:
-                raise e
+                raise APIError(str(e))
         else:
             # Fallback to urllib standard library
             if params:
@@ -96,11 +175,21 @@ class APIClient:
                 err_body = e.read().decode("utf-8")
                 try:
                     err_json = json.loads(err_body)
-                    raise Exception(err_json.get("detail", str(e)))
                 except json.JSONDecodeError:
-                    raise Exception(str(e))
+                    err_json = {}
+                err_msg = extract_error_message(e, err_json)
+                if e.code == 401:
+                    if self._on_session_expired and path != "/api/auth/login":
+                        self._on_session_expired()
+                    raise UnauthenticatedError(err_msg, status_code=401, raw_response=err_json)
+                elif e.code == 403:
+                    raise ForbiddenError(err_msg, status_code=403, raw_response=err_json)
+                elif e.code == 409:
+                    raise ConflictError(err_msg, status_code=409, raw_response=err_json)
+                else:
+                    raise APIError(err_msg, status_code=e.code, raw_response=err_json)
             except urllib.error.URLError:
-                raise Exception(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!")
+                raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
 
     # --- AUTH ---
     def login(self, username, password):
@@ -237,15 +326,18 @@ class APIClient:
         return self.request("GET", "/api/shifts", params={"store_id": store_id})
 
     # --- POS CHECKOUT ---
-    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items):
-        return self.request("POST", "/api/pos/checkout", data={
+    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None):
+        payload = {
             "shift_id": shift_id,
             "store_id": store_id,
             "customer_name": customer_name,
             "payment_method": payment_method,
             "pay_amount": float(pay_amount),
             "items": items
-        })
+        }
+        if idempotency_key:
+            payload["idempotency_key"] = idempotency_key
+        return self.request("POST", "/api/pos/checkout", data=payload)
 
     # --- INVENTORY & REPLENISHMENT ---
     def load_to_display(self, product_id, store_id, target_rack_id, qty, notes=""):
