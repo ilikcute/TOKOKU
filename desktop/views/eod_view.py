@@ -3,10 +3,12 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import date
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, TEXT_WHITE, TEXT_MUTED,
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    format_rupiah, attach_focus_lifecycle, set_entry_state
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -23,58 +25,61 @@ class EODView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Form Close The Day Card
-        form_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        form_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         form_card.pack(fill="x", pady=(0, 15))
 
-        tk.Label(form_card, text="EKSEKUSI TUTUP HARI / CLOSE THE DAY (Z-REPORT)", font=(FONT_NAME, 12, "bold"), fg=COLOR_RED, bg=BG_SURFACE).pack(anchor="w", padx=18, pady=(12, 4))
-        tk.Label(form_card, text="Konsolidasi harian seluruh shift kasir dan penguncian permanen data transaksi hari ini (Data Locking):", font=FONT_REGULAR, fg=TEXT_MUTED, bg=BG_SURFACE).pack(anchor="w", padx=18, pady=(0, 12))
+        tk.Label(form_card, text="EKSEKUSI TUTUP HARI / CLOSE THE DAY (Z-REPORT)", font=(FONT_NAME, 12, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=18, pady=(12, 4))
+        tk.Label(form_card, text="Konsolidasi harian seluruh shift kasir dan penguncian permanen data transaksi hari ini (Data Locking):", font=FONT_REGULAR, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=18, pady=(0, 12))
 
         input_row = ctk.CTkFrame(form_card, fg_color="transparent")
         input_row.pack(fill="x", padx=18, pady=(0, 15))
 
-        tk.Label(input_row, text="Tanggal Tutup Hari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_SURFACE).pack(side="left")
+        tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_date = ctk.CTkEntry(
-            input_row, font=(FONT_NAME, 11, "bold"), fg_color=BG_INPUT, text_color=TEXT_WHITE,
-            border_color="#475569", corner_radius=6, height=32, width=120
+            input_row, font=(FONT_NAME, 11, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=32, width=120
         )
         self.ent_date.insert(0, date.today().strftime("%Y-%m-%d"))
         self.ent_date.pack(side="left", padx=(8, 20))
+        attach_focus_lifecycle(self.ent_date)
 
-        tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_SURFACE).pack(side="left")
+        tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_notes = ctk.CTkEntry(
-            input_row, font=(FONT_NAME, 11), fg_color=BG_INPUT, text_color=TEXT_WHITE,
-            border_color="#475569", corner_radius=6, height=32, width=240
+            input_row, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=32, width=240
         )
         self.ent_notes.insert(0, "Tutup buku kasir harian")
         self.ent_notes.pack(side="left", padx=(8, 20))
+        attach_focus_lifecycle(self.ent_notes)
 
         self.btn_exec = ctk.CTkButton(
             input_row, text="🔒 Eksekusi Tutup Hari", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color="white",
+            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=6, height=32, cursor="hand2", command=self._do_close_the_day
         )
         self.btn_exec.pack(side="right")
 
-        self.lbl_eod_loading = tk.Label(form_card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE)
+        self.lbl_eod_loading = tk.Label(form_card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.progress_eod = ttk.Progressbar(form_card, mode="indeterminate")
 
         # History Table Card
-        history_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        history_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         history_card.pack(fill="both", expand=True)
 
         hist_head = ctk.CTkFrame(history_card, fg_color="transparent")
         hist_head.pack(fill="x", padx=18, pady=(12, 6))
 
-        tk.Label(hist_head, text="ARSIP LAPORAN Z-REPORT (EOD HISTORICAL ARCHIVE)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left")
+        tk.Label(hist_head, text="ARSIP LAPORAN Z-REPORT (EOD HISTORICAL ARCHIVE)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         btn_view_z = ctk.CTkButton(
             hist_head, text="📊 Lihat & Cetak Z-Report Resmi", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=28, cursor="hand2", command=self._view_selected_z_report
         )
         btn_view_z.pack(side="right")
 
-        table_box = tk.Frame(history_card, bg=BG_SURFACE)
+        table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=18, pady=(0, 4))
 
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")
@@ -106,7 +111,7 @@ class EODView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE, fg=TEXT_WHITE)
+        self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=18, pady=(0, 8))
 
         self.closings_list = []

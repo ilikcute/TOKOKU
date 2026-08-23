@@ -4,17 +4,17 @@ import customtkinter as ctk
 from datetime import datetime
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, TEXT_WHITE, TEXT_MUTED,
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, center_window
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
-
-FONT_NAME = "Segoe UI"
 
 class PriceTagView(tk.Frame):
     """
@@ -35,20 +35,20 @@ class PriceTagView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. HEADER TITLE BAR
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header.pack(fill="x", pady=(0, 10))
 
-        title_box = tk.Frame(header, bg=BG_SURFACE)
+        title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
         title_box.pack(side="left", padx=16, pady=10)
 
         tk.Label(
             title_box, text="🏷️ CETAK PRICE TAG (LABEL HARGA RAK BARANG)",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE
+            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Pencetakan Label Rak Toko untuk Display Barang & Informasi Harga Konsumen",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
@@ -56,21 +56,23 @@ class PriceTagView(tk.Frame):
 
         btn_add_manual = ctk.CTkButton(
             act_frame, text="➕ Tambah Produk Manual", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color="white",
+            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=6, height=32, cursor="hand2", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="left", padx=4)
 
         btn_clear_done = ctk.CTkButton(
             act_frame, text="🧹 Bersihkan Selesai", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=32, cursor="hand2", command=self._clear_completed
         )
         btn_clear_done.pack(side="left", padx=4)
 
         btn_ref = ctk.CTkButton(
             act_frame, text="🔄 Segarkan", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=32, cursor="hand2", command=self.load_data
         )
         btn_ref.pack(side="left", padx=4)
@@ -80,22 +82,24 @@ class PriceTagView(tk.Frame):
         body_split.pack(fill="both", expand=True)
 
         # === LEFT PANEL: TABLE & FILTER (62% WIDTH) ===
-        left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         left_card.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
         # Filter Bar
-        filter_bar = tk.Frame(left_card, bg=BG_SURFACE, padx=12, pady=10)
+        filter_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=10)
         filter_bar.pack(fill="x")
 
-        tk.Label(filter_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE).pack(side="left", padx=(0, 4))
+        tk.Label(filter_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.ent_search = ctk.CTkEntry(
             filter_bar, placeholder_text="Filter barcode / nama produk...", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=30, width=200
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
         )
         self.ent_search.pack(side="left", padx=(0, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(filter_bar, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE).pack(side="left", padx=(0, 4))
+        tk.Label(filter_bar, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_status_filter = ttk.Combobox(
             filter_bar, values=["Semua Antrean", "PENDING (Belum Dicetak)", "PRINTED (Sudah Dicetak)"],
             state="readonly", width=22
@@ -132,40 +136,42 @@ class PriceTagView(tk.Frame):
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
         # Pagination Bar
-        self.paginator = TablePaginator(left_card, self._render_table, page_size=15, bg=BG_SURFACE, fg=TEXT_WHITE)
+        self.paginator = TablePaginator(left_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
         # Bottom Selection Controls
-        sel_bar = tk.Frame(left_card, bg=BG_SURFACE, padx=12, pady=6)
+        sel_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=6)
         sel_bar.pack(fill="x", side="bottom")
 
         btn_sel_all = ctk.CTkButton(
             sel_bar, text="☑️ Pilih Semua", font=(FONT_NAME, 9, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=4, height=26, cursor="hand2", command=self._select_all
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
         btn_desel = ctk.CTkButton(
             sel_bar, text="❌ Batal Pilihan", font=(FONT_NAME, 9, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=4, height=26, cursor="hand2", command=self._deselect_all
         )
         btn_desel.pack(side="left", padx=(0, 4))
 
         btn_del_sel = ctk.CTkButton(
             sel_bar, text="🗑️ Hapus Antrean Terpilih", font=(FONT_NAME, 9, "bold"),
-            fg_color=COLOR_RED, hover_color="#991b1b", text_color="white",
+            fg_color=COLOR_RED, hover_color="#991b1b", text_color=TEXT_ON_DARK,
             corner_radius=4, height=26, cursor="hand2", command=self._delete_selected_queue
         )
         btn_del_sel.pack(side="right")
 
         # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (38% WIDTH) ===
-        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155", width=390)
+        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT, width=390)
         right_card.pack(side="right", fill="both", expand=False, padx=(8, 0))
         right_card.pack_propagate(False)
 
-        right_content = tk.Frame(right_card, bg=BG_SURFACE, padx=14, pady=12)
+        right_content = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=14, pady=12)
         right_content.pack(fill="both", expand=True)
 
         tk.Label(
@@ -232,16 +238,16 @@ class PriceTagView(tk.Frame):
         self.lbl_mock_loc.pack(anchor="w")
 
         # --- PRINT CONFIGURATION SECTION ---
-        cfg_box = ctk.CTkFrame(right_content, fg_color=BG_CARD, corner_radius=8, border_width=1, border_color="#334155")
+        cfg_box = ctk.CTkFrame(right_content, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         cfg_box.pack(fill="x", pady=(0, 12))
 
-        cfg_inner = tk.Frame(cfg_box, bg=BG_CARD, padx=12, pady=10)
+        cfg_inner = tk.Frame(cfg_box, bg=BG_SURFACE_CARD, padx=12, pady=10)
         cfg_inner.pack(fill="x")
 
-        tk.Label(cfg_inner, text="KONFIGURASI PENCETAKAN LABEL:", font=(FONT_NAME, 9, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", pady=(0, 6))
+        tk.Label(cfg_inner, text="KONFIGURASI PENCETAKAN LABEL:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 6))
 
         # Format Label
-        tk.Label(cfg_inner, text="Ukuran & Format Label:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(anchor="w")
+        tk.Label(cfg_inner, text="Ukuran & Format Label:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_paper_format = ttk.Combobox(
             cfg_inner, values=[
                 "🏷️ Label Rak Standar (70 x 35 mm)",
@@ -255,7 +261,7 @@ class PriceTagView(tk.Frame):
         self.cb_paper_format.pack(fill="x", pady=(2, 6), ipady=2)
 
         # Target Printer
-        tk.Label(cfg_inner, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(anchor="w")
+        tk.Label(cfg_inner, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         printers, def_printer = detect_installed_printers()
         self.cb_target_printer = ttk.Combobox(cfg_inner, values=printers, state="readonly")
         if def_printer in printers:
@@ -265,21 +271,22 @@ class PriceTagView(tk.Frame):
         self.cb_target_printer.pack(fill="x", pady=(2, 6), ipady=2)
 
         # Quantity of Copies
-        qty_row = tk.Frame(cfg_inner, bg=BG_CARD)
+        qty_row = tk.Frame(cfg_inner, bg=BG_SURFACE_CARD)
         qty_row.pack(fill="x", pady=(2, 4))
 
-        tk.Label(qty_row, text="Jml Salinan per Label:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(side="left")
+        tk.Label(qty_row, text="Jml Salinan per Label:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_copies = ctk.CTkEntry(
-            qty_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT, text_color=TEXT_WHITE,
-            border_color="#475569", corner_radius=4, height=26, width=60
+            qty_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, corner_radius=4, height=26, width=60
         )
         self.ent_copies.insert(0, "1")
         self.ent_copies.pack(side="right")
+        attach_focus_lifecycle(self.ent_copies)
 
         # --- BIG PRINT BUTTON ---
         self.btn_print = ctk.CTkButton(
             right_content, text="CETAK LABEL HARGA RAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_BLUE, hover_color="#0284c7", text_color="#ffffff",
+            fg_color=COLOR_BLUE, hover_color="#0284c7", text_color=TEXT_ON_DARK,
             corner_radius=8, height=44, cursor="hand2", command=self._do_print_selected
         )
         self.btn_print.pack(fill="x", side="bottom")
@@ -466,19 +473,19 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         center_window(self, 520, 420, parent)
 
     def _build_ui(self):
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=0)
+        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header.pack(fill="x")
 
         tk.Label(
             header, text="➕ TAMBAH LABEL RAK KE ANTREAN CETAK",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         ).pack(pady=12)
 
-        form = ctk.CTkFrame(self, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        form = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         form.pack(fill="both", expand=True, padx=20, pady=15)
 
         # Select Product
-        tk.Label(form, text="Pilih Produk dari Master Data:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(15, 4))
+        tk.Label(form, text="Pilih Produk dari Master Data *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(15, 4))
 
         prod_vals = [f"{p['id']} - {p['barcode']} - {p['name']} ({format_rupiah(p['sell_price'])})" for p in self.products]
         self.cb_prod = ttk.Combobox(form, values=prod_vals, state="readonly")
@@ -487,24 +494,28 @@ class AddPriceTagQueueDialog(ctk.CTkToplevel):
         self.cb_prod.bind("<<ComboboxSelected>>", self._on_product_selected)
 
         # Price Entry
-        tk.Label(form, text="Harga Jual pada Label Rak (Rp):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        tk.Label(form, text="Harga Jual pada Label Rak (Rp) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
         self.ent_price = ctk.CTkEntry(
-            form, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT, text_color=COLOR_GREEN,
-            border_color="#475569", corner_radius=6, height=36
+            form, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=36
         )
-        self.ent_price.pack(fill="x", padx=15, pady=(0, 12))
+        self.ent_price.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(self.ent_price)
 
         if self.products:
             self.ent_price.insert(0, str(int(self.products[0].get("sell_price", 0))))
 
+        # Form Legend
+        tk.Label(form, text="* Wajib diisi saat menambahkan label", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+
         # Progressbar & Loading Status
-        self.lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        self.lbl_loading = tk.Label(form, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.progress = ttk.Progressbar(form, mode="indeterminate")
 
         # Submit Button
         self.btn_submit = ctk.CTkButton(
             form, text="MASUKKAN KE ANTREAN CETAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color="white",
+            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=8, height=40, cursor="hand2", command=self._do_submit
         )
         self.btn_submit.pack(fill="x", padx=15, pady=(0, 15))

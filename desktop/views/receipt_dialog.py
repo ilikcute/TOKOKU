@@ -3,7 +3,8 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, COLOR_BLUE, COLOR_GREEN, COLOR_GREEN_HOVER, TEXT_WHITE,
+    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, COLOR_BLUE, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_PRIMARY,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK, BORDER_DEFAULT,
     FONT_NAME, FONT_TITLE, FONT_BOLD, FONT_MONO, FONT_MONO_NAME,
     center_window
 )
@@ -22,16 +23,16 @@ class ReceiptDialog(ctk.CTkToplevel):
 
     def _build_ui(self, title, text_content):
         # Header
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=0)
+        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header.pack(fill="x")
-        tk.Label(header, text=title, font=FONT_TITLE, fg=TEXT_WHITE, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header, text=title, font=FONT_TITLE, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=12)
 
         # Receipt Paper Simulation Card
-        paper_card = ctk.CTkFrame(self, fg_color="#ffffff", corner_radius=10, border_width=1, border_color="#cbd5e1")
+        paper_card = ctk.CTkFrame(self, fg_color="#ffffff", corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paper_card.pack(fill="both", expand=True, padx=20, pady=12)
 
         text_widget = tk.Text(
-            paper_card, font=(FONT_MONO_NAME, 9), bg="#ffffff", fg="#0f172a",
+            paper_card, font=(FONT_MONO_NAME, 9), bg="#ffffff", fg=TEXT_PRIMARY,
             wrap="none", borderwidth=0, padx=12, pady=12
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
@@ -49,14 +50,14 @@ class ReceiptDialog(ctk.CTkToplevel):
 
         btn_close = ctk.CTkButton(
             footer, text="Tutup [Esc]", font=(FONT_NAME, 11, "bold"),
-            fg_color="#475569", hover_color="#334155", corner_radius=8, height=38,
+            fg_color="#475569", hover_color="#334155", text_color=TEXT_ON_DARK, corner_radius=8, height=38,
             command=self.destroy
         )
         btn_close.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         btn_print = ctk.CTkButton(
             footer, text="🖨️ Cetak Printer", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, corner_radius=8, height=38,
+            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK, corner_radius=8, height=38,
             command=self._do_print
         )
         btn_print.pack(side="right", fill="x", expand=True, padx=(6, 0))

@@ -2,11 +2,13 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, TEXT_WHITE, TEXT_MUTED,
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_LARGE_TOTAL,
-    format_rupiah, center_window
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_LARGE_TOTAL,
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -92,16 +94,17 @@ class ShiftView(tk.Frame):
         hist_head = ctk.CTkFrame(history_card, fg_color="transparent")
         hist_head.pack(fill="x", padx=18, pady=(12, 6))
 
-        tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left")
+        tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         btn_view_x = ctk.CTkButton(
             hist_head, text="📑 Cetak X-Report Shift", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=28, cursor="hand2", command=self._view_selected_x_report
         )
         btn_view_x.pack(side="right")
 
-        table_box = tk.Frame(history_card, bg=BG_SURFACE)
+        table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=18, pady=(0, 4))
 
         cols = ("no", "shift_num", "station", "cashier", "start", "end", "total_sales", "status")
@@ -131,7 +134,7 @@ class ShiftView(tk.Frame):
         scroll_h.pack(side="right", fill="y")
 
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE, fg=TEXT_WHITE)
+        self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=18, pady=(0, 8))
 
         self.shift_history = []
@@ -208,33 +211,39 @@ class ShiftView(tk.Frame):
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE, corner_radius=0)
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header_box.pack(fill="x")
-        tk.Label(header_box, text="BUKA SESI SHIFT KASIR", font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header_box, text="BUKA SESI SHIFT KASIR", font=(FONT_NAME, 13, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=12)
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         frame.pack(fill="both", expand=True, padx=20, pady=15)
 
-        tk.Label(frame, text="Nama / Nomor Shift:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(15, 4))
+        tk.Label(frame, text="Nama / Nomor Shift *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(15, 4))
         cb_shift = ttk.Combobox(frame, values=["Shift 1 (Pagi)", "Shift 2 (Siang-Malam)", "Shift 3 (Malam)"], state="readonly")
         cb_shift.current(0)
         cb_shift.pack(fill="x", padx=15, pady=(0, 10), ipady=3)
 
-        tk.Label(frame, text="Station Register:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_reg = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=34)
+        tk.Label(frame, text="Station Register *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_reg = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=34)
         ent_reg.insert(0, client_config.get("station_id", "POS-01"))
-        tk.Label(frame, text="Modal Awal / Float Kasir (Rp):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_float = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT, text_color=COLOR_GREEN, border_color="#475569", corner_radius=6, height=38)
-        ent_float.insert(0, "200000")
-        ent_float.pack(fill="x", padx=15, pady=(0, 15))
+        ent_reg.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_reg)
 
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        tk.Label(frame, text="Modal Awal / Float Kasir (Rp) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_float = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=COLOR_GREEN, border_color=BORDER_DEFAULT, corner_radius=6, height=38)
+        ent_float.insert(0, "200000")
+        ent_float.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_float)
+
+        tk.Label(frame, text="* Wajib diisi saat membuka shift kasir", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
+
+        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
         btn_start = ctk.CTkButton(
             frame, text="MULAI BUKA SHIFT ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, corner_radius=8, height=40,
-            cursor="hand2"
+            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
+            corner_radius=8, height=40, cursor="hand2"
         )
         btn_start.pack(fill="x", padx=15, pady=(0, 15))
 
@@ -288,7 +297,7 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_start.configure(command=_submit)
-        center_window(dlg, 440, 430, self.winfo_toplevel())
+        center_window(dlg, 440, 440, self.winfo_toplevel())
 
     def open_cash_movement_dialog(self):
         shift = self.main_app.active_shift
@@ -301,14 +310,14 @@ class ShiftView(tk.Frame):
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE, corner_radius=0)
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header_box.pack(fill="x")
-        tk.Label(header_box, text="PENCATATAN ARUS KAS KASIR", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header_box, text="PENCATATAN ARUS KAS KASIR", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).pack(pady=12)
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         frame.pack(fill="both", expand=True, padx=20, pady=15)
 
-        tk.Label(frame, text="Jenis Mutasi Kas:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(15, 4))
+        tk.Label(frame, text="Jenis Mutasi Kas *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(15, 4))
         cb_type = ttk.Combobox(frame, values=[
             "CASH_DROP (Setoran ke brankas)",
             "PAID_OUT (Pengeluaran kas kecil / operasional)",
@@ -317,20 +326,22 @@ class ShiftView(tk.Frame):
         cb_type.current(0)
         cb_type.pack(fill="x", padx=15, pady=(0, 10), ipady=3)
 
-        tk.Label(frame, text="Nominal Uang (Rp):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_amt = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT, text_color=COLOR_YELLOW, border_color="#475569", corner_radius=6, height=38)
+        tk.Label(frame, text="Nominal Uang (Rp) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_amt = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=COLOR_YELLOW, border_color=BORDER_DEFAULT, corner_radius=6, height=38)
         ent_amt.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_amt)
 
-        tk.Label(frame, text="Catatan / Keperluan:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_notes = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=34)
+        tk.Label(frame, text="Catatan / Keperluan:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_notes = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=34)
         ent_notes.pack(fill="x", padx=15, pady=(0, 15))
+        attach_focus_lifecycle(ent_notes)
 
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
         btn_save = ctk.CTkButton(
             frame, text="SIMPAN MUTASI KAS ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=BG_MAIN,
+            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=8, height=40, cursor="hand2"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))
@@ -392,24 +403,25 @@ class ShiftView(tk.Frame):
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE, corner_radius=0)
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header_box.pack(fill="x")
-        tk.Label(header_box, text="TUTUP SHIFT & REKONSILIASI X-REPORT", font=(FONT_NAME, 13, "bold"), fg=COLOR_RED, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header_box, text="TUTUP SHIFT & REKONSILIASI X-REPORT", font=(FONT_NAME, 13, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD).pack(pady=12)
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         frame.pack(fill="both", expand=True, padx=20, pady=15)
 
-        exp_box = ctk.CTkFrame(frame, fg_color=BG_INPUT, corner_radius=8, border_width=1, border_color="#334155")
+        exp_box = ctk.CTkFrame(frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         exp_box.pack(fill="x", padx=15, pady=(15, 10))
-        tk.Label(exp_box, text="Ekspektasi Uang di Laci Kasir:", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(exp_box, text=format_rupiah(shift["expected_cash_drawer"]), font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(0, 8))
+        tk.Label(exp_box, text="Ekspektasi Uang di Laci Kasir:", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(8, 2))
+        tk.Label(exp_box, text=format_rupiah(shift["expected_cash_drawer"]), font=(FONT_NAME, 14, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(0, 8))
 
-        tk.Label(frame, text="Jumlah Fisik Uang Dihitung (Rp):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_actual = ctk.CTkEntry(frame, font=(FONT_NAME, 15, "bold"), fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=38)
+        tk.Label(frame, text="Jumlah Fisik Uang Dihitung (Rp) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_actual = ctk.CTkEntry(frame, font=(FONT_NAME, 15, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=38)
         ent_actual.insert(0, str(int(shift["expected_cash_drawer"])))
         ent_actual.pack(fill="x", padx=15, pady=(0, 6))
+        attach_focus_lifecycle(ent_actual)
 
-        lbl_diff = tk.Label(frame, text="Selisih: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_GREEN, bg=BG_CARD)
+        lbl_diff = tk.Label(frame, text="Selisih: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
         lbl_diff.pack(anchor="w", padx=15, pady=(0, 8))
 
         def _calc_diff(e=None):
@@ -427,17 +439,18 @@ class ShiftView(tk.Frame):
 
         ent_actual.bind("<KeyRelease>", _calc_diff)
 
-        tk.Label(frame, text="Catatan Selisih (Opsional):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_note = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=34)
+        tk.Label(frame, text="Catatan Selisih (Opsional):", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_note = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=34)
         ent_note.pack(fill="x", padx=15, pady=(0, 15))
+        attach_focus_lifecycle(ent_note)
 
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
         btn_close = ctk.CTkButton(
             frame, text="TUTUP SHIFT & CETAK X-REPORT ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_RED, hover_color="#991b1b", corner_radius=8, height=40,
-            cursor="hand2"
+            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
+            corner_radius=8, height=40, cursor="hand2"
         )
         btn_close.pack(fill="x", padx=15, pady=(0, 15))
 

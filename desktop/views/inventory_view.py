@@ -2,11 +2,13 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, TEXT_WHITE, TEXT_MUTED,
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -30,49 +32,52 @@ class InventoryView(tk.Frame):
         self.lbl_banner.pack(side="left", padx=15, pady=8)
 
         # Header Bar Card
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header.pack(fill="x", pady=(0, 12))
 
-        tk.Label(header, text="📦 INVENTORI: GUDANG vs RAK DISPLAY", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left", padx=15, pady=12)
+        tk.Label(header, text="📦 INVENTORI: GUDANG vs RAK DISPLAY", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
 
         # Actions on right
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
         act_frame.pack(side="right", padx=15, pady=8)
 
-        tk.Label(act_frame, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE).pack(side="left")
+        tk.Label(act_frame, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_search = ctk.CTkEntry(
             act_frame, placeholder_text="Filter nama/barcode...", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=30, width=180
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=180
         )
         self.ent_search.pack(side="left", padx=(4, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        attach_focus_lifecycle(self.ent_search)
 
         btn_rep = ctk.CTkButton(
             act_frame, text="📥 Muat ke Rak (Replenish)", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color="white",
+            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=6, height=30, cursor="hand2", command=self.open_replenish_dialog
         )
         btn_rep.pack(side="left", padx=4)
 
         btn_so = ctk.CTkButton(
             act_frame, text="🔍 Stock Opname", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=BG_MAIN,
+            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=6, height=30, cursor="hand2", command=self.open_stock_opname_dialog
         )
         btn_so.pack(side="left", padx=4)
 
         btn_ref = ctk.CTkButton(
             act_frame, text="🔄", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=30, width=35, cursor="hand2", command=self.load_data
         )
         btn_ref.pack(side="left", padx=2)
 
         # Inventory Table
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        table_box = tk.Frame(table_card, bg=BG_SURFACE)
+        table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=15, pady=(15, 4))
 
         cols = ("no", "barcode", "name", "category", "sell_price", "wh_stock", "disp_stock", "total_stock", "status")
@@ -104,7 +109,7 @@ class InventoryView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(table_card, self._render_table, page_size=15, bg=BG_SURFACE, fg=TEXT_WHITE)
+        self.paginator = TablePaginator(table_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=15, pady=(0, 8))
 
     def load_data(self):
@@ -183,35 +188,38 @@ class InventoryView(tk.Frame):
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE, corner_radius=0)
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header_box.pack(fill="x")
-        tk.Label(header_box, text="MUAT KE RAK DISPLAY TOKO", font=(FONT_NAME, 13, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header_box, text="MUAT KE RAK DISPLAY TOKO", font=(FONT_NAME, 13, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD).pack(pady=12)
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         frame.pack(fill="both", expand=True, padx=20, pady=15)
 
-        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT, corner_radius=6, border_width=1, border_color="#334155")
+        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         info_box.pack(fill="x", padx=15, pady=(15, 10))
-        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_WHITE, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(info_box, text=f"Tersedia di Gudang: {prod['total_warehouse_stock']} {prod['unit']} | Di Rak: {prod['total_display_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_CYAN, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(0, 8))
+        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(8, 2))
+        tk.Label(info_box, text=f"Tersedia di Gudang: {prod['total_warehouse_stock']} {prod['unit']} | Di Rak: {prod['total_display_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(0, 8))
 
-        tk.Label(frame, text="Pilih Rak Display Tujuan:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        tk.Label(frame, text="Pilih Rak Display Tujuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
         cb_rack = ttk.Combobox(frame, values=[f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks], state="readonly")
         if self.racks: cb_rack.current(0)
         cb_rack.pack(fill="x", padx=15, pady=(0, 10), ipady=3)
 
-        tk.Label(frame, text=f"Jumlah yang Dimuat ({prod['unit']}):", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_qty = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT, text_color=COLOR_CYAN, border_color="#475569", corner_radius=6, height=36)
+        tk.Label(frame, text=f"Jumlah yang Dimuat ({prod['unit']}) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_qty = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=36)
         suggested_qty = max(1, prod["min_display_stock"] * 2 - prod["total_display_stock"])
         ent_qty.insert(0, str(suggested_qty))
-        ent_qty.pack(fill="x", padx=15, pady=(0, 15))
+        ent_qty.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_qty)
 
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        tk.Label(frame, text="* Wajib diisi saat memuat stok ke rak", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
+
+        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
         btn_confirm = ctk.CTkButton(
             frame, text="KONFIRMASI MUAT KE RAK ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color="white",
+            fg_color=COLOR_BLUE, hover_color=COLOR_BLUE_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=8, height=40, cursor="hand2"
         )
         btn_confirm.pack(fill="x", padx=15, pady=(0, 15))
@@ -282,34 +290,38 @@ class InventoryView(tk.Frame):
         dlg.transient(self)
         dlg.grab_set()
 
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE, corner_radius=0)
+        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
         header_box.pack(fill="x")
-        tk.Label(header_box, text="PENYESUAIAN FISIK STOK (OPNAME)", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE).pack(pady=12)
+        tk.Label(header_box, text="PENYESUAIAN FISIK STOK (OPNAME)", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).pack(pady=12)
 
-        frame = ctk.CTkFrame(dlg, fg_color=BG_CARD, corner_radius=10, border_width=1, border_color="#334155")
+        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         frame.pack(fill="both", expand=True, padx=20, pady=15)
 
-        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT, corner_radius=6, border_width=1, border_color="#334155")
+        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         info_box.pack(fill="x", padx=15, pady=(15, 10))
-        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_WHITE, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(info_box, text=f"Total Stok Sistem: {prod['total_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_CYAN, bg=BG_INPUT).pack(anchor="w", padx=12, pady=(0, 8))
+        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(8, 2))
+        tk.Label(info_box, text=f"Total Stok Sistem: {prod['total_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(0, 8))
 
-        tk.Label(frame, text="Jumlah Fisik Sebenarnya Dihitung:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_act = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT, text_color=COLOR_YELLOW, border_color="#475569", corner_radius=6, height=36)
+        tk.Label(frame, text="Jumlah Fisik Sebenarnya Dihitung *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_act = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=36)
         ent_act.insert(0, str(prod["total_stock"]))
         ent_act.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_act)
 
-        tk.Label(frame, text="Catatan / Alasan Audit:", font=(FONT_NAME, 10, "bold"), fg=TEXT_WHITE, bg=BG_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_notes = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=34)
+        tk.Label(frame, text="Catatan / Alasan Audit:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
+        ent_notes = ctk.CTkEntry(frame, font=(FONT_NAME, 11), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=34)
         ent_notes.insert(0, "Stock Opname Fisik")
-        ent_notes.pack(fill="x", padx=15, pady=(0, 15))
+        ent_notes.pack(fill="x", padx=15, pady=(0, 10))
+        attach_focus_lifecycle(ent_notes)
 
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_CARD)
+        tk.Label(frame, text="* Wajib diisi saat menyimpan hasil opname", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
+
+        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         progress = ttk.Progressbar(frame, mode="indeterminate")
 
         btn_save = ctk.CTkButton(
             frame, text="SIMPAN HASIL OPNAME ->", font=(FONT_NAME, 11, "bold"),
-            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=BG_MAIN,
+            fg_color=COLOR_YELLOW, hover_color=COLOR_YELLOW_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=8, height=40, cursor="hand2"
         )
         btn_save.pack(fill="x", padx=15, pady=(0, 15))

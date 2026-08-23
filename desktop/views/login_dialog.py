@@ -5,7 +5,9 @@ import time
 
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED,
+    BG_HEADER_WHITE, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
     FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     set_window_icon, center_window
@@ -61,33 +63,33 @@ class LoginDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         # 2. Main Form Card (White Card Container)
-        form_card = tk.Frame(self, bg="#ffffff", padx=24, pady=20, relief="solid", bd=1)
+        form_card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=24, pady=20, relief="solid", bd=1)
         form_card.pack(fill="both", expand=True, padx=20, pady=16)
 
         # Username Field
         tk.Label(
-            form_card, text="Username Kasir / Pengguna:",
-            font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#ffffff"
+            form_card, text="Username Kasir / Pengguna *:",
+            font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(4, 4))
 
         self.ent_username = tk.Entry(
-            form_card, font=(FONT_NAME, 11), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1
+            form_card, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_username.pack(fill="x", pady=(0, 14), ipady=5)
 
         # Password Field
         tk.Label(
-            form_card, text="Kata Sandi / PIN:",
-            font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#ffffff"
+            form_card, text="Kata Sandi / PIN *:",
+            font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(0, 4))
 
-        pwd_frame = tk.Frame(form_card, bg="#ffffff")
+        pwd_frame = tk.Frame(form_card, bg=BG_SURFACE_CARD)
         pwd_frame.pack(fill="x", pady=(0, 6))
 
         self.ent_password = tk.Entry(
-            pwd_frame, font=(FONT_NAME, 11), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, show="•"
+            pwd_frame, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, show="•", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_password.pack(fill="x", side="left", expand=True, ipady=5)
 
@@ -95,19 +97,21 @@ class LoginDialog(tk.Toplevel):
         self.var_show_pwd = tk.BooleanVar(value=False)
         chk_pwd = tk.Checkbutton(
             form_card, text="Lihat Kata Sandi", variable=self.var_show_pwd,
-            font=(FONT_NAME, 8), fg="#475569", bg="#ffffff",
-            activebackground="#ffffff", command=self._toggle_password_visibility
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, command=self._toggle_password_visibility
         )
-        chk_pwd.pack(anchor="w", pady=(0, 14))
+        chk_pwd.pack(anchor="w", pady=(0, 6))
+
+        # Form Legend
+        tk.Label(form_card, text="* Wajib diisi", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
 
         # Animated Progress Bar (Hidden by default)
         self.prog_bar = ttk.Progressbar(form_card, mode="indeterminate", length=200)
-        # We don't pack progressbar yet, only show when loading
 
         # Status / Loading Text Label
         self.lbl_loading_status = tk.Label(
             form_card, text="", font=(FONT_NAME, 9, "bold"),
-            fg="#0284c7", bg="#ffffff"
+            fg=BORDER_FOCUS, bg=BG_SURFACE_CARD
         )
         self.lbl_loading_status.pack(fill="x", pady=(0, 4))
 

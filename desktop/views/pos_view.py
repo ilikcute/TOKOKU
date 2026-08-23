@@ -2,10 +2,12 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, TEXT_WHITE, TEXT_MUTED,
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
-    FONT_TITLE, FONT_SUBTITLE, FONT_LARGE_TOTAL, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_LARGE_TOTAL, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
+    format_rupiah, attach_focus_lifecycle, set_entry_state
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -26,43 +28,47 @@ class POSView(tk.Frame):
         paned.pack(fill="both", expand=True, padx=12, pady=12)
 
         # --- LEFT PANEL: SCANNER & CATALOG ---
-        left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE, corner_radius=10)
+        left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paned.add(left_frame, minsize=420, stretch="always")
 
         # Scan Bar Card
-        scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT, corner_radius=8, border_width=1, border_color="#334155")
+        scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         scan_box.pack(fill="x", padx=12, pady=(12, 10))
 
-        tk.Label(scan_box, text="🔎 SCAN BARCODE [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT).pack(side="left", padx=(10, 5), pady=8)
+        tk.Label(scan_box, text="🔎 SCAN BARCODE [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left", padx=(10, 5), pady=8)
         self.ent_scan = ctk.CTkEntry(
             scan_box, placeholder_text="Arahkan scanner barcode atau ketik...",
-            font=(FONT_NAME, 13, "bold"), fg_color=BG_SURFACE, text_color=TEXT_WHITE,
-            border_color="#475569", corner_radius=6, height=36
+            font=(FONT_NAME, 13, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=36
         )
         self.ent_scan.pack(side="left", fill="x", expand=True, padx=(5, 10), pady=6)
         self.ent_scan.bind("<Return>", lambda e: self._do_scan())
+        attach_focus_lifecycle(self.ent_scan)
 
         # Category Filter & Search
         filter_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
         filter_frame.pack(fill="x", padx=12, pady=(0, 8))
 
-        tk.Label(filter_frame, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE).pack(side="left")
+        tk.Label(filter_frame, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_search = ctk.CTkEntry(
             filter_frame, placeholder_text="Ketik nama/barcode...", font=(FONT_NAME, 11),
-            fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=32
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=32
         )
         self.ent_search.pack(side="left", fill="x", expand=True, padx=(6, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self.load_catalog())
+        attach_focus_lifecycle(self.ent_search)
 
         self.btn_refresh = ctk.CTkButton(
             filter_frame, text="🔄 Refresh", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=32, width=80, cursor="hand2", command=self.load_catalog
         )
         self.btn_refresh.pack(side="right")
 
         # Product Table / Catalog
-        catalog_box = tk.Frame(left_frame, bg=BG_SURFACE)
+        catalog_box = tk.Frame(left_frame, bg=BG_SURFACE_CARD)
         catalog_box.pack(fill="both", expand=True, padx=12, pady=(0, 6))
 
         cols = ("barcode", "name", "price", "stock_disp", "stock_wh")
@@ -88,27 +94,29 @@ class POSView(tk.Frame):
         self.catalog_tree.bind("<Double-1>", lambda e: self._add_selected_from_catalog())
         self.catalog_tree.bind("<Return>", lambda e: self._add_selected_from_catalog())
 
-        tk.Label(left_frame, text="* Klik ganda atau tekan Enter pada produk untuk memasukkan ke keranjang", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE).pack(anchor="w", padx=12, pady=(0, 10))
+        tk.Label(left_frame, text="* Klik ganda atau tekan Enter pada produk untuk memasukkan ke keranjang", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(0, 10))
 
         # --- RIGHT PANEL: CART & TOTALS ---
-        right_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE, corner_radius=10)
+        right_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paned.add(right_frame, minsize=480, stretch="never")
 
         # Cart Header
         cart_header = ctk.CTkFrame(right_frame, fg_color="transparent")
         cart_header.pack(fill="x", padx=12, pady=(12, 8))
-        tk.Label(cart_header, text="🛒 KERANJANG BELANJA", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left")
+        tk.Label(cart_header, text="🛒 KERANJANG BELANJA", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         self.ent_customer = ctk.CTkEntry(
             cart_header, placeholder_text="Nama pelanggan...", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT, text_color=TEXT_WHITE, border_color="#475569", corner_radius=6, height=28, width=130
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=130
         )
         self.ent_customer.pack(side="right")
         self.ent_customer.insert(0, "Umum")
-        tk.Label(cart_header, text="Pelanggan:", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE).pack(side="right", padx=(0, 6))
+        attach_focus_lifecycle(self.ent_customer)
+        tk.Label(cart_header, text="Pelanggan:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, 6))
 
         # Cart Treeview Table
-        cart_box = tk.Frame(right_frame, bg=BG_SURFACE)
+        cart_box = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
         cart_box.pack(fill="both", expand=True, padx=12)
 
         cart_cols = ("no", "name", "qty", "price", "discount", "subtotal")
@@ -139,58 +147,61 @@ class POSView(tk.Frame):
 
         btn_plus = ctk.CTkButton(
             action_row, text="➕ Qty (+)", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=30, width=80, cursor="hand2", command=lambda: self._change_cart_qty(1)
         )
         btn_plus.pack(side="left", padx=2)
 
         btn_minus = ctk.CTkButton(
             action_row, text="➖ Qty (-)", font=(FONT_NAME, 10, "bold"),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_WHITE,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_PRIMARY,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=30, width=80, cursor="hand2", command=lambda: self._change_cart_qty(-1)
         )
         btn_minus.pack(side="left", padx=2)
 
         btn_del = ctk.CTkButton(
             action_row, text="🗑️ Hapus [Del]", font=(FONT_NAME, 10, "bold"),
-            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color="white",
+            fg_color=COLOR_RED, hover_color=COLOR_RED_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=6, height=30, width=105, cursor="hand2", command=self._remove_selected_cart
         )
         btn_del.pack(side="left", padx=4)
 
         btn_clr = ctk.CTkButton(
             action_row, text="Kosongkan", font=(FONT_NAME, 10),
-            fg_color=BG_CARD, hover_color="#334155", text_color=TEXT_MUTED,
+            fg_color=BG_INPUT_MUTED, hover_color="#cbd5e1", text_color=TEXT_MUTED,
+            border_width=1, border_color=BORDER_DEFAULT,
             corner_radius=6, height=30, width=85, cursor="hand2", command=self._clear_cart
         )
         btn_clr.pack(side="right")
 
         # Totals Card Panel
-        totals_card = ctk.CTkFrame(right_frame, fg_color=BG_INPUT, corner_radius=10, border_width=1, border_color="#334155")
+        totals_card = ctk.CTkFrame(right_frame, fg_color=BG_INPUT_MUTED, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         totals_card.pack(fill="x", padx=12, pady=(4, 10))
 
-        sub_row = tk.Frame(totals_card, bg=BG_INPUT)
+        sub_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
         sub_row.pack(fill="x", padx=15, pady=(10, 2))
-        tk.Label(sub_row, text="Subtotal Keranjang:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT).pack(side="left")
-        self.lbl_subtotal = tk.Label(sub_row, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=TEXT_WHITE, bg=BG_INPUT)
+        tk.Label(sub_row, text="Subtotal Keranjang:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        self.lbl_subtotal = tk.Label(sub_row, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_subtotal.pack(side="right")
 
-        disc_row = tk.Frame(totals_card, bg=BG_INPUT)
+        disc_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
         disc_row.pack(fill="x", padx=15, pady=2)
-        tk.Label(disc_row, text="Potongan Diskon Promo:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT).pack(side="left")
-        self.lbl_discount = tk.Label(disc_row, text="-Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_INPUT)
+        tk.Label(disc_row, text="Potongan Diskon Promo:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        self.lbl_discount = tk.Label(disc_row, text="-Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED)
         self.lbl_discount.pack(side="right")
 
-        total_row = tk.Frame(totals_card, bg=BG_INPUT)
+        total_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
         total_row.pack(fill="x", padx=15, pady=(6, 10))
-        tk.Label(total_row, text="TOTAL TAGIHAN:", font=(FONT_NAME, 12, "bold"), fg=TEXT_WHITE, bg=BG_INPUT).pack(side="left")
-        self.lbl_grand_total = tk.Label(total_row, text="Rp 0", font=(FONT_NAME, 20, "bold"), fg=COLOR_GREEN, bg=BG_INPUT)
+        tk.Label(total_row, text="TOTAL TAGIHAN:", font=(FONT_NAME, 12, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        self.lbl_grand_total = tk.Label(total_row, text="Rp 0", font=(FONT_NAME, 20, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED)
         self.lbl_grand_total.pack(side="right")
 
         # Checkout Button
         btn_pay = ctk.CTkButton(
             right_frame, text="💰 BAYAR SEKARANG [F4 / F12] ➔", font=(FONT_NAME, 13, "bold"),
-            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color="white",
+            fg_color=COLOR_GREEN, hover_color=COLOR_GREEN_HOVER, text_color=TEXT_ON_DARK,
             corner_radius=8, height=48, cursor="hand2", command=self.open_checkout
         )
         btn_pay.pack(fill="x", padx=12, pady=(0, 12))
