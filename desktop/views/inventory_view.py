@@ -39,7 +39,7 @@ class InventoryView(tk.Frame):
         header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header.pack(fill="x", pady=(0, 12))
 
-        tk.Label(header, text="📦 INVENTORI: GUDANG vs RAK DISPLAY", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
+        tk.Label(header, text="📦 MANAJEMEN INVENTORI & STOK OPNAME", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
 
         # Actions on right
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
@@ -55,13 +55,8 @@ class InventoryView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_rep = create_btn_primary(
-            act_frame, text="📥 Muat ke Rak (Replenish)", command=self.open_replenish_dialog
-        )
-        btn_rep.pack(side="left", padx=4)
-
         btn_so = create_btn_warning(
-            act_frame, text="🔍 Stock Opname", command=self.open_stock_opname_dialog
+            act_frame, text="🔍 Stock Opname Fisik", command=self.open_stock_opname_dialog
         )
         btn_so.pack(side="left", padx=4)
 
@@ -77,26 +72,24 @@ class InventoryView(tk.Frame):
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=15, pady=(15, 4))
 
-        cols = ("no", "barcode", "name", "category", "sell_price", "wh_stock", "disp_stock", "total_stock", "status")
+        cols = ("no", "barcode", "name", "category", "sell_price", "total_stock", "min_stock", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=13)
         self.tree.heading("no", text="No.")
-        self.tree.heading("barcode", text="Barcode")
+        self.tree.heading("barcode", text="Barcode / SKU")
         self.tree.heading("name", text="Nama Produk")
         self.tree.heading("category", text="Kategori")
         self.tree.heading("sell_price", text="Harga Jual")
-        self.tree.heading("wh_stock", text="Stok Gudang")
-        self.tree.heading("disp_stock", text="Stok Rak Display")
-        self.tree.heading("total_stock", text="Total Stok")
+        self.tree.heading("total_stock", text="Total Stok Fisik")
+        self.tree.heading("min_stock", text="Batas Min. Stok")
         self.tree.heading("status", text="Status")
 
         self.tree.column("no", width=38, anchor="center")
         self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=220, anchor="w")
-        self.tree.column("category", width=130, anchor="w")
-        self.tree.column("sell_price", width=100, anchor="e")
-        self.tree.column("wh_stock", width=100, anchor="center")
-        self.tree.column("disp_stock", width=110, anchor="center")
-        self.tree.column("total_stock", width=90, anchor="center")
+        self.tree.column("name", width=250, anchor="w")
+        self.tree.column("category", width=140, anchor="w")
+        self.tree.column("sell_price", width=110, anchor="e")
+        self.tree.column("total_stock", width=120, anchor="center")
+        self.tree.column("min_stock", width=120, anchor="center")
         self.tree.column("status", width=130, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
@@ -114,20 +107,18 @@ class InventoryView(tk.Frame):
 
         def _fetch():
             prods = api_client.get_products(store_id=store_id)
-            racks = api_client.get_racks(store_id=store_id, is_display_rack=True)
             alerts = api_client.get_low_stock_alerts(store_id=store_id)
-            return {"products": prods, "racks": racks, "alerts": alerts}
+            return {"products": prods, "alerts": alerts}
 
         def _update_ui(data):
             if not data or not self.winfo_exists():
                 return
             self.products = data.get("products", [])
-            self.racks = data.get("racks", [])
             self._render_table()
 
             alerts = data.get("alerts", [])
             if alerts:
-                self.lbl_banner.configure(text=f"⚠️ Peringatan: Terdapat {len(alerts)} produk dengan stok rak display atau gudang di bawah batas minimum!")
+                self.lbl_banner.configure(text=f"⚠️ Peringatan: Terdapat {len(alerts)} produk dengan stok toko di bawah batas minimum!")
                 self.banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
             else:
                 self.banner_frame.pack_forget()
@@ -148,12 +139,15 @@ class InventoryView(tk.Frame):
         page_items, start_idx = self.paginator.get_slice(filtered)
 
         for idx, p in enumerate(page_items):
-            is_low_disp = p["total_display_stock"] <= p["min_display_stock"]
-            is_low_wh = p["total_warehouse_stock"] <= p["min_warehouse_stock"]
+            tot_stock = int(p.get("total_stock", 0))
+            min_stk = int(p.get("min_warehouse_stock", p.get("min_stock", 5)))
 
-            status_str = "Aman"
-            if is_low_disp: status_str = "⚠️ Butuh Replenish"
-            elif is_low_wh: status_str = "📦 PO Supplier"
+            if tot_stock <= 0:
+                status_str = "⛔ Habis (0)"
+            elif tot_stock <= min_stk:
+                status_str = "⚠️ Stok Menipis"
+            else:
+                status_str = "✅ Stok Aman"
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
@@ -161,111 +155,10 @@ class InventoryView(tk.Frame):
                 p["name"],
                 p["category_name"],
                 format_rupiah(p["sell_price"]),
-                f"{p['total_warehouse_stock']} {p['unit']} (min {p['min_warehouse_stock']})",
-                f"{p['total_display_stock']} {p['unit']} (min {p['min_display_stock']})",
-                f"{p['total_stock']} {p['unit']}",
+                f"{tot_stock} {p['unit']}",
+                f"{min_stk} {p['unit']}",
                 status_str
             ))
-
-    # --- REPLENISHMENT DIALOG ---
-    def open_replenish_dialog(self):
-        selected = self.tree.selection()
-        if not selected:
-            messagebox.showinfo("Pilih Produk", "Pilih produk dari tabel yang ingin dimuat dari gudang ke rak display!", parent=self)
-            return
-
-        prod_id = int(selected[0])
-        prod = next((p for p in self.products if p["id"] == prod_id), None)
-        if not prod:
-            return
-
-        dlg = ctk.CTkToplevel(self)
-        dlg.title("Replenishment: Muat Stok ke Rak Display")
-        dlg.configure(fg_color=BG_MAIN)
-        dlg.transient(self)
-        dlg.grab_set()
-
-        header_box = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=0)
-        header_box.pack(fill="x")
-        tk.Label(header_box, text="MUAT KE RAK DISPLAY TOKO", font=(FONT_NAME, 13, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD).pack(pady=12)
-
-        frame = ctk.CTkFrame(dlg, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        frame.pack(fill="both", expand=True, padx=20, pady=15)
-
-        info_box = ctk.CTkFrame(frame, fg_color=BG_INPUT_MUTED, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        info_box.pack(fill="x", padx=15, pady=(15, 10))
-        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(info_box, text=f"Tersedia di Gudang: {prod['total_warehouse_stock']} {prod['unit']} | Di Rak: {prod['total_display_stock']} {prod['unit']}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", padx=12, pady=(0, 8))
-
-        tk.Label(frame, text="Pilih Rak Display Tujuan *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        cb_rack = ttk.Combobox(frame, values=[f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks], state="readonly")
-        if self.racks: cb_rack.current(0)
-        cb_rack.pack(fill="x", padx=15, pady=(0, 10), ipady=3)
-
-        tk.Label(frame, text=f"Jumlah yang Dimuat ({prod['unit']}) *:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 4))
-        ent_qty = ctk.CTkEntry(frame, font=(FONT_NAME, 14, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=36)
-        suggested_qty = max(1, prod["min_display_stock"] * 2 - prod["total_display_stock"])
-        ent_qty.insert(0, str(suggested_qty))
-        ent_qty.pack(fill="x", padx=15, pady=(0, 10))
-        attach_focus_lifecycle(ent_qty)
-
-        tk.Label(frame, text="* Wajib diisi saat memuat stok ke rak", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=15, pady=(0, 8))
-
-        lbl_loading = tk.Label(frame, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        progress = ttk.Progressbar(frame, mode="indeterminate")
-
-        btn_confirm = create_btn_primary(
-            frame, text="KONFIRMASI MUAT KE RAK ➔", size="lg"
-        )
-        btn_confirm.pack(fill="x", padx=15, pady=(0, 15))
-
-        def _submit():
-            try:
-                qty_val = int(ent_qty.get().strip())
-                if qty_val <= 0:
-                    raise Exception("Jumlah harus lebih dari 0!")
-                if qty_val > prod["total_warehouse_stock"]:
-                    raise Exception(f"Jumlah melebihi stok gudang yang tersedia ({prod['total_warehouse_stock']})!")
-
-                rack_id = int(cb_rack.get().split()[0])
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
-                return
-
-            btn_confirm.configure(state="disabled", text="⏳ Memproses Pemindahan...")
-            cb_rack.configure(state="disabled")
-            ent_qty.configure(state="disabled")
-            lbl_loading.configure(text="Sedang memindahkan stok ke rak display...")
-            lbl_loading.pack(fill="x", padx=15, pady=(0, 4), before=btn_confirm)
-            progress.pack(fill="x", padx=15, pady=(0, 10), before=btn_confirm)
-            progress.start(10)
-
-            def _task():
-                return api_client.load_to_display(prod["id"], client_config.get("store_id", 1), rack_id, qty_val)
-
-            def _on_done(res):
-                if not dlg.winfo_exists():
-                    return
-                progress.stop()
-                messagebox.showinfo("Sukses", res["message"], parent=dlg)
-                dlg.destroy()
-                self.load_data()
-
-            def _on_err(err):
-                if not dlg.winfo_exists():
-                    return
-                progress.stop()
-                progress.pack_forget()
-                lbl_loading.pack_forget()
-                btn_confirm.configure(state="normal", text="KONFIRMASI MUAT KE RAK ->")
-                cb_rack.configure(state="readonly")
-                ent_qty.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
-
-            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
-
-        btn_confirm.configure(command=_submit)
-        center_window(dlg, 460, 440, self.winfo_toplevel())
 
     # --- STOCK OPNAME DIALOG ---
     def open_stock_opname_dialog(self):

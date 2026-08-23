@@ -9,91 +9,18 @@ from app.models import Product, ProductStock, RackShelf, WarehouseStore, StockMo
 from app.schemas import ReplenishmentRequest, PurchaseReceiptRequest, StockOpnameRequest
 from app.auth import get_current_user, require_role
 
-router = APIRouter(prefix="/api/inventory", tags=["Inventory & Replenishment"])
+router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
-# --- 1. REPLENISHMENT (DISPLAY LOAD DARI GUDANG KE RAK TOKO) ---
-# --- 1. REPLENISHMENT (DISPLAY LOAD DARI GUDANG KE RAK TOKO) ---
-@router.post("/replenishment")
+# --- 1. REPLENISHMENT (DEPRECATED - DISATUKAN KE INVENTORI TUNGGAL TOKO) ---
+@router.post("/replenishment", deprecated=True)
 def load_to_display(
-    payload: ReplenishmentRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    payload: Optional[ReplenishmentRequest] = None,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if payload.qty <= 0:
-        raise HTTPException(status_code=400, detail="Jumlah replenishment harus lebih dari 0!")
-
-    product = db.query(Product).filter(Product.id == payload.product_id).first()
-    if not product:
-        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-
-    target_rack = db.query(RackShelf).filter(
-        RackShelf.id == payload.target_rack_id,
-        RackShelf.warehouse_store_id == payload.store_id
-    ).first()
-    if not target_rack or not target_rack.is_display_rack:
-        raise HTTPException(status_code=400, detail="Rak tujuan harus berupa Rak Display di toko ini!")
-
-    # ⚡ DETERMINISTIC DUAL-PARTITION LOCK ORDERING (Gudang [0] -> Rak Display [target_rack_id])
-    # Kunci 1: Gudang Umum (rack_shelf_id is None)
-    wh_stock = db.query(ProductStock).filter(
-        ProductStock.product_id == payload.product_id,
-        ProductStock.warehouse_store_id == payload.store_id,
-        ProductStock.rack_shelf_id.is_(None)
-    ).with_for_update().first()
-
-    # Kunci 2: Rak Display Tujuan
-    disp_stock = db.query(ProductStock).filter(
-        ProductStock.product_id == payload.product_id,
-        ProductStock.warehouse_store_id == payload.store_id,
-        ProductStock.rack_shelf_id == payload.target_rack_id
-    ).with_for_update().first()
-
-    available_wh = wh_stock.stock_qty if wh_stock else 0
-    if available_wh < payload.qty:
-        db.rollback()
-        raise HTTPException(
-            status_code=400,
-            detail=f"Stok gudang tidak mencukupi! Tersedia di gudang: {available_wh} {product.unit}, diminta: {payload.qty} {product.unit}"
-        )
-
-    # 1. Kurangi stok gudang
-    wh_stock.stock_qty -= payload.qty
-
-    # 2. Tambah stok di Rak Display
-    if disp_stock:
-        disp_stock.stock_qty += payload.qty
-    else:
-        disp_stock = ProductStock(
-            product_id=payload.product_id,
-            warehouse_store_id=payload.store_id,
-            rack_shelf_id=payload.target_rack_id,
-            stock_qty=payload.qty
-        )
-        db.add(disp_stock)
-
-    # 3. Log Stock Movement (Audit Ledger Invariant)
-    mov_no = f"DSP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{payload.product_id}"
-    movement = StockMovement(
-        movement_no=mov_no,
-        product_id=payload.product_id,
-        from_store_id=payload.store_id,
-        from_rack_id=None,
-        to_store_id=payload.store_id,
-        to_rack_id=payload.target_rack_id,
-        qty=payload.qty,
-        movement_type=MovementTypeEnum.DISPLAY_LOAD,
-        reference_no=mov_no,
-        notes=payload.notes or "Replenishment dari Gudang ke Rak Display",
-        created_by=current_user.id
-    )
-    db.add(movement)
-    db.commit()
-
     return {
-        "message": f"Berhasil memuat {payload.qty} {product.unit} ke rak '{target_rack.name}'",
-        "product_name": product.name,
-        "remaining_warehouse_stock": wh_stock.stock_qty,
-        "current_display_stock": disp_stock.stock_qty
+        "message": "Fitur replenishment telah disatukan ke dalam manajemen stok toko tunggal (Single Store Stock).",
+        "status": "deprecated"
     }
 
 # --- 2. PENERIMAAN BARANG DARI SUPPLIER (PURCHASE RECEIPT) ---
@@ -257,26 +184,8 @@ def get_low_stock_alerts(
     db: Session = Depends(get_db)
 ):
     from app.models import Category
-    from sqlalchemy import case, literal
 
-    # Single SQL conditional aggregation query (O(1)) with strict partition rules and store scoping
-    disp_expr = func.coalesce(
-        func.sum(
-            case(
-                (and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == True), ProductStock.stock_qty),
-                else_=0
-            )
-        ), 0
-    ).label("display_stock")
-
-    wh_expr = func.coalesce(
-        func.sum(
-            case(
-                (or_(ProductStock.rack_shelf_id.is_(None), and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == False)), ProductStock.stock_qty),
-                else_=0
-            )
-        ), 0
-    ).label("warehouse_stock")
+    tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0).label("total_stock")
 
     join_cond = (ProductStock.product_id == Product.id)
     if store_id:
@@ -287,38 +196,30 @@ def get_low_stock_alerts(
         Product.sku,
         Product.barcode,
         Product.name,
-        Product.min_display_stock,
         Product.min_warehouse_stock,
         Category.name.label("category_name"),
-        disp_expr,
-        wh_expr
+        tot_stock_expr
     ).outerjoin(Category, Category.id == Product.category_id)\
      .outerjoin(ProductStock, join_cond)\
-     .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
      .filter(Product.is_active == True)\
-     .group_by(Product.id, Product.sku, Product.barcode, Product.name, Product.min_display_stock, Product.min_warehouse_stock, Category.name)\
+     .group_by(Product.id, Product.sku, Product.barcode, Product.name, Product.min_warehouse_stock, Category.name)\
      .all()
 
     alerts = []
     for r in rows:
-        display_stock = int(r.display_stock)
-        wh_stock = int(r.warehouse_stock)
-        need_replenish = display_stock <= r.min_display_stock
-        need_reorder = (wh_stock + display_stock) <= r.min_warehouse_stock
+        total_stock = int(r.total_stock)
+        min_stock = r.min_warehouse_stock if r.min_warehouse_stock is not None else 5
 
-        if need_replenish or need_reorder:
+        if total_stock <= min_stock:
             alerts.append({
                 "product_id": r.id,
                 "sku": r.sku,
                 "barcode": r.barcode,
                 "name": r.name,
                 "category": r.category_name or "-",
-                "display_stock": display_stock,
-                "min_display_stock": r.min_display_stock,
-                "warehouse_stock": wh_stock,
-                "min_warehouse_stock": r.min_warehouse_stock,
-                "need_replenishment_to_rack": need_replenish,
-                "need_purchase_from_supplier": need_reorder
+                "total_stock": total_stock,
+                "min_stock": min_stock,
+                "need_purchase_from_supplier": True
             })
 
     return alerts

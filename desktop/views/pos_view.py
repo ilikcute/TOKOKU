@@ -75,19 +75,17 @@ class POSView(tk.Frame):
         catalog_box = tk.Frame(left_frame, bg=BG_SURFACE_CARD)
         catalog_box.pack(fill="both", expand=True, padx=12, pady=(0, 6))
 
-        cols = ("barcode", "name", "price", "stock_disp", "stock_wh")
+        cols = ("barcode", "name", "price", "stock")
         self.catalog_tree = ttk.Treeview(catalog_box, columns=cols, show="headings", selectmode="browse")
         self.catalog_tree.heading("barcode", text="Barcode")
         self.catalog_tree.heading("name", text="Nama Produk")
         self.catalog_tree.heading("price", text="Harga Jual")
-        self.catalog_tree.heading("stock_disp", text="Rak Display")
-        self.catalog_tree.heading("stock_wh", text="Gudang")
+        self.catalog_tree.heading("stock", text="Stok Toko")
 
         self.catalog_tree.column("barcode", width=120, anchor="w")
-        self.catalog_tree.column("name", width=200, anchor="w")
-        self.catalog_tree.column("price", width=100, anchor="e")
-        self.catalog_tree.column("stock_disp", width=80, anchor="center")
-        self.catalog_tree.column("stock_wh", width=80, anchor="center")
+        self.catalog_tree.column("name", width=220, anchor="w")
+        self.catalog_tree.column("price", width=110, anchor="e")
+        self.catalog_tree.column("stock", width=100, anchor="center")
 
         scroll_cat = ttk.Scrollbar(catalog_box, orient="vertical", command=self.catalog_tree.yview)
         self.catalog_tree.configure(yscrollcommand=scroll_cat.set)
@@ -335,8 +333,7 @@ class POSView(tk.Frame):
                     p["barcode"],
                     p["name"],
                     f"{p['sell_price']:,.0f}".replace(",", "."),
-                    f"{p['total_display_stock']} {p['unit']}",
-                    f"{p['total_warehouse_stock']} {p['unit']}"
+                    f"{p.get('total_stock', 0)} {p['unit']}"
                 ))
 
         run_in_background(_fetch, on_done=_update_ui, root=self)

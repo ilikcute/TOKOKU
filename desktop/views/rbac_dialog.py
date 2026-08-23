@@ -30,7 +30,6 @@ DEFAULT_ALL_PERMS = [
     {"key": "purchase_return", "label": "Retur Pembelian ke Supplier", "group": "Pembelian"},
     
     {"key": "inventory_opname", "label": "Koreksi Stok (Stock Opname Fisik)", "group": "Inventori & Stok"},
-    {"key": "inventory_replenish", "label": "Replenishment Stok (Gudang -> Display)", "group": "Inventori & Stok"},
     {"key": "pricetag_manage", "label": "Antrean Cetak Label Harga (Price Tag)", "group": "Inventori & Stok"},
     
     {"key": "report_sales", "label": "Laporan Omset & Penjualan", "group": "Laporan & EOD"},

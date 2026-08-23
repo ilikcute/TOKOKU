@@ -29,23 +29,14 @@ def scan_product(
     if not prod:
         raise HTTPException(status_code=404, detail=f"Produk dengan barcode/SKU '{code}' tidak ditemukan!")
 
-    # Ambil stok di Rak Display toko ini
-    display_stocks = db.query(ProductStock).join(RackShelf).filter(
+    # Ambil total stok toko ini
+    store_stocks = db.query(ProductStock).filter(
         ProductStock.product_id == prod.id,
-        ProductStock.warehouse_store_id == store_id,
-        RackShelf.is_display_rack == True
+        ProductStock.warehouse_store_id == store_id
     ).all()
 
-    total_display_qty = sum(s.stock_qty for s in display_stocks)
-    preferred_rack_id = display_stocks[0].rack_shelf_id if display_stocks else None
-
-    # Ambil juga stok gudang sebagai informasi
-    wh_stocks = db.query(ProductStock).filter(
-        ProductStock.product_id == prod.id,
-        ProductStock.warehouse_store_id == store_id,
-        ProductStock.rack_shelf_id.is_(None)
-    ).first()
-    wh_qty = wh_stocks.stock_qty if wh_stocks else 0
+    total_qty = sum(s.stock_qty for s in store_stocks)
+    preferred_rack_id = store_stocks[0].rack_shelf_id if store_stocks else None
 
     return {
         "id": prod.id,
@@ -56,9 +47,11 @@ def scan_product(
         "sell_price": float(prod.sell_price),
         "unit": prod.unit,
         "rack_shelf_id": preferred_rack_id,
-        "display_stock_qty": total_display_qty,
-        "warehouse_stock_qty": wh_qty,
-        "is_out_of_display_stock": total_display_qty <= 0
+        "total_stock_qty": total_qty,
+        "display_stock_qty": total_qty,
+        "warehouse_stock_qty": total_qty,
+        "is_out_of_display_stock": total_qty <= 0,
+        "is_out_of_stock": total_qty <= 0
     }
 
 # --- 2. POS CHECKOUT TRANSAKSI ---
@@ -253,17 +246,19 @@ def pos_checkout(
                 )
                 db.add(detail)
 
-                # Cari dan KUNCI baris stok rak menggunakan Pessimistic Row Lock (SELECT ... FOR UPDATE)
+                # Cari dan KUNCI baris stok menggunakan Pessimistic Row Lock (SELECT ... FOR UPDATE)
                 stock_query = db.query(ProductStock).filter(
                     ProductStock.product_id == item["product_id"],
                     ProductStock.warehouse_store_id == payload.store_id
                 )
-                if item["rack_shelf_id"]:
-                    stock_query = stock_query.filter(ProductStock.rack_shelf_id == item["rack_shelf_id"])
+                if item.get("rack_shelf_id"):
+                    stock_record = stock_query.filter(ProductStock.rack_shelf_id == item["rack_shelf_id"]).with_for_update().first()
                 else:
-                    stock_query = stock_query.filter(ProductStock.rack_shelf_id.isnot(None))
+                    stock_record = None
 
-                stock_record = stock_query.with_for_update().first()
+                if not stock_record:
+                    stock_record = stock_query.with_for_update().first()
+
                 current_avail = stock_record.stock_qty if stock_record else 0
 
                 # Strict validation: Tidak boleh overselling
@@ -272,7 +267,7 @@ def pos_checkout(
                     raise HTTPException(
                         status_code=400,
                         detail=f"Stok tidak mencukupi untuk '{prod.name}' ({prod.barcode})! "
-                               f"Tersedia di rak: {current_avail} {prod.unit}, diminta: {item['qty']} {prod.unit}."
+                               f"Tersedia di toko: {current_avail} {prod.unit}, diminta: {item['qty']} {prod.unit}."
                     )
 
                 # Mutasi stok

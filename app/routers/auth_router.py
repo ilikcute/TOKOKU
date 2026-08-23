@@ -83,7 +83,6 @@ ALL_PERMISSIONS = [
     {"key": "purchase_return", "label": "Retur Pembelian ke Supplier", "group": "Pembelian"},
     
     {"key": "inventory_opname", "label": "Koreksi Stok (Stock Opname Fisik)", "group": "Inventori & Stok"},
-    {"key": "inventory_replenish", "label": "Replenishment Stok (Gudang -> Display)", "group": "Inventori & Stok"},
     {"key": "pricetag_manage", "label": "Antrean Cetak Label Harga (Price Tag)", "group": "Inventori & Stok"},
     
     {"key": "report_sales", "label": "Laporan Omset & Penjualan", "group": "Laporan & EOD"},
@@ -100,18 +99,17 @@ DEFAULT_ROLE_PERMS = {
     "Supervisor": [
         "pos_access", "pos_return", "pos_history", "shift_open", "shift_cash_move", "shift_close",
         "master_products", "master_categories", "master_racks", "master_promos",
-        "purchase_receipt", "purchase_return", "inventory_opname", "inventory_replenish", "pricetag_manage",
+        "purchase_receipt", "purchase_return", "inventory_opname", "pricetag_manage",
         "report_sales", "report_inventory", "eod_z_report"
     ],
     "Cashier": [
         "pos_access", "pos_return", "pos_history", "shift_open", "shift_cash_move", "shift_close"
     ],
     "Warehouse": [
-        "purchase_receipt", "purchase_return", "inventory_opname", "inventory_replenish", "pricetag_manage", "report_inventory"
+        "purchase_receipt", "purchase_return", "inventory_opname", "pricetag_manage", "report_inventory"
     ]
 }
 
-@router.get("/permissions/list")
 @router.get("/permissions/list")
 def list_available_permissions(current_user: User = Depends(get_current_user)):
     return ALL_PERMISSIONS
@@ -128,7 +126,7 @@ def list_roles(
             ("Admin", "Super Admin dengan hak akses penuh ke seluruh modul sistem"),
             ("Supervisor", "Supervisor Toko dengan akses Master Data, Stok, Koreksi, dan Laporan"),
             ("Cashier", "Kasir POS dengan hak akses Transaksi Kasir, Buka/Tutup Shift, dan Cetak Struk"),
-            ("Warehouse", "Staf Gudang dengan hak akses Penerimaan Barang dan Replenishment Rak")
+            ("Warehouse", "Staf Gudang/Inventori dengan hak akses Penerimaan Barang dan Stock Opname")
         ]
         for r_name, r_desc in std_roles:
             perms_json = json.dumps(DEFAULT_ROLE_PERMS.get(r_name, []))

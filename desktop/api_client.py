@@ -384,16 +384,7 @@ class APIClient:
             payload["idempotency_key"] = idempotency_key
         return self.request("POST", "/api/pos/checkout", data=payload)
 
-    # --- INVENTORY & REPLENISHMENT ---
-    def load_to_display(self, product_id, store_id, target_rack_id, qty, notes=""):
-        return self.request("POST", "/api/inventory/replenishment", data={
-            "product_id": product_id,
-            "store_id": store_id,
-            "target_rack_id": target_rack_id,
-            "qty": int(qty),
-            "notes": notes
-        })
-
+    # --- INVENTORY & STOCK OPNAME ---
     def stock_opname(self, product_id, store_id, actual_qty, notes=""):
         return self.request("POST", "/api/inventory/stock-opname", data={
             "product_id": product_id,

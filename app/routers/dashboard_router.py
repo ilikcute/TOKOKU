@@ -41,27 +41,18 @@ def get_dashboard_summary(
     # Total Products count
     total_products = db.query(Product).filter(Product.is_active == True).count()
 
-    # Low Stock Items Count (O(1) SQL Aggregation)
-    from sqlalchemy import case, and_, or_
+    # Low Stock Items Count (Single Store Stock Ledger)
     join_cond = (ProductStock.product_id == Product.id)
     if store_id:
         join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
 
-    disp_sum_expr = func.coalesce(
-        func.sum(
-            case(
-                (and_(ProductStock.rack_shelf_id.isnot(None), RackShelf.is_display_rack == True), ProductStock.stock_qty),
-                else_=0
-            )
-        ), 0
-    )
+    tot_sum_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
 
     low_stock_count = db.query(Product.id)\
         .outerjoin(ProductStock, join_cond)\
-        .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
         .filter(Product.is_active == True)\
-        .group_by(Product.id, Product.min_display_stock)\
-        .having(disp_sum_expr <= Product.min_display_stock)\
+        .group_by(Product.id, Product.min_warehouse_stock)\
+        .having(tot_sum_expr <= Product.min_warehouse_stock)\
         .count()
 
     # Pending Price Tags count

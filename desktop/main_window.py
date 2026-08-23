@@ -120,7 +120,6 @@ class MainWindow(tk.Tk):
         # 3. Operasional
         menu_ops = tk.Menu(menubar, tearoff=0)
         menu_ops.add_command(label="🏷️ Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
-        menu_ops.add_command(label="🔄 Replenishment / Muat ke Rak Display", command=lambda: self.switch_to_tab("inventory"))
         menu_ops.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
         menu_ops.add_separator()
         menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
@@ -142,7 +141,7 @@ class MainWindow(tk.Tk):
         menu_buy.add_command(label="🚚 3. Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self._open_procurement_tab(2))
         menu_buy.add_command(label="↩️ 4. Retur Pembelian ke Supplier", command=lambda: self._open_procurement_tab(3))
         menu_buy.add_separator()
-        menu_buy.add_command(label="📊 Monitoring Stok & Mutasi Gudang", command=lambda: self.switch_to_tab("inventory"))
+        menu_buy.add_command(label="📊 Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
         menubar.add_cascade(label="Pembelian", menu=menu_buy)
 
         # 5. Penjualan
@@ -160,7 +159,6 @@ class MainWindow(tk.Tk):
         menu_trx_lain.add_command(label="⏱️ Tutup Sesi Shift & X-Report", command=lambda: self._open_close_shift_modal())
         menu_trx_lain.add_separator()
         menu_trx_lain.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
-        menu_trx_lain.add_command(label="🔄 Replenishment Stok (Gudang ➔ Rak Display)", command=lambda: self.switch_to_tab("inventory"))
         menu_trx_lain.add_separator()
         menu_trx_lain.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
         menubar.add_cascade(label="Transaksi Lain-lain", menu=menu_trx_lain)
@@ -427,7 +425,7 @@ class MainWindow(tk.Tk):
         titles = {
             "dashboard": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
             "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
-            "inventory": "📝 KOREKSI STOK & REPLENISHMENT RAK",
+            "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
             "master_data": "📦 MASTER DATA PRODUK, KATEGORI & RAK",
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
