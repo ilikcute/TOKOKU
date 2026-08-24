@@ -1883,13 +1883,14 @@ class KKSOReconciliationDialog(tk.Toplevel):
             except Exception:
                 st_str = str(st_str)[:19]
 
-        sep_double = "=" * 118
-        sep_single = "-" * 118
+        TOTAL_WIDTH = 121
+        sep_double = "=" * TOTAL_WIDTH
+        sep_single = "-" * TOTAL_WIDTH
 
         lines = []
         lines.append(sep_double)
-        lines.append("                                   BERITA ACARA STOCK OPNAME (KKSO)                                   ")
-        lines.append("                                         TOKOKU RETAIL SYSTEM                                         ")
+        lines.append("BERITA ACARA STOCK OPNAME (KKSO)".center(TOTAL_WIDTH))
+        lines.append("TOKOKU RETAIL SYSTEM".center(TOTAL_WIDTH))
         lines.append(sep_double)
         lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
         lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
@@ -1900,24 +1901,32 @@ class KKSOReconciliationDialog(tk.Toplevel):
         lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
         lines.append(sep_single)
         
-        # Header Table with Baseline & Revision audit trail
-        lines.append(f" {'No':>3}  {'Barcode':<14}  {'Nama Produk':<24}  {'Sistem':>6}  {'F.Awal':>6}  {'Revisi':>6}  {'F.Final':>7}  {'Selisih':>8}  {'Nilai Varian':>16}  {'Status':<8}")
+        # Exact 121-character monospaced tabular format
+        col_fmt = " {no:>3}  {bc:<14}  {name:<26}  {cap:>5}  {sales:>5}  {rcvd:>5}  {disp:>6}  {wh:>6}  {tot:>6}  {diff:>8}  {val:>16}"
+
+        lines.append(col_fmt.format(
+            no="No", bc="Barcode", name="Nama Produk", cap="Awal", sales="Jual", rcvd="Msk",
+            disp="F.Toko", wh="F.Gdng", tot="F.Tot", diff="Selisih", val="Nilai Varian"
+        ))
         lines.append(sep_single)
 
         for idx, it in enumerate(items, 1):
-            p_name = str(it.get("product_name", "-"))[:24]
+            p_name = str(it.get("product_name", "-"))[:26]
             p_bc = str(it.get("product_barcode", "-"))[:14]
-            adj_stk = int(it.get("adjusted_system_stock", 0))
-            init_tot = int(it.get("initial_total_physical_qty") or it.get("total_physical_qty", 0))
+            cap = int(it.get("captured_system_stock", 0))
+            sales = int(it.get("sales_out_qty", 0))
+            rcvd = int(it.get("received_in_qty", 0))
+            f_disp = int(it.get("physical_qty_display", 0))
+            f_wh = int(it.get("physical_qty_warehouse", 0))
             f_tot = int(it.get("total_physical_qty", 0))
-            is_rev = it.get("is_revised", False)
-            rev_str = "Ya (✏️)" if is_rev else "Tdk"
             diff_q = int(it.get("difference_qty", 0))
             diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
             diff_rp = format_rupiah(it.get("difference_amount", 0))
-            stat_str = "Sesuai" if diff_q == 0 else ("Lebih" if diff_q > 0 else "Kurang")
 
-            lines.append(f" {idx:>3}  {p_bc:<14}  {p_name:<24}  {adj_stk:>6}  {init_tot:>6}  {rev_str:>6}  {f_tot:>7}  {diff_str:>8}  {diff_rp:>16}  {stat_str:<8}")
+            lines.append(col_fmt.format(
+                no=idx, bc=p_bc, name=p_name, cap=cap, sales=sales, rcvd=rcvd,
+                disp=f_disp, wh=f_wh, tot=f_tot, diff=diff_str, val=diff_rp
+            ))
 
         lines.append(sep_double)
         lines.append(" RINGKASAN & ANALISIS KETELITIAN STOCK OPNAME:")
@@ -1931,14 +1940,14 @@ class KKSOReconciliationDialog(tk.Toplevel):
         lines.append(f" • Total Selisih Fisik Final     : {net_qty_str} Unit")
         lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
         lines.append(sep_double)
-        lines.append("\n                                     TANDA TANGAN & PENGESAHAN HASIL AUDIT                                  \n")
+        lines.append("\n" + "TANDA TANGAN & PENGESAHAN HASIL AUDIT".center(TOTAL_WIDTH) + "\n")
         lines.append("        Petugas Pelaksana                      Supervisor Toko                          Store Manager       \n\n\n")
         lines.append("   (                         )        (                         )        (                         )")
         lines.append(sep_double)
 
         full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=session.get("opname_no", "KKSO"))
-        center_window(dlg, 1040, 740, self.winfo_toplevel())
+        center_window(dlg, 1080, 740, self.winfo_toplevel())
 
 
 # =============================================================================
@@ -1951,13 +1960,13 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.opname_no = opname_no
 
         self.title(f"Pratinjau Dokumen Berita Acara KKSO: {opname_no}")
-        self.geometry("1020x720")
-        self.minsize(880, 580)
+        self.geometry("1080x740")
+        self.minsize(960, 580)
         self.resizable(True, True)
         self.configure(bg="#009688")
 
         self._build_ui()
-        center_window(self, 1020, 720, parent)
+        center_window(self, 1080, 740, parent)
         self.focus_set()
 
     def _build_ui(self):
