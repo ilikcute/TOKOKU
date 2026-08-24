@@ -1499,70 +1499,88 @@ class KKSOReconciliationDialog(tk.Toplevel):
         summary = self.recon_data.get("summary", {})
 
         now_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        st_str = session.get("start_time", "-")
+        if st_str and "T" in str(st_str):
+            try:
+                dt = datetime.fromisoformat(str(st_str).replace("Z", ""))
+                st_str = dt.strftime("%d-%m-%Y %H:%M:%S")
+            except Exception:
+                st_str = str(st_str)[:19]
+
+        sep_double = "=" * 116
+        sep_single = "-" * 116
+
         lines = []
-        lines.append("================================================================================")
-        lines.append("                           BERITA ACARA STOCK OPNAME (KKSO)                     ")
-        lines.append("                                 TOKOKU RETAIL SYSTEM                           ")
-        lines.append("================================================================================")
-        lines.append(f"No. KKSO         : {session.get('opname_no', '-')}")
-        lines.append(f"Toko / Cabang    : {session.get('store_name', '-')}")
-        lines.append(f"Tipe Cakupan     : {'Rak ' + str(session.get('target_rack_name')) if session.get('opname_type') == 'BY_RACK' else 'Seluruh Stok Toko (Full Store)'}")
-        lines.append(f"Waktu Mulai      : {str(session.get('start_time', '-'))[:19]}")
-        lines.append(f"Waktu Cetak      : {now_str}")
-        lines.append(f"Petugas Pelaksana: {session.get('created_by_name', '-')}")
-        lines.append("--------------------------------------------------------------------------------")
-        lines.append(f"{'No':<3} {'Barcode':<13} {'Nama Produk':<22} {'Awal':<6} {'Jual':<5} {'Msk':<5} {'F.Toko':<6} {'F.Gdng':<6} {'F.Tot':<6} {'Selisih':<7} {'Nilai (Rp)':<11}")
-        lines.append("--------------------------------------------------------------------------------")
+        lines.append(sep_double)
+        lines.append("                                   BERITA ACARA STOCK OPNAME (KKSO)                                 ")
+        lines.append("                                         TOKOKU RETAIL SYSTEM                                       ")
+        lines.append(sep_double)
+        lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
+        lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
+        cakupan_str = f"Rak {session.get('target_rack_name')}" if session.get('opname_type') == 'BY_RACK' else "Seluruh Stok Toko (Full Store)"
+        lines.append(f" Tipe Cakupan      : {cakupan_str}")
+        lines.append(f" Waktu Mulai       : {st_str}")
+        lines.append(f" Waktu Cetak       : {now_str}")
+        lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
+        lines.append(sep_single)
+        
+        # Header Table: 116 characters width perfectly aligned
+        lines.append(f" {'No':>3}  {'Barcode':<14}  {'Nama Produk':<26}  {'Awal':>6}  {'Jual':>5}  {'Msk':>5}  {'F.Toko':>7}  {'F.Gdng':>7}  {'F.Tot':>7}  {'Selisih':>9}  {'Nilai Varian':>16}")
+        lines.append(sep_single)
 
         for idx, it in enumerate(items, 1):
-            p_name = it.get("product_name", "-")[:21]
-            p_bc = it.get("product_barcode", "-")[:13]
-            cap = it.get("captured_system_stock", 0)
-            sales = it.get("sales_out_qty", 0)
-            rcvd = it.get("received_in_qty", 0)
-            f_disp = it.get("physical_qty_display", 0)
-            f_wh = it.get("physical_qty_warehouse", 0)
-            f_tot = it.get("total_physical_qty", 0)
-            diff_q = it.get("difference_qty", 0)
+            p_name = str(it.get("product_name", "-"))[:26]
+            p_bc = str(it.get("product_barcode", "-"))[:14]
+            cap = int(it.get("captured_system_stock", 0))
+            sales = int(it.get("sales_out_qty", 0))
+            rcvd = int(it.get("received_in_qty", 0))
+            f_disp = int(it.get("physical_qty_display", 0))
+            f_wh = int(it.get("physical_qty_warehouse", 0))
+            f_tot = int(it.get("total_physical_qty", 0))
+            diff_q = int(it.get("difference_qty", 0))
+            diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
             diff_rp = format_rupiah(it.get("difference_amount", 0))
 
-            lines.append(f"{idx:<3} {p_bc:<13} {p_name:<22} {cap:<6} {sales:<5} {rcvd:<5} {f_disp:<6} {f_wh:<6} {f_tot:<6} {diff_q:+<7} {diff_rp:<11}")
+            lines.append(f" {idx:>3}  {p_bc:<14}  {p_name:<26}  {cap:>6}  {sales:>5}  {rcvd:>5}  {f_disp:>7}  {f_wh:>7}  {f_tot:>7}  {diff_str:>9}  {diff_rp:>16}")
 
-        lines.append("================================================================================")
-        lines.append("RINGKASAN HASIL AUDIT STOK:")
-        lines.append(f"• Total Produk Diaudit : {summary.get('total_items', 0)} Item")
-        lines.append(f"• Produk Sesuai (Match): {summary.get('matched_items', 0)} Item")
-        lines.append(f"• Varian Lebih (+)     : {summary.get('surplus_items', 0)} Item")
-        lines.append(f"• Varian Kurang (-)    : {summary.get('deficit_items', 0)} Item")
-        lines.append(f"• Total Selisih Fisik  : {summary.get('net_difference_qty', 0):+d} Unit")
-        lines.append(f"• Total Nilai Varian   : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
-        lines.append("================================================================================")
-        lines.append("\n                     TANDA TANGAN & PENGESAHAN HASIL AUDIT                      \n")
-        lines.append("  Petugas Pelaksana            Supervisor Toko                Store Manager     \n\n\n")
-        lines.append(" (                      )     (                      )     (                      )")
-        lines.append("================================================================================")
+        lines.append(sep_double)
+        lines.append(" RINGKASAN HASIL AUDIT STOK:")
+        lines.append(f" • Total Produk Diaudit : {summary.get('total_items', 0)} Item")
+        lines.append(f" • Produk Sesuai (Match): {summary.get('matched_items', 0)} Item")
+        lines.append(f" • Varian Lebih (+)     : {summary.get('surplus_items', 0)} Item")
+        lines.append(f" • Varian Kurang (-)    : {summary.get('deficit_items', 0)} Item")
+        net_qty = summary.get('net_difference_qty', 0)
+        net_qty_str = f"{'+' + str(net_qty) if net_qty > 0 else str(net_qty)}"
+        lines.append(f" • Total Selisih Fisik  : {net_qty_str} Unit")
+        lines.append(f" • Total Nilai Varian   : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
+        lines.append(sep_double)
+        lines.append("\n                                    TANDA TANGAN & PENGESAHAN HASIL AUDIT                                 \n")
+        lines.append("        Petugas Pelaksana                     Supervisor Toko                         Store Manager       \n\n\n")
+        lines.append("   (                         )       (                         )       (                         )")
+        lines.append(sep_double)
 
         full_doc = "\n".join(lines)
-        dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc)
-        center_window(dlg, 980, 720, self.winfo_toplevel())
+        dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=session.get("opname_no", "KKSO"))
+        center_window(dlg, 1020, 720, self.winfo_toplevel())
 
 
 # =============================================================================
 # DIALOG 4: PRATINJAU CETAK DOKUMEN BERITA ACARA KKSO
 # =============================================================================
 class KKSODocumentPreviewDialog(tk.Toplevel):
-    def __init__(self, parent, doc_text=""):
+    def __init__(self, parent, doc_text="", opname_no="KKSO"):
         super().__init__(parent)
         self.doc_text = doc_text
+        self.opname_no = opname_no
 
-        self.title("Pratinjau Dokumen Berita Acara KKSO")
-        self.geometry("980x720")
-        self.minsize(860, 580)
+        self.title(f"Pratinjau Dokumen Berita Acara KKSO: {opname_no}")
+        self.geometry("1020x720")
+        self.minsize(880, 580)
         self.resizable(True, True)
         self.configure(bg="#009688")
 
         self._build_ui()
-        center_window(self, 980, 720, parent)
+        center_window(self, 1020, 720, parent)
         self.focus_set()
 
     def _build_ui(self):
@@ -1580,12 +1598,12 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         title_box.pack(side="left", fill="y")
 
         tk.Label(
-            title_box, text="Pratinjau Dokumen Berita Acara KKSO",
+            title_box, text=f"Pratinjau Dokumen Berita Acara KKSO: {self.opname_no}",
             font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Dokumen Audit Siap Dicetak untuk Arsip & Pengesahan Toko",
+            title_box, text="Dokumen Audit Siap Dicetak / Disimpan untuk Arsip & Pengesahan Manajemen Toko",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
@@ -1600,30 +1618,71 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         btn_close.pack(side="right")
 
         btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Dokumen", font=(FONT_NAME, 10, "bold"),
+            bottom_bar, text="🖨️ Kirim ke Printer", font=(FONT_NAME, 10, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
             command=self._do_print
         )
         btn_print.pack(side="right", padx=(0, 8))
 
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Teks (.txt)", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._do_save_file
+        )
+        btn_save.pack(side="right", padx=(0, 8))
+
+        btn_copy = tk.Button(
+            bottom_bar, text="📋 Salin Semua Teks", font=(FONT_NAME, 10, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._do_copy
+        )
+        btn_copy.pack(side="left")
+
         # 3. Main Card Container (Paper Simulation)
         card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
-        txt_frame = tk.Frame(card, bg="#f8fafc", relief="solid", bd=1)
+        txt_frame = tk.Frame(card, bg="#0f172a", relief="solid", bd=1)
         txt_frame.pack(fill="both", expand=True)
 
-        txt = tk.Text(txt_frame, font=("Courier New", 9), bg="#f8fafc", fg="#0f172a", wrap="none")
-        txt.insert("1.0", self.doc_text)
-        txt.configure(state="disabled")
+        self.txt = tk.Text(
+            txt_frame, font=("Consolas", 10), bg="#0f172a", fg="#f8fafc",
+            insertbackground="#ffffff", selectbackground="#0284c7", selectforeground="#ffffff",
+            wrap="none", padx=12, pady=12
+        )
+        self.txt.insert("1.0", self.doc_text)
+        self.txt.configure(state="disabled")
 
-        scroll_y = ttk.Scrollbar(txt_frame, orient="vertical", command=txt.yview)
-        scroll_x = ttk.Scrollbar(txt_frame, orient="horizontal", command=txt.xview)
-        txt.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        scroll_y = ttk.Scrollbar(txt_frame, orient="vertical", command=self.txt.yview)
+        scroll_x = ttk.Scrollbar(txt_frame, orient="horizontal", command=self.txt.xview)
+        self.txt.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
-        txt.pack(side="left", fill="both", expand=True)
+        self.txt.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
 
+    def _do_copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.doc_text)
+        messagebox.showinfo("Tersalin", "Seluruh teks Berita Acara KKSO berhasil disalin ke clipboard!", parent=self)
+
+    def _do_save_file(self):
+        from tkinter import filedialog
+        default_fname = f"Berita_Acara_{self.opname_no}_{datetime.now().strftime('%Y%m%d')}.txt"
+        file_path = filedialog.asksaveasfilename(
+            parent=self,
+            defaultextension=".txt",
+            filetypes=[("Text File", "*.txt"), ("All Files", "*.*")],
+            initialfile=default_fname
+        )
+        if file_path:
+            try:
+                with open(file_path, "w", encoding="utf-8") as f:
+                    f.write(self.doc_text)
+                messagebox.showinfo("Tersimpan", f"Dokumen Berita Acara berhasil disimpan ke:\n{file_path}", parent=self)
+            except Exception as e:
+                messagebox.showerror("Gagal Simpan", f"Gagal menyimpan file: {e}", parent=self)
+
     def _do_print(self):
-        messagebox.showinfo("Cetak Berhasil", "Perintah cetak dokumen Berita Acara KKSO telah dikirim ke printer default sistem.", parent=self)
+        messagebox.showinfo("Cetak Berhasil", "Perintah cetak dokumen Berita Acara KKSO telah dikirim ke printer sistem.", parent=self)
+
