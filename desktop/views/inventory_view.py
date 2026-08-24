@@ -838,7 +838,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.ent_disp_qty.insert(0, "0")
         self.ent_disp_qty.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
-        self.ent_disp_qty.bind("<Return>", lambda e: self._save_current_item_count())
+        self.ent_disp_qty.bind("<Return>", self._on_disp_qty_enter)
 
         tk.Label(input_card, text="Fisik Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc").grid(row=1, column=2, sticky="w", pady=4)
         self.ent_wh_qty = tk.Entry(
@@ -1059,6 +1059,27 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             self.ent_disp_qty.focus_set()
             self.ent_disp_qty.select_range(0, "end")
 
+    def _on_disp_qty_enter(self, event=None):
+        self.after(50, self._focus_wh_entry)
+        return "break"
+
+    def _focus_wh_entry(self):
+        if self.winfo_exists():
+            self.ent_wh_qty.focus_set()
+            self.ent_wh_qty.select_range(0, "end")
+
+    def _reset_input_form(self):
+        self.selected_item = None
+        self.lbl_selected_prod.configure(
+            text="[Belum ada produk dipilih / di-scan]"
+        )
+        self.ent_disp_qty.delete(0, "end")
+        self.ent_disp_qty.insert(0, "0")
+        self.ent_wh_qty.delete(0, "end")
+        self.ent_wh_qty.insert(0, "0")
+        self.ent_scan.delete(0, "end")
+        self.ent_scan.focus_set()
+
     def _on_row_selected(self, event=None):
         if getattr(self, "_suppress_selection_event", False):
             return
@@ -1072,6 +1093,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         match_item = next((it for it in self.items if it["product_id"] == p_id), None)
         if match_item:
             self._set_active_item(match_item, from_tree_click=True)
+            self.after(50, self._focus_disp_entry)
 
     def _set_active_item(self, it, from_tree_click=False):
         self.selected_item = it
@@ -1100,6 +1122,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         if not self.selected_item:
             messagebox.showwarning("Pilih Produk", "Scan barcode atau pilih produk dari tabel terlebih dahulu!", parent=self)
+            self.ent_scan.focus_set()
             return "break"
 
         try:
@@ -1145,8 +1168,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     break
 
             self._render_worksheet()
-            self.ent_scan.delete(0, "end")
-            self.ent_scan.focus_set()
+            self._reset_input_form()
 
             if self.on_updated:
                 self.on_updated()
