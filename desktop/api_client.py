@@ -429,6 +429,9 @@ class APIClient:
     def submit_stock_opname_counts(self, session_id, items):
         return self.request("POST", f"/api/inventory/opname/{session_id}/count", data={"items": items})
 
+    def add_stock_opname_item(self, session_id, barcode_or_sku):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/add-item", params={"barcode_or_sku": barcode_or_sku})
+
     def get_stock_opname_reconciliation(self, session_id):
         return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
 

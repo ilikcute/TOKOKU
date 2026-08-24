@@ -1012,14 +1012,47 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 break
 
         if not match_item:
-            messagebox.showwarning("Tidak Ditemukan", f"Produk dengan barcode/nama '{raw}' tidak masuk dalam cakupan KKSO ini.", parent=self)
-            self.ent_scan.select_range(0, "end")
+            # Prompt user to look up Master Product and add to current KKSO session
+            if messagebox.askyesno(
+                "Produk Belum Ada di Lembar KKSO",
+                f"Produk dengan barcode/nama '{raw}' belum masuk dalam lembar KKSO ini.\n\nApakah Anda ingin mencari di Master Produk dan menambahkannya ke lembar hitung KKSO ini?",
+                parent=self
+            ):
+                self._add_unlisted_product_to_kkso(raw)
+            else:
+                self.ent_scan.select_range(0, "end")
             return "break"
 
         self._set_active_item(match_item, from_tree_click=False)
         # Safely focus display entry on next tick to avoid key event bleed
         self.after(50, self._focus_disp_entry)
         return "break"
+
+    def _add_unlisted_product_to_kkso(self, barcode_or_sku):
+        def _task():
+            return api_client.add_stock_opname_item(self.session_data["id"], barcode_or_sku)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            new_item = res.get("item")
+            if new_item:
+                if not any(it["product_id"] == new_item["product_id"] for it in self.items):
+                    self.items.append(new_item)
+                self._render_worksheet()
+                self._set_active_item(new_item, from_tree_click=False)
+                self.after(50, self._focus_disp_entry)
+                messagebox.showinfo("Berhasil Ditambahkan", f"Produk '{new_item.get('product_name')}' berhasil ditambahkan ke lembar KKSO!", parent=self)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Menambahkan", str(err), parent=self)
+            self.ent_scan.focus_set()
+            self.ent_scan.select_range(0, "end")
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
 
     def _focus_disp_entry(self):
         if self.winfo_exists():

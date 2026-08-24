@@ -386,6 +386,91 @@ def submit_stock_opname_counts(
         "updated_items": updated_count
     }
 
+@router.post("/opname/{session_id}/add-item")
+def add_product_to_stock_opname(
+    session_id: int,
+    barcode_or_sku: str = Query(..., description="Barcode, SKU, atau Nama Produk"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
+
+    raw = barcode_or_sku.strip()
+    product = db.query(Product).filter(
+        or_(
+            Product.barcode == raw,
+            Product.sku == raw,
+            Product.name.ilike(f"%{raw}%")
+        )
+    ).first()
+
+    if not product:
+        raise HTTPException(status_code=404, detail=f"Produk dengan barcode/kode '{raw}' tidak terdaftar di Master Produk.")
+
+    op_item = db.query(StockOpnameItem).filter(
+        StockOpnameItem.session_id == session.id,
+        StockOpnameItem.product_id == product.id
+    ).first()
+
+    if not op_item:
+        cur_stock = db.query(ProductStock).filter(
+            ProductStock.product_id == product.id,
+            ProductStock.warehouse_store_id == session.store_id
+        ).first()
+        cap_qty = cur_stock.stock_qty if cur_stock else 0
+
+        op_item = StockOpnameItem(
+            session_id=session.id,
+            product_id=product.id,
+            captured_system_stock=cap_qty,
+            physical_qty_display=0,
+            physical_qty_warehouse=0,
+            total_physical_qty=0,
+            sales_out_qty=0,
+            received_in_qty=0,
+            adjusted_system_stock=cap_qty,
+            difference_qty=-cap_qty,
+            buy_price=float(product.buy_price or 0.0),
+            difference_amount=float(-cap_qty * float(product.buy_price or 0.0)),
+            is_counted=False
+        )
+        db.add(op_item)
+        db.commit()
+        db.refresh(op_item)
+
+    p = op_item.product
+    return {
+        "message": f"Produk '{p.name}' berhasil ditambahkan ke lembar KKSO.",
+        "item": {
+            "id": op_item.id,
+            "session_id": op_item.session_id,
+            "product_id": op_item.product_id,
+            "product_name": p.name if p else "-",
+            "product_sku": p.sku if p else "-",
+            "product_barcode": p.barcode if p else "-",
+            "category_name": p.category.name if p and p.category else "-",
+            "unit": p.unit or "PCS" if p else "PCS",
+            "captured_system_stock": op_item.captured_system_stock,
+            "physical_qty_display": op_item.physical_qty_display,
+            "physical_qty_warehouse": op_item.physical_qty_warehouse,
+            "total_physical_qty": op_item.total_physical_qty,
+            "sales_out_qty": op_item.sales_out_qty,
+            "received_in_qty": op_item.received_in_qty,
+            "adjusted_system_stock": op_item.adjusted_system_stock,
+            "difference_qty": op_item.difference_qty,
+            "buy_price": float(op_item.buy_price or 0.0),
+            "difference_amount": float(op_item.difference_amount or 0.0),
+            "is_counted": op_item.is_counted,
+            "counted_at": op_item.counted_at,
+            "notes": op_item.notes
+        }
+    }
+
+
 @router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
 def get_stock_opname_reconciliation(
     session_id: int,

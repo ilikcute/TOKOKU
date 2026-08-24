@@ -764,7 +764,7 @@
             renderItemsList();
         }
 
-        function handleSearchKey(e) {
+        async function handleSearchKey(e) {
             if (e.key === 'Enter') {
                 const q = document.getElementById('searchInput').value.trim();
                 if (!q) return;
@@ -776,7 +776,33 @@
                     playBeep(1200, 'sine', 0.1);
                     vibratePhone(50);
                 } else {
-                    showToast('Produk tidak ditemukan dalam KKSO ini', true);
+                    // Check in Master Product and auto-add to active KKSO session
+                    if (sessionId) {
+                        showToast('🔍 Mencari di Master Produk...', false);
+                        try {
+                            const res = await fetch(`/api/inventory/opname/${sessionId}/add-item?barcode_or_sku=${encodeURIComponent(q)}`, {
+                                method: 'POST'
+                            });
+                            if (res.ok) {
+                                const data = await res.json();
+                                const newItem = data.item;
+                                if (newItem) {
+                                    if (!items.some(it => it.product_id === newItem.product_id)) {
+                                        items.push(newItem);
+                                    }
+                                    updateProgress();
+                                    renderItemsList();
+                                    selectActiveItem(newItem);
+                                    playBeep(1200, 'sine', 0.1);
+                                    vibratePhone([50, 50]);
+                                    showToast(`➕ ${newItem.product_name} ditambahkan ke KKSO!`);
+                                    return;
+                                }
+                            }
+                        } catch (err) {}
+                    }
+
+                    showToast(`Produk '${q}' tidak ditemukan di Master Produk`, true);
                     playBeep(300, 'sawtooth', 0.2);
                 }
             }
