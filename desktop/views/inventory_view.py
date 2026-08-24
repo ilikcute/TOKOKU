@@ -230,21 +230,21 @@ class InventoryView(tk.Frame):
 
     def open_start_kkso_dialog(self):
         dlg = StartKKSODialog(self, racks=self.racks, on_started=self.load_data)
-        center_window(dlg, 560, 480, self.winfo_toplevel())
+        center_window(dlg, 620, 520, self.winfo_toplevel())
 
     def open_active_kkso_count(self):
         if not self.active_kkso:
             messagebox.showinfo("KKSO", "Tidak ada sesi KKSO yang sedang aktif.", parent=self)
             return
         dlg = KKSOPhysicalCountDialog(self, session_data=self.active_kkso, on_updated=self.load_data)
-        center_window(dlg, 920, 650, self.winfo_toplevel())
+        center_window(dlg, 980, 680, self.winfo_toplevel())
 
     def open_active_kkso_reconciliation(self):
         if not self.active_kkso:
             messagebox.showinfo("KKSO", "Tidak ada sesi KKSO yang sedang aktif.", parent=self)
             return
         dlg = KKSOReconciliationDialog(self, session_data=self.active_kkso, on_finalized=self.load_data)
-        center_window(dlg, 1060, 690, self.winfo_toplevel())
+        center_window(dlg, 1120, 720, self.winfo_toplevel())
 
     def _cancel_active_kkso(self):
         if not self.active_kkso:
@@ -279,7 +279,7 @@ class InventoryView(tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Quick Stock Opname (Penyesuaian Fisik Satuan)")
-        dlg.geometry("560x440")
+        dlg.geometry("580x460")
         dlg.resizable(False, False)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -308,7 +308,23 @@ class InventoryView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER
+        # 2. BOTTOM BUTTONS (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="Simpan Hasil Opname", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5
+        )
+        btn_save.pack(side="right", padx=(0, 8))
+
+        # 3. MAIN CARD CONTAINER
         card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
@@ -329,22 +345,6 @@ class InventoryView(tk.Frame):
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.pack(anchor="w", pady=(0, 2))
-
-        # 3. BOTTOM BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Hasil Opname", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_opname():
             try:
@@ -388,7 +388,7 @@ class InventoryView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_opname)
-        center_window(dlg, 560, 440, self.winfo_toplevel())
+        center_window(dlg, 580, 460, self.winfo_toplevel())
 
 
 # =============================================================================
@@ -401,7 +401,7 @@ class StartKKSODialog(tk.Toplevel):
         self.on_started = on_started
 
         self.title("Buat Kertas Kerja Stock Opname (KKSO) Baru")
-        self.geometry("580x500")
+        self.geometry("620x520")
         self.resizable(False, False)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -433,53 +433,7 @@ class StartKKSODialog(tk.Toplevel):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. Main Card
-        card = tk.Frame(self, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
-
-        tk.Label(card, text="Cakupan Pelaksanaan Stock Opname *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
-        self.cb_scope = ttk.Combobox(
-            card,
-            values=["Keseluruhan Stok Toko (Full Store)", "Per Rak Display Tertentu (Cycle Count)"],
-            state="readonly", font=(FONT_NAME, 10)
-        )
-        self.cb_scope.current(0)
-        self.cb_scope.pack(fill="x", pady=(0, 12), ipady=3)
-        self.cb_scope.bind("<<ComboboxSelected>>", self._on_scope_change)
-
-        self.lbl_rack = tk.Label(card, text="Pilih Rak Display Target *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff")
-        rack_opts = [f"{r['id']} - {r.get('code', '')} ({r.get('name', '')})" for r in self.racks]
-        self.cb_rack = ttk.Combobox(card, values=rack_opts, state="readonly", font=(FONT_NAME, 10))
-        if rack_opts: self.cb_rack.current(0)
-
-        tk.Label(card, text="Catatan / Keterangan KKSO", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
-        self.ent_notes = tk.Entry(
-            card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
-        )
-        now_dt_str = datetime.now().strftime("%d-%m-%Y %H:%M")
-        self.ent_notes.insert(0, f"Stock Opname Toko ({now_dt_str})")
-        self.ent_notes.pack(fill="x", pady=(0, 12), ipady=4)
-
-        # Operational Rules Note Card
-        rule_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=10, relief="solid", bd=1)
-        rule_box.pack(fill="x", pady=(0, 6))
-        tk.Label(
-            rule_box, text="ℹ️ Mekanisme Live Audit & Saldo Berjalan:",
-            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
-        ).pack(anchor="w")
-        rule_text = (
-            "1. Sistem akan meng-capture saldo buku on-hand saat ini sebagai baseline awal.\n"
-            "2. Penjualan kasir POS & penerimaan barang (BPB) selama KKSO berlangsung akan tetap dihitung otomatis pada tahap rekonsiliasi.\n"
-            "3. Petugas menghitung fisik secara terpisah: Lokasi Toko dan Lokasi Gudang."
-        )
-        tk.Label(
-            rule_box, text=rule_text, font=(FONT_NAME, 8), fg="#15803d", bg="#f0fdf4", justify="left"
-        ).pack(anchor="w", pady=(4, 0))
-
-        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        self.lbl_loading.pack(anchor="w")
-
-        # 3. Bottom Button Bar
+        # 2. Bottom Button Bar (PACK FIRST BEFORE CARD SO IT IS ALWAYS FIRMLY VISIBLE)
         bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
@@ -496,13 +450,61 @@ class StartKKSODialog(tk.Toplevel):
         )
         self.btn_submit.pack(side="right", padx=(0, 8))
 
+        # 3. Main Card
+        card = tk.Frame(self, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+
+        tk.Label(card, text="Cakupan Pelaksanaan Stock Opname *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        self.cb_scope = ttk.Combobox(
+            card,
+            values=["Keseluruhan Stok Toko (Full Store)", "Per Rak Display Tertentu (Cycle Count)"],
+            state="readonly", font=(FONT_NAME, 10)
+        )
+        self.cb_scope.current(0)
+        self.cb_scope.pack(fill="x", pady=(0, 10), ipady=3)
+        self.cb_scope.bind("<<ComboboxSelected>>", self._on_scope_change)
+
+        self.lbl_rack = tk.Label(card, text="Pilih Rak Display Target *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff")
+        rack_opts = [f"{r['id']} - {r.get('code', '')} ({r.get('name', '')})" for r in self.racks]
+        self.cb_rack = ttk.Combobox(card, values=rack_opts, state="readonly", font=(FONT_NAME, 10))
+        if rack_opts: self.cb_rack.current(0)
+
+        tk.Label(card, text="Catatan / Keterangan KKSO", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        self.ent_notes = tk.Entry(
+            card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+        )
+        now_dt_str = datetime.now().strftime("%d-%m-%Y %H:%M")
+        self.ent_notes.insert(0, f"Stock Opname Toko ({now_dt_str})")
+        self.ent_notes.pack(fill="x", pady=(0, 10), ipady=4)
+
+        # Operational Rules Note Card
+        rule_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=10, relief="solid", bd=1)
+        rule_box.pack(fill="x", pady=(0, 6))
+        tk.Label(
+            rule_box, text="ℹ️ Mekanisme Live Audit & Saldo Berjalan:",
+            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
+        ).pack(anchor="w")
+        rule_text = (
+            "1. Sistem akan meng-capture saldo buku on-hand saat ini sebagai baseline awal.\n"
+            "2. Penjualan kasir POS & penerimaan barang (BPB) selama KKSO berlangsung akan tetap dihitung otomatis pada tahap rekonsiliasi.\n"
+            "3. Petugas menghitung fisik secara terpisah: Lokasi Toko dan Lokasi Gudang."
+        )
+        tk.Label(
+            rule_box, text=rule_text, font=(FONT_NAME, 8), fg="#15803d", bg="#f0fdf4", justify="left", wraplength=490
+        ).pack(anchor="w", pady=(4, 0))
+
+        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        self.lbl_loading.pack(anchor="w")
+
     def _on_scope_change(self, event=None):
         if self.cb_scope.current() == 1: # BY_RACK
             self.lbl_rack.pack(anchor="w", pady=(0, 4), before=self.ent_notes.master.children["!entry"])
-            self.cb_rack.pack(fill="x", pady=(0, 12), ipady=3, before=self.ent_notes.master.children["!entry"])
+            self.cb_rack.pack(fill="x", pady=(0, 10), ipady=3, before=self.ent_notes.master.children["!entry"])
+            self.geometry("620x580")
         else:
             self.lbl_rack.pack_forget()
             self.cb_rack.pack_forget()
+            self.geometry("620x520")
 
     def _submit_start(self):
         scope_idx = self.cb_scope.current()
@@ -588,7 +590,24 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. Main Card Container
+        # 2. Bottom Button Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup Lembar Hitung", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_reconcile = tk.Button(
+            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi ➡️", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=16, pady=5,
+            command=self._go_to_reconciliation
+        )
+        btn_reconcile.pack(side="right", padx=(0, 8))
+
+        # 3. Main Card Container
         card = tk.Frame(self, bg="#ffffff", padx=18, pady=14, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
@@ -687,23 +706,6 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<<TreeviewSelect>>", self._on_row_selected)
-
-        # 3. Bottom Button Bar
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup Lembar Hitung", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_close.pack(side="right")
-
-        btn_reconcile = tk.Button(
-            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi ➡️", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=16, pady=5,
-            command=self._go_to_reconciliation
-        )
-        btn_reconcile.pack(side="right", padx=(0, 8))
 
     def load_items(self):
         def _task():
@@ -919,7 +921,31 @@ class KKSOReconciliationDialog(tk.Toplevel):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. Main Card Container
+        # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Tutup Draft", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        self.btn_finalize = tk.Button(
+            bottom_bar, text="✅ Posting & Finalisasi Penyesuaian Stok", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
+            command=self._finalize_opname
+        )
+        self.btn_finalize.pack(side="right", padx=(0, 8))
+
+        btn_print = tk.Button(
+            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._print_preview_kkso
+        )
+        btn_print.pack(side="left")
+
+        # 3. Main Card Container
         card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
@@ -1003,30 +1029,6 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
-
-        # 3. Bottom Action Buttons Bar
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Tutup Draft", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        self.btn_finalize = tk.Button(
-            bottom_bar, text="✅ Posting & Finalisasi Penyesuaian Stok", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
-            command=self._finalize_opname
-        )
-        self.btn_finalize.pack(side="right", padx=(0, 8))
-
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
-            command=self._print_preview_kkso
-        )
-        btn_print.pack(side="left")
 
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
         f = tk.Frame(parent, bg=bg_color, padx=12, pady=8, relief="solid", bd=1)
@@ -1226,7 +1228,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc)
-        center_window(dlg, 860, 640, self.winfo_toplevel())
+        center_window(dlg, 920, 680, self.winfo_toplevel())
 
 
 # =============================================================================
@@ -1238,7 +1240,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.doc_text = doc_text
 
         self.title("Pratinjau Dokumen Berita Acara KKSO")
-        self.geometry("860x640")
+        self.geometry("920x680")
         self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
@@ -1269,7 +1271,24 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. Main Card Container (Paper Simulation)
+        # 2. Bottom Action Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_print = tk.Button(
+            bottom_bar, text="🖨️ Cetak Dokumen", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
+            command=self._do_print
+        )
+        btn_print.pack(side="right", padx=(0, 8))
+
+        # 3. Main Card Container (Paper Simulation)
         card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
@@ -1287,23 +1306,6 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         txt.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
-
-        # 3. Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_close.pack(side="right")
-
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Dokumen", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
-            command=self._do_print
-        )
-        btn_print.pack(side="right", padx=(0, 8))
 
     def _do_print(self):
         messagebox.showinfo("Cetak Berhasil", "Perintah cetak dokumen Berita Acara KKSO telah dikirim ke printer default sistem.", parent=self)
