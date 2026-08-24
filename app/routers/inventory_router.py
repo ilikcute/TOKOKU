@@ -206,14 +206,16 @@ def start_stock_opname_session(
 
 @router.get("/opname/active")
 def get_active_stock_opname_session(
-    store_id: int = Query(..., description="ID Toko yang diaudit"),
-    current_user: User = Depends(get_current_user),
+    store_id: Optional[int] = Query(None, description="ID Toko yang diaudit (opsional)"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(
-        StockOpnameSession.store_id == store_id,
+    query = db.query(StockOpnameSession).filter(
         StockOpnameSession.status == OpnameStatusEnum.IN_PROGRESS
-    ).first()
+    )
+    if store_id:
+        query = query.filter(StockOpnameSession.store_id == store_id)
+    session = query.order_by(StockOpnameSession.created_at.desc()).first()
 
     if not session:
         return {"active_session": None}

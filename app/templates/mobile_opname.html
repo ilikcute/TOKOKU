@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="color-scheme" content="light">
     <title>TOKOKU - Mobile Stock Opname</title>
-    <!-- HTML5 QR/Barcode Scanner library -->
+    <!-- HTML5 QR/Barcode Scanner library CDN -->
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
         :root {
@@ -34,15 +35,15 @@
         }
 
         body {
-            background-color: var(--bg-page);
-            color: var(--text-main);
+            background-color: var(--bg-page) !important;
+            color: var(--text-main) !important;
             min-height: 100vh;
             padding-bottom: 70px;
         }
 
         /* Top Header */
         .header {
-            background: linear-gradient(135deg, var(--primary-dark), #0f766e);
+            background: linear-gradient(135deg, #004d40, #0f766e);
             color: #ffffff;
             padding: 14px 16px;
             position: sticky;
@@ -96,6 +97,41 @@
             padding: 12px;
             max-width: 600px;
             margin: 0 auto;
+        }
+
+        /* Empty / Alert Card */
+        .alert-card {
+            background: #ffffff;
+            border-radius: var(--radius-md);
+            padding: 24px 16px;
+            text-align: center;
+            border: 1px solid var(--border-color);
+            margin-bottom: 12px;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        .alert-card h3 {
+            font-size: 16px;
+            color: #0f172a;
+            margin-bottom: 8px;
+        }
+
+        .alert-card p {
+            font-size: 12px;
+            color: #64748b;
+            line-height: 1.5;
+            margin-bottom: 16px;
+        }
+
+        .btn-action-primary {
+            background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+            color: #ffffff;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
         }
 
         /* Progress Card */
@@ -224,6 +260,13 @@
             to { opacity: 1; transform: translateY(0); }
         }
 
+        .active-item-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 6px;
+        }
+
         .active-item-badge {
             display: inline-block;
             background: #ccfbf1;
@@ -232,7 +275,17 @@
             font-weight: 700;
             padding: 2px 8px;
             border-radius: 6px;
-            margin-bottom: 6px;
+        }
+
+        .btn-close-card {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            color: #475569;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 6px;
+            cursor: pointer;
         }
 
         .active-item-name {
@@ -495,90 +548,104 @@
                 <div class="header-sub" id="lblStoreName">TOKOKU Retail Mobile</div>
             </div>
         </div>
-        <button class="btn-refresh" onclick="loadSessionDetail()" title="Segarkan Data">🔄</button>
+        <button class="btn-refresh" onclick="initSessionData()" title="Segarkan Data">🔄</button>
     </header>
 
     <div class="container">
-        <!-- Progress Summary -->
-        <div class="progress-card">
-            <div class="progress-header">
-                <span>Progress Perhitungan Fisik</span>
-                <span id="lblProgressText">0 / 0 (0%)</span>
-            </div>
-            <div class="progress-bar-bg">
-                <div class="progress-bar-fill" id="progressBar"></div>
-            </div>
+        <!-- Empty / No Active Session Card -->
+        <div id="noActiveSection" class="alert-card" style="display: none;">
+            <div style="font-size: 38px; margin-bottom: 8px;">⏳</div>
+            <h3>Belum Ada Sesi KKSO Aktif</h3>
+            <p>Tidak ada sesi Stock Opname yang sedang berjalan di toko ini.<br>Silakan buka aplikasi TOKOKU di Komputer Kasir dan klik tombol <b>📋 Kertas Kerja SO (KKSO)</b> untuk memulai sesi perhitungan fisik.</p>
+            <button class="btn-action-primary" onclick="initSessionData()">🔄 Periksa Ulang Sekarang</button>
         </div>
 
-        <!-- Scanner & Search Card -->
-        <div class="scanner-card">
-            <div class="scan-btn-group">
-                <button class="btn-scan-cam" id="btnToggleCam" onclick="toggleCameraScanner()">
-                    📷 <span>Scan Barcode Kamera</span>
-                </button>
+        <!-- Main Worksheet Workspace -->
+        <div id="mainWorksheetSection">
+            <!-- Progress Summary -->
+            <div class="progress-card">
+                <div class="progress-header">
+                    <span>Progress Perhitungan Fisik</span>
+                    <span id="lblProgressText">0 / 0 (0%)</span>
+                </div>
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progressBar"></div>
+                </div>
             </div>
-            <div id="reader"></div>
 
-            <div class="search-input-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
+            <!-- Scanner & Search Card -->
+            <div class="scanner-card">
+                <div class="scan-btn-group">
+                    <button class="btn-scan-cam" id="btnToggleCam" onclick="toggleCameraScanner()">
+                        📷 <span>Scan Barcode Kamera</span>
+                    </button>
+                </div>
+                <div id="reader"></div>
+
+                <div class="search-input-box">
+                    <span class="search-icon">🔍</span>
+                    <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
+                </div>
             </div>
-        </div>
 
-        <!-- Active Item Quick Count Form -->
-        <div id="activeItemSection" style="display: none;">
-            <div class="active-item-card">
-                <div class="active-item-badge" id="actItemUnit">PCS</div>
-                <div class="active-item-name" id="actItemName">-</div>
-                <div class="active-item-meta" id="actItemBarcode">Barcode: -</div>
+            <!-- Active Item Quick Count Form -->
+            <div id="activeItemSection" style="display: none;">
+                <div class="active-item-card">
+                    <div class="active-item-header">
+                        <div class="active-item-badge" id="actItemUnit">PCS</div>
+                        <button class="btn-close-card" onclick="closeActiveItemSection()">✕ Tutup</button>
+                    </div>
+                    <div class="active-item-name" id="actItemName">-</div>
+                    <div class="active-item-meta" id="actItemBarcode">Barcode: -</div>
 
-                <div class="locations-grid">
-                    <!-- Display Location -->
-                    <div class="loc-box">
-                        <div class="loc-title">🏬 Fisik Toko / Rak</div>
-                        <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
-                        <div class="quick-steppers">
-                            <button class="btn-step" onclick="stepQty('actQtyDisplay', -1)">-1</button>
-                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
-                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
-                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
+                    <div class="locations-grid">
+                        <!-- Display Location -->
+                        <div class="loc-box">
+                            <div class="loc-title">🏬 Fisik Toko / Rak</div>
+                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                            <div class="quick-steppers">
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', -1)">-1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
+                            </div>
+                        </div>
+
+                        <!-- Warehouse Location -->
+                        <div class="loc-box">
+                            <div class="loc-title">📦 Fisik Gudang</div>
+                            <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                            <div class="quick-steppers">
+                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', 5)">+5</button>
+                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', 10)">+10</button>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Warehouse Location -->
-                    <div class="loc-box">
-                        <div class="loc-title">📦 Fisik Gudang</div>
-                        <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
-                        <div class="quick-steppers">
-                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
-                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>
-                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 5)">+5</button>
-                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 10)">+10</button>
-                        </div>
+                    <div class="total-phys-banner">
+                        <span>Total Hitungan Fisik:</span>
+                        <span id="lblTotalPhys" style="font-size: 16px;">0 PCS</span>
                     </div>
-                </div>
 
-                <div class="total-phys-banner">
-                    <span>Total Hitungan Fisik:</span>
-                    <span id="lblTotalPhys" style="font-size: 16px;">0 PCS</span>
+                    <button class="btn-save-count" onclick="submitCurrentItemCount()">
+                        💾 <span>Simpan Hitungan Produk</span>
+                    </button>
                 </div>
-
-                <button class="btn-save-count" onclick="submitCurrentItemCount()">
-                    💾 <span>Simpan Hitungan Produk</span>
-                </button>
             </div>
-        </div>
 
-        <!-- Filter Tabs -->
-        <div class="filter-tabs">
-            <button class="tab-btn active" onclick="setFilterTab('all', this)" id="tabAll">Semua (0)</button>
-            <button class="tab-btn" onclick="setFilterTab('counted', this)" id="tabCounted">Sudah (0)</button>
-            <button class="tab-btn" onclick="setFilterTab('uncounted', this)" id="tabUncounted">Belum (0)</button>
-        </div>
+            <!-- Filter Tabs -->
+            <div class="filter-tabs">
+                <button class="tab-btn active" onclick="setFilterTab('all', this)" id="tabAll">Semua (0)</button>
+                <button class="tab-btn" onclick="setFilterTab('counted', this)" id="tabCounted">Sudah (0)</button>
+                <button class="tab-btn" onclick="setFilterTab('uncounted', this)" id="tabUncounted">Belum (0)</button>
+            </div>
 
-        <!-- Items List -->
-        <div class="items-list" id="itemsListContainer">
-            <!-- Rendered items will appear here -->
+            <!-- Items List -->
+            <div class="items-list" id="itemsListContainer">
+                <!-- Rendered items will appear here -->
+            </div>
         </div>
     </div>
 
@@ -588,7 +655,8 @@
     <script>
         // State
         const urlParams = new URLSearchParams(window.location.search);
-        const sessionId = urlParams.get('session_id') || 1;
+        let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
+        let storeId = urlParams.get('store_id') ? parseInt(urlParams.get('store_id'), 10) : null;
         let sessionData = null;
         let items = [];
         let activeItem = null;
@@ -629,17 +697,36 @@
             }, 2000);
         }
 
-        async function loadSessionDetail() {
+        async function initSessionData() {
             try {
+                // If sessionId not in URL, fetch active session
+                if (!sessionId) {
+                    const activeRes = await fetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
+                    if (!activeRes.ok) throw new Error("Gagal memeriksa sesi aktif");
+                    const activeJson = await activeRes.json();
+                    if (!activeJson.active_session) {
+                        document.getElementById('lblOpnameNo').textContent = "Tidak Ada Sesi";
+                        document.getElementById('lblStoreName').textContent = "TOKOKU Mobile";
+                        document.getElementById('noActiveSection').style.display = 'block';
+                        document.getElementById('mainWorksheetSection').style.display = 'none';
+                        return;
+                    }
+                    sessionId = activeJson.active_session.id;
+                }
+
+                document.getElementById('noActiveSection').style.display = 'none';
+                document.getElementById('mainWorksheetSection').style.display = 'block';
+
                 const res = await fetch(`/api/inventory/opname/${sessionId}`);
                 if (!res.ok) {
-                    throw new Error('Gagal memuat sesi KKSO');
+                    throw new Error('Gagal memuat detail sesi KKSO');
                 }
-                sessionData = await res.json();
-                items = sessionData.items || [];
+                const data = await res.json();
+                sessionData = data.session || data;
+                items = data.items || [];
 
                 document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
-                document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + sessionData.target_rack_name : 'Full Store'})`;
+                document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + (sessionData.target_rack_name || '-') : 'Full Store'})`;
 
                 updateProgress();
                 renderItemsList();
@@ -678,7 +765,7 @@
                 if (!q) return;
 
                 // Match exact barcode first, then SKU, then name
-                const match = items.find(it => it.product_barcode === q || it.product_sku === q || it.product_name.toLowerCase().includes(q.toLowerCase()));
+                const match = items.find(it => (it.product_barcode && it.product_barcode === q) || (it.product_sku && it.product_sku === q) || it.product_name.toLowerCase().includes(q.toLowerCase()));
                 if (match) {
                     selectActiveItem(match);
                     playBeep(1200, 'sine', 0.1);
@@ -739,7 +826,7 @@
             activeItem = item;
             document.getElementById('activeItemSection').style.display = 'block';
             document.getElementById('actItemName').textContent = item.product_name;
-            document.getElementById('actItemBarcode').textContent = `Barcode: ${item.product_barcode} | SKU: ${item.product_sku || '-'}`;
+            document.getElementById('actItemBarcode').textContent = `Barcode: ${item.product_barcode || '-'} | SKU: ${item.product_sku || '-'}`;
             document.getElementById('actItemUnit').textContent = item.unit || 'PCS';
 
             document.getElementById('actQtyDisplay').value = item.physical_qty_display || 0;
@@ -750,6 +837,11 @@
             document.getElementById('activeItemSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             document.getElementById('actQtyDisplay').focus();
             document.getElementById('actQtyDisplay').select();
+        }
+
+        function closeActiveItemSection() {
+            document.getElementById('activeItemSection').style.display = 'none';
+            activeItem = null;
         }
 
         function stepQty(inputId, delta) {
@@ -770,7 +862,7 @@
         }
 
         async function submitCurrentItemCount() {
-            if (!activeItem) return;
+            if (!activeItem || !sessionId) return;
 
             const disp = parseInt(document.getElementById('actQtyDisplay').value || '0', 10);
             const wh = parseInt(document.getElementById('actQtyWarehouse').value || '0', 10);
@@ -837,6 +929,11 @@
                     });
                 }
             } else {
+                if (typeof Html5Qrcode === 'undefined') {
+                    showToast('Modul scanner sedang diunduh atau tidak didukung di browser ini', true);
+                    return;
+                }
+
                 readerDiv.style.display = 'block';
                 btn.innerHTML = '⏹️ <span>Tutup Kamera Scanner</span>';
                 isScanning = true;
@@ -868,13 +965,13 @@
 
         // Initialize on load
         window.addEventListener('DOMContentLoaded', () => {
-            loadSessionDetail();
-            // Polling background update every 10 seconds
+            initSessionData();
+            // Polling background update every 8 seconds
             setInterval(() => {
-                if (!document.hidden) {
-                    loadSessionDetail();
+                if (!document.hidden && sessionId) {
+                    initSessionData();
                 }
-            }, 10000);
+            }, 8000);
         });
     </script>
 </body>
