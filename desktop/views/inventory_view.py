@@ -1269,46 +1269,46 @@ class KKSORevisionDialog(tk.Toplevel):
         card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
 
-        # Baseline Info Grid
+        # Baseline Info Grid (Blind Audit - Pure Physical Reference, No System Stock)
         info_card = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
         info_card.pack(fill="x", pady=(0, 10))
         info_card.columnconfigure(0, weight=1)
         info_card.columnconfigure(1, weight=1)
         info_card.columnconfigure(2, weight=1)
 
-        sys_stk = self.item_data.get("adjusted_system_stock", 0)
+        init_disp = self.item_data.get("physical_qty_display", 0)
+        init_wh = self.item_data.get("physical_qty_warehouse", 0)
         init_tot = self.item_data.get("initial_total_physical_qty") or self.item_data.get("total_physical_qty", 0)
-        init_diff = self.item_data.get("difference_qty", 0)
+        unit_str = self.item_data.get("unit", "PCS")
 
         f0 = tk.Frame(info_card, bg="#f8fafc")
         f0.grid(row=0, column=0, sticky="w")
-        tk.Label(f0, text="Saldo Sistem (Komputer)", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(f0, text=f"{sys_stk} {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f0, text="🏬 Fisik Toko Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f0, text=f"{init_disp} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
 
         f1 = tk.Frame(info_card, bg="#f8fafc")
         f1.grid(row=0, column=1, sticky="w")
-        tk.Label(f1, text="Hitungan Fisik Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(f1, text=f"{init_tot} {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 11, "bold"), fg="#0f766e", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f1, text="📦 Fisik Gudang Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f1, text=f"{init_wh} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
 
         f2 = tk.Frame(info_card, bg="#f8fafc")
         f2.grid(row=0, column=2, sticky="w")
-        tk.Label(f2, text="Selisih Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        diff_color = "#16a34a" if init_diff == 0 else ("#0284c7" if init_diff > 0 else "#dc2626")
-        tk.Label(f2, text=f"{init_diff:+d} Unit", font=(FONT_NAME, 11, "bold"), fg=diff_color, bg="#f8fafc").pack(anchor="w")
+        tk.Label(f2, text="🔢 Total Fisik Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f2, text=f"{init_tot} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f766e", bg="#f8fafc").pack(anchor="w")
 
         # Form Inputs
         form_box = tk.Frame(card, bg="#ffffff")
         form_box.pack(fill="x", pady=(0, 6))
 
-        tk.Label(form_box, text="Fisik Baru - Display/Toko *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(4, 2))
+        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Display/Toko *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(4, 2))
         self.ent_disp = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
-        self.ent_disp.insert(0, str(self.item_data.get("physical_qty_display", 0)))
+        self.ent_disp.insert(0, str(init_disp))
         self.ent_disp.pack(fill="x", ipady=3, pady=(0, 6))
         self.ent_disp.bind("<KeyRelease>", lambda e: self._update_calc())
 
-        tk.Label(form_box, text="Fisik Baru - Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
+        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
         self.ent_wh = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
-        self.ent_wh.insert(0, str(self.item_data.get("physical_qty_warehouse", 0)))
+        self.ent_wh.insert(0, str(init_wh))
         self.ent_wh.pack(fill="x", ipady=3, pady=(0, 6))
         self.ent_wh.bind("<KeyRelease>", lambda e: self._update_calc())
 
@@ -1331,8 +1331,11 @@ class KKSORevisionDialog(tk.Toplevel):
         self.ent_reason_custom.insert(0, reasons[0])
         self.ent_reason_custom.pack(fill="x", ipady=3, pady=(0, 6))
 
-        # Live calculation preview
-        self.lbl_calc_preview = tk.Label(card, text="Estimasi Total Fisik Baru: 0 | Selisih Baru: 0 Unit", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f0fdfa", relief="solid", bd=1, padx=8, pady=6)
+        # Live calculation preview (Pure Total Physical)
+        self.lbl_calc_preview = tk.Label(
+            card, text=f"📊 Total Hitungan Fisik Baru: 0 {unit_str}",
+            font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f0fdfa", relief="solid", bd=1, padx=8, pady=6
+        )
         self.lbl_calc_preview.pack(fill="x", pady=(4, 0))
         self._update_calc()
 
@@ -1349,10 +1352,9 @@ class KKSORevisionDialog(tk.Toplevel):
             d = int(self.ent_disp.get().strip() or "0")
             w = int(self.ent_wh.get().strip() or "0")
             tot = d + w
-            sys_stk = self.item_data.get("adjusted_system_stock", 0)
-            diff = tot - sys_stk
+            unit_str = self.item_data.get("unit", "PCS")
             self.lbl_calc_preview.configure(
-                text=f"📊 Estimasi Total Fisik Baru: {tot} | Selisih Akhir: {'+' if diff > 0 else ''}{diff} Unit"
+                text=f"📊 Total Hitungan Fisik Baru: {tot} {unit_str}"
             )
         except Exception:
             pass
