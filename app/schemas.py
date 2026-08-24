@@ -248,6 +248,78 @@ class StockOpnameRequest(BaseModel):
     actual_qty: int
     notes: str
 
+class StockOpnameStartRequest(BaseModel):
+    store_id: int
+    opname_type: str = "FULL_STORE" # FULL_STORE / BY_RACK
+    target_rack_id: Optional[int] = None
+    notes: Optional[str] = None
+
+class StockOpnameCountItemInput(BaseModel):
+    product_id: int
+    physical_qty_display: int = 0
+    physical_qty_warehouse: int = 0
+    notes: Optional[str] = None
+
+class StockOpnameCountBatchRequest(BaseModel):
+    items: List[StockOpnameCountItemInput]
+
+class StockOpnameFinalizeRequest(BaseModel):
+    notes: Optional[str] = None
+
+class StockOpnameItemOut(BaseModel):
+    id: int
+    session_id: int
+    product_id: int
+    product_name: Optional[str] = None
+    product_sku: Optional[str] = None
+    product_barcode: Optional[str] = None
+    category_name: Optional[str] = None
+    unit: Optional[str] = "PCS"
+    captured_system_stock: int
+    physical_qty_display: int
+    physical_qty_warehouse: int
+    total_physical_qty: int
+    sales_out_qty: int = 0
+    received_in_qty: int = 0
+    adjusted_system_stock: int = 0
+    difference_qty: int = 0
+    buy_price: float = 0.0
+    difference_amount: float = 0.0
+    is_counted: bool = False
+    counted_at: Optional[datetime] = None
+    notes: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+class StockOpnameSessionOut(BaseModel):
+    id: int
+    opname_no: str
+    store_id: int
+    store_name: Optional[str] = None
+    opname_type: str
+    target_rack_id: Optional[int] = None
+    target_rack_name: Optional[str] = None
+    status: str
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    notes: Optional[str] = None
+    created_by_name: Optional[str] = None
+    finalized_by_name: Optional[str] = None
+    total_items: int = 0
+    counted_items: int = 0
+    total_diff_qty: int = 0
+    total_diff_amount: float = 0.0
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class StockOpnameReconciliationOut(BaseModel):
+    session: StockOpnameSessionOut
+    items: List[StockOpnameItemOut]
+    summary: dict
+
 class PriceTagQueueOut(BaseModel):
     id: int
     product_id: int

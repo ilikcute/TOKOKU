@@ -5,8 +5,17 @@ from typing import List, Optional
 from datetime import datetime
 
 from app.database import get_db
-from app.models import Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, User
-from app.schemas import ReplenishmentRequest, PurchaseReceiptRequest, StockOpnameRequest
+from app.models import (
+    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum,
+    User, StockOpnameSession, StockOpnameItem, OpnameTypeEnum, OpnameStatusEnum,
+    Transaction, TransactionDetail
+)
+from app.schemas import (
+    ReplenishmentRequest, PurchaseReceiptRequest, StockOpnameRequest,
+    StockOpnameStartRequest, StockOpnameCountItemInput, StockOpnameCountBatchRequest,
+    StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
+    StockOpnameReconciliationOut
+)
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
@@ -82,7 +91,579 @@ def receive_purchase(
     db.commit()
     return {"message": f"Penerimaan barang ({len(results)} items) berhasil diproses", "data": results}
 
-# --- 3. STOCK OPNAME / PENYESUAIAN FISIK ---
+# --- 3. KERTAS KERJA STOCK OPNAME (KKSO) SISTEM ENTERPRISE ---
+
+@router.post("/opname/start", response_model=StockOpnameSessionOut)
+def start_stock_opname_session(
+    payload: StockOpnameStartRequest,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    # Cek apakah ada sesi yang masih aktif (IN_PROGRESS) untuk toko ini
+    active_session = db.query(StockOpnameSession).filter(
+        StockOpnameSession.store_id == payload.store_id,
+        StockOpnameSession.status == OpnameStatusEnum.IN_PROGRESS
+    ).first()
+
+    if active_session:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Masih terdapat sesi Stock Opname aktif ({active_session.opname_no}). Selesaikan (Finalize) atau batalkan (Cancel) sesi tersebut terlebih dahulu."
+        )
+
+    # Generate Nomor KKSO Unik (Format: KKSO-YYYYMMDD-XXX)
+    today_str = datetime.now().strftime("%Y%m%d")
+    today_count = db.query(StockOpnameSession).filter(
+        StockOpnameSession.opname_no.like(f"KKSO-{today_str}-%")
+    ).count() + 1
+    opname_no = f"KKSO-{today_str}-{today_count:03d}"
+
+    session = StockOpnameSession(
+        opname_no=opname_no,
+        store_id=payload.store_id,
+        opname_type=OpnameTypeEnum(payload.opname_type),
+        target_rack_id=payload.target_rack_id if payload.opname_type == "BY_RACK" else None,
+        status=OpnameStatusEnum.IN_PROGRESS,
+        start_time=datetime.now(),
+        notes=payload.notes,
+        created_by=current_user.id
+    )
+    db.add(session)
+    db.flush() # Mendapatkan session.id
+
+    # Query produk target untuk pencatatan saldo awal (Capture Saldo On-Hand)
+    if payload.opname_type == "BY_RACK" and payload.target_rack_id:
+        # Ambil produk yang terdaftar di rak tertentu
+        prods = db.query(Product).filter(
+            Product.is_active == True,
+            or_(
+                Product.display_rack_id == payload.target_rack_id,
+                Product.id.in_(
+                    db.query(ProductStock.product_id).filter(
+                        ProductStock.warehouse_store_id == payload.store_id,
+                        ProductStock.rack_shelf_id == payload.target_rack_id
+                    )
+                )
+            )
+        ).all()
+    else:
+        # Seluruh produk aktif di toko
+        prods = db.query(Product).filter(Product.is_active == True).all()
+
+    if not prods:
+        raise HTTPException(status_code=400, detail="Tidak ada produk aktif yang ditemukan untuk cakupan Stock Opname ini.")
+
+    # Snapshot saldo komputer saat ini per produk
+    for p in prods:
+        # Total stok on-hand toko saat ini
+        tot_stock_val = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+            ProductStock.product_id == p.id,
+            ProductStock.warehouse_store_id == payload.store_id
+        ).scalar() or 0
+
+        item = StockOpnameItem(
+            session_id=session.id,
+            product_id=p.id,
+            captured_system_stock=int(tot_stock_val),
+            physical_qty_display=0,
+            physical_qty_warehouse=0,
+            total_physical_qty=0,
+            sales_out_qty=0,
+            received_in_qty=0,
+            adjusted_system_stock=int(tot_stock_val),
+            difference_qty=0 - int(tot_stock_val),
+            buy_price=p.buy_price or 0.0,
+            difference_amount=float(0 - int(tot_stock_val)) * float(p.buy_price or 0.0),
+            is_counted=False
+        )
+        db.add(item)
+
+    db.commit()
+    db.refresh(session)
+
+    return StockOpnameSessionOut(
+        id=session.id,
+        opname_no=session.opname_no,
+        store_id=session.store_id,
+        store_name=session.store.name if session.store else "-",
+        opname_type=session.opname_type.value,
+        target_rack_id=session.target_rack_id,
+        target_rack_name=f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+        status=session.status.value,
+        start_time=session.start_time,
+        end_time=session.end_time,
+        notes=session.notes,
+        created_by_name=current_user.full_name,
+        total_items=len(prods),
+        counted_items=0,
+        total_diff_qty=0,
+        total_diff_amount=0.0,
+        created_at=session.created_at
+    )
+
+@router.get("/opname/active")
+def get_active_stock_opname_session(
+    store_id: int = Query(..., description="ID Toko yang diaudit"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(
+        StockOpnameSession.store_id == store_id,
+        StockOpnameSession.status == OpnameStatusEnum.IN_PROGRESS
+    ).first()
+
+    if not session:
+        return {"active_session": None}
+
+    total_items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).count()
+    counted_items = db.query(StockOpnameItem).filter(
+        StockOpnameItem.session_id == session.id,
+        StockOpnameItem.is_counted == True
+    ).count()
+
+    return {
+        "active_session": {
+            "id": session.id,
+            "opname_no": session.opname_no,
+            "store_id": session.store_id,
+            "store_name": session.store.name if session.store else "-",
+            "opname_type": session.opname_type.value,
+            "target_rack_id": session.target_rack_id,
+            "target_rack_name": f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+            "status": session.status.value,
+            "start_time": session.start_time,
+            "notes": session.notes,
+            "created_by_name": session.creator.full_name if session.creator else "-",
+            "total_items": total_items,
+            "counted_items": counted_items,
+            "created_at": session.created_at
+        }
+    }
+
+@router.get("/opname/sessions")
+def list_stock_opname_sessions(
+    store_id: Optional[int] = None,
+    status_filter: Optional[str] = None,
+    limit: int = 50,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    query = db.query(StockOpnameSession)
+    if store_id:
+        query = query.filter(StockOpnameSession.store_id == store_id)
+    if status_filter:
+        query = query.filter(StockOpnameSession.status == status_filter)
+
+    sessions = query.order_by(StockOpnameSession.created_at.desc()).limit(limit).all()
+    results = []
+    for s in sessions:
+        tot = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == s.id).count()
+        cnt = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == s.id, StockOpnameItem.is_counted == True).count()
+        results.append({
+            "id": s.id,
+            "opname_no": s.opname_no,
+            "store_id": s.store_id,
+            "store_name": s.store.name if s.store else "-",
+            "opname_type": s.opname_type.value,
+            "target_rack_id": s.target_rack_id,
+            "target_rack_name": f"{s.rack.code} ({s.rack.name})" if s.rack else "-",
+            "status": s.status.value,
+            "start_time": s.start_time,
+            "end_time": s.end_time,
+            "notes": s.notes,
+            "created_by_name": s.creator.full_name if s.creator else "-",
+            "finalized_by_name": s.finalizer.full_name if s.finalizer else None,
+            "total_items": tot,
+            "counted_items": cnt,
+            "created_at": s.created_at
+        })
+    return results
+
+@router.get("/opname/{session_id}")
+def get_stock_opname_detail(
+    session_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+
+    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    item_list = []
+    for it in items:
+        p = it.product
+        item_list.append({
+            "id": it.id,
+            "session_id": it.session_id,
+            "product_id": it.product_id,
+            "product_name": p.name if p else "-",
+            "product_sku": p.sku if p else "-",
+            "product_barcode": p.barcode if p else "-",
+            "category_name": p.category.name if p and p.category else "-",
+            "unit": p.unit or "PCS" if p else "PCS",
+            "captured_system_stock": it.captured_system_stock,
+            "physical_qty_display": it.physical_qty_display,
+            "physical_qty_warehouse": it.physical_qty_warehouse,
+            "total_physical_qty": it.total_physical_qty,
+            "sales_out_qty": it.sales_out_qty,
+            "received_in_qty": it.received_in_qty,
+            "adjusted_system_stock": it.adjusted_system_stock,
+            "difference_qty": it.difference_qty,
+            "buy_price": float(it.buy_price or 0.0),
+            "difference_amount": float(it.difference_amount or 0.0),
+            "is_counted": it.is_counted,
+            "counted_at": it.counted_at,
+            "notes": it.notes
+        })
+
+    tot_items = len(items)
+    cnt_items = sum(1 for it in items if it.is_counted)
+
+    return {
+        "session": {
+            "id": session.id,
+            "opname_no": session.opname_no,
+            "store_id": session.store_id,
+            "store_name": session.store.name if session.store else "-",
+            "opname_type": session.opname_type.value,
+            "target_rack_id": session.target_rack_id,
+            "target_rack_name": f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+            "status": session.status.value,
+            "start_time": session.start_time,
+            "end_time": session.end_time,
+            "notes": session.notes,
+            "created_by_name": session.creator.full_name if session.creator else "-",
+            "finalized_by_name": session.finalizer.full_name if session.finalizer else None,
+            "total_items": tot_items,
+            "counted_items": cnt_items,
+            "created_at": session.created_at
+        },
+        "items": item_list
+    }
+
+@router.post("/opname/{session_id}/count")
+def submit_stock_opname_counts(
+    session_id: int,
+    payload: StockOpnameCountBatchRequest,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Kasir", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menerima input hitungan fisik.")
+
+    updated_count = 0
+    now_time = datetime.now()
+
+    for item_input in payload.items:
+        op_item = db.query(StockOpnameItem).filter(
+            StockOpnameItem.session_id == session.id,
+            StockOpnameItem.product_id == item_input.product_id
+        ).first()
+
+        if op_item:
+            op_item.physical_qty_display = max(0, item_input.physical_qty_display)
+            op_item.physical_qty_warehouse = max(0, item_input.physical_qty_warehouse)
+            op_item.total_physical_qty = op_item.physical_qty_display + op_item.physical_qty_warehouse
+            op_item.is_counted = True
+            op_item.counted_at = now_time
+            if item_input.notes:
+                op_item.notes = item_input.notes
+            updated_count += 1
+
+    db.commit()
+
+    return {
+        "message": f"Berhasil memperbarui {updated_count} hitungan fisik produk.",
+        "updated_items": updated_count
+    }
+
+@router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
+def get_stock_opname_reconciliation(
+    session_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Menghitung rekonsiliasi live antara:
+    - Saldo Capture Awal (saat KKSO dibuat: start_time)
+    - Pergerakan Berjalan (Penjualan Kasir Q_out & Penerimaan BPB Q_in sejak start_time)
+    - Hitungan Fisik Nyata (Fisik Toko + Fisik Gudang)
+    Formula:
+    Saldo Komputer Disesuaikan = Saldo Capture - Q_out + Q_in
+    Selisih Qty = Total Fisik - Saldo Komputer Disesuaikan
+    """
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+
+    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+
+    # Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
+    # (Q_out: Penjualan Kasir)
+    sales_subquery = db.query(
+        TransactionDetail.product_id,
+        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
+    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .filter(
+         Transaction.store_id == session.store_id,
+         Transaction.created_at >= session.start_time
+     ).group_by(TransactionDetail.product_id).all()
+    sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
+
+    # Query Penerimaan Barang Supplier (BPB) yang terjadi sejak KKSO dibuat di toko ini
+    # (Q_in: Penerimaan Supplier)
+    receipts_subquery = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
+    ).filter(
+        StockMovement.to_store_id == session.store_id,
+        StockMovement.movement_type == MovementTypeEnum.PURCHASE_RECEIPT,
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+    receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
+
+    reconciled_items = []
+    total_diff_qty = 0
+    total_diff_amount = 0.0
+    surplus_count = 0
+    deficit_count = 0
+    matched_count = 0
+    counted_count = 0
+
+    for it in items:
+        p = it.product
+        p_id = it.product_id
+
+        sales_out = sales_map.get(p_id, 0)
+        received_in = receipts_map.get(p_id, 0)
+
+        # Formula Rekonsiliasi Live
+        adjusted_system_stock = it.captured_system_stock - sales_out + received_in
+        diff_qty = it.total_physical_qty - adjusted_system_stock
+        buy_price = float(p.buy_price or it.buy_price or 0.0)
+        diff_amount = float(diff_qty) * buy_price
+
+        # Update cache values pada objek item
+        it.sales_out_qty = sales_out
+        it.received_in_qty = received_in
+        it.adjusted_system_stock = adjusted_system_stock
+        it.difference_qty = diff_qty
+        it.difference_amount = diff_amount
+
+        if it.is_counted:
+            counted_count += 1
+            if diff_qty > 0:
+                surplus_count += 1
+            elif diff_qty < 0:
+                deficit_count += 1
+            else:
+                matched_count += 1
+
+            total_diff_qty += diff_qty
+            total_diff_amount += diff_amount
+
+        reconciled_items.append(StockOpnameItemOut(
+            id=it.id,
+            session_id=it.session_id,
+            product_id=it.product_id,
+            product_name=p.name if p else "-",
+            product_sku=p.sku if p else "-",
+            product_barcode=p.barcode if p else "-",
+            category_name=p.category.name if p and p.category else "-",
+            unit=p.unit or "PCS" if p else "PCS",
+            captured_system_stock=it.captured_system_stock,
+            physical_qty_display=it.physical_qty_display,
+            physical_qty_warehouse=it.physical_qty_warehouse,
+            total_physical_qty=it.total_physical_qty,
+            sales_out_qty=sales_out,
+            received_in_qty=received_in,
+            adjusted_system_stock=adjusted_system_stock,
+            difference_qty=diff_qty,
+            buy_price=buy_price,
+            difference_amount=diff_amount,
+            is_counted=it.is_counted,
+            counted_at=it.counted_at,
+            notes=it.notes
+        ))
+
+    db.commit() # Simpan perhitungan rekonsiliasi terbaru
+
+    summary = {
+        "total_items": len(items),
+        "counted_items": counted_count,
+        "uncounted_items": len(items) - counted_count,
+        "matched_items": matched_count,
+        "surplus_items": surplus_count,
+        "deficit_items": deficit_count,
+        "net_difference_qty": total_diff_qty,
+        "net_difference_amount": total_diff_amount
+    }
+
+    session_out = StockOpnameSessionOut(
+        id=session.id,
+        opname_no=session.opname_no,
+        store_id=session.store_id,
+        store_name=session.store.name if session.store else "-",
+        opname_type=session.opname_type.value,
+        target_rack_id=session.target_rack_id,
+        target_rack_name=f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+        status=session.status.value,
+        start_time=session.start_time,
+        end_time=session.end_time,
+        notes=session.notes,
+        created_by_name=session.creator.full_name if session.creator else "-",
+        finalized_by_name=session.finalizer.full_name if session.finalizer else None,
+        total_items=len(items),
+        counted_items=counted_count,
+        total_diff_qty=total_diff_qty,
+        total_diff_amount=total_diff_amount,
+        created_at=session.created_at
+    )
+
+    return StockOpnameReconciliationOut(
+        session=session_out,
+        items=reconciled_items,
+        summary=summary
+    )
+
+@router.post("/opname/{session_id}/finalize")
+def finalize_stock_opname_session(
+    session_id: int,
+    payload: StockOpnameFinalizeRequest,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat difinalisasi.")
+
+    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    uncounted = [it for it in items if not it.is_counted]
+    if uncounted:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Terdapat {len(uncounted)} produk yang belum dihitung fisik. Harap lengkapi perhitungan seluruh item terlebih dahulu sebelum finalisasi."
+        )
+
+    # Hitung live sales out dan receipts in
+    sales_subquery = db.query(
+        TransactionDetail.product_id,
+        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
+    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .filter(
+         Transaction.store_id == session.store_id,
+         Transaction.created_at >= session.start_time
+     ).group_by(TransactionDetail.product_id).all()
+    sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
+
+    receipts_subquery = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
+    ).filter(
+        StockMovement.to_store_id == session.store_id,
+        StockMovement.movement_type == MovementTypeEnum.PURCHASE_RECEIPT,
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+    receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
+
+    adjusted_count = 0
+    now_time = datetime.now()
+
+    for it in items:
+        p_id = it.product_id
+        sales_out = sales_map.get(p_id, 0)
+        received_in = receipts_map.get(p_id, 0)
+
+        # Saldo buku terhitung = captured - sales_out + received_in
+        adjusted_system = it.captured_system_stock - sales_out + received_in
+        diff_qty = it.total_physical_qty - adjusted_system
+        buy_price = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
+        diff_amount = float(diff_qty) * buy_price
+
+        it.sales_out_qty = sales_out
+        it.received_in_qty = received_in
+        it.adjusted_system_stock = adjusted_system
+        it.difference_qty = diff_qty
+        it.difference_amount = diff_amount
+
+        # Jika ada selisih, posting penyesuaian stok toko
+        if diff_qty != 0:
+            # Ambil record ProductStock toko
+            stock_rec = db.query(ProductStock).filter(
+                ProductStock.product_id == p_id,
+                ProductStock.warehouse_store_id == session.store_id
+            ).first()
+
+            old_stk = stock_rec.stock_qty if stock_rec else 0
+            new_stk = old_stk + diff_qty
+
+            if stock_rec:
+                stock_rec.stock_qty = max(0, new_stk)
+            else:
+                stock_rec = ProductStock(
+                    product_id=p_id,
+                    warehouse_store_id=session.store_id,
+                    rack_shelf_id=session.target_rack_id,
+                    stock_qty=max(0, new_stk)
+                )
+                db.add(stock_rec)
+
+            # Catat mutasi audit STOCK_OPNAME
+            mov_no = f"SO-{session.opname_no}-{p_id}"
+            movement = StockMovement(
+                movement_no=mov_no,
+                product_id=p_id,
+                to_store_id=session.store_id,
+                to_rack_id=session.target_rack_id,
+                qty=diff_qty,
+                movement_type=MovementTypeEnum.STOCK_OPNAME,
+                reference_no=session.opname_no,
+                notes=f"KKSO {session.opname_no}: Fisik Toko={it.physical_qty_display}, Fisik Gudang={it.physical_qty_warehouse}, Total={it.total_physical_qty}, Sistem Terhitung={adjusted_system}, Selisih={diff_qty}",
+                created_by=current_user.id,
+                created_at=now_time
+            )
+            db.add(movement)
+            adjusted_count += 1
+
+    session.status = OpnameStatusEnum.FINALIZED
+    session.end_time = now_time
+    session.finalized_by = current_user.id
+    if payload.notes:
+        session.notes = f"{session.notes or ''} | Finalisasi: {payload.notes}".strip(" | ")
+
+    db.commit()
+
+    return {
+        "message": f"Sesi Stock Opname {session.opname_no} berhasil difinalisasi dan saldo stok toko telah disesuaikan.",
+        "opname_no": session.opname_no,
+        "adjusted_items_count": adjusted_count
+    }
+
+@router.post("/opname/{session_id}/cancel")
+def cancel_stock_opname_session(
+    session_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat dibatalkan.")
+
+    session.status = OpnameStatusEnum.CANCELLED
+    session.end_time = datetime.now()
+    db.commit()
+
+    return {"message": f"Sesi Stock Opname {session.opname_no} telah dibatalkan."}
+
+# --- 4. LEGACY STOCK OPNAME / PENYESUAIAN FISIK SATUAN ---
 @router.post("/stock-opname")
 def stock_opname(
     payload: StockOpnameRequest,

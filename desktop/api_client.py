@@ -405,12 +405,44 @@ class APIClient:
             payload["idempotency_key"] = idempotency_key
         return self.request("POST", "/api/pos/checkout", data=payload)
 
-    # --- INVENTORY & STOCK OPNAME ---
+    # --- INVENTORY & KERTAS KERJA STOCK OPNAME (KKSO) ---
+    def start_stock_opname(self, store_id, opname_type="FULL_STORE", target_rack_id=None, notes=""):
+        return self.request("POST", "/api/inventory/opname/start", data={
+            "store_id": store_id,
+            "opname_type": opname_type,
+            "target_rack_id": target_rack_id,
+            "notes": notes
+        })
+
+    def get_active_stock_opname(self, store_id):
+        return self.request("GET", "/api/inventory/opname/active", params={"store_id": store_id})
+
+    def get_stock_opname_sessions(self, store_id=None, status_filter=None, limit=50):
+        params = {"limit": limit}
+        if store_id is not None: params["store_id"] = store_id
+        if status_filter: params["status_filter"] = status_filter
+        return self.request("GET", "/api/inventory/opname/sessions", params=params)
+
+    def get_stock_opname_detail(self, session_id):
+        return self.request("GET", f"/api/inventory/opname/{session_id}")
+
+    def submit_stock_opname_counts(self, session_id, items):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/count", data={"items": items})
+
+    def get_stock_opname_reconciliation(self, session_id):
+        return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
+
+    def finalize_stock_opname(self, session_id, notes=""):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={"notes": notes})
+
+    def cancel_stock_opname(self, session_id):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
+
     def stock_opname(self, product_id, store_id, actual_qty, notes=""):
         return self.request("POST", "/api/inventory/stock-opname", data={
             "product_id": product_id,
             "store_id": store_id,
-            "actual_stock_qty": int(actual_qty),
+            "actual_qty": int(actual_qty),
             "notes": notes
         })
 

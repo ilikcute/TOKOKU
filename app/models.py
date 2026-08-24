@@ -53,6 +53,15 @@ class PromotionTypeEnum(str, Enum):
     BUY_X_GET_Y = "BUY_X_GET_Y"               # Beli X dapat Y
     MIN_PURCHASE = "MIN_PURCHASE"             # Minimal belanja Rp X diskon Rp Y
 
+class OpnameTypeEnum(str, Enum):
+    FULL_STORE = "FULL_STORE"                 # Seluruh item / stok toko
+    BY_RACK = "BY_RACK"                       # Per Rak Display tertentu
+
+class OpnameStatusEnum(str, Enum):
+    IN_PROGRESS = "IN_PROGRESS"               # Sesi KKSO sedang berjalan / input fisik
+    FINALIZED = "FINALIZED"                   # Selesai & saldo sudah disesuaikan
+    CANCELLED = "CANCELLED"                   # Dibatalkan tanpa perubahan saldo
+
 # -----------------------------------------------------------------------------
 # MASTER MODELS
 # -----------------------------------------------------------------------------
@@ -228,6 +237,50 @@ class PriceTagQueue(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     product = relationship("Product", back_populates="price_tags")
+
+class StockOpnameSession(Base):
+    __tablename__ = "stock_opname_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    opname_no = Column(String(50), unique=True, nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    opname_type = Column(SQLEnum(OpnameTypeEnum), nullable=False, default=OpnameTypeEnum.FULL_STORE)
+    target_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True)
+    status = Column(SQLEnum(OpnameStatusEnum), nullable=False, default=OpnameStatusEnum.IN_PROGRESS, index=True)
+    start_time = Column(DateTime, default=datetime.now, nullable=False)
+    end_time = Column(DateTime, nullable=True)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    finalized_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    store = relationship("WarehouseStore")
+    rack = relationship("RackShelf")
+    creator = relationship("User", foreign_keys=[created_by])
+    finalizer = relationship("User", foreign_keys=[finalized_by])
+    items = relationship("StockOpnameItem", back_populates="session", cascade="all, delete-orphan")
+
+class StockOpnameItem(Base):
+    __tablename__ = "stock_opname_items"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    captured_system_stock = Column(Integer, default=0, nullable=False)
+    physical_qty_display = Column(Integer, default=0, nullable=False)
+    physical_qty_warehouse = Column(Integer, default=0, nullable=False)
+    total_physical_qty = Column(Integer, default=0, nullable=False)
+    sales_out_qty = Column(Integer, default=0, nullable=False)
+    received_in_qty = Column(Integer, default=0, nullable=False)
+    adjusted_system_stock = Column(Integer, default=0, nullable=False)
+    difference_qty = Column(Integer, default=0, nullable=False)
+    buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
+    difference_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    is_counted = Column(Boolean, default=False, nullable=False)
+    counted_at = Column(DateTime, nullable=True)
+    notes = Column(String(255), nullable=True)
+
+    session = relationship("StockOpnameSession", back_populates="items")
+    product = relationship("Product")
 
 # -----------------------------------------------------------------------------
 # SHIFT & CASHIER FINANCIAL MODELS
