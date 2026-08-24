@@ -10,14 +10,14 @@ from datetime import datetime
 from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum,
-    User, StockOpnameSession, StockOpnameItem, OpnameTypeEnum, OpnameStatusEnum,
+    User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum,
     Transaction, TransactionDetail
 )
 from app.schemas import (
     ReplenishmentRequest, PurchaseReceiptRequest, StockOpnameRequest,
     StockOpnameStartRequest, StockOpnameCountItemInput, StockOpnameCountBatchRequest,
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
-    StockOpnameReconciliationOut
+    StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
 from app.auth import get_current_user, get_current_user_optional, require_role
 
@@ -471,29 +471,186 @@ def add_product_to_stock_opname(
     }
 
 
-@router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
-def get_stock_opname_reconciliation(
+@router.post("/opname/{session_id}/lock-draft")
+def lock_stock_opname_to_draft(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     """
-    Menghitung rekonsiliasi live antara:
-    - Saldo Capture Awal (saat KKSO dibuat: start_time)
-    - Pergerakan Berjalan (Penjualan Kasir Q_out & Penerimaan BPB Q_in sejak start_time)
-    - Hitungan Fisik Nyata (Fisik Toko + Fisik Gudang)
-    Formula:
-    Saldo Komputer Disesuaikan = Saldo Capture - Q_out + Q_in
-    Selisih Qty = Total Fisik - Saldo Komputer Disesuaikan
+    Kunci hitungan fisik awal (Tahap 1) dan alihkan sesi KKSO ke status DRAFT_RECONCILED.
+    Hitungan awal disimpan sebagai baseline permanen untuk analisis ketelitian user.
     """
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
+        raise HTTPException(status_code=400, detail="Sesi ini tidak dapat dikunci ke status Draft.")
+
+    # Simpan snapshot hitungan awal untuk seluruh item
+    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    for it in items:
+        if it.initial_total_physical_qty == 0 and it.total_physical_qty > 0:
+            it.initial_physical_qty_display = it.physical_qty_display
+            it.initial_physical_qty_warehouse = it.physical_qty_warehouse
+            it.initial_total_physical_qty = it.total_physical_qty
+
+    session.status = OpnameStatusEnum.DRAFT_RECONCILED
+    db.commit()
+
+    return {
+        "message": f"Sesi KKSO '{session.opname_no}' berhasil dikunci ke Tahap Draft Rekonsiliasi.",
+        "status": session.status.value
+    }
+
+@router.post("/opname/{session_id}/revisions", response_model=StockOpnameRevisionOut)
+def submit_stock_opname_revision(
+    session_id: int,
+    payload: StockOpnameRevisionCreate,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    """
+    Menyimpan koreksi hitung ulang atas item selisih pada tahap Draft Rekonsiliasi ke tabel `stock_opname_revisions`.
+    """
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
+        raise HTTPException(status_code=400, detail="Revisi hanya dapat dilakukan pada sesi aktif / Draft Rekonsiliasi.")
+
+    op_item = db.query(StockOpnameItem).filter(
+        StockOpnameItem.session_id == session.id,
+        StockOpnameItem.id == payload.item_id
+    ).first()
+    if not op_item:
+        raise HTTPException(status_code=404, detail="Item KKSO tidak ditemukan.")
+
+    p = op_item.product
+    buy_price = float(p.buy_price or op_item.buy_price or 0.0) if p else float(op_item.buy_price or 0.0)
+
+    # Baseline sebelum revisi
+    init_disp = op_item.physical_qty_display
+    init_wh = op_item.physical_qty_warehouse
+    init_tot = op_item.total_physical_qty
+    init_var_qty = op_item.difference_qty
+    init_var_amt = float(op_item.difference_amount or 0.0)
+
+    # Data setelah revisi
+    rev_disp = max(0, payload.revised_display_qty)
+    rev_wh = max(0, payload.revised_warehouse_qty)
+    rev_tot = rev_disp + rev_wh
+    rev_var_qty = rev_tot - op_item.adjusted_system_stock
+    rev_var_amt = float(rev_var_qty) * buy_price
+
+    user_id = current_user.id if current_user else (session.created_by or 1)
+
+    revision = StockOpnameRevision(
+        session_id=session.id,
+        item_id=op_item.id,
+        product_id=op_item.product_id,
+        initial_display_qty=init_disp,
+        initial_warehouse_qty=init_wh,
+        initial_total_qty=init_tot,
+        initial_variance_qty=init_var_qty,
+        initial_variance_amount=init_var_amt,
+        revised_display_qty=rev_disp,
+        revised_warehouse_qty=rev_wh,
+        revised_total_qty=rev_tot,
+        revised_variance_qty=rev_var_qty,
+        revised_variance_amount=rev_var_amt,
+        revision_reason=payload.revision_reason.strip(),
+        revised_by=user_id,
+        created_at=datetime.now()
+    )
+    db.add(revision)
+
+    # Update objek item ke kuantiti hasil revisi terbaru
+    op_item.physical_qty_display = rev_disp
+    op_item.physical_qty_warehouse = rev_wh
+    op_item.total_physical_qty = rev_tot
+    op_item.difference_qty = rev_var_qty
+    op_item.difference_amount = rev_var_amt
+    op_item.is_revised = True
+    op_item.notes = f"Koreksi: {payload.revision_reason.strip()}"
+
+    db.commit()
+    db.refresh(revision)
+
+    return StockOpnameRevisionOut(
+        id=revision.id,
+        session_id=revision.session_id,
+        item_id=revision.item_id,
+        product_id=revision.product_id,
+        product_name=p.name if p else "-",
+        product_barcode=p.barcode if p else "-",
+        initial_display_qty=revision.initial_display_qty,
+        initial_warehouse_qty=revision.initial_warehouse_qty,
+        initial_total_qty=revision.initial_total_qty,
+        initial_variance_qty=revision.initial_variance_qty,
+        initial_variance_amount=float(revision.initial_variance_amount),
+        revised_display_qty=revision.revised_display_qty,
+        revised_warehouse_qty=revision.revised_warehouse_qty,
+        revised_total_qty=revision.revised_total_qty,
+        revised_variance_qty=revision.revised_variance_qty,
+        revised_variance_amount=float(revision.revised_variance_amount),
+        revision_reason=revision.revision_reason,
+        revised_by_name=current_user.full_name if current_user else "Supervisor",
+        created_at=revision.created_at
+    )
+
+@router.get("/opname/{session_id}/revisions", response_model=List[StockOpnameRevisionOut])
+def get_stock_opname_revisions(
+    session_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    revisions = db.query(StockOpnameRevision).filter(
+        StockOpnameRevision.session_id == session_id
+    ).order_by(StockOpnameRevision.created_at.desc()).all()
+
+    res = []
+    for r in revisions:
+        p = r.product
+        u = r.reviser
+        res.append(StockOpnameRevisionOut(
+            id=r.id,
+            session_id=r.session_id,
+            item_id=r.item_id,
+            product_id=r.product_id,
+            product_name=p.name if p else "-",
+            product_barcode=p.barcode if p else "-",
+            initial_display_qty=r.initial_display_qty,
+            initial_warehouse_qty=r.initial_warehouse_qty,
+            initial_total_qty=r.initial_total_qty,
+            initial_variance_qty=r.initial_variance_qty,
+            initial_variance_amount=float(r.initial_variance_amount),
+            revised_display_qty=r.revised_display_qty,
+            revised_warehouse_qty=r.revised_warehouse_qty,
+            revised_total_qty=r.revised_total_qty,
+            revised_variance_qty=r.revised_variance_qty,
+            revised_variance_amount=float(r.revised_variance_amount),
+            revision_reason=r.revision_reason,
+            revised_by_name=u.full_name if u else "-",
+            created_at=r.created_at
+        ))
+    return res
+
+
+@router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
+def get_stock_opname_reconciliation(
+    session_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
 
     items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    revisions_list = db.query(StockOpnameRevision).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
     # Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
-    # (Q_out: Penjualan Kasir)
     sales_subquery = db.query(
         TransactionDetail.product_id,
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
@@ -505,7 +662,6 @@ def get_stock_opname_reconciliation(
     sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
 
     # Query Penerimaan Barang Supplier (BPB) yang terjadi sejak KKSO dibuat di toko ini
-    # (Q_in: Penerimaan Supplier)
     receipts_subquery = db.query(
         StockMovement.product_id,
         func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
@@ -523,6 +679,8 @@ def get_stock_opname_reconciliation(
     deficit_count = 0
     matched_count = 0
     counted_count = 0
+    initial_matched_count = 0
+    revised_count = 0
 
     for it in items:
         p = it.product
@@ -531,18 +689,24 @@ def get_stock_opname_reconciliation(
         sales_out = sales_map.get(p_id, 0)
         received_in = receipts_map.get(p_id, 0)
 
-        # Formula Rekonsiliasi Live
         adjusted_system_stock = it.captured_system_stock - sales_out + received_in
         diff_qty = it.total_physical_qty - adjusted_system_stock
-        buy_price = float(p.buy_price or it.buy_price or 0.0)
+        buy_price = float(p.buy_price or it.buy_price or 0.0) if p else float(it.buy_price or 0.0)
         diff_amount = float(diff_qty) * buy_price
 
-        # Update cache values pada objek item
         it.sales_out_qty = sales_out
         it.received_in_qty = received_in
         it.adjusted_system_stock = adjusted_system_stock
         it.difference_qty = diff_qty
         it.difference_amount = diff_amount
+
+        # Baseline check untuk analisis ketelitian awal
+        init_tot = it.initial_total_physical_qty if it.initial_total_physical_qty > 0 else it.total_physical_qty
+        if (init_tot - adjusted_system_stock) == 0:
+            initial_matched_count += 1
+
+        if it.is_revised:
+            revised_count += 1
 
         if it.is_counted:
             counted_count += 1
@@ -566,6 +730,9 @@ def get_stock_opname_reconciliation(
             category_name=p.category.name if p and p.category else "-",
             unit=p.unit or "PCS" if p else "PCS",
             captured_system_stock=it.captured_system_stock,
+            initial_physical_qty_display=it.initial_physical_qty_display or it.physical_qty_display,
+            initial_physical_qty_warehouse=it.initial_physical_qty_warehouse or it.physical_qty_warehouse,
+            initial_total_physical_qty=it.initial_total_physical_qty or it.total_physical_qty,
             physical_qty_display=it.physical_qty_display,
             physical_qty_warehouse=it.physical_qty_warehouse,
             total_physical_qty=it.total_physical_qty,
@@ -576,22 +743,59 @@ def get_stock_opname_reconciliation(
             buy_price=buy_price,
             difference_amount=diff_amount,
             is_counted=it.is_counted,
+            is_revised=it.is_revised,
             counted_at=it.counted_at,
             notes=it.notes
         ))
 
-    db.commit() # Simpan perhitungan rekonsiliasi terbaru
+    db.commit()
+
+    tot_items_cnt = len(items)
+    accuracy_pct = (initial_matched_count / tot_items_cnt * 100.0) if tot_items_cnt > 0 else 100.0
 
     summary = {
-        "total_items": len(items),
+        "total_items": tot_items_cnt,
         "counted_items": counted_count,
-        "uncounted_items": len(items) - counted_count,
+        "uncounted_items": tot_items_cnt - counted_count,
         "matched_items": matched_count,
         "surplus_items": surplus_count,
         "deficit_items": deficit_count,
         "net_difference_qty": total_diff_qty,
         "net_difference_amount": total_diff_amount
     }
+
+    accuracy_analysis = {
+        "first_count_accuracy_pct": round(accuracy_pct, 1),
+        "initial_matched_items": initial_matched_count,
+        "revised_items_count": revised_count,
+        "total_revisions_logged": len(revisions_list)
+    }
+
+    rev_outs = []
+    for r in revisions_list:
+        rp = r.product
+        ru = r.reviser
+        rev_outs.append(StockOpnameRevisionOut(
+            id=r.id,
+            session_id=r.session_id,
+            item_id=r.item_id,
+            product_id=r.product_id,
+            product_name=rp.name if rp else "-",
+            product_barcode=rp.barcode if rp else "-",
+            initial_display_qty=r.initial_display_qty,
+            initial_warehouse_qty=r.initial_warehouse_qty,
+            initial_total_qty=r.initial_total_qty,
+            initial_variance_qty=r.initial_variance_qty,
+            initial_variance_amount=float(r.initial_variance_amount),
+            revised_display_qty=r.revised_display_qty,
+            revised_warehouse_qty=r.revised_warehouse_qty,
+            revised_total_qty=r.revised_total_qty,
+            revised_variance_qty=r.revised_variance_qty,
+            revised_variance_amount=float(r.revised_variance_amount),
+            revision_reason=r.revision_reason,
+            revised_by_name=ru.full_name if ru else "-",
+            created_at=r.created_at
+        ))
 
     session_out = StockOpnameSessionOut(
         id=session.id,
@@ -617,7 +821,9 @@ def get_stock_opname_reconciliation(
     return StockOpnameReconciliationOut(
         session=session_out,
         items=reconciled_items,
-        summary=summary
+        summary=summary,
+        revisions=rev_outs,
+        accuracy_analysis=accuracy_analysis
     )
 
 @router.post("/opname/{session_id}/finalize")
@@ -630,8 +836,8 @@ def finalize_stock_opname_session(
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    if session.status != OpnameStatusEnum.IN_PROGRESS:
-        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat difinalisasi.")
+    if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS atau DRAFT_RECONCILED yang dapat difinalisasi.")
 
     items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
     uncounted = [it for it in items if not it.is_counted]
@@ -705,7 +911,7 @@ def finalize_stock_opname_session(
                 db.add(stock_rec)
 
             # Catat mutasi audit STOCK_OPNAME
-            mov_no = f"SO-{session.opname_no}-{p_id}"
+            mov_no = f"SO-{session.opname_no}-{p_id}-{now_time.strftime('%H%M%S%f')[:8]}"
             movement = StockMovement(
                 movement_no=mov_no,
                 product_id=p_id,

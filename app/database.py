@@ -49,12 +49,36 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 def ensure_schema_migrations():
-    """Ensure newly added columns exist in existing tables without breaking data."""
+    """Ensure newly added columns and tables exist in existing database without breaking data."""
     try:
+        # Import models so Base.metadata knows about all tables including stock_opname_revisions
+        import app.models
+        Base.metadata.create_all(bind=engine)
+
         with engine.connect() as conn:
             # 1. products.unit_id
             try:
                 conn.execute(text("ALTER TABLE products ADD COLUMN unit_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # 2. stock_opname_items initial baseline & revised flags
+            for col, col_type in [
+                ("initial_physical_qty_display", "INT NOT NULL DEFAULT 0"),
+                ("initial_physical_qty_warehouse", "INT NOT NULL DEFAULT 0"),
+                ("initial_total_physical_qty", "INT NOT NULL DEFAULT 0"),
+                ("is_revised", "TINYINT(1) NOT NULL DEFAULT 0")
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE stock_opname_items ADD COLUMN {col} {col_type};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 3. stock_opname_sessions status enum modification on MySQL
+            try:
+                conn.execute(text("ALTER TABLE stock_opname_sessions MODIFY COLUMN status ENUM('IN_PROGRESS', 'DRAFT_RECONCILED', 'FINALIZED', 'CANCELLED') NOT NULL DEFAULT 'IN_PROGRESS';"))
                 conn.commit()
             except Exception:
                 pass

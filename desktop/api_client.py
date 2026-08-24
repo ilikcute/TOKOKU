@@ -432,6 +432,20 @@ class APIClient:
     def add_stock_opname_item(self, session_id, barcode_or_sku):
         return self.request("POST", f"/api/inventory/opname/{session_id}/add-item", params={"barcode_or_sku": barcode_or_sku})
 
+    def lock_stock_opname_draft(self, session_id):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/lock-draft")
+
+    def submit_stock_opname_revision(self, session_id, item_id, revised_display_qty, revised_warehouse_qty, revision_reason):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/revisions", data={
+            "item_id": item_id,
+            "revised_display_qty": int(revised_display_qty),
+            "revised_warehouse_qty": int(revised_warehouse_qty),
+            "revision_reason": revision_reason
+        })
+
+    def get_stock_opname_revisions(self, session_id):
+        return self.request("GET", f"/api/inventory/opname/{session_id}/revisions")
+
     def get_stock_opname_reconciliation(self, session_id):
         return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
 

@@ -562,6 +562,17 @@
 
         <!-- Main Worksheet Workspace -->
         <div id="mainWorksheetSection">
+            <!-- Draft Reconciled Locked Banner -->
+            <div id="draftLockedBanner" class="alert-card" style="display: none; background: #fffbeb; border-color: #fde68a; text-align: left; padding: 14px 16px; margin-bottom: 12px;">
+                <div style="display: flex; align-items: center; gap: 8px; font-weight: bold; color: #b45309; margin-bottom: 4px;">
+                    <span style="font-size: 16px;">🔒</span>
+                    <span>Tahap Draft Rekonsiliasi Aktif (Hitungan Awal Terkunci)</span>
+                </div>
+                <p style="margin: 0; color: #92400e; font-size: 12px; line-height: 1.4;">
+                    Hitungan fisik awal telah dikunci permanen sebagai baseline audit ketelitian. Perbaikan atas selisih hanya dapat dilakukan melalui menu <b>Koreksi / Revisi Hitung Ulang</b> pada komputer desktop.
+                </p>
+            </div>
+
             <!-- Progress Summary -->
             <div class="progress-card">
                 <div class="progress-header">
@@ -574,7 +585,7 @@
             </div>
 
             <!-- Scanner & Search Card -->
-            <div class="scanner-card">
+            <div class="scanner-card" id="scannerCard">
                 <input type="file" id="cameraFileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleCameraPhoto(this)">
                 
                 <div class="scan-btn-group">
@@ -732,6 +743,20 @@
 
                 document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
                 document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + (sessionData.target_rack_name || '-') : 'Full Store'})`;
+
+                const isLocked = (sessionData.status === 'DRAFT_RECONCILED' || sessionData.status === 'FINALIZED');
+                const lockBanner = document.getElementById('draftLockedBanner');
+                const scanCard = document.getElementById('scannerCard');
+                if (lockBanner && scanCard) {
+                    if (isLocked) {
+                        lockBanner.style.display = 'block';
+                        scanCard.style.display = 'none';
+                        closeActiveItemSection();
+                    } else {
+                        lockBanner.style.display = 'none';
+                        scanCard.style.display = 'block';
+                    }
+                }
 
                 updateProgress();
                 renderItemsList();

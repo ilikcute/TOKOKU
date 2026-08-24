@@ -58,7 +58,8 @@ class OpnameTypeEnum(str, Enum):
     BY_RACK = "BY_RACK"                       # Per Rak Display tertentu
 
 class OpnameStatusEnum(str, Enum):
-    IN_PROGRESS = "IN_PROGRESS"               # Sesi KKSO sedang berjalan / input fisik
+    IN_PROGRESS = "IN_PROGRESS"               # Sesi KKSO sedang berjalan / input fisik awal
+    DRAFT_RECONCILED = "DRAFT_RECONCILED"     # Draft rekonsiliasi dibuat / hitungan awal terkunci (tahap koreksi selisih)
     FINALIZED = "FINALIZED"                   # Selesai & saldo sudah disesuaikan
     CANCELLED = "CANCELLED"                   # Dibatalkan tanpa perubahan saldo
 
@@ -259,6 +260,7 @@ class StockOpnameSession(Base):
     creator = relationship("User", foreign_keys=[created_by])
     finalizer = relationship("User", foreign_keys=[finalized_by])
     items = relationship("StockOpnameItem", back_populates="session", cascade="all, delete-orphan")
+    revisions = relationship("StockOpnameRevision", back_populates="session", cascade="all, delete-orphan")
 
 class StockOpnameItem(Base):
     __tablename__ = "stock_opname_items"
@@ -266,9 +268,17 @@ class StockOpnameItem(Base):
     session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     captured_system_stock = Column(Integer, default=0, nullable=False)
+    
+    # Hitungan fisik awal (Tahap 1)
+    initial_physical_qty_display = Column(Integer, default=0, nullable=False)
+    initial_physical_qty_warehouse = Column(Integer, default=0, nullable=False)
+    initial_total_physical_qty = Column(Integer, default=0, nullable=False)
+    
+    # Hitungan fisik aktif / hasil revisi (Tahap 2)
     physical_qty_display = Column(Integer, default=0, nullable=False)
     physical_qty_warehouse = Column(Integer, default=0, nullable=False)
     total_physical_qty = Column(Integer, default=0, nullable=False)
+    
     sales_out_qty = Column(Integer, default=0, nullable=False)
     received_in_qty = Column(Integer, default=0, nullable=False)
     adjusted_system_stock = Column(Integer, default=0, nullable=False)
@@ -276,11 +286,43 @@ class StockOpnameItem(Base):
     buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
     difference_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     is_counted = Column(Boolean, default=False, nullable=False)
+    is_revised = Column(Boolean, default=False, nullable=False)
     counted_at = Column(DateTime, nullable=True)
     notes = Column(String(255), nullable=True)
 
     session = relationship("StockOpnameSession", back_populates="items")
     product = relationship("Product")
+    revisions = relationship("StockOpnameRevision", back_populates="item", cascade="all, delete-orphan")
+
+class StockOpnameRevision(Base):
+    __tablename__ = "stock_opname_revisions"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False, index=True)
+    item_id = Column(Integer, ForeignKey("stock_opname_items.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    
+    # Baseline hitungan awal sebelum revisi (untuk audit ketelitian user)
+    initial_display_qty = Column(Integer, default=0, nullable=False)
+    initial_warehouse_qty = Column(Integer, default=0, nullable=False)
+    initial_total_qty = Column(Integer, default=0, nullable=False)
+    initial_variance_qty = Column(Integer, default=0, nullable=False)
+    initial_variance_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    
+    # Hasil hitung ulang / koreksi revisi
+    revised_display_qty = Column(Integer, default=0, nullable=False)
+    revised_warehouse_qty = Column(Integer, default=0, nullable=False)
+    revised_total_qty = Column(Integer, default=0, nullable=False)
+    revised_variance_qty = Column(Integer, default=0, nullable=False)
+    revised_variance_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    
+    revision_reason = Column(String(255), nullable=False)
+    revised_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+    session = relationship("StockOpnameSession", back_populates="revisions")
+    item = relationship("StockOpnameItem", back_populates="revisions")
+    product = relationship("Product")
+    reviser = relationship("User", foreign_keys=[revised_by])
 
 # -----------------------------------------------------------------------------
 # SHIFT & CASHIER FINANCIAL MODELS

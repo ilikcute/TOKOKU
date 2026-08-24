@@ -276,6 +276,9 @@ class StockOpnameItemOut(BaseModel):
     category_name: Optional[str] = None
     unit: Optional[str] = "PCS"
     captured_system_stock: int
+    initial_physical_qty_display: int = 0
+    initial_physical_qty_warehouse: int = 0
+    initial_total_physical_qty: int = 0
     physical_qty_display: int
     physical_qty_warehouse: int
     total_physical_qty: int
@@ -286,8 +289,39 @@ class StockOpnameItemOut(BaseModel):
     buy_price: float = 0.0
     difference_amount: float = 0.0
     is_counted: bool = False
+    is_revised: bool = False
     counted_at: Optional[datetime] = None
     notes: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+class StockOpnameRevisionCreate(BaseModel):
+    item_id: int
+    revised_display_qty: int
+    revised_warehouse_qty: int
+    revision_reason: str
+
+class StockOpnameRevisionOut(BaseModel):
+    id: int
+    session_id: int
+    item_id: int
+    product_id: int
+    product_name: Optional[str] = None
+    product_barcode: Optional[str] = None
+    initial_display_qty: int
+    initial_warehouse_qty: int
+    initial_total_qty: int
+    initial_variance_qty: int
+    initial_variance_amount: float
+    revised_display_qty: int
+    revised_warehouse_qty: int
+    revised_total_qty: int
+    revised_variance_qty: int
+    revised_variance_amount: float
+    revision_reason: str
+    revised_by_name: Optional[str] = None
+    created_at: datetime
 
     class Config:
         from_attributes = True
@@ -319,6 +353,8 @@ class StockOpnameReconciliationOut(BaseModel):
     session: StockOpnameSessionOut
     items: List[StockOpnameItemOut]
     summary: dict
+    revisions: List[StockOpnameRevisionOut] = []
+    accuracy_analysis: dict = {}
 
 class PriceTagQueueOut(BaseModel):
     id: int

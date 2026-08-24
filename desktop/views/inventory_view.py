@@ -1186,10 +1186,339 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         return "break"
 
     def _go_to_reconciliation(self):
-        dlg = KKSOReconciliationDialog(self.master, session_data=self.session_data, on_finalized=self.on_updated)
-        center_window(dlg, 1120, 720, self.winfo_toplevel())
-        self.destroy()
+        st = self.session_data.get("status")
+        if st == "IN_PROGRESS":
+            if messagebox.askyesno(
+                "Kunci Hitungan Awal & Masuk Draft Rekonsiliasi",
+                "Apakah Anda ingin mengunci hitungan fisik awal (Tahap 1) dan melanjutkan ke Draft Rekonsiliasi?\n\n"
+                "• Hitungan fisik awal akan disimpan sebagai baseline permanen untuk analisis ketelitian petugas.\n"
+                "• Perbaikan atas selisih setelah ini akan dicatat terpisah pada riwayat audit revisi.\n\n"
+                "Lanjutkan ke Draft Rekonsiliasi?",
+                parent=self
+            ):
+                def _task():
+                    return api_client.lock_stock_opname_draft(self.session_data["id"])
 
+                def _on_done(res):
+                    if not self.winfo_exists():
+                        return
+                    self.session_data["status"] = "DRAFT_RECONCILED"
+                    dlg = KKSOReconciliationDialog(self.master, session_data=self.session_data, on_finalized=self.on_updated)
+                    center_window(dlg, 1180, 750, self.winfo_toplevel())
+                    self.destroy()
+
+                def _on_err(err):
+                    if not self.winfo_exists():
+                        return
+                    messagebox.showerror("Gagal Mengunci Draft", str(err), parent=self)
+
+                run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        else:
+            dlg = KKSOReconciliationDialog(self.master, session_data=self.session_data, on_finalized=self.on_updated)
+            center_window(dlg, 1180, 750, self.winfo_toplevel())
+            self.destroy()
+
+
+# =============================================================================
+# DIALOG: INPUT KOREKSI / REVISI HITUNG ULANG SELISIH KKSO
+# =============================================================================
+class KKSORevisionDialog(tk.Toplevel):
+    def __init__(self, parent, session_id, item_data, on_revised=None):
+        super().__init__(parent)
+        self.session_id = session_id
+        self.item_data = item_data
+        self.on_revised = on_revised
+
+        p_name = item_data.get("product_name", "Produk")
+        self.title(f"Koreksi / Revisi Hitung Ulang: {p_name}")
+        self.geometry("640x560")
+        self.minsize(580, 500)
+        self.resizable(False, False)
+        self.configure(bg="#009688")
+        self.transient(parent)
+        self.grab_set()
+
+        self._build_ui()
+        center_window(self, 640, 560, parent)
+        self.focus_set()
+
+    def _build_ui(self):
+        # Header
+        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(header, text="✏️", font=(FONT_NAME, 16), bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1)
+        lbl_badge.pack(side="left", padx=(0, 12))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+        tk.Label(title_box, text=f"Koreksi Hitung Ulang: {self.item_data.get('product_name')[:35]}", font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40").pack(anchor="w")
+        tk.Label(title_box, text=f"Barcode: {self.item_data.get('product_barcode', '-')} | Satuan: {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40").pack(anchor="w")
+
+        # Bottom buttons
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(bottom_bar, text="Batal", font=(FONT_NAME, 9, "bold"), bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=14, pady=4, command=self.destroy)
+        btn_cancel.pack(side="right")
+
+        self.btn_save = tk.Button(bottom_bar, text="💾 Simpan Koreksi Revisi", font=(FONT_NAME, 9, "bold"), bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=4, command=self._submit_revision)
+        self.btn_save.pack(side="right", padx=(0, 8))
+
+        # Main Card
+        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        # Baseline Info Grid
+        info_card = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        info_card.pack(fill="x", pady=(0, 10))
+        info_card.columnconfigure(0, weight=1)
+        info_card.columnconfigure(1, weight=1)
+        info_card.columnconfigure(2, weight=1)
+
+        sys_stk = self.item_data.get("adjusted_system_stock", 0)
+        init_tot = self.item_data.get("initial_total_physical_qty") or self.item_data.get("total_physical_qty", 0)
+        init_diff = self.item_data.get("difference_qty", 0)
+
+        f0 = tk.Frame(info_card, bg="#f8fafc")
+        f0.grid(row=0, column=0, sticky="w")
+        tk.Label(f0, text="Saldo Sistem (Komputer)", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f0, text=f"{sys_stk} {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
+
+        f1 = tk.Frame(info_card, bg="#f8fafc")
+        f1.grid(row=0, column=1, sticky="w")
+        tk.Label(f1, text="Hitungan Fisik Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f1, text=f"{init_tot} {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 11, "bold"), fg="#0f766e", bg="#f8fafc").pack(anchor="w")
+
+        f2 = tk.Frame(info_card, bg="#f8fafc")
+        f2.grid(row=0, column=2, sticky="w")
+        tk.Label(f2, text="Selisih Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
+        diff_color = "#16a34a" if init_diff == 0 else ("#0284c7" if init_diff > 0 else "#dc2626")
+        tk.Label(f2, text=f"{init_diff:+d} Unit", font=(FONT_NAME, 11, "bold"), fg=diff_color, bg="#f8fafc").pack(anchor="w")
+
+        # Form Inputs
+        form_box = tk.Frame(card, bg="#ffffff")
+        form_box.pack(fill="x", pady=(0, 6))
+
+        tk.Label(form_box, text="Fisik Baru - Display/Toko *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(4, 2))
+        self.ent_disp = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        self.ent_disp.insert(0, str(self.item_data.get("physical_qty_display", 0)))
+        self.ent_disp.pack(fill="x", ipady=3, pady=(0, 6))
+        self.ent_disp.bind("<KeyRelease>", lambda e: self._update_calc())
+
+        tk.Label(form_box, text="Fisik Baru - Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
+        self.ent_wh = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        self.ent_wh.insert(0, str(self.item_data.get("physical_qty_warehouse", 0)))
+        self.ent_wh.pack(fill="x", ipady=3, pady=(0, 6))
+        self.ent_wh.bind("<KeyRelease>", lambda e: self._update_calc())
+
+        tk.Label(form_box, text="Alasan Koreksi / Investigasi Selisih *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
+        reasons = [
+            "Barang terselip di bawah/belakang rak lain",
+            "Salah hitung kemasan (Karton/Pack vs Satuan)",
+            "Barang rusak / expired belum dibuatkan retur",
+            "Salah input kasir / barcode tertukar saat hitung awal",
+            "Stok ditemukan di area penerimaan gudang",
+            "Stok hilang / selisih murni (Final)",
+            "Lainnya (Ketik keterangan)"
+        ]
+        self.cb_reason = ttk.Combobox(form_box, values=reasons, state="readonly", font=(FONT_NAME, 9))
+        self.cb_reason.set(reasons[0])
+        self.cb_reason.pack(fill="x", ipady=3, pady=(0, 4))
+        self.cb_reason.bind("<<ComboboxSelected>>", self._on_reason_select)
+
+        self.ent_reason_custom = tk.Entry(form_box, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        self.ent_reason_custom.insert(0, reasons[0])
+        self.ent_reason_custom.pack(fill="x", ipady=3, pady=(0, 6))
+
+        # Live calculation preview
+        self.lbl_calc_preview = tk.Label(card, text="Estimasi Total Fisik Baru: 0 | Selisih Baru: 0 Unit", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f0fdfa", relief="solid", bd=1, padx=8, pady=6)
+        self.lbl_calc_preview.pack(fill="x", pady=(4, 0))
+        self._update_calc()
+
+    def _on_reason_select(self, event=None):
+        if self.cb_reason.get() == "Lainnya (Ketik keterangan)":
+            self.ent_reason_custom.delete(0, "end")
+            self.ent_reason_custom.focus_set()
+        else:
+            self.ent_reason_custom.delete(0, "end")
+            self.ent_reason_custom.insert(0, self.cb_reason.get())
+
+    def _update_calc(self):
+        try:
+            d = int(self.ent_disp.get().strip() or "0")
+            w = int(self.ent_wh.get().strip() or "0")
+            tot = d + w
+            sys_stk = self.item_data.get("adjusted_system_stock", 0)
+            diff = tot - sys_stk
+            self.lbl_calc_preview.configure(
+                text=f"📊 Estimasi Total Fisik Baru: {tot} | Selisih Akhir: {'+' if diff > 0 else ''}{diff} Unit"
+            )
+        except Exception:
+            pass
+
+    def _submit_revision(self):
+        try:
+            d = int(self.ent_disp.get().strip() or "0")
+            w = int(self.ent_wh.get().strip() or "0")
+            if d < 0 or w < 0:
+                raise Exception("Jumlah fisik tidak boleh negatif!")
+        except ValueError:
+            messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka bulat!", parent=self)
+            return
+        except Exception as e:
+            messagebox.showerror("Error", str(e), parent=self)
+            return
+
+        reason = self.ent_reason_custom.get().strip() or self.cb_reason.get()
+        if not reason:
+            messagebox.showerror("Wajib Diisi", "Pilih atau isi alasan koreksi selisih!", parent=self)
+            return
+
+        self.btn_save.configure(state="disabled", text="Menyimpan Koreksi...")
+
+        def _task():
+            return api_client.submit_stock_opname_revision(
+                session_id=self.session_id,
+                item_id=self.item_data["id"],
+                revised_display_qty=d,
+                revised_warehouse_qty=w,
+                revision_reason=reason
+            )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo("Koreksi Tersimpan", f"Koreksi hitung ulang produk '{self.item_data.get('product_name')}' berhasil dicatat ke riwayat audit revisi!", parent=self)
+            self.destroy()
+            if self.on_revised:
+                self.on_revised()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            self.btn_save.configure(state="normal", text="💾 Simpan Koreksi Revisi")
+            messagebox.showerror("Gagal", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+
+# =============================================================================
+# DIALOG: RIWAYAT LOG AUDIT REVISI KKSO
+# =============================================================================
+class KKSORevisionHistoryDialog(tk.Toplevel):
+    def __init__(self, parent, session_id, opname_no):
+        super().__init__(parent)
+        self.session_id = session_id
+        self.opname_no = opname_no
+
+        self.title(f"Riwayat Log Audit Revisi Selisih: {opname_no}")
+        self.geometry("960x560")
+        self.minsize(860, 480)
+        self.resizable(True, True)
+        self.configure(bg="#009688")
+
+        self._build_ui()
+        center_window(self, 960, 560, parent)
+        self.load_revisions()
+        self.focus_set()
+
+    def _build_ui(self):
+        # Header
+        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(header, text="📜", font=(FONT_NAME, 16), bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1)
+        lbl_badge.pack(side="left", padx=(0, 12))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40").pack(anchor="w")
+        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40").pack(anchor="w")
+
+        # Bottom bar
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(bottom_bar, text="Tutup", font=(FONT_NAME, 9, "bold"), bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=4, command=self.destroy)
+        btn_close.pack(side="right")
+
+        # Table Card
+        card = tk.Frame(self, bg="#ffffff", padx=14, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        cols = ("no", "time", "prod", "init_tot", "rev_tot", "init_diff", "rev_diff", "reason", "user")
+        self.tree = ttk.Treeview(card, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("no", text="No.")
+        self.tree.heading("time", text="Waktu Revisi")
+        self.tree.heading("prod", text="Nama Produk")
+        self.tree.heading("init_tot", text="Fisik Awal")
+        self.tree.heading("rev_tot", text="Fisik Baru")
+        self.tree.heading("init_diff", text="Selisih Awal")
+        self.tree.heading("rev_diff", text="Selisih Akhir")
+        self.tree.heading("reason", text="Alasan Koreksi")
+        self.tree.heading("user", text="Petugas")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("time", width=125, anchor="center")
+        self.tree.column("prod", width=180, anchor="w")
+        self.tree.column("init_tot", width=70, anchor="center")
+        self.tree.column("rev_tot", width=70, anchor="center")
+        self.tree.column("init_diff", width=80, anchor="center")
+        self.tree.column("rev_diff", width=85, anchor="center")
+        self.tree.column("reason", width=220, anchor="w")
+        self.tree.column("user", width=100, anchor="center")
+
+        scroll_y = ttk.Scrollbar(card, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll_y.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+
+    def load_revisions(self):
+        def _task():
+            return api_client.get_stock_opname_revisions(self.session_id)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            for row in self.tree.get_children():
+                self.tree.delete(row)
+
+            if not res:
+                self.tree.insert("", "end", values=("-", "-", "Belum ada riwayat revisi koreksi dicatat.", "-", "-", "-", "-", "-", "-"))
+                return
+
+            for idx, r in enumerate(res, 1):
+                t_str = r.get("created_at", "")
+                if t_str and "T" in str(t_str):
+                    try:
+                        dt = datetime.fromisoformat(str(t_str).replace("Z", ""))
+                        t_str = dt.strftime("%d-%m-%Y %H:%M:%S")
+                    except Exception:
+                        pass
+
+                i_diff = r.get("initial_variance_qty", 0)
+                r_diff = r.get("revised_variance_qty", 0)
+
+                self.tree.insert("", "end", values=(
+                    idx,
+                    t_str,
+                    r.get("product_name", "-"),
+                    r.get("initial_total_qty", 0),
+                    r.get("revised_total_qty", 0),
+                    f"{'+' if i_diff > 0 else ''}{i_diff}",
+                    f"{'+' if r_diff > 0 else ''}{r_diff}",
+                    r.get("revision_reason", "-"),
+                    r.get("revised_by_name", "-")
+                ))
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
 
 # =============================================================================
@@ -1203,13 +1532,13 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.recon_data = None
 
         self.title(f"Draft Rekonsiliasi & Finalisasi: {session_data.get('opname_no')}")
-        self.geometry("1150x740")
-        self.minsize(980, 600)
+        self.geometry("1180x750")
+        self.minsize(1020, 620)
         self.resizable(True, True)
         self.configure(bg="#009688")
 
         self._build_ui()
-        center_window(self, 1150, 740, parent)
+        center_window(self, 1180, 750, parent)
         self.load_reconciliation()
         self.focus_set()
 
@@ -1233,7 +1562,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Pencocokan Live Saldo Komputer vs Fisik dengan Penyesuaian Gerakan Berjalan (Sales POS & BPB)",
+            title_box, text="Tahap 2: Investigasi Selisih & Koreksi Hitung Ulang | Hitungan Fisik Awal Terkunci untuk Audit",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
@@ -1261,41 +1590,57 @@ class KKSOReconciliationDialog(tk.Toplevel):
         )
         btn_print.pack(side="left")
 
+        btn_history = tk.Button(
+            bottom_bar, text="📜 Riwayat Log Revisi", font=(FONT_NAME, 10, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._open_revision_history
+        )
+        btn_history.pack(side="left", padx=(8, 0))
+
         # 3. Main Card Container
         card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
-        # KPI Summary Mini-Cards Row
+        # KPI Summary Mini-Cards Row (5 Cards)
         kpi_row = tk.Frame(card, bg="#ffffff")
         kpi_row.pack(fill="x", pady=(0, 10))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
+        kpi_row.columnconfigure(4, weight=1)
 
         self.kpi_total = self._create_kpi_card(kpi_row, 0, "Total Produk", "0 Item", "#0f766e", "#f0fdfa")
-        self.kpi_matched = self._create_kpi_card(kpi_row, 1, "Sesuai (Match)", "0 Item", "#16a34a", "#f0fdf4")
+        self.kpi_accuracy = self._create_kpi_card(kpi_row, 1, "Akurasi Hitung Awal", "0%", "#16a34a", "#f0fdf4")
         self.kpi_surplus = self._create_kpi_card(kpi_row, 2, "Varian Lebih (+)", "0 Item", "#0284c7", "#f0f9ff")
         self.kpi_deficit = self._create_kpi_card(kpi_row, 3, "Varian Kurang (-)", "0 Item", "#dc2626", "#fef2f2")
+        self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", "#d97706", "#fffbeb")
 
-        # Filter and Formula Banner
+        # Action and Filter Bar
         info_bar = tk.Frame(card, bg="#f8fafc", padx=10, pady=6, relief="solid", bd=1)
         info_bar.pack(fill="x", pady=(0, 8))
 
+        btn_recount = tk.Button(
+            info_bar, text="✏️ Koreksi / Hitung Ulang Selisih", font=(FONT_NAME, 9, "bold"),
+            bg="#d97706", fg="#ffffff", activebackground="#b45309", relief="flat", cursor="hand2", padx=12, pady=3,
+            command=self._open_revision_dialog
+        )
+        btn_recount.pack(side="left", padx=(0, 12))
+
         formula_lbl = tk.Label(
             info_bar,
-            text="Rumus: Saldo Disesuaikan = Saldo Awal - Jual Berjalan + Masuk Berjalan | Selisih = Total Fisik - Saldo Disesuaikan",
+            text="Rumus: Saldo Disesuaikan = Saldo Awal - Jual Berjalan + Masuk Berjalan | Selisih Final = Total Fisik - Saldo Disesuaikan",
             font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f8fafc"
         )
         formula_lbl.pack(side="left")
 
         tk.Label(info_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(20, 4))
-        self.ent_filter = tk.Entry(info_bar, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=20)
+        self.ent_filter = tk.Entry(info_bar, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=16)
         self.ent_filter.pack(side="left", ipady=2)
         self.ent_filter.bind("<KeyRelease>", lambda e: self._render_table())
 
         btn_ref_live = tk.Button(
-            info_bar, text="🔄 Refresh Hitungan Live", font=(FONT_NAME, 8, "bold"),
+            info_bar, text="🔄 Refresh Hitungan", font=(FONT_NAME, 8, "bold"),
             bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=8, pady=2,
             command=self.load_reconciliation
         )
@@ -1305,7 +1650,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         tree_box = tk.Frame(card, bg="#ffffff")
         tree_box.pack(fill="both", expand=True)
 
-        cols = ("no", "barcode", "name", "cap_stk", "sales", "rcvd", "adj_stk", "phys_disp", "phys_wh", "phys_tot", "diff_qty", "diff_rp", "status")
+        cols = ("no", "barcode", "name", "cap_stk", "sales", "rcvd", "adj_stk", "init_tot", "phys_tot", "diff_qty", "diff_rp", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=11)
         self.tree.heading("no", text="No.")
         self.tree.heading("barcode", text="Barcode")
@@ -1314,30 +1659,29 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.heading("sales", text="Jual (-)")
         self.tree.heading("rcvd", text="Masuk (+)")
         self.tree.heading("adj_stk", text="Sistem")
-        self.tree.heading("phys_disp", text="Fisik Toko")
-        self.tree.heading("phys_wh", text="Fisik Gdng")
-        self.tree.heading("phys_tot", text="Tot Fisik")
-        self.tree.heading("diff_qty", text="Selisih Qty")
+        self.tree.heading("init_tot", text="F.Awal Tot")
+        self.tree.heading("phys_tot", text="F.Final Tot")
+        self.tree.heading("diff_qty", text="Selisih Final")
         self.tree.heading("diff_rp", text="Selisih (Rp)")
-        self.tree.heading("status", text="Status")
+        self.tree.heading("status", text="Status Audit")
 
         self.tree.column("no", width=35, anchor="center")
         self.tree.column("barcode", width=110, anchor="w")
         self.tree.column("name", width=220, anchor="w")
-        self.tree.column("cap_stk", width=70, anchor="center")
-        self.tree.column("sales", width=65, anchor="center")
-        self.tree.column("rcvd", width=65, anchor="center")
-        self.tree.column("adj_stk", width=70, anchor="center")
-        self.tree.column("phys_disp", width=70, anchor="center")
-        self.tree.column("phys_wh", width=70, anchor="center")
-        self.tree.column("phys_tot", width=70, anchor="center")
-        self.tree.column("diff_qty", width=75, anchor="center")
+        self.tree.column("cap_stk", width=65, anchor="center")
+        self.tree.column("sales", width=60, anchor="center")
+        self.tree.column("rcvd", width=60, anchor="center")
+        self.tree.column("adj_stk", width=65, anchor="center")
+        self.tree.column("init_tot", width=75, anchor="center")
+        self.tree.column("phys_tot", width=75, anchor="center")
+        self.tree.column("diff_qty", width=80, anchor="center")
         self.tree.column("diff_rp", width=105, anchor="e")
-        self.tree.column("status", width=95, anchor="center")
+        self.tree.column("status", width=105, anchor="center")
 
         self.tree.tag_configure("surplus", background="#f0f9ff", foreground="#0369a1")
         self.tree.tag_configure("deficit", background="#fef2f2", foreground="#b91c1c")
         self.tree.tag_configure("match", background="#ffffff", foreground="#0f172a")
+        self.tree.tag_configure("revised", background="#fffbeb", foreground="#b45309")
         self.tree.tag_configure("uncounted", background="#f8fafc", foreground="#64748b")
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
@@ -1346,8 +1690,10 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
+        self.tree.bind("<Double-1>", lambda e: self._open_revision_dialog())
+
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
-        f = tk.Frame(parent, bg=bg_color, padx=12, pady=8, relief="solid", bd=1)
+        f = tk.Frame(parent, bg=bg_color, padx=10, pady=8, relief="solid", bd=1)
         f.grid(row=0, column=col, sticky="ew", padx=3)
         tk.Label(f, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(f, text=initial_val, font=(FONT_NAME, 11, "bold"), fg=text_color, bg=bg_color)
@@ -1376,17 +1722,23 @@ class KKSOReconciliationDialog(tk.Toplevel):
             return
 
         summary = self.recon_data.get("summary", {})
+        acc_info = self.recon_data.get("accuracy_analysis", {})
+
         tot_cnt = summary.get("total_items", 0)
         cnt_cnt = summary.get("counted_items", 0)
-        match_cnt = summary.get("matched_items", 0)
         surplus_cnt = summary.get("surplus_items", 0)
         deficit_cnt = summary.get("deficit_items", 0)
         net_amt = summary.get("net_difference_amount", 0.0)
 
+        acc_pct = acc_info.get("first_count_accuracy_pct", 100.0)
+        init_matched = acc_info.get("initial_matched_items", 0)
+        revised_items = acc_info.get("revised_items_count", 0)
+
         self.kpi_total.configure(text=f"{tot_cnt} Item ({cnt_cnt} Dihitung)")
-        self.kpi_matched.configure(text=f"{match_cnt} Item")
+        self.kpi_accuracy.configure(text=f"{acc_pct:.1f}% ({init_matched}/{tot_cnt} Match)")
         self.kpi_surplus.configure(text=f"{surplus_cnt} Item")
         self.kpi_deficit.configure(text=f"{deficit_cnt} Item (Net: {format_rupiah(net_amt)})")
+        self.kpi_revised.configure(text=f"{revised_items} Item Direvisi")
 
         q = self.ent_filter.get().strip().lower()
         for row in self.tree.get_children():
@@ -1405,10 +1757,16 @@ class KKSOReconciliationDialog(tk.Toplevel):
             diff_q = it.get("difference_qty", 0)
             diff_rp = it.get("difference_amount", 0.0)
             is_cnt = it.get("is_counted", False)
+            is_rev = it.get("is_revised", False)
+
+            init_tot = it.get("initial_total_physical_qty") or it.get("total_physical_qty", 0)
 
             if not is_cnt:
                 tag = "uncounted"
                 stat_str = "⏳ Belum Hitung"
+            elif is_rev:
+                tag = "revised"
+                stat_str = f"✏️ Revisi ({'+' if diff_q > 0 else ''}{diff_q})"
             elif diff_q > 0:
                 tag = "surplus"
                 stat_str = f"+{diff_q} (Lebih)"
@@ -1427,14 +1785,31 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 it.get("sales_out_qty", 0),
                 it.get("received_in_qty", 0),
                 it.get("adjusted_system_stock", 0),
-                it.get("physical_qty_display", 0),
-                it.get("physical_qty_warehouse", 0),
+                init_tot,
                 it.get("total_physical_qty", 0),
                 f"{'+' if diff_q > 0 else ''}{diff_q}",
                 format_rupiah(diff_rp),
                 stat_str
             ), tags=(tag,))
             idx += 1
+
+    def _open_revision_dialog(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning("Pilih Produk", "Pilih produk yang ingin dikoreksi / dihitung ulang pada tabel terlebih dahulu!", parent=self)
+            return
+
+        item_id = int(sel[0])
+        items = self.recon_data.get("items", []) if self.recon_data else []
+        target_item = next((it for it in items if it["id"] == item_id), None)
+        if not target_item:
+            messagebox.showerror("Error", "Data produk tidak ditemukan.", parent=self)
+            return
+
+        dlg = KKSORevisionDialog(self, session_id=self.session_data["id"], item_data=target_item, on_revised=self.load_reconciliation)
+
+    def _open_revision_history(self):
+        dlg = KKSORevisionHistoryDialog(self, session_id=self.session_data["id"], opname_no=self.session_data.get("opname_no", "KKSO"))
 
     def _finalize_opname(self):
         if not self.recon_data:
@@ -1497,6 +1872,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         session = self.recon_data.get("session", {})
         items = self.recon_data.get("items", [])
         summary = self.recon_data.get("summary", {})
+        acc_info = self.recon_data.get("accuracy_analysis", {})
 
         now_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
         st_str = session.get("start_time", "-")
@@ -1507,13 +1883,13 @@ class KKSOReconciliationDialog(tk.Toplevel):
             except Exception:
                 st_str = str(st_str)[:19]
 
-        sep_double = "=" * 116
-        sep_single = "-" * 116
+        sep_double = "=" * 118
+        sep_single = "-" * 118
 
         lines = []
         lines.append(sep_double)
-        lines.append("                                   BERITA ACARA STOCK OPNAME (KKSO)                                 ")
-        lines.append("                                         TOKOKU RETAIL SYSTEM                                       ")
+        lines.append("                                   BERITA ACARA STOCK OPNAME (KKSO)                                   ")
+        lines.append("                                         TOKOKU RETAIL SYSTEM                                         ")
         lines.append(sep_double)
         lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
         lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
@@ -1524,44 +1900,45 @@ class KKSOReconciliationDialog(tk.Toplevel):
         lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
         lines.append(sep_single)
         
-        # Header Table: 116 characters width perfectly aligned
-        lines.append(f" {'No':>3}  {'Barcode':<14}  {'Nama Produk':<26}  {'Awal':>6}  {'Jual':>5}  {'Msk':>5}  {'F.Toko':>7}  {'F.Gdng':>7}  {'F.Tot':>7}  {'Selisih':>9}  {'Nilai Varian':>16}")
+        # Header Table with Baseline & Revision audit trail
+        lines.append(f" {'No':>3}  {'Barcode':<14}  {'Nama Produk':<24}  {'Sistem':>6}  {'F.Awal':>6}  {'Revisi':>6}  {'F.Final':>7}  {'Selisih':>8}  {'Nilai Varian':>16}  {'Status':<8}")
         lines.append(sep_single)
 
         for idx, it in enumerate(items, 1):
-            p_name = str(it.get("product_name", "-"))[:26]
+            p_name = str(it.get("product_name", "-"))[:24]
             p_bc = str(it.get("product_barcode", "-"))[:14]
-            cap = int(it.get("captured_system_stock", 0))
-            sales = int(it.get("sales_out_qty", 0))
-            rcvd = int(it.get("received_in_qty", 0))
-            f_disp = int(it.get("physical_qty_display", 0))
-            f_wh = int(it.get("physical_qty_warehouse", 0))
+            adj_stk = int(it.get("adjusted_system_stock", 0))
+            init_tot = int(it.get("initial_total_physical_qty") or it.get("total_physical_qty", 0))
             f_tot = int(it.get("total_physical_qty", 0))
+            is_rev = it.get("is_revised", False)
+            rev_str = "Ya (✏️)" if is_rev else "Tdk"
             diff_q = int(it.get("difference_qty", 0))
             diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
             diff_rp = format_rupiah(it.get("difference_amount", 0))
+            stat_str = "Sesuai" if diff_q == 0 else ("Lebih" if diff_q > 0 else "Kurang")
 
-            lines.append(f" {idx:>3}  {p_bc:<14}  {p_name:<26}  {cap:>6}  {sales:>5}  {rcvd:>5}  {f_disp:>7}  {f_wh:>7}  {f_tot:>7}  {diff_str:>9}  {diff_rp:>16}")
+            lines.append(f" {idx:>3}  {p_bc:<14}  {p_name:<24}  {adj_stk:>6}  {init_tot:>6}  {rev_str:>6}  {f_tot:>7}  {diff_str:>8}  {diff_rp:>16}  {stat_str:<8}")
 
         lines.append(sep_double)
-        lines.append(" RINGKASAN HASIL AUDIT STOK:")
-        lines.append(f" • Total Produk Diaudit : {summary.get('total_items', 0)} Item")
-        lines.append(f" • Produk Sesuai (Match): {summary.get('matched_items', 0)} Item")
-        lines.append(f" • Varian Lebih (+)     : {summary.get('surplus_items', 0)} Item")
-        lines.append(f" • Varian Kurang (-)    : {summary.get('deficit_items', 0)} Item")
+        lines.append(" RINGKASAN & ANALISIS KETELITIAN STOCK OPNAME:")
+        lines.append(f" • Total Produk Diaudit          : {summary.get('total_items', 0)} Item")
+        lines.append(f" • Akurasi Hitung Pertama        : {acc_info.get('first_count_accuracy_pct', 100.0):.1f}% ({acc_info.get('initial_matched_items', 0)} Item Match Sejak Awal)")
+        lines.append(f" • Item Dikoreksi (Revisi Ulang) : {acc_info.get('revised_items_count', 0)} Item")
+        lines.append(f" • Varian Lebih Akhir (+)        : {summary.get('surplus_items', 0)} Item")
+        lines.append(f" • Varian Kurang Akhir (-)       : {summary.get('deficit_items', 0)} Item")
         net_qty = summary.get('net_difference_qty', 0)
         net_qty_str = f"{'+' + str(net_qty) if net_qty > 0 else str(net_qty)}"
-        lines.append(f" • Total Selisih Fisik  : {net_qty_str} Unit")
-        lines.append(f" • Total Nilai Varian   : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
+        lines.append(f" • Total Selisih Fisik Final     : {net_qty_str} Unit")
+        lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
         lines.append(sep_double)
-        lines.append("\n                                    TANDA TANGAN & PENGESAHAN HASIL AUDIT                                 \n")
-        lines.append("        Petugas Pelaksana                     Supervisor Toko                         Store Manager       \n\n\n")
-        lines.append("   (                         )       (                         )       (                         )")
+        lines.append("\n                                     TANDA TANGAN & PENGESAHAN HASIL AUDIT                                  \n")
+        lines.append("        Petugas Pelaksana                      Supervisor Toko                          Store Manager       \n\n\n")
+        lines.append("   (                         )        (                         )        (                         )")
         lines.append(sep_double)
 
         full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=session.get("opname_no", "KKSO"))
-        center_window(dlg, 1020, 720, self.winfo_toplevel())
+        center_window(dlg, 1040, 740, self.winfo_toplevel())
 
 
 # =============================================================================
