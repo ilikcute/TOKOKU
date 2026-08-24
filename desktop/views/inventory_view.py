@@ -691,14 +691,16 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self._is_saving = False
 
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
-        self.geometry("980x680")
+        self.geometry("1060x700")
+        self.minsize(960, 620)
+        self.resizable(True, True)
         self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
 
         self._build_ui()
+        center_window(self, 1060, 700, parent)
         self.load_items()
         self._start_auto_sync_timer()
+        self.focus_set()
 
     def destroy(self):
         if self.sync_timer:
@@ -1201,13 +1203,15 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.recon_data = None
 
         self.title(f"Draft Rekonsiliasi & Finalisasi: {session_data.get('opname_no')}")
-        self.geometry("1060x690")
+        self.geometry("1150x740")
+        self.minsize(980, 600)
+        self.resizable(True, True)
         self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
 
         self._build_ui()
+        center_window(self, 1150, 740, parent)
         self.load_reconciliation()
+        self.focus_set()
 
     def _build_ui(self):
         # 1. Header
@@ -1540,7 +1544,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc)
-        center_window(dlg, 920, 680, self.winfo_toplevel())
+        center_window(dlg, 980, 720, self.winfo_toplevel())
 
 
 # =============================================================================
@@ -1552,12 +1556,14 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.doc_text = doc_text
 
         self.title("Pratinjau Dokumen Berita Acara KKSO")
-        self.geometry("920x680")
+        self.geometry("980x720")
+        self.minsize(860, 580)
+        self.resizable(True, True)
         self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
 
         self._build_ui()
+        center_window(self, 980, 720, parent)
+        self.focus_set()
 
     def _build_ui(self):
         # 1. Header
