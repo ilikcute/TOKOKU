@@ -575,9 +575,14 @@
 
             <!-- Scanner & Search Card -->
             <div class="scanner-card">
+                <input type="file" id="cameraFileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleCameraPhoto(this)">
+                
                 <div class="scan-btn-group">
                     <button class="btn-scan-cam" id="btnToggleCam" onclick="toggleCameraScanner()">
-                        📷 <span>Scan Barcode Kamera</span>
+                        📷 <span id="lblCamBtnText">Scan Barcode Kamera</span>
+                    </button>
+                    <button class="btn-scan-cam" style="background: linear-gradient(135deg, #0d9488, #0f766e);" onclick="triggerCameraPhoto()">
+                        📸 <span>Foto Barcode</span>
                     </button>
                 </div>
                 <div id="reader"></div>
@@ -915,50 +920,92 @@
             }
         }
 
+        function triggerCameraPhoto() {
+            const fileInput = document.getElementById('cameraFileInput');
+            fileInput.click();
+        }
+
+        async function handleCameraPhoto(input) {
+            if (!input.files || input.files.length === 0) return;
+            const file = input.files[0];
+            showToast('🔍 Memindai barcode dari foto...', false);
+
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
+                const decodedText = await html5QrCode.scanFile(file, true);
+                playBeep(1200, 'sine', 0.1);
+                vibratePhone(50);
+                showToast(`✅ Barcode terdeteksi: ${decodedText}`);
+                document.getElementById('searchInput').value = decodedText;
+                handleSearchKey({ key: 'Enter' });
+            } catch (err) {
+                showToast('Barcode tidak terbaca pada foto. Pastikan barcode tegak & jelas.', true);
+                playBeep(300, 'sawtooth', 0.2);
+            } finally {
+                input.value = '';
+            }
+        }
+
         // Camera Barcode Scanner Logic
         function toggleCameraScanner() {
             const readerDiv = document.getElementById('reader');
-            const btn = document.getElementById('btnToggleCam');
+            const lblBtn = document.getElementById('lblCamBtnText') || document.getElementById('btnToggleCam');
+
+            // If browser blocks getUserMedia on plain HTTP, automatically fallback to Native Camera Photo mode!
+            const isMediaSupported = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
+            if (!isMediaSupported) {
+                showToast('Membuka Kamera Foto Barcode...', false);
+                triggerCameraPhoto();
+                return;
+            }
 
             if (isScanning) {
                 if (html5QrCode) {
                     html5QrCode.stop().then(() => {
                         readerDiv.style.display = 'none';
-                        btn.innerHTML = '📷 <span>Scan Barcode Kamera</span>';
+                        lblBtn.textContent = 'Scan Barcode Kamera';
+                        isScanning = false;
+                    }).catch(() => {
+                        readerDiv.style.display = 'none';
+                        lblBtn.textContent = 'Scan Barcode Kamera';
                         isScanning = false;
                     });
                 }
             } else {
                 if (typeof Html5Qrcode === 'undefined') {
-                    showToast('Modul scanner sedang diunduh atau tidak didukung di browser ini', true);
+                    showToast('Memuat scanner via foto...', false);
+                    triggerCameraPhoto();
                     return;
                 }
 
                 readerDiv.style.display = 'block';
-                btn.innerHTML = '⏹️ <span>Tutup Kamera Scanner</span>';
+                lblBtn.textContent = 'Tutup Scanner';
                 isScanning = true;
 
-                html5QrCode = new Html5Qrcode("reader");
-                const config = { fps: 10, qrbox: { width: 250, height: 160 } };
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
+                const config = { fps: 10, qrbox: { width: 260, height: 170 } };
 
                 html5QrCode.start(
                     { facingMode: "environment" },
                     config,
                     (decodedText) => {
-                        // On Barcode Scanned
                         playBeep(1200, 'sine', 0.1);
                         vibratePhone(50);
                         document.getElementById('searchInput').value = decodedText;
                         handleSearchKey({ key: 'Enter' });
                     },
-                    (errorMessage) => {
-                        // scanning noise, ignore
-                    }
+                    () => {}
                 ).catch((err) => {
-                    showToast('Tidak dapat mengakses kamera: ' + err, true);
+                    console.warn("Live stream blocked, fallback to photo capture:", err);
                     readerDiv.style.display = 'none';
-                    btn.innerHTML = '📷 <span>Scan Barcode Kamera</span>';
+                    lblBtn.textContent = 'Scan Barcode Kamera';
                     isScanning = false;
+                    showToast('Mode Live Video dialihkan ke Kamera Foto...', false);
+                    triggerCameraPhoto();
                 });
             }
         }
