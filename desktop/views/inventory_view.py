@@ -686,6 +686,9 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.items = []
         self.selected_item = None
         self.sync_timer = None
+        self._suppress_selection_event = False
+        self._is_syncing = False
+        self._is_saving = False
 
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
         self.geometry("980x680")
@@ -709,19 +712,32 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
     def _start_auto_sync_timer(self):
         if not self.winfo_exists():
             return
-        if hasattr(self, "var_auto_sync") and self.var_auto_sync.get():
+        if self.sync_timer:
+            try:
+                self.after_cancel(self.sync_timer)
+            except Exception:
+                pass
+            self.sync_timer = None
+
+        if hasattr(self, "var_auto_sync") and self.var_auto_sync.get() and not self._is_syncing and not self._is_saving:
             self._silent_sync_items()
-        self.sync_timer = self.after(3000, self._start_auto_sync_timer)
+        
+        if self.winfo_exists():
+            self.sync_timer = self.after(4000, self._start_auto_sync_timer)
 
     def _silent_sync_items(self):
+        if self._is_syncing or self._is_saving or not self.winfo_exists():
+            return
+        self._is_syncing = True
+
         def _task():
             return api_client.get_stock_opname_detail(self.session_data["id"])
 
         def _on_done(res):
+            self._is_syncing = False
             if not self.winfo_exists():
                 return
             new_items = res.get("items", [])
-            # Check if any change occurred before re-rendering tree
             has_diff = (len(new_items) != len(self.items))
             if not has_diff:
                 for n, o in zip(new_items, self.items):
@@ -734,9 +750,16 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 self.items = new_items
                 self._render_worksheet()
                 if sel and self.tree.exists(sel[0]):
-                    self.tree.selection_set(sel[0])
+                    self._suppress_selection_event = True
+                    try:
+                        self.tree.selection_set(sel[0])
+                    finally:
+                        self._suppress_selection_event = False
 
-        run_in_background(_task, on_done=_on_done, root=self)
+        def _on_err(err):
+            self._is_syncing = False
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _build_ui(self):
         # 1. Header
@@ -800,7 +823,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             input_card, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
         )
         self.ent_scan.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
-        self.ent_scan.bind("<Return>", lambda e: self._on_barcode_scanned())
+        self.ent_scan.bind("<Return>", self._on_barcode_scanned)
         self.ent_scan.focus_set()
 
         self.lbl_selected_prod = tk.Label(
@@ -815,7 +838,6 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.ent_disp_qty.insert(0, "0")
         self.ent_disp_qty.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
-        self.ent_disp_qty.bind("<KeyRelease>", lambda e: self._update_calc_total())
         self.ent_disp_qty.bind("<Return>", lambda e: self._save_current_item_count())
 
         tk.Label(input_card, text="Fisik Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc").grid(row=1, column=2, sticky="w", pady=4)
@@ -824,7 +846,6 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.ent_wh_qty.insert(0, "0")
         self.ent_wh_qty.grid(row=1, column=3, sticky="ew", padx=(0, 12), pady=4, ipady=3)
-        self.ent_wh_qty.bind("<KeyRelease>", lambda e: self._update_calc_total())
         self.ent_wh_qty.bind("<Return>", lambda e: self._save_current_item_count())
 
         self.btn_save_item = tk.Button(
@@ -852,7 +873,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         self.var_auto_sync = tk.BooleanVar(value=True)
         self.chk_auto_sync = tk.Checkbutton(
-            mid_bar, text="🔄 Auto-Sync Live Monitor (3 dtk)", variable=self.var_auto_sync,
+            mid_bar, text="🔄 Auto-Sync Live Monitor (4 dtk)", variable=self.var_auto_sync,
             font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#ffffff", activebackground="#ffffff",
             selectcolor="#ffffff"
         )
@@ -917,102 +938,136 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_worksheet(self):
-        q = self.ent_filter.get().strip().lower()
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self._suppress_selection_event = True
+        try:
+            q = self.ent_filter.get().strip().lower()
+            existing_iids = set(self.tree.get_children())
+            new_iids = set()
 
-        counted_cnt = 0
-        idx = 1
-        for it in self.items:
-            if it.get("is_counted"):
-                counted_cnt += 1
+            counted_cnt = 0
+            idx = 1
+            for it in self.items:
+                if it.get("is_counted"):
+                    counted_cnt += 1
 
-            p_name = it.get("product_name", "-")
-            p_bc = it.get("product_barcode", "-")
-            p_sku = it.get("product_sku", "-")
+                p_name = it.get("product_name", "-")
+                p_bc = it.get("product_barcode", "-")
+                p_sku = it.get("product_sku", "-")
 
-            if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower():
-                continue
+                if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower():
+                    continue
 
-            status_str = "✅ Dihitung" if it.get("is_counted") else "⏳ Belum"
-            t_str = it.get("counted_at")
-            if t_str and "T" in str(t_str):
-                try:
-                    dt = datetime.fromisoformat(str(t_str).replace("Z", ""))
-                    t_str = dt.strftime("%H:%M:%S")
-                except Exception:
-                    pass
-            else:
-                t_str = "-"
+                iid = str(it["product_id"])
+                new_iids.add(iid)
 
-            self.tree.insert("", "end", iid=str(it["product_id"]), values=(
-                idx,
-                p_bc,
-                p_name,
-                it.get("unit", "PCS"),
-                it.get("physical_qty_display", 0),
-                it.get("physical_qty_warehouse", 0),
-                it.get("total_physical_qty", 0),
-                status_str,
-                t_str
-            ))
-            idx += 1
+                status_str = "✅ Dihitung" if it.get("is_counted") else "⏳ Belum"
+                t_str = it.get("counted_at")
+                if t_str and "T" in str(t_str):
+                    try:
+                        dt = datetime.fromisoformat(str(t_str).replace("Z", ""))
+                        t_str = dt.strftime("%H:%M:%S")
+                    except Exception:
+                        pass
+                else:
+                    t_str = "-"
 
-        tot = len(self.items)
-        pct = (counted_cnt / tot * 100) if tot > 0 else 0
-        self.lbl_progress.configure(text=f"Progress: {counted_cnt} / {tot} Produk Dihitung ({pct:.1f}%)")
+                vals = (
+                    idx,
+                    p_bc,
+                    p_name,
+                    it.get("unit", "PCS"),
+                    it.get("physical_qty_display", 0),
+                    it.get("physical_qty_warehouse", 0),
+                    it.get("total_physical_qty", 0),
+                    status_str,
+                    t_str
+                )
 
-    def _on_barcode_scanned(self):
+                if self.tree.exists(iid):
+                    self.tree.item(iid, values=vals)
+                else:
+                    self.tree.insert("", "end", iid=iid, values=vals)
+                idx += 1
+
+            for old_iid in existing_iids - new_iids:
+                self.tree.delete(old_iid)
+
+            tot = len(self.items)
+            pct = (counted_cnt / tot * 100) if tot > 0 else 0
+            self.lbl_progress.configure(text=f"Progress: {counted_cnt} / {tot} Produk Dihitung ({pct:.1f}%)")
+        finally:
+            self._suppress_selection_event = False
+
+    def _on_barcode_scanned(self, event=None):
         raw = self.ent_scan.get().strip()
         if not raw:
-            return
+            return "break"
 
         match_item = None
         for it in self.items:
-            if it.get("product_barcode") == raw or it.get("product_sku") == raw or raw.lower() in it.get("product_name", "").lower():
+            if (it.get("product_barcode") and it.get("product_barcode") == raw) or \
+               (it.get("product_sku") and it.get("product_sku") == raw) or \
+               (raw.lower() in (it.get("product_name") or "").lower()):
                 match_item = it
                 break
 
         if not match_item:
             messagebox.showwarning("Tidak Ditemukan", f"Produk dengan barcode/nama '{raw}' tidak masuk dalam cakupan KKSO ini.", parent=self)
-            return
+            self.ent_scan.select_range(0, "end")
+            return "break"
 
-        self._set_active_item(match_item)
-        self.ent_disp_qty.focus_set()
-        self.ent_disp_qty.select_range(0, "end")
+        self._set_active_item(match_item, from_tree_click=False)
+        # Safely focus display entry on next tick to avoid key event bleed
+        self.after(50, self._focus_disp_entry)
+        return "break"
+
+    def _focus_disp_entry(self):
+        if self.winfo_exists():
+            self.ent_disp_qty.focus_set()
+            self.ent_disp_qty.select_range(0, "end")
 
     def _on_row_selected(self, event=None):
+        if getattr(self, "_suppress_selection_event", False):
+            return
         sel = self.tree.selection()
         if not sel:
             return
-        p_id = int(sel[0])
+        try:
+            p_id = int(sel[0])
+        except (ValueError, TypeError):
+            return
         match_item = next((it for it in self.items if it["product_id"] == p_id), None)
         if match_item:
-            self._set_active_item(match_item)
+            self._set_active_item(match_item, from_tree_click=True)
 
-    def _set_active_item(self, it):
+    def _set_active_item(self, it, from_tree_click=False):
         self.selected_item = it
         self.lbl_selected_prod.configure(
-            text=f"📦 {it.get('product_name')} ({it.get('product_barcode')}) — Satuan: {it.get('unit', 'PCS')}"
+            text=f"📦 {it.get('product_name')} ({it.get('product_barcode') or '-'}) — Satuan: {it.get('unit', 'PCS')}"
         )
         self.ent_disp_qty.delete(0, "end")
         self.ent_disp_qty.insert(0, str(it.get("physical_qty_display", 0)))
         self.ent_wh_qty.delete(0, "end")
         self.ent_wh_qty.insert(0, str(it.get("physical_qty_warehouse", 0)))
 
-        # Highlight row in tree
-        iid = str(it["product_id"])
-        if self.tree.exists(iid):
-            self.tree.selection_set(iid)
-            self.tree.see(iid)
-
-    def _update_calc_total(self):
-        pass
+        # Highlight row in tree without recursive event triggering
+        if not from_tree_click:
+            iid = str(it["product_id"])
+            if self.tree.exists(iid):
+                self._suppress_selection_event = True
+                try:
+                    self.tree.selection_set(iid)
+                    self.tree.see(iid)
+                finally:
+                    self._suppress_selection_event = False
 
     def _save_current_item_count(self):
+        if getattr(self, "_is_saving", False):
+            return "break"
+
         if not self.selected_item:
             messagebox.showwarning("Pilih Produk", "Scan barcode atau pilih produk dari tabel terlebih dahulu!", parent=self)
-            return
+            return "break"
 
         try:
             disp = int(self.ent_disp_qty.get().strip() or "0")
@@ -1021,10 +1076,13 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 raise Exception("Jumlah fisik tidak boleh negatif!")
         except ValueError:
             messagebox.showerror("Input Salah", "Jumlah fisik harus angka bulat!", parent=self)
-            return
+            return "break"
         except Exception as e:
             messagebox.showerror("Error", str(e), parent=self)
-            return
+            return "break"
+
+        self._is_saving = True
+        self.btn_save_item.configure(state="disabled")
 
         p_id = self.selected_item["product_id"]
         payload_items = [{
@@ -1038,8 +1096,11 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             return api_client.submit_stock_opname_counts(self.session_data["id"], payload_items)
 
         def _on_done(res):
+            self._is_saving = False
             if not self.winfo_exists():
                 return
+            self.btn_save_item.configure(state="normal")
+
             # Update local list item
             for it in self.items:
                 if it["product_id"] == p_id:
@@ -1058,11 +1119,14 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 self.on_updated()
 
         def _on_err(err):
+            self._is_saving = False
             if not self.winfo_exists():
                 return
+            self.btn_save_item.configure(state="normal")
             messagebox.showerror("Gagal", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        return "break"
 
     def _go_to_reconciliation(self):
         dlg = KKSOReconciliationDialog(self.master, session_data=self.session_data, on_finalized=self.on_updated)
