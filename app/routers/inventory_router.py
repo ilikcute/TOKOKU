@@ -211,7 +211,7 @@ def get_active_stock_opname_session(
     db: Session = Depends(get_db)
 ):
     query = db.query(StockOpnameSession).filter(
-        StockOpnameSession.status == OpnameStatusEnum.IN_PROGRESS
+        StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
     )
     if store_id:
         query = query.filter(StockOpnameSession.store_id == store_id)

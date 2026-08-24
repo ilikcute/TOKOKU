@@ -697,7 +697,7 @@
         </div>
         <div style="display: flex; align-items: center; gap: 6px;">
             <button class="btn-finish-header" onclick="confirmFinishAndClose()" title="Selesai Input & Tutup">🏁 Selesai</button>
-            <button class="btn-refresh" onclick="initSessionData()" title="Segarkan Data">🔄</button>
+            <button class="btn-refresh" onclick="initSessionData(true)" title="Segarkan Data">🔄</button>
         </div>
     </header>
 
@@ -707,7 +707,7 @@
             <div style="font-size: 38px; margin-bottom: 8px;">⏳</div>
             <h3>Belum Ada Sesi KKSO Aktif</h3>
             <p>Tidak ada sesi Stock Opname yang sedang berjalan di toko ini.<br>Silakan buka aplikasi TOKOKU di Komputer Kasir dan klik tombol <b>📋 Kertas Kerja SO (KKSO)</b> untuk memulai sesi perhitungan fisik.</p>
-            <button class="btn-action-primary" onclick="initSessionData()">🔄 Periksa Ulang Sekarang</button>
+            <button class="btn-action-primary" onclick="initSessionData(true)">🔄 Periksa Ulang Sekarang</button>
         </div>
 
         <!-- Completed Screen Card -->
@@ -918,29 +918,52 @@
             }, 2000);
         }
 
-        async function initSessionData() {
+        async function initSessionData(isManualRefresh = false) {
             try {
-                // If sessionId not in URL, fetch active session
-                if (!sessionId) {
-                    const activeRes = await fetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
-                    if (!activeRes.ok) throw new Error("Gagal memeriksa sesi aktif");
-                    const activeJson = await activeRes.json();
-                    if (!activeJson.active_session) {
-                        document.getElementById('lblOpnameNo').textContent = "Tidak Ada Sesi";
-                        document.getElementById('lblStoreName').textContent = "TOKOKU Mobile";
+                // Check active session on server
+                const activeRes = await fetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
+                if (!activeRes.ok) {
+                    if (isManualRefresh) showToast("Gagal terhubung ke server kasir", true);
+                    return;
+                }
+                const activeJson = await activeRes.json();
+                
+                // If no active session on server (e.g. finalized / closed on desktop):
+                if (!activeJson || !activeJson.active_session) {
+                    stopCameraScanner();
+                    
+                    document.getElementById('lblOpnameNo').textContent = "Tidak Ada Sesi Aktif";
+                    document.getElementById('lblStoreName').textContent = "TOKOKU Mobile";
+                    document.getElementById('mainWorksheetSection').style.display = 'none';
+                    
+                    // If items were previously counted, show completion screen
+                    if (items.length > 0 && sessionData) {
+                        const total = items.length;
+                        const counted = items.filter(it => it.is_counted).length;
+                        const uncounted = total - counted;
+                        const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
+                        
+                        document.getElementById('compOpnameNo').textContent = sessionData.opname_no || "-";
+                        document.getElementById('compStoreName').textContent = sessionData.store_name || "-";
+                        document.getElementById('compCountedStats').textContent = `${counted} / ${total} (${pct}%)`;
+                        document.getElementById('compUncountedStats').textContent = `${uncounted} Item`;
+                        document.getElementById('completedSection').style.display = 'block';
+                        document.getElementById('noActiveSection').style.display = 'none';
+                    } else {
                         document.getElementById('noActiveSection').style.display = 'block';
-                        document.getElementById('mainWorksheetSection').style.display = 'none';
-                        return;
+                        document.getElementById('completedSection').style.display = 'none';
                     }
-                    sessionId = activeJson.active_session.id;
+                    sessionId = null;
+                    return;
                 }
 
-                document.getElementById('noActiveSection').style.display = 'none';
-                document.getElementById('mainWorksheetSection').style.display = 'block';
+                // Active session found on server!
+                sessionId = activeJson.active_session.id;
 
                 const res = await fetch(`/api/inventory/opname/${sessionId}`);
                 if (!res.ok) {
-                    throw new Error('Gagal memuat detail sesi KKSO');
+                    if (isManualRefresh) showToast("Gagal memuat detail sesi KKSO", true);
+                    return;
                 }
                 const data = await res.json();
                 sessionData = data.session || data;
@@ -949,7 +972,31 @@
                 document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
                 document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + (sessionData.target_rack_name || '-') : 'Full Store'})`;
 
-                const isLocked = (sessionData.status === 'DRAFT_RECONCILED' || sessionData.status === 'FINALIZED');
+                // If finalized / cancelled
+                if (sessionData.status === 'FINALIZED' || sessionData.status === 'CANCELLED') {
+                    stopCameraScanner();
+                    document.getElementById('mainWorksheetSection').style.display = 'none';
+                    document.getElementById('noActiveSection').style.display = 'none';
+                    
+                    const total = items.length;
+                    const counted = items.filter(it => it.is_counted).length;
+                    const uncounted = total - counted;
+                    const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
+                    
+                    document.getElementById('compOpnameNo').textContent = sessionData.opname_no;
+                    document.getElementById('compStoreName').textContent = sessionData.store_name;
+                    document.getElementById('compCountedStats').textContent = `${counted} / ${total} (${pct}%)`;
+                    document.getElementById('compUncountedStats').textContent = `${uncounted} Item`;
+                    document.getElementById('completedSection').style.display = 'block';
+                    return;
+                }
+
+                // Active session in progress or draft reconciled
+                document.getElementById('noActiveSection').style.display = 'none';
+                document.getElementById('completedSection').style.display = 'none';
+                document.getElementById('mainWorksheetSection').style.display = 'block';
+
+                const isLocked = (sessionData.status === 'DRAFT_RECONCILED');
                 const lockBanner = document.getElementById('draftLockedBanner');
                 const scanCard = document.getElementById('scannerCard');
                 if (lockBanner && scanCard) {
@@ -965,8 +1012,10 @@
 
                 updateProgress();
                 renderItemsList();
+                if (isManualRefresh) showToast("✅ Data KKSO disegarkan");
             } catch (err) {
-                showToast(err.message, true);
+                console.warn("Sync error:", err);
+                if (isManualRefresh) showToast(err.message, true);
             }
         }
 
