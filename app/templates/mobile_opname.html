@@ -512,6 +512,153 @@
             color: #b45309;
         }
 
+        /* Finish & Completion Styles */
+        .btn-finish-header {
+            background: linear-gradient(135deg, #059669, #047857);
+            border: 1px solid #10b981;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 6px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            box-shadow: 0 2px 4px rgba(5, 150, 105, 0.3);
+        }
+
+        .btn-finish-header:active {
+            background: #047857;
+            transform: scale(0.96);
+        }
+
+        .finish-section {
+            margin: 20px 0 30px 0;
+            padding: 16px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            text-align: center;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+
+        .btn-finish-main {
+            width: 100%;
+            background: linear-gradient(135deg, #059669, #047857);
+            color: #ffffff;
+            border: none;
+            padding: 14px;
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 3px 6px rgba(5, 150, 105, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-finish-main:active {
+            transform: scale(0.98);
+        }
+
+        .completion-card {
+            background: #ffffff;
+            border-radius: var(--radius-lg);
+            padding: 28px 20px;
+            text-align: center;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            margin-top: 10px;
+        }
+
+        .completion-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+
+        .completion-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 6px;
+        }
+
+        .completion-sub {
+            font-size: 13px;
+            color: #64748b;
+            line-height: 1.5;
+            margin-bottom: 20px;
+        }
+
+        .completion-stats {
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            text-align: left;
+        }
+
+        .completion-stat-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #166534;
+            padding: 4px 0;
+        }
+
+        .completion-stat-row.bold {
+            font-weight: 700;
+            border-top: 1px dashed #bbf7d0;
+            margin-top: 4px;
+            padding-top: 6px;
+        }
+
+        .btn-close-browser {
+            width: 100%;
+            background: linear-gradient(135deg, #dc2626, #b91c1c);
+            color: #ffffff;
+            border: none;
+            padding: 13px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .btn-close-browser:active {
+            transform: scale(0.98);
+        }
+
+        .btn-reopen-worksheet {
+            width: 100%;
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid var(--border-color);
+            padding: 11px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .btn-reopen-worksheet:active {
+            background: #e2e8f0;
+        }
+
         /* Toast Notifications */
         .toast {
             position: fixed;
@@ -548,7 +695,10 @@
                 <div class="header-sub" id="lblStoreName">TOKOKU Retail Mobile</div>
             </div>
         </div>
-        <button class="btn-refresh" onclick="initSessionData()" title="Segarkan Data">🔄</button>
+        <div style="display: flex; align-items: center; gap: 6px;">
+            <button class="btn-finish-header" onclick="confirmFinishAndClose()" title="Selesai Input & Tutup">🏁 Selesai</button>
+            <button class="btn-refresh" onclick="initSessionData()" title="Segarkan Data">🔄</button>
+        </div>
     </header>
 
     <div class="container">
@@ -558,6 +708,50 @@
             <h3>Belum Ada Sesi KKSO Aktif</h3>
             <p>Tidak ada sesi Stock Opname yang sedang berjalan di toko ini.<br>Silakan buka aplikasi TOKOKU di Komputer Kasir dan klik tombol <b>📋 Kertas Kerja SO (KKSO)</b> untuk memulai sesi perhitungan fisik.</p>
             <button class="btn-action-primary" onclick="initSessionData()">🔄 Periksa Ulang Sekarang</button>
+        </div>
+
+        <!-- Completed Screen Card -->
+        <div id="completedSection" class="completion-card" style="display: none;">
+            <div class="completion-icon">🎉</div>
+            <h2 class="completion-title">Perhitungan Fisik Selesai!</h2>
+            <p class="completion-sub">
+                Seluruh data inputan fisik Anda telah tersimpan secara real-time ke sistem komputer kasir / server.
+            </p>
+
+            <div class="completion-stats">
+                <div class="completion-stat-row">
+                    <span>No. KKSO:</span>
+                    <strong id="compOpnameNo">-</strong>
+                </div>
+                <div class="completion-stat-row">
+                    <span>Toko / Lokasi:</span>
+                    <strong id="compStoreName">-</strong>
+                </div>
+                <div class="completion-stat-row">
+                    <span>Produk Terhitung:</span>
+                    <strong id="compCountedStats">0 / 0 (0%)</strong>
+                </div>
+                <div class="completion-stat-row">
+                    <span>Belum Terhitung:</span>
+                    <strong id="compUncountedStats">0 Item</strong>
+                </div>
+                <div class="completion-stat-row bold">
+                    <span>Status Sesi:</span>
+                    <strong style="color: #059669;">✅ Data Berhasil Disinkronkan</strong>
+                </div>
+            </div>
+
+            <button class="btn-close-browser" onclick="closeBrowserTab()">
+                🚪 Tutup Halaman
+            </button>
+            
+            <button class="btn-reopen-worksheet" onclick="reopenWorksheet()">
+                🔄 Buka Kembali Lembar Hitung
+            </button>
+
+            <div id="closeNoticeMsg" style="display: none; margin-top: 14px; padding: 10px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; font-size: 12px; color: #991b1b;">
+                ℹ️ Jika tab tidak menutup otomatis karena kebijakan browser HP Anda, silakan tutup tab ini secara manual atau tekan tombol Home.
+            </div>
         </div>
 
         <!-- Main Worksheet Workspace -->
@@ -662,6 +856,17 @@
             <div class="items-list" id="itemsListContainer">
                 <!-- Rendered items will appear here -->
             </div>
+
+            <!-- Finish and Close Section -->
+            <div class="finish-section">
+                <button class="btn-finish-main" onclick="confirmFinishAndClose()">
+                    🏁 <span>Selesai Input & Tutup Sesi Mobile</span>
+                </button>
+                <p style="font-size: 11px; color: #64748b; margin-top: 6px;">
+                    Klik jika Anda telah selesai melakukan perhitungan fisik di HP
+                </p>
+            </div>
+        </div>
         </div>
     </div>
 
@@ -1061,12 +1266,74 @@
             }
         }
 
+        function stopCameraScanner() {
+            if (isScanning && html5QrCode) {
+                const readerDiv = document.getElementById('reader');
+                const lblBtn = document.getElementById('lblCamBtnText') || document.getElementById('btnToggleCam');
+                html5QrCode.stop().then(() => {
+                    readerDiv.style.display = 'none';
+                    if (lblBtn) lblBtn.textContent = 'Scan Barcode Kamera';
+                    isScanning = false;
+                }).catch(() => {
+                    readerDiv.style.display = 'none';
+                    if (lblBtn) lblBtn.textContent = 'Scan Barcode Kamera';
+                    isScanning = false;
+                });
+            }
+        }
+
+        function confirmFinishAndClose() {
+            stopCameraScanner();
+
+            const total = items.length;
+            const counted = items.filter(it => it.is_counted).length;
+            const uncounted = total - counted;
+            const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
+
+            const promptMsg = `Apakah Anda telah selesai melakukan perhitungan fisik di HP?\n\n` +
+                `• Produk Terhitung: ${counted} dari ${total} (${pct}%)\n` +
+                `• Belum Terhitung: ${uncounted} item\n\n` +
+                `Semua data telah tersimpan di komputer kasir. Lanjutkan tutup lembar input?`;
+
+            if (confirm(promptMsg)) {
+                // Hide main worksheet & show completion screen
+                document.getElementById('mainWorksheetSection').style.display = 'none';
+                document.getElementById('noActiveSection').style.display = 'none';
+
+                const comp = document.getElementById('completedSection');
+                if (comp) {
+                    document.getElementById('compOpnameNo').textContent = sessionData ? sessionData.opname_no : "-";
+                    document.getElementById('compStoreName').textContent = sessionData ? sessionData.store_name : "-";
+                    document.getElementById('compCountedStats').textContent = `${counted} / ${total} (${pct}%)`;
+                    document.getElementById('compUncountedStats').textContent = `${uncounted} Item`;
+                    comp.style.display = 'block';
+                }
+                showToast('✅ Perhitungan fisik selesai dicatat');
+            }
+        }
+
+        function closeBrowserTab() {
+            window.close();
+            setTimeout(() => {
+                const msg = document.getElementById('closeNoticeMsg');
+                if (msg) msg.style.display = 'block';
+            }, 300);
+        }
+
+        function reopenWorksheet() {
+            document.getElementById('completedSection').style.display = 'none';
+            document.getElementById('mainWorksheetSection').style.display = 'block';
+            initSessionData();
+        }
+
         // Initialize on load
         window.addEventListener('DOMContentLoaded', () => {
             initSessionData();
-            // Polling background update every 8 seconds
+            // Polling background update every 8 seconds (stops when finished)
             setInterval(() => {
-                if (!document.hidden && sessionId) {
+                const comp = document.getElementById('completedSection');
+                const isCompletedVisible = comp && comp.style.display !== 'none';
+                if (!document.hidden && sessionId && !isCompletedVisible) {
                     initSessionData();
                 }
             }, 8000);
