@@ -169,6 +169,16 @@ app.include_router(pos_router.router)
 app.include_router(eod_router.router)
 app.include_router(dashboard_router.router)
 
+@app.get("/mobile/opname")
+def mobile_opname_direct():
+    import os
+    from fastapi.responses import HTMLResponse
+    template_path = os.path.join(os.path.dirname(__file__), "app", "templates", "mobile_opname.html")
+    if os.path.exists(template_path):
+        with open(template_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse(content="<h1>Template Mobile KKSO tidak ditemukan</h1>", status_code=404)
+
 @app.get("/")
 def root():
     return JSONResponse({

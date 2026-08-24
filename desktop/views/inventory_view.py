@@ -2,6 +2,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
+import qrcode
+from PIL import Image, ImageTk
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -546,6 +548,134 @@ class StartKKSODialog(tk.Toplevel):
 
 
 # =============================================================================
+# DIALOG: QR CODE PAIRING UNTUK MOBILE WEB OPNAME (HP / TABLET)
+# =============================================================================
+class KKSOQRCodeDialog(tk.Toplevel):
+    def __init__(self, parent, session_data):
+        super().__init__(parent)
+        self.session_data = session_data
+
+        self.title(f"Buka Lembar Hitung di HP (KKSO: {session_data.get('opname_no')})")
+        self.geometry("540x580")
+        self.resizable(False, False)
+        self.configure(bg="#009688")
+        self.transient(parent)
+        self.grab_set()
+
+        self.qr_image_tk = None
+        self._build_ui()
+        self._load_qr()
+
+    def _build_ui(self):
+        # 1. Header
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📱", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Buka Lembar Hitung di HP",
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Scan QR Code dengan kamera HP atau buka tautan di browser",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. Bottom Button Bar (PACK FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        self.btn_copy = tk.Button(
+            bottom_bar, text="📋 Salin URL", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._copy_url
+        )
+        self.btn_copy.pack(side="right", padx=(0, 8))
+
+        # 3. Main Card Container
+        card = tk.Frame(self, bg="#ffffff", padx=20, pady=14, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+
+        self.lbl_qr_container = tk.Label(card, text="Membuat QR Code...", font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#64748b")
+        self.lbl_qr_container.pack(pady=(4, 8))
+
+        tk.Label(card, text="Alamat URL Web Mobile:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w")
+        self.ent_url = tk.Entry(
+            card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0f766e", relief="solid", bd=1, justify="center"
+        )
+        self.ent_url.pack(fill="x", pady=(3, 8), ipady=3)
+
+        info_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=8, relief="solid", bd=1)
+        info_box.pack(fill="x")
+        tk.Label(info_box, text="💡 Petunjuk Penggunaan:", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4").pack(anchor="w")
+        info_text = (
+            "1. Pastikan Smartphone / Tablet terhubung ke Wi-Fi yang sama dengan PC.\n"
+            "2. Arahkan kamera HP ke QR Code di atas, lalu buka link yang muncul.\n"
+            "3. Petugas dapat scan barcode pakai kamera HP & simpan hitungan fisik.\n"
+            "4. Hasil input dari HP akan otomatis masuk ke monitor PC ini secara live!"
+        )
+        tk.Label(info_box, text=info_text, font=(FONT_NAME, 8), fg="#15803d", bg="#f0fdf4", justify="left", wraplength=440).pack(anchor="w", pady=(3, 0))
+
+    def _load_qr(self):
+        def _task():
+            return api_client.get_server_network_info()
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            base_url = res.get("mobile_opname_url") or f"http://{res.get('server_ip', '127.0.0.1')}:8000/mobile/opname"
+            full_url = f"{base_url}?session_id={self.session_data.get('id')}&store_id={self.session_data.get('store_id', 1)}"
+
+            self.ent_url.delete(0, "end")
+            self.ent_url.insert(0, full_url)
+
+            # Generate QR Code image
+            try:
+                qr = qrcode.QRCode(
+                    version=1,
+                    error_correction=qrcode.constants.ERROR_CORRECT_M,
+                    box_size=5,
+                    border=2,
+                )
+                qr.add_data(full_url)
+                qr.make(fit=True)
+                img = qr.make_image(fill_color="#004d40", back_color="#ffffff")
+                self.qr_image_tk = ImageTk.PhotoImage(img)
+                self.lbl_qr_container.configure(image=self.qr_image_tk, text="")
+            except Exception as e:
+                self.lbl_qr_container.configure(text=f"QR Code Error: {e}")
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            self.lbl_qr_container.configure(text=f"Gagal deteksi IP: {err}")
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _copy_url(self):
+        url = self.ent_url.get().strip()
+        if url:
+            self.clipboard_clear()
+            self.clipboard_append(url)
+            messagebox.showinfo("Tersalin", "Alamat URL Mobile Opname berhasil disalin ke clipboard!", parent=self)
+
+
+# =============================================================================
 # DIALOG 2: WORKSHEET PERHITUNGAN FISIK 2 LOKASI (TOKO & GUDANG)
 # =============================================================================
 class KKSOPhysicalCountDialog(tk.Toplevel):
@@ -555,15 +685,58 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.on_updated = on_updated
         self.items = []
         self.selected_item = None
+        self.sync_timer = None
 
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
-        self.geometry("960x660")
+        self.geometry("980x680")
         self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
 
         self._build_ui()
         self.load_items()
+        self._start_auto_sync_timer()
+
+    def destroy(self):
+        if self.sync_timer:
+            try:
+                self.after_cancel(self.sync_timer)
+            except Exception:
+                pass
+            self.sync_timer = None
+        super().destroy()
+
+    def _start_auto_sync_timer(self):
+        if not self.winfo_exists():
+            return
+        if hasattr(self, "var_auto_sync") and self.var_auto_sync.get():
+            self._silent_sync_items()
+        self.sync_timer = self.after(3000, self._start_auto_sync_timer)
+
+    def _silent_sync_items(self):
+        def _task():
+            return api_client.get_stock_opname_detail(self.session_data["id"])
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            new_items = res.get("items", [])
+            # Check if any change occurred before re-rendering tree
+            has_diff = (len(new_items) != len(self.items))
+            if not has_diff:
+                for n, o in zip(new_items, self.items):
+                    if n.get("total_physical_qty") != o.get("total_physical_qty") or n.get("is_counted") != o.get("is_counted"):
+                        has_diff = True
+                        break
+
+            if has_diff:
+                sel = self.tree.selection()
+                self.items = new_items
+                self._render_worksheet()
+                if sel and self.tree.exists(sel[0]):
+                    self.tree.selection_set(sel[0])
+
+        run_in_background(_task, on_done=_on_done, root=self)
 
     def _build_ui(self):
         # 1. Header
@@ -661,14 +834,29 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.btn_save_item.grid(row=1, column=4, sticky="ew", pady=4)
 
-        # Filter and Progress Bar
+        # Filter, Auto-Sync & QR Code Bar
         mid_bar = tk.Frame(card, bg="#ffffff")
         mid_bar.pack(fill="x", pady=(0, 6))
 
-        tk.Label(mid_bar, text="Filter Tabel:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#ffffff").pack(side="left")
-        self.ent_filter = tk.Entry(mid_bar, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, width=22)
-        self.ent_filter.pack(side="left", padx=(4, 15), ipady=2)
+        tk.Label(mid_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#ffffff").pack(side="left")
+        self.ent_filter = tk.Entry(mid_bar, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, width=16)
+        self.ent_filter.pack(side="left", padx=(4, 8), ipady=2)
         self.ent_filter.bind("<KeyRelease>", lambda e: self._render_worksheet())
+
+        self.btn_open_qr = tk.Button(
+            mid_bar, text="📱 Buka di HP (QR Code)", font=(FONT_NAME, 9, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=10, pady=2,
+            command=self._open_qr_code_dialog
+        )
+        self.btn_open_qr.pack(side="left", padx=(0, 8))
+
+        self.var_auto_sync = tk.BooleanVar(value=True)
+        self.chk_auto_sync = tk.Checkbutton(
+            mid_bar, text="🔄 Auto-Sync Live Monitor (3 dtk)", variable=self.var_auto_sync,
+            font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#ffffff", activebackground="#ffffff",
+            selectcolor="#ffffff"
+        )
+        self.chk_auto_sync.pack(side="left", padx=4)
 
         self.lbl_progress = tk.Label(mid_bar, text="Progress: 0 / 0 Produk Dihitung", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff")
         self.lbl_progress.pack(side="right")
@@ -706,6 +894,10 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<<TreeviewSelect>>", self._on_row_selected)
+
+    def _open_qr_code_dialog(self):
+        dlg = KKSOQRCodeDialog(self, session_data=self.session_data)
+        center_window(dlg, 540, 580, self.winfo_toplevel())
 
     def load_items(self):
         def _task():
@@ -839,7 +1031,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             "product_id": p_id,
             "physical_qty_display": disp,
             "physical_qty_warehouse": wh,
-            "notes": "Input Fisik KKSO"
+            "notes": "Input Fisik KKSO (PC)"
         }]
 
         def _task():
@@ -874,8 +1066,9 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
     def _go_to_reconciliation(self):
         dlg = KKSOReconciliationDialog(self.master, session_data=self.session_data, on_finalized=self.on_updated)
-        center_window(dlg, 1060, 690, self.winfo_toplevel())
+        center_window(dlg, 1120, 720, self.winfo_toplevel())
         self.destroy()
+
 
 
 # =============================================================================

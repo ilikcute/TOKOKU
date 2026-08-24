@@ -438,6 +438,9 @@ class APIClient:
     def cancel_stock_opname(self, session_id):
         return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
 
+    def get_server_network_info(self):
+        return self.request("GET", "/api/inventory/server-info")
+
     def stock_opname(self, product_id, store_id, actual_qty, notes=""):
         return self.request("POST", "/api/inventory/stock-opname", data={
             "product_id": product_id,

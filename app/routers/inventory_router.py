@@ -1,4 +1,7 @@
+import os
+import socket
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, func
 from typing import List, Optional
@@ -16,7 +19,7 @@ from app.schemas import (
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, get_current_user_optional, require_role
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
@@ -282,7 +285,7 @@ def list_stock_opname_sessions(
 @router.get("/opname/{session_id}")
 def get_stock_opname_detail(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -346,7 +349,7 @@ def get_stock_opname_detail(
 def submit_stock_opname_counts(
     session_id: int,
     payload: StockOpnameCountBatchRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Kasir", "Warehouse"])),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -804,3 +807,37 @@ def get_low_stock_alerts(
             })
 
     return alerts
+
+# --- 6. MOBILE WEB STOCK OPNAME & LAN NETWORK DISCOVERY ---
+@router.get("/mobile/opname", response_class=HTMLResponse)
+def get_mobile_opname_page():
+    template_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates", "mobile_opname.html")
+    if os.path.exists(template_path):
+        with open(template_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse(content="<h1>Template Mobile KKSO tidak ditemukan</h1>", status_code=404)
+
+@router.get("/server-info")
+def get_server_network_info():
+    """
+    Mengambil alamat IP lokal LAN / Wi-Fi server untuk keperluan QR code pairing HP.
+    """
+    local_ip = "127.0.0.1"
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        local_ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        try:
+            local_ip = socket.gethostbyname(socket.gethostname())
+        except Exception:
+            local_ip = "127.0.0.1"
+
+    from app.config import settings
+    return {
+        "server_ip": local_ip,
+        "port": settings.PORT,
+        "base_url": f"http://{local_ip}:{settings.PORT}",
+        "mobile_opname_url": f"http://{local_ip}:{settings.PORT}/mobile/opname"
+    }

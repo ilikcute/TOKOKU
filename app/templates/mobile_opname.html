@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TOKOKU - Mobile Stock Opname</title>
+    <!-- HTML5 QR/Barcode Scanner library -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        :root {
+            --primary: #009688;
+            --primary-dark: #004d40;
+            --primary-light: #4db6ac;
+            --accent: #0284c7;
+            --accent-hover: #0369a1;
+            --success: #059669;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-color: #cbd5e1;
+            --radius-md: 10px;
+            --radius-lg: 14px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding-bottom: 70px;
+        }
+
+        /* Top Header */
+        .header {
+            background: linear-gradient(135deg, var(--primary-dark), #0f766e);
+            color: #ffffff;
+            padding: 14px 16px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .header-title-box {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-badge {
+            background: #00b4d8;
+            color: #004d40;
+            font-size: 18px;
+            padding: 4px 8px;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+
+        .header-title {
+            font-size: 15px;
+            font-weight: 700;
+            line-height: 1.2;
+            color: #38bdf8;
+        }
+
+        .header-sub {
+            font-size: 11px;
+            color: #ccfbf1;
+            margin-top: 2px;
+        }
+
+        .btn-refresh {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            color: #ffffff;
+            font-size: 18px;
+            padding: 6px 10px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .container {
+            padding: 12px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        /* Progress Card */
+        .progress-card {
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+
+        .progress-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+        }
+
+        .progress-bar-bg {
+            background: #e2e8f0;
+            height: 10px;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            background: linear-gradient(90deg, #059669, #10b981);
+            height: 100%;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* Scanner Action Card */
+        .scanner-card {
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+
+        .scan-btn-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .btn-scan-cam {
+            flex: 1;
+            background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+            color: #ffffff;
+            border: none;
+            padding: 12px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
+        }
+
+        .btn-scan-cam:active {
+            transform: scale(0.98);
+        }
+
+        #reader {
+            width: 100%;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 10px;
+            display: none;
+            border: 2px solid var(--accent);
+        }
+
+        .search-input-box {
+            position: relative;
+            width: 100%;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 12px 14px 12px 38px;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            outline: none;
+            background: #f8fafc;
+            color: var(--text-main);
+        }
+
+        .search-input:focus {
+            border-color: var(--accent);
+            background: #ffffff;
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            font-size: 16px;
+        }
+
+        /* Active Product Count Section */
+        .active-item-card {
+            background: #ffffff;
+            border: 2px solid var(--primary);
+            border-radius: var(--radius-lg);
+            padding: 14px;
+            margin-bottom: 14px;
+            box-shadow: 0 4px 12px rgba(0, 150, 136, 0.12);
+            animation: fadeIn 0.2s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .active-item-badge {
+            display: inline-block;
+            background: #ccfbf1;
+            color: #0f766e;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 6px;
+            margin-bottom: 6px;
+        }
+
+        .active-item-name {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.3;
+            margin-bottom: 4px;
+        }
+
+        .active-item-meta {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        /* 2 Locations Input Grid */
+        .locations-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .loc-box {
+            background: #f8fafc;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 10px;
+            text-align: center;
+        }
+
+        .loc-box.focused {
+            border-color: var(--accent);
+            background: #f0f9ff;
+        }
+
+        .loc-title {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+            text-transform: uppercase;
+        }
+
+        .loc-input {
+            width: 100%;
+            font-size: 22px;
+            font-weight: 800;
+            text-align: center;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 6px;
+            color: #0f172a;
+            background: #ffffff;
+            outline: none;
+        }
+
+        .loc-input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+        }
+
+        .quick-steppers {
+            display: flex;
+            gap: 4px;
+            margin-top: 6px;
+            justify-content: center;
+        }
+
+        .btn-step {
+            background: #e2e8f0;
+            border: none;
+            padding: 5px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #334155;
+            cursor: pointer;
+        }
+
+        .btn-step:active {
+            background: #cbd5e1;
+            transform: scale(0.95);
+        }
+
+        .total-phys-banner {
+            background: #f0fdf4;
+            border: 1px dashed #16a34a;
+            border-radius: 8px;
+            padding: 8px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #166534;
+        }
+
+        .btn-save-count {
+            width: 100%;
+            background: linear-gradient(135deg, #059669, #047857);
+            color: #ffffff;
+            border: none;
+            padding: 14px;
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            box-shadow: 0 3px 8px rgba(5, 150, 105, 0.3);
+            transition: background 0.2s;
+        }
+
+        .btn-save-count:active {
+            transform: scale(0.98);
+        }
+
+        /* Filter Tabs */
+        .filter-tabs {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 10px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+        }
+
+        .tab-btn {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            white-space: nowrap;
+            cursor: pointer;
+        }
+
+        .tab-btn.active {
+            background: var(--primary-dark);
+            color: #ffffff;
+            border-color: var(--primary-dark);
+        }
+
+        /* Product List */
+        .items-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .item-card {
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+        }
+
+        .item-card:active {
+            background: #f8fafc;
+        }
+
+        .item-card.counted {
+            border-left: 4px solid var(--success);
+        }
+
+        .item-card.uncounted {
+            border-left: 4px solid var(--warning);
+        }
+
+        .item-info {
+            flex: 1;
+        }
+
+        .item-name {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 2px;
+        }
+
+        .item-meta {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .item-badge-box {
+            text-align: right;
+            min-width: 80px;
+        }
+
+        .item-qty-badge {
+            font-size: 15px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        .item-status-tag {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            display: inline-block;
+            margin-top: 2px;
+        }
+
+        .tag-counted {
+            background: #dcfce7;
+            color: #15803d;
+        }
+
+        .tag-uncounted {
+            background: #fef3c7;
+            color: #b45309;
+        }
+
+        /* Toast Notifications */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: #0f172a;
+            color: #ffffff;
+            padding: 10px 18px;
+            border-radius: 25px;
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            z-index: 999;
+            transition: transform 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="header-title-box">
+            <span class="header-badge">📋</span>
+            <div>
+                <div class="header-title" id="lblOpnameNo">Memuat KKSO...</div>
+                <div class="header-sub" id="lblStoreName">TOKOKU Retail Mobile</div>
+            </div>
+        </div>
+        <button class="btn-refresh" onclick="loadSessionDetail()" title="Segarkan Data">🔄</button>
+    </header>
+
+    <div class="container">
+        <!-- Progress Summary -->
+        <div class="progress-card">
+            <div class="progress-header">
+                <span>Progress Perhitungan Fisik</span>
+                <span id="lblProgressText">0 / 0 (0%)</span>
+            </div>
+            <div class="progress-bar-bg">
+                <div class="progress-bar-fill" id="progressBar"></div>
+            </div>
+        </div>
+
+        <!-- Scanner & Search Card -->
+        <div class="scanner-card">
+            <div class="scan-btn-group">
+                <button class="btn-scan-cam" id="btnToggleCam" onclick="toggleCameraScanner()">
+                    📷 <span>Scan Barcode Kamera</span>
+                </button>
+            </div>
+            <div id="reader"></div>
+
+            <div class="search-input-box">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
+            </div>
+        </div>
+
+        <!-- Active Item Quick Count Form -->
+        <div id="activeItemSection" style="display: none;">
+            <div class="active-item-card">
+                <div class="active-item-badge" id="actItemUnit">PCS</div>
+                <div class="active-item-name" id="actItemName">-</div>
+                <div class="active-item-meta" id="actItemBarcode">Barcode: -</div>
+
+                <div class="locations-grid">
+                    <!-- Display Location -->
+                    <div class="loc-box">
+                        <div class="loc-title">🏬 Fisik Toko / Rak</div>
+                        <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                        <div class="quick-steppers">
+                            <button class="btn-step" onclick="stepQty('actQtyDisplay', -1)">-1</button>
+                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
+                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
+                            <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
+                        </div>
+                    </div>
+
+                    <!-- Warehouse Location -->
+                    <div class="loc-box">
+                        <div class="loc-title">📦 Fisik Gudang</div>
+                        <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                        <div class="quick-steppers">
+                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
+                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>
+                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 5)">+5</button>
+                            <button class="btn-step" onclick="stepQty('actQtyWarehouse', 10)">+10</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="total-phys-banner">
+                    <span>Total Hitungan Fisik:</span>
+                    <span id="lblTotalPhys" style="font-size: 16px;">0 PCS</span>
+                </div>
+
+                <button class="btn-save-count" onclick="submitCurrentItemCount()">
+                    💾 <span>Simpan Hitungan Produk</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="filter-tabs">
+            <button class="tab-btn active" onclick="setFilterTab('all', this)" id="tabAll">Semua (0)</button>
+            <button class="tab-btn" onclick="setFilterTab('counted', this)" id="tabCounted">Sudah (0)</button>
+            <button class="tab-btn" onclick="setFilterTab('uncounted', this)" id="tabUncounted">Belum (0)</button>
+        </div>
+
+        <!-- Items List -->
+        <div class="items-list" id="itemsListContainer">
+            <!-- Rendered items will appear here -->
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">✅ Data tersimpan</div>
+
+    <script>
+        // State
+        const urlParams = new URLSearchParams(window.location.search);
+        const sessionId = urlParams.get('session_id') || 1;
+        let sessionData = null;
+        let items = [];
+        let activeItem = null;
+        let activeFilterTab = 'all';
+        let html5QrCode = null;
+        let isScanning = false;
+
+        // Audio Beep Generator (Web Audio API)
+        function playBeep(freq = 880, type = 'sine', duration = 0.12) {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.value = freq;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + duration);
+                setTimeout(() => { ctx.close(); }, duration * 1000 + 50);
+            } catch (e) {}
+        }
+
+        // Haptic Feedback (Vibration)
+        function vibratePhone(ms = 60) {
+            if (navigator.vibrate) {
+                navigator.vibrate(ms);
+            }
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.style.background = isError ? '#dc2626' : '#059669';
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 2000);
+        }
+
+        async function loadSessionDetail() {
+            try {
+                const res = await fetch(`/api/inventory/opname/${sessionId}`);
+                if (!res.ok) {
+                    throw new Error('Gagal memuat sesi KKSO');
+                }
+                sessionData = await res.json();
+                items = sessionData.items || [];
+
+                document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
+                document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + sessionData.target_rack_name : 'Full Store'})`;
+
+                updateProgress();
+                renderItemsList();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        }
+
+        function updateProgress() {
+            const total = items.length;
+            const counted = items.filter(it => it.is_counted).length;
+            const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
+
+            document.getElementById('lblProgressText').textContent = `${counted} / ${total} (${pct}%)`;
+            document.getElementById('progressBar').style.width = `${pct}%`;
+
+            document.getElementById('tabAll').textContent = `Semua (${total})`;
+            document.getElementById('tabCounted').textContent = `Sudah (${counted})`;
+            document.getElementById('tabUncounted').textContent = `Belum (${total - counted})`;
+        }
+
+        function setFilterTab(tab, el) {
+            activeFilterTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+            renderItemsList();
+        }
+
+        function filterItemsList() {
+            renderItemsList();
+        }
+
+        function handleSearchKey(e) {
+            if (e.key === 'Enter') {
+                const q = document.getElementById('searchInput').value.trim();
+                if (!q) return;
+
+                // Match exact barcode first, then SKU, then name
+                const match = items.find(it => it.product_barcode === q || it.product_sku === q || it.product_name.toLowerCase().includes(q.toLowerCase()));
+                if (match) {
+                    selectActiveItem(match);
+                    playBeep(1200, 'sine', 0.1);
+                    vibratePhone(50);
+                } else {
+                    showToast('Produk tidak ditemukan dalam KKSO ini', true);
+                    playBeep(300, 'sawtooth', 0.2);
+                }
+            }
+        }
+
+        function renderItemsList() {
+            const q = document.getElementById('searchInput').value.trim().toLowerCase();
+            const container = document.getElementById('itemsListContainer');
+            container.innerHTML = '';
+
+            let filtered = items.filter(it => {
+                if (activeFilterTab === 'counted' && !it.is_counted) return false;
+                if (activeFilterTab === 'uncounted' && it.is_counted) return false;
+                if (q) {
+                    const mName = it.product_name.toLowerCase().includes(q);
+                    const mBc = (it.product_barcode || '').toLowerCase().includes(q);
+                    const mSku = (it.product_sku || '').toLowerCase().includes(q);
+                    if (!mName && !mBc && !mSku) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">Tidak ada produk yang cocok.</div>';
+                return;
+            }
+
+            filtered.forEach(it => {
+                const card = document.createElement('div');
+                card.className = `item-card ${it.is_counted ? 'counted' : 'uncounted'}`;
+                card.onclick = () => selectActiveItem(it);
+
+                const statusTag = it.is_counted
+                    ? '<span class="item-status-tag tag-counted">✅ Sudah</span>'
+                    : '<span class="item-status-tag tag-uncounted">⏳ Belum</span>';
+
+                card.innerHTML = `
+                    <div class="item-info">
+                        <div class="item-name">${it.product_name}</div>
+                        <div class="item-meta">Barcode: ${it.product_barcode || '-'} | Satuan: ${it.unit || 'PCS'}</div>
+                    </div>
+                    <div class="item-badge-box">
+                        <div class="item-qty-badge">${it.total_physical_qty}</div>
+                        ${statusTag}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function selectActiveItem(item) {
+            activeItem = item;
+            document.getElementById('activeItemSection').style.display = 'block';
+            document.getElementById('actItemName').textContent = item.product_name;
+            document.getElementById('actItemBarcode').textContent = `Barcode: ${item.product_barcode} | SKU: ${item.product_sku || '-'}`;
+            document.getElementById('actItemUnit').textContent = item.unit || 'PCS';
+
+            document.getElementById('actQtyDisplay').value = item.physical_qty_display || 0;
+            document.getElementById('actQtyWarehouse').value = item.physical_qty_warehouse || 0;
+            updateTotalSum();
+
+            // Scroll to form smoothly
+            document.getElementById('activeItemSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            document.getElementById('actQtyDisplay').focus();
+            document.getElementById('actQtyDisplay').select();
+        }
+
+        function stepQty(inputId, delta) {
+            const input = document.getElementById(inputId);
+            let val = parseInt(input.value || '0', 10);
+            val = Math.max(0, val + delta);
+            input.value = val;
+            updateTotalSum();
+            vibratePhone(20);
+        }
+
+        function updateTotalSum() {
+            const disp = parseInt(document.getElementById('actQtyDisplay').value || '0', 10);
+            const wh = parseInt(document.getElementById('actQtyWarehouse').value || '0', 10);
+            const total = (isNaN(disp) ? 0 : disp) + (isNaN(wh) ? 0 : wh);
+            const unit = activeItem ? (activeItem.unit || 'PCS') : 'PCS';
+            document.getElementById('lblTotalPhys').textContent = `${total} ${unit}`;
+        }
+
+        async function submitCurrentItemCount() {
+            if (!activeItem) return;
+
+            const disp = parseInt(document.getElementById('actQtyDisplay').value || '0', 10);
+            const wh = parseInt(document.getElementById('actQtyWarehouse').value || '0', 10);
+
+            if (isNaN(disp) || isNaN(wh) || disp < 0 || wh < 0) {
+                showToast('Jumlah fisik tidak boleh negatif!', true);
+                return;
+            }
+
+            const payload = {
+                items: [{
+                    product_id: activeItem.product_id,
+                    physical_qty_display: disp,
+                    physical_qty_warehouse: wh,
+                    notes: "Input Mobile Web"
+                }]
+            };
+
+            try {
+                const res = await fetch(`/api/inventory/opname/${sessionId}/count`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Gagal menyimpan hitungan');
+                }
+
+                // Update local state
+                activeItem.physical_qty_display = disp;
+                activeItem.physical_qty_warehouse = wh;
+                activeItem.total_physical_qty = disp + wh;
+                activeItem.is_counted = true;
+
+                playBeep(900, 'triangle', 0.15);
+                vibratePhone([40, 30, 40]);
+                showToast(`✅ ${activeItem.product_name} tersimpan!`);
+
+                updateProgress();
+                renderItemsList();
+
+                // Clear search and active form
+                document.getElementById('searchInput').value = '';
+                document.getElementById('searchInput').focus();
+            } catch (err) {
+                playBeep(300, 'sawtooth', 0.2);
+                showToast(err.message, true);
+            }
+        }
+
+        // Camera Barcode Scanner Logic
+        function toggleCameraScanner() {
+            const readerDiv = document.getElementById('reader');
+            const btn = document.getElementById('btnToggleCam');
+
+            if (isScanning) {
+                if (html5QrCode) {
+                    html5QrCode.stop().then(() => {
+                        readerDiv.style.display = 'none';
+                        btn.innerHTML = '📷 <span>Scan Barcode Kamera</span>';
+                        isScanning = false;
+                    });
+                }
+            } else {
+                readerDiv.style.display = 'block';
+                btn.innerHTML = '⏹️ <span>Tutup Kamera Scanner</span>';
+                isScanning = true;
+
+                html5QrCode = new Html5Qrcode("reader");
+                const config = { fps: 10, qrbox: { width: 250, height: 160 } };
+
+                html5QrCode.start(
+                    { facingMode: "environment" },
+                    config,
+                    (decodedText) => {
+                        // On Barcode Scanned
+                        playBeep(1200, 'sine', 0.1);
+                        vibratePhone(50);
+                        document.getElementById('searchInput').value = decodedText;
+                        handleSearchKey({ key: 'Enter' });
+                    },
+                    (errorMessage) => {
+                        // scanning noise, ignore
+                    }
+                ).catch((err) => {
+                    showToast('Tidak dapat mengakses kamera: ' + err, true);
+                    readerDiv.style.display = 'none';
+                    btn.innerHTML = '📷 <span>Scan Barcode Kamera</span>';
+                    isScanning = false;
+                });
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSessionDetail();
+            // Polling background update every 10 seconds
+            setInterval(() => {
+                if (!document.hidden) {
+                    loadSessionDetail();
+                }
+            }, 10000);
+        });
+    </script>
+</body>
+</html>

@@ -77,6 +77,19 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
         raise HTTPException(status_code=400, detail="Pengguna ini sedang nonaktif")
     return user
 
+def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        username: str = payload.get("sub")
+        if username is None:
+            return None
+        user = db.query(User).filter(User.username == username, User.is_active == True).first()
+        return user
+    except Exception:
+        return None
+
 def require_role(roles: List[str]):
     def role_checker(current_user: User = Depends(get_current_user)):
         user_role = current_user.role.name if current_user.role else ""
@@ -87,3 +100,4 @@ def require_role(roles: List[str]):
             )
         return current_user
     return role_checker
+
