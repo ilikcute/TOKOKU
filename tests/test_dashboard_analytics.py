@@ -135,6 +135,10 @@ def test_get_dashboard_summary_endpoint():
     data = response.json()
     assert "today_sales" in data
     assert data["today_sales"] == 24000.0
+    assert "today_return_amount" in data
+    assert data["today_return_amount"] == 0.0
+    assert "today_return_count" in data
+    assert data["today_return_count"] == 0
     assert "hourly_sales" in data
     assert len(data["hourly_sales"]) == 16
     assert "top_selling_products" in data

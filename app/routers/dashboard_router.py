@@ -32,14 +32,22 @@ def get_dashboard_summary(
         trx_query = trx_query.filter(Transaction.store_id == store_id)
 
     today_trxs = trx_query.all()
-    today_sales = sum(float(t.grand_total) for t in today_trxs)
-    today_cash = sum(float(t.grand_total) for t in today_trxs if t.payment_method.value == "CASH")
-    today_qris = sum(float(t.grand_total) for t in today_trxs if t.payment_method.value == "QRIS")
-    today_edc = sum(float(t.grand_total) for t in today_trxs if t.payment_method.value in ("DEBIT", "CREDIT"))
+    
+    # Transaksi Normal vs Retur Penjualan Hari Ini
+    normal_trxs = [t for t in today_trxs if t.status not in ("REFUNDED", "RETUR", "VOID") and float(t.grand_total) >= 0]
+    retur_trxs = [t for t in today_trxs if t.status in ("REFUNDED", "RETUR", "VOID") or float(t.grand_total) < 0]
+    
+    today_sales = sum(float(t.grand_total) for t in normal_trxs)
+    today_return_amount = sum(abs(float(t.grand_total)) for t in retur_trxs)
+    today_return_count = len(retur_trxs)
+
+    today_cash = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value == "CASH")
+    today_qris = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value == "QRIS")
+    today_edc = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value in ("DEBIT", "CREDIT"))
 
     # 2. Hourly Sales Distribution Hari Ini (07:00 to 22:00)
     hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
-    for t in today_trxs:
+    for t in normal_trxs:
         if t.created_at:
             h = t.created_at.hour
             if h in hourly_dict:
@@ -189,8 +197,10 @@ def get_dashboard_summary(
     return {
         "today_date": today.strftime("%d %B %Y"),
         "today_sales": today_sales,
-        "today_transactions": len(today_trxs),
-        "avg_basket_size": round(today_sales / len(today_trxs), 0) if len(today_trxs) > 0 else 0.0,
+        "today_return_amount": today_return_amount,
+        "today_return_count": today_return_count,
+        "today_transactions": len(normal_trxs),
+        "avg_basket_size": round(today_sales / len(normal_trxs), 0) if len(normal_trxs) > 0 else 0.0,
         "today_cash": today_cash,
         "today_qris": today_qris,
         "today_edc": today_edc,
