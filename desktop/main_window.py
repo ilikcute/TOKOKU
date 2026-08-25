@@ -263,48 +263,52 @@ class MainWindow(tk.Tk):
         )
         self.lbl_clock_date.pack(anchor="center", pady=(1, 0))
 
-        # Right Header: Store Selector & Badges (Shift & License)
+        # Right Header: Store Selector & Badges (Uniform borderless grid)
         right_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
         right_frame.pack(side="right", fill="y", padx=10)
 
         store_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        store_box.pack(anchor="e", pady=(2, 2))
+        store_box.pack(anchor="e", pady=(0, 4))
 
         tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 6))
         self.cb_store = ttk.Combobox(store_box, state="readonly", width=28)
         self.cb_store.pack(side="left", ipady=2)
         self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
 
-        badges_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        badges_box.pack(anchor="e", pady=(3, 0))
+        # Uniform 2x2 Status Badge Grid (Rata, simetris, tanpa border)
+        badge_grid = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
+        badge_grid.pack(anchor="e", fill="x")
 
+        badge_grid.columnconfigure(0, weight=1, uniform="status_badge")
+        badge_grid.columnconfigure(1, weight=1, uniform="status_badge")
+
+        # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
-            badges_box, text="🟡 Cek Lisensi...", font=(FONT_NAME, 9, "bold"),
-            fg="#b45309", bg="#fef3c7", padx=8, pady=3, relief="solid", bd=1
+            badge_grid, text="🟡 Cek Lisensi...", font=(FONT_NAME, 8, "bold"),
+            fg="#b45309", bg="#fef3c7", padx=8, pady=3, relief="flat"
         )
-        self.lbl_license_badge.pack(side="left", padx=(0, 6))
+        self.lbl_license_badge.grid(row=0, column=0, padx=2, pady=2, sticky="nsew")
 
+        # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
-            badges_box, text="🟠 Shift Ditutup", font=(FONT_NAME, 9, "bold"),
-            fg="#9a3412", bg="#ffedd5", padx=8, pady=3, relief="solid", bd=1
+            badge_grid, text="🟠 Shift Ditutup", font=(FONT_NAME, 8, "bold"),
+            fg="#9a3412", bg="#ffedd5", padx=8, pady=3, relief="flat"
         )
-        self.lbl_shift_badge.pack(side="left")
+        self.lbl_shift_badge.grid(row=0, column=1, padx=2, pady=2, sticky="nsew")
 
-        # Status Row: User Aktif & Station POS / Server Online
-        status_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        status_box.pack(anchor="e", pady=(3, 0))
-
+        # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            status_box, text="👤 USER : <NONE>", font=(FONT_NAME, 8, "bold"),
-            fg="#64748b", bg="#f1f5f9", padx=6, pady=2, relief="solid", bd=1
+            badge_grid, text="👤 USER : <NONE>", font=(FONT_NAME, 8, "bold"),
+            fg="#64748b", bg="#f1f5f9", padx=8, pady=3, relief="flat"
         )
-        self.lbl_status_user.pack(side="left", padx=(0, 6))
+        self.lbl_status_user.grid(row=1, column=0, padx=2, pady=2, sticky="nsew")
 
+        # Row 1, Col 1: Station POS / Server
         self.lbl_status_station = tk.Label(
-            status_box, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 8, "bold"),
-            fg="#0f766e", bg="#f0fdfa", padx=6, pady=2, relief="solid", bd=1
+            badge_grid, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 8, "bold"),
+            fg="#0f766e", bg="#f0fdfa", padx=8, pady=3, relief="flat"
         )
-        self.lbl_status_station.pack(side="left")
+        self.lbl_status_station.grid(row=1, column=1, padx=2, pady=2, sticky="nsew")
 
     # =========================================================================
     # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)
