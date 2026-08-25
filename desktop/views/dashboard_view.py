@@ -351,7 +351,8 @@ class DashboardView(tk.Frame):
         for cx, cy, item in self.chart_points:
             sales = item.get("sales", 0.0)
             node_fill = "#059669" if sales > 0 else "#cbd5e1"
-            self.chart_canvas.create_oval(cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5, fill="#ffffff", outline=node_fill, width=1.5)
+            ix, iy = int(cx), int(cy)
+            self.chart_canvas.create_oval(ix - 3, iy - 3, ix + 3, iy + 3, fill="#ffffff", outline=node_fill, width=2)
 
     def _on_chart_hover(self, event):
         x, y = event.x, event.y
@@ -364,7 +365,7 @@ class DashboardView(tk.Frame):
             if dist < closest_dist:
                 closest_dist = dist
                 hovered_item = item
-                active_cx, active_cy = cx, cy
+                active_cx, active_cy = int(cx), int(cy)
 
         self.chart_canvas.delete("tooltip")
         self.chart_canvas.delete("active_node")
@@ -372,16 +373,16 @@ class DashboardView(tk.Frame):
         if hovered_item:
             # Highlight Active Node
             self.chart_canvas.create_oval(
-                active_cx - 4, active_cy - 4, active_cx + 4, active_cy + 4,
-                fill="#38bdf8", outline="#004d40", width=1.5, tags="active_node"
+                active_cx - 5, active_cy - 5, active_cx + 5, active_cy + 5,
+                fill="#38bdf8", outline="#004d40", width=2, tags="active_node"
             )
 
             sales_txt = format_rupiah(hovered_item.get("sales", 0))
             count_txt = f"{hovered_item.get('count', 0)} trx"
             text = f"Jam {hovered_item.get('hour')}: {sales_txt} ({count_txt})"
             
-            box_x = min(max(active_cx, 60), self.chart_canvas.winfo_width() - 80)
-            box_y = max(18, active_cy - 20)
+            box_x = int(min(max(active_cx, 65), self.chart_canvas.winfo_width() - 80))
+            box_y = int(max(18, active_cy - 20))
 
             self.chart_canvas.create_rectangle(
                 box_x - 65, box_y - 12, box_x + 65, box_y + 12,
