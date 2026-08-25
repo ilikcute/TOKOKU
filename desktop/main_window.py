@@ -248,6 +248,22 @@ class MainWindow(tk.Tk):
         )
         self.lbl_store_phone.pack(anchor="w")
 
+        # Center Header: Live Date & Large Digital Clock (Persis di Tengah Header)
+        center_clock_box = tk.Frame(self.header, bg=BG_HEADER_WHITE)
+        center_clock_box.place(relx=0.5, rely=0.5, anchor="center")
+
+        self.lbl_clock_time = tk.Label(
+            center_clock_box, text=datetime.now().strftime("%H:%M:%S") + " WIB",
+            font=(FONT_NAME, 16, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
+        )
+        self.lbl_clock_time.pack(anchor="center")
+
+        self.lbl_clock_date = tk.Label(
+            center_clock_box, text=datetime.now().strftime("%d-%m-%Y"),
+            font=(FONT_NAME, 9, "bold"), fg="#64748b", bg=BG_HEADER_WHITE
+        )
+        self.lbl_clock_date.pack(anchor="center", pady=(1, 0))
+
         # Right Header: Store Selector & Badges (Shift & License)
         right_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
         right_frame.pack(side="right", fill="y", padx=10)
@@ -334,22 +350,6 @@ class MainWindow(tk.Tk):
                 w.bind("<Leave>", lambda e, k=key, f=btn_frame, ic=icon_lbl, t=lbl_txt: self._on_btn_hover(k, f, ic, t, False))
 
             self.nav_buttons[key] = (btn_frame, icon_lbl, lbl_txt)
-
-        # Bottom of Sidebar: Live Date & Large Digital Clock
-        clock_box = tk.Frame(self.sidebar, bg=BG_SIDEBAR_TEAL)
-        clock_box.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
-
-        self.lbl_clock_date = tk.Label(
-            clock_box, text=datetime.now().strftime("%d-%m-%Y"),
-            font=(FONT_NAME, 11, "bold"), fg="#000000", bg=BG_SIDEBAR_TEAL
-        )
-        self.lbl_clock_date.pack(anchor="w")
-
-        self.lbl_clock_time = tk.Label(
-            clock_box, text=datetime.now().strftime("%H:%M:%S"),
-            font=(FONT_NAME, 16, "bold"), fg="#000000", bg=BG_SIDEBAR_TEAL
-        )
-        self.lbl_clock_time.pack(anchor="w", pady=(2, 0))
 
         # --- CENTER / MAIN CONTENT CANVAS (LIGHT MINT) ---
         self.content_container = tk.Frame(self.body_frame, bg=BG_MAIN_CANVAS)
