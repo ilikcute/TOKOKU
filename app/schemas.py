@@ -161,6 +161,7 @@ class UnitOut(BaseModel):
 class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
+    supplier_id: Optional[int] = None
     sku: str
     barcode: str
     name: str
@@ -170,6 +171,8 @@ class ProductCreate(BaseModel):
     unit: str = "PCS"
     min_warehouse_stock: int = 10
     min_display_stock: int = 5
+    max_warehouse_stock: int = 100
+    max_display_stock: int = 50
     initial_warehouse_stock: int = 0
     initial_display_rack_id: Optional[int] = None
     initial_display_stock: int = 0
@@ -178,6 +181,7 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
+    supplier_id: Optional[int] = None
     barcode: Optional[str] = None
     name: Optional[str] = None
     description: Optional[str] = None
@@ -186,6 +190,8 @@ class ProductUpdate(BaseModel):
     unit: Optional[str] = None
     min_warehouse_stock: Optional[int] = None
     min_display_stock: Optional[int] = None
+    max_warehouse_stock: Optional[int] = None
+    max_display_stock: Optional[int] = None
     is_active: Optional[bool] = None
 
 class ProductStockDetail(BaseModel):
@@ -200,15 +206,22 @@ class ProductOut(BaseModel):
     category_name: Optional[str] = None
     unit_id: Optional[int] = None
     unit_name: Optional[str] = None
+    supplier_id: Optional[int] = None
+    supplier_name: Optional[str] = None
     sku: str
     barcode: str
     name: str
     description: Optional[str] = None
     buy_price: float
     sell_price: float
+    margin_amount: float = 0.0
+    margin_percentage: float = 0.0
     unit: str
-    min_warehouse_stock: int
-    min_display_stock: int
+    min_warehouse_stock: int = 10
+    min_display_stock: int = 5
+    max_warehouse_stock: int = 100
+    max_display_stock: int = 50
+    max_stock: int = 150
     total_warehouse_stock: int = 0
     total_display_stock: int = 0
     total_stock: int = 0
@@ -416,6 +429,12 @@ class CloseTheDaySchema(BaseModel):
     closing_date: str  # Format YYYY-MM-DD
     notes: Optional[str] = None
 
+class CloseTheMonthSchema(BaseModel):
+    store_id: int
+    period_year: int
+    period_month: int
+    notes: Optional[str] = None
+
 # -----------------------------------------------------------------------------
 # POS TERMINAL / STATION SCHEMAS
 # -----------------------------------------------------------------------------
@@ -477,8 +496,15 @@ class SupplierCreate(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
+    city: Optional[str] = None
+    npwp: Optional[str] = None
+    is_pkp: bool = False
     payment_terms_days: Optional[int] = 0
+    bank_name: Optional[str] = None
+    bank_account_no: Optional[str] = None
+    bank_account_name: Optional[str] = None
     bank_account: Optional[str] = None
+    notes: Optional[str] = None
 
 class SupplierUpdate(BaseModel):
     code: Optional[str] = None
@@ -487,8 +513,15 @@ class SupplierUpdate(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
+    city: Optional[str] = None
+    npwp: Optional[str] = None
+    is_pkp: Optional[bool] = None
     payment_terms_days: Optional[int] = None
+    bank_name: Optional[str] = None
+    bank_account_no: Optional[str] = None
+    bank_account_name: Optional[str] = None
     bank_account: Optional[str] = None
+    notes: Optional[str] = None
     is_active: Optional[bool] = None
 
 class SupplierOut(BaseModel):
@@ -499,8 +532,17 @@ class SupplierOut(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
+    city: Optional[str] = None
+    npwp: Optional[str] = None
+    is_pkp: bool = False
     payment_terms_days: int = 0
+    bank_name: Optional[str] = None
+    bank_account_no: Optional[str] = None
+    bank_account_name: Optional[str] = None
     bank_account: Optional[str] = None
+    notes: Optional[str] = None
+    product_count: int = 0
+    active_po_count: int = 0
     is_active: bool = True
     created_at: Optional[datetime] = None
 
@@ -515,6 +557,7 @@ class PRItemSchema(BaseModel):
 
 class PRCreateSchema(BaseModel):
     store_id: int
+    supplier_id: Optional[int] = None
     required_date: Optional[str] = None # YYYY-MM-DD
     notes: Optional[str] = None
     items: List[PRItemSchema]

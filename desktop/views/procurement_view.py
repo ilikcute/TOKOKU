@@ -87,6 +87,7 @@ class ProcurementView(tk.Frame):
         self.notebook.add(self.tab_ret, text="  ↩️ 4. Retur Pembelian  ")
 
     # =========================================================================
+    # =========================================================================
     # TAB 1: PURCHASE REQUEST (PR)
     # =========================================================================
     def _build_tab_pr(self):
@@ -96,40 +97,60 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Filter Status:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
-        self.cb_pr_filter = ttk.Combobox(tb, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=15)
+        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_pr_filter = ttk.Combobox(tb, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=12)
         self.cb_pr_filter.current(0)
-        self.cb_pr_filter.pack(side="left", padx=(0, 15), ipady=2)
+        self.cb_pr_filter.pack(side="left", padx=(0, 8), ipady=2)
         self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
+
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_pr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=16)
+        self.cb_pr_supp_filter.current(0)
+        self.cb_pr_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
+
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search_pr = ctk.CTkEntry(
+            tb, placeholder_text="No. PR / Pemohon / Catatan...", font=(FONT_NAME, 9),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=150
+        )
+        self.ent_search_pr.pack(side="left", padx=(0, 8))
+        self.ent_search_pr.bind("<KeyRelease>", lambda e: self._render_pr())
+        attach_focus_lifecycle(self.ent_search_pr)
+
+        btn_reset_pr = create_btn_outline(tb, text="↺ Reset", command=self._reset_pr_filters)
+        btn_reset_pr.pack(side="left", padx=(0, 10))
 
         btn_add = create_btn_success(
             tb, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog
         )
-        btn_add.pack(side="left", padx=4)
+        btn_add.pack(side="left", padx=3)
 
         btn_appr = create_btn_primary(
-            tb, text="✅ Setujui (Approve PR)", command=self.approve_selected_pr
+            tb, text="✅ Setujui (Approve)", command=self.approve_selected_pr
         )
-        btn_appr.pack(side="left", padx=4)
+        btn_appr.pack(side="left", padx=3)
 
         btn_rej = create_btn_danger(
             tb, text="❌ Tolak PR", command=self.reject_selected_pr
         )
-        btn_rej.pack(side="left", padx=4)
+        btn_rej.pack(side="left", padx=3)
 
         btn_view = create_btn_secondary(
-            tb, text="🔍 Detail Item PR", command=self.view_selected_pr_details
+            tb, text="🔍 Detail PR", command=self.view_selected_pr_details
         )
-        btn_view.pack(side="left", padx=4)
+        btn_view.pack(side="left", padx=3)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=10, pady=4)
 
-        cols = ("no", "req_no", "req_date", "req_due", "requester", "items_count", "approver", "status", "notes")
+        cols = ("no", "req_no", "supplier", "req_date", "req_due", "requester", "items_count", "approver", "status", "notes")
         self.tree_pr = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
         self.tree_pr.heading("no", text="No.")
         self.tree_pr.heading("req_no", text="Nomor PR")
+        self.tree_pr.heading("supplier", text="Target Supplier")
         self.tree_pr.heading("req_date", text="Tgl Pengajuan")
         self.tree_pr.heading("req_due", text="Tgl Dibutuhkan")
         self.tree_pr.heading("requester", text="Pemohon (Staff)")
@@ -138,15 +159,16 @@ class ProcurementView(tk.Frame):
         self.tree_pr.heading("status", text="Status")
         self.tree_pr.heading("notes", text="Catatan Kebutuhan")
 
-        self.tree_pr.column("no", width=40, anchor="center")
-        self.tree_pr.column("req_no", width=140, anchor="center")
-        self.tree_pr.column("req_date", width=95, anchor="center")
-        self.tree_pr.column("req_due", width=95, anchor="center")
-        self.tree_pr.column("requester", width=140, anchor="w")
-        self.tree_pr.column("items_count", width=75, anchor="center")
-        self.tree_pr.column("approver", width=130, anchor="w")
-        self.tree_pr.column("status", width=120, anchor="center")
-        self.tree_pr.column("notes", width=200, anchor="w")
+        self.tree_pr.column("no", width=35, anchor="center")
+        self.tree_pr.column("req_no", width=130, anchor="center")
+        self.tree_pr.column("supplier", width=160, anchor="w")
+        self.tree_pr.column("req_date", width=90, anchor="center")
+        self.tree_pr.column("req_due", width=90, anchor="center")
+        self.tree_pr.column("requester", width=120, anchor="w")
+        self.tree_pr.column("items_count", width=65, anchor="center")
+        self.tree_pr.column("approver", width=110, anchor="w")
+        self.tree_pr.column("status", width=105, anchor="center")
+        self.tree_pr.column("notes", width=160, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_pr.yview)
         self.tree_pr.configure(yscrollcommand=sb.set)
@@ -157,20 +179,41 @@ class ProcurementView(tk.Frame):
         self.paginator_pr = TablePaginator(f, self._render_pr, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_pr.pack(fill="x", side="bottom", padx=10, pady=(0, 4))
 
+    def _reset_pr_filters(self):
+        self.cb_pr_filter.set("ALL")
+        self.cb_pr_supp_filter.set("Semua Supplier")
+        self.ent_search_pr.delete(0, "end")
+        self._render_pr()
+
     def _render_pr(self):
         for row in self.tree_pr.get_children():
             self.tree_pr.delete(row)
 
         flt = self.cb_pr_filter.get()
-        filtered = self.pr_list
-        if flt and flt != "ALL":
-            filtered = [r for r in self.pr_list if r.get("status") == flt]
+        supp_flt = self.cb_pr_supp_filter.get()
+        q = self.ent_search_pr.get().strip().lower()
+
+        filtered = []
+        for r in self.pr_list:
+            if flt and flt != "ALL" and r.get("status") != flt:
+                continue
+            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
+                continue
+            if q:
+                req_no = str(r.get("request_no", "")).lower()
+                req_usr = str(r.get("requester_name", "")).lower()
+                req_supp = str(r.get("supplier_name", "")).lower()
+                req_notes = str(r.get("notes", "")).lower()
+                if q not in req_no and q not in req_usr and q not in req_supp and q not in req_notes:
+                    continue
+            filtered.append(r)
 
         page_items, start_idx = self.paginator_pr.get_slice(filtered)
         for idx, r in enumerate(page_items):
             self.tree_pr.insert("", "end", iid=str(r["id"]), values=(
                 start_idx + idx + 1,
                 r["request_no"],
+                r.get("supplier_name", "-"),
                 r["request_date"],
                 r["required_date"],
                 r["requester_name"],
@@ -181,6 +224,7 @@ class ProcurementView(tk.Frame):
             ))
 
     # =========================================================================
+    # =========================================================================
     # TAB 2: PURCHASE ORDER (PO)
     # =========================================================================
     def _build_tab_po(self):
@@ -189,20 +233,45 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
+        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_po_filter = ttk.Combobox(tb, values=["ALL", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"], state="readonly", width=14)
+        self.cb_po_filter.current(0)
+        self.cb_po_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
+
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_po_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=16)
+        self.cb_po_supp_filter.current(0)
+        self.cb_po_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_po_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
+
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search_po = ctk.CTkEntry(
+            tb, placeholder_text="No. PO / Supplier / Pembuat...", font=(FONT_NAME, 9),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=150
+        )
+        self.ent_search_po.pack(side="left", padx=(0, 8))
+        self.ent_search_po.bind("<KeyRelease>", lambda e: self._render_po())
+        attach_focus_lifecycle(self.ent_search_po)
+
+        btn_reset_po = create_btn_outline(tb, text="↺ Reset", command=self._reset_po_filters)
+        btn_reset_po.pack(side="left", padx=(0, 10))
+
         btn_add = create_btn_success(
             tb, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog
         )
-        btn_add.pack(side="left", padx=4)
+        btn_add.pack(side="left", padx=3)
 
         btn_print = create_btn_primary(
-            tb, text="🖨️ Cetak Dokumen PO", command=self.print_selected_po
+            tb, text="🖨️ Cetak PO", command=self.print_selected_po
         )
-        btn_print.pack(side="left", padx=4)
+        btn_print.pack(side="left", padx=3)
 
         btn_view = create_btn_secondary(
-            tb, text="🔍 Detail Item PO", command=self.view_selected_po_details
+            tb, text="🔍 Detail PO", command=self.view_selected_po_details
         )
-        btn_view.pack(side="left", padx=4)
+        btn_view.pack(side="left", padx=3)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
@@ -221,16 +290,16 @@ class ProcurementView(tk.Frame):
         self.tree_po.heading("status", text="Status")
         self.tree_po.heading("created_by", text="Pembuat PO")
 
-        self.tree_po.column("no", width=40, anchor="center")
-        self.tree_po.column("po_no", width=140, anchor="center")
+        self.tree_po.column("no", width=35, anchor="center")
+        self.tree_po.column("po_no", width=130, anchor="center")
         self.tree_po.column("supplier", width=180, anchor="w")
-        self.tree_po.column("order_date", width=95, anchor="center")
-        self.tree_po.column("exp_date", width=95, anchor="center")
-        self.tree_po.column("term", width=80, anchor="center")
-        self.tree_po.column("due_date", width=95, anchor="center")
-        self.tree_po.column("total", width=120, anchor="e")
-        self.tree_po.column("status", width=120, anchor="center")
-        self.tree_po.column("created_by", width=130, anchor="w")
+        self.tree_po.column("order_date", width=90, anchor="center")
+        self.tree_po.column("exp_date", width=90, anchor="center")
+        self.tree_po.column("term", width=75, anchor="center")
+        self.tree_po.column("due_date", width=90, anchor="center")
+        self.tree_po.column("total", width=115, anchor="e")
+        self.tree_po.column("status", width=110, anchor="center")
+        self.tree_po.column("created_by", width=120, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_po.yview)
         self.tree_po.configure(yscrollcommand=sb.set)
@@ -241,28 +310,48 @@ class ProcurementView(tk.Frame):
         self.paginator_po = TablePaginator(f, self._render_po, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_po.pack(fill="x", side="bottom", padx=10, pady=(0, 4))
 
+    def _reset_po_filters(self):
+        self.cb_po_filter.set("ALL")
+        self.cb_po_supp_filter.set("Semua Supplier")
+        self.ent_search_po.delete(0, "end")
+        self._render_po()
+
     def _render_po(self):
         for row in self.tree_po.get_children():
             self.tree_po.delete(row)
 
         flt = self.cb_po_filter.get()
-        filtered = self.po_list
-        if flt and flt != "ALL":
-            filtered = [p for p in self.po_list if p.get("status") == flt]
+        supp_flt = self.cb_po_supp_filter.get()
+        q = self.ent_search_po.get().strip().lower()
+
+        filtered = []
+        for p in self.po_list:
+            if flt and flt != "ALL" and p.get("status") != flt:
+                continue
+            if supp_flt and supp_flt != "Semua Supplier" and p.get("supplier_name") != supp_flt:
+                continue
+            if q:
+                po_no = str(p.get("po_no", "")).lower()
+                supp_name = str(p.get("supplier_name", "")).lower()
+                created_by = str(p.get("created_by_name", "")).lower()
+                notes = str(p.get("notes", "")).lower()
+                if q not in po_no and q not in supp_name and q not in created_by and q not in notes:
+                    continue
+            filtered.append(p)
 
         page_items, start_idx = self.paginator_po.get_slice(filtered)
         for idx, p in enumerate(page_items):
             self.tree_po.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
                 p["po_no"],
-                p["supplier_name"],
+                p.get("supplier_name", "-"),
                 p["order_date"],
                 p.get("expected_delivery_date", "-"),
-                p.get("payment_terms", "TEMPO"),
-                p.get("due_date", "-"),
+                p.get("payment_term", p.get("payment_terms", "TEMPO")),
+                p.get("payment_due_date", p.get("due_date", "-")),
                 format_rupiah(p["grand_total"]),
                 p["status"],
-                p.get("created_by_name", "Admin")
+                p.get("created_by_name", p.get("created_by", "Admin"))
             ))
 
     # =========================================================================
@@ -286,20 +375,39 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        btn_add = create_btn_success(
-            tb, text="📥 Terima Barang (Input BPB)", command=self.open_add_gr_dialog
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_gr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=16)
+        self.cb_gr_supp_filter.current(0)
+        self.cb_gr_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_gr())
+
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search_gr = ctk.CTkEntry(
+            tb, placeholder_text="No. BPB / No. PO / Surat Jalan...", font=(FONT_NAME, 9),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
-        btn_add.pack(side="left", padx=4)
+        self.ent_search_gr.pack(side="left", padx=(0, 8))
+        self.ent_search_gr.bind("<KeyRelease>", lambda e: self._render_gr())
+        attach_focus_lifecycle(self.ent_search_gr)
+
+        btn_reset_gr = create_btn_outline(tb, text="↺ Reset", command=self._reset_gr_filters)
+        btn_reset_gr.pack(side="left", padx=(0, 10))
+
+        btn_add = create_btn_success(
+            tb, text="📥 Terima Barang (BPB)", command=self.open_add_gr_dialog
+        )
+        btn_add.pack(side="left", padx=3)
 
         btn_print = create_btn_primary(
-            tb, text="🖨️ Cetak Lembar BPB", command=self.print_selected_gr
+            tb, text="🖨️ Cetak BPB", command=self.print_selected_gr
         )
-        btn_print.pack(side="left", padx=4)
+        btn_print.pack(side="left", padx=3)
 
         btn_view = create_btn_secondary(
-            tb, text="🔍 Detail Item Diterima", command=self.view_selected_gr_details
+            tb, text="🔍 Detail Item", command=self.view_selected_gr_details
         )
-        btn_view.pack(side="left", padx=4)
+        btn_view.pack(side="left", padx=3)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
@@ -317,15 +425,15 @@ class ProcurementView(tk.Frame):
         self.tree_gr.heading("received_by", text="Penerima (Staff)")
         self.tree_gr.heading("notes", text="Keterangan")
 
-        self.tree_gr.column("no", width=40, anchor="center")
-        self.tree_gr.column("receipt_no", width=140, anchor="center")
-        self.tree_gr.column("po_no", width=140, anchor="center")
+        self.tree_gr.column("no", width=35, anchor="center")
+        self.tree_gr.column("receipt_no", width=130, anchor="center")
+        self.tree_gr.column("po_no", width=130, anchor="center")
         self.tree_gr.column("supplier", width=180, anchor="w")
-        self.tree_gr.column("surat_jalan", width=130, anchor="center")
-        self.tree_gr.column("receipt_date", width=95, anchor="center")
-        self.tree_gr.column("total", width=130, anchor="e")
-        self.tree_gr.column("received_by", width=130, anchor="w")
-        self.tree_gr.column("notes", width=180, anchor="w")
+        self.tree_gr.column("surat_jalan", width=120, anchor="center")
+        self.tree_gr.column("receipt_date", width=90, anchor="center")
+        self.tree_gr.column("total", width=125, anchor="e")
+        self.tree_gr.column("received_by", width=120, anchor="w")
+        self.tree_gr.column("notes", width=160, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_gr.yview)
         self.tree_gr.configure(yscrollcommand=sb.set)
@@ -336,17 +444,39 @@ class ProcurementView(tk.Frame):
         self.paginator_gr = TablePaginator(f, self._render_gr, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_gr.pack(fill="x", side="bottom", padx=10, pady=(0, 4))
 
+    def _reset_gr_filters(self):
+        self.cb_gr_supp_filter.set("Semua Supplier")
+        self.ent_search_gr.delete(0, "end")
+        self._render_gr()
+
     def _render_gr(self):
         for row in self.tree_gr.get_children():
             self.tree_gr.delete(row)
 
-        page_items, start_idx = self.paginator_gr.get_slice(self.gr_list)
+        supp_flt = self.cb_gr_supp_filter.get()
+        q = self.ent_search_gr.get().strip().lower()
+
+        filtered = []
+        for r in self.gr_list:
+            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
+                continue
+            if q:
+                rec_no = str(r.get("receipt_no", "")).lower()
+                po_no = str(r.get("po_no", "")).lower()
+                supp = str(r.get("supplier_name", "")).lower()
+                sj = str(r.get("delivery_note_no", "")).lower()
+                notes = str(r.get("notes", "")).lower()
+                if q not in rec_no and q not in po_no and q not in supp and q not in sj and q not in notes:
+                    continue
+            filtered.append(r)
+
+        page_items, start_idx = self.paginator_gr.get_slice(filtered)
         for idx, r in enumerate(page_items):
             self.tree_gr.insert("", "end", iid=str(r["id"]), values=(
                 start_idx + idx + 1,
                 r["receipt_no"],
                 r["po_no"],
-                r["supplier_name"],
+                r.get("supplier_name", "-"),
                 r["delivery_note_no"],
                 r["receipt_date"],
                 format_rupiah(r["total_amount"]),
@@ -375,20 +505,39 @@ class ProcurementView(tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=10, pady=8)
         tb.pack(fill="x")
 
-        btn_add = create_btn_danger(
-            tb, text="📤 Proses Retur Pembelian", command=self.open_add_ret_dialog
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_ret_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=16)
+        self.cb_ret_supp_filter.current(0)
+        self.cb_ret_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_ret_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_ret())
+
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search_ret = ctk.CTkEntry(
+            tb, placeholder_text="No. Retur / Alasan / Supplier...", font=(FONT_NAME, 9),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
-        btn_add.pack(side="left", padx=4)
+        self.ent_search_ret.pack(side="left", padx=(0, 8))
+        self.ent_search_ret.bind("<KeyRelease>", lambda e: self._render_ret())
+        attach_focus_lifecycle(self.ent_search_ret)
+
+        btn_reset_ret = create_btn_outline(tb, text="↺ Reset", command=self._reset_ret_filters)
+        btn_reset_ret.pack(side="left", padx=(0, 10))
+
+        btn_add = create_btn_danger(
+            tb, text="📤 Proses Retur", command=self.open_add_ret_dialog
+        )
+        btn_add.pack(side="left", padx=3)
 
         btn_print = create_btn_primary(
-            tb, text="🖨️ Cetak Lembar Retur", command=self.print_selected_ret
+            tb, text="🖨️ Cetak Retur", command=self.print_selected_ret
         )
-        btn_print.pack(side="left", padx=4)
+        btn_print.pack(side="left", padx=3)
 
         btn_view = create_btn_secondary(
-            tb, text="🔍 Detail Item Retur", command=self.view_selected_ret_details
+            tb, text="🔍 Detail Retur", command=self.view_selected_ret_details
         )
-        btn_view.pack(side="left", padx=4)
+        btn_view.pack(side="left", padx=3)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
@@ -405,14 +554,14 @@ class ProcurementView(tk.Frame):
         self.tree_ret.heading("processed_by", text="Petugas Retur")
         self.tree_ret.heading("notes", text="Catatan")
 
-        self.tree_ret.column("no", width=40, anchor="center")
-        self.tree_ret.column("return_no", width=140, anchor="center")
+        self.tree_ret.column("no", width=35, anchor="center")
+        self.tree_ret.column("return_no", width=130, anchor="center")
         self.tree_ret.column("supplier", width=180, anchor="w")
-        self.tree_ret.column("return_date", width=95, anchor="center")
-        self.tree_ret.column("total", width=130, anchor="e")
-        self.tree_ret.column("reason", width=180, anchor="w")
-        self.tree_ret.column("processed_by", width=130, anchor="w")
-        self.tree_ret.column("notes", width=180, anchor="w")
+        self.tree_ret.column("return_date", width=90, anchor="center")
+        self.tree_ret.column("total", width=125, anchor="e")
+        self.tree_ret.column("reason", width=160, anchor="w")
+        self.tree_ret.column("processed_by", width=120, anchor="w")
+        self.tree_ret.column("notes", width=160, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_ret.yview)
         self.tree_ret.configure(yscrollcommand=sb.set)
@@ -423,16 +572,37 @@ class ProcurementView(tk.Frame):
         self.paginator_ret = TablePaginator(f, self._render_ret, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_ret.pack(fill="x", side="bottom", padx=10, pady=(0, 4))
 
+    def _reset_ret_filters(self):
+        self.cb_ret_supp_filter.set("Semua Supplier")
+        self.ent_search_ret.delete(0, "end")
+        self._render_ret()
+
     def _render_ret(self):
         for row in self.tree_ret.get_children():
             self.tree_ret.delete(row)
 
-        page_items, start_idx = self.paginator_ret.get_slice(self.ret_list)
+        supp_flt = self.cb_ret_supp_filter.get()
+        q = self.ent_search_ret.get().strip().lower()
+
+        filtered = []
+        for r in self.ret_list:
+            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
+                continue
+            if q:
+                ret_no = str(r.get("return_no", "")).lower()
+                supp = str(r.get("supplier_name", "")).lower()
+                rsn = str(r.get("reason", "")).lower()
+                notes = str(r.get("notes", "")).lower()
+                if q not in ret_no and q not in supp and q not in rsn and q not in notes:
+                    continue
+            filtered.append(r)
+
+        page_items, start_idx = self.paginator_ret.get_slice(filtered)
         for idx, r in enumerate(page_items):
             self.tree_ret.insert("", "end", iid=str(r["id"]), values=(
                 start_idx + idx + 1,
                 r["return_no"],
-                r["supplier_name"],
+                r.get("supplier_name", "-"),
                 r["return_date"],
                 format_rupiah(r["total_amount"]),
                 r["reason"],
@@ -460,6 +630,26 @@ class ProcurementView(tk.Frame):
             if not self.winfo_exists():
                 return
             self.suppliers, self.products, self.racks, self.pr_list, self.po_list, self.gr_list, self.ret_list = res
+
+            # Update Supplier Filter Combobox Values
+            supp_names = ["Semua Supplier"] + [s["name"] for s in (self.suppliers or []) if s.get("name")]
+            if hasattr(self, "cb_pr_supp_filter"):
+                self.cb_pr_supp_filter["values"] = supp_names
+                if self.cb_pr_supp_filter.get() not in supp_names:
+                    self.cb_pr_supp_filter.set("Semua Supplier")
+            if hasattr(self, "cb_po_supp_filter"):
+                self.cb_po_supp_filter["values"] = supp_names
+                if self.cb_po_supp_filter.get() not in supp_names:
+                    self.cb_po_supp_filter.set("Semua Supplier")
+            if hasattr(self, "cb_gr_supp_filter"):
+                self.cb_gr_supp_filter["values"] = supp_names
+                if self.cb_gr_supp_filter.get() not in supp_names:
+                    self.cb_gr_supp_filter.set("Semua Supplier")
+            if hasattr(self, "cb_ret_supp_filter"):
+                self.cb_ret_supp_filter["values"] = supp_names
+                if self.cb_ret_supp_filter.get() not in supp_names:
+                    self.cb_ret_supp_filter.set("Semua Supplier")
+
             self._render_pr()
             self._render_po()
             self._render_gr()
@@ -473,11 +663,12 @@ class ProcurementView(tk.Frame):
 
     # =========================================================================
     # DIALOGS & ACTIONS
-    # ==============    # --- PR Actions ---
+    # =========================================================================
+    # --- PR Actions ---
     def open_add_pr_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Buat Pengajuan Permintaan Pembelian (PR)")
-        dlg.geometry("720x540")
+        dlg.geometry("760x570")
         dlg.resizable(False, False)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -514,13 +705,22 @@ class ProcurementView(tk.Frame):
         top_row = tk.Frame(card, bg="#ffffff")
         top_row.pack(fill="x", pady=(0, 8))
 
+        tk.Label(top_row, text="Target Supplier:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        supp_choices = ["(Bebas / Otomatis Dari Produk)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
+        cb_pr_supp = ttk.Combobox(top_row, values=supp_choices, state="readonly", width=28)
+        cb_pr_supp.current(0)
+        cb_pr_supp.pack(side="left", padx=(6, 15), ipady=2)
+
         tk.Label(top_row, text="Tgl Dibutuhkan *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
         ent_due.insert(0, date.today().strftime("%Y-%m-%d"))
-        ent_due.pack(side="left", padx=(6, 15), ipady=3)
+        ent_due.pack(side="left", padx=(6, 0), ipady=3)
 
-        tk.Label(top_row, text="Catatan Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        ent_notes = tk.Entry(top_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        notes_row = tk.Frame(card, bg="#ffffff")
+        notes_row.pack(fill="x", pady=(0, 8))
+
+        tk.Label(notes_row, text="Catatan Keperluan:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        ent_notes = tk.Entry(notes_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_notes.insert(0, "Pengisian stok reguler toko")
         ent_notes.pack(side="left", fill="x", expand=True, padx=(6, 0), ipady=3)
 
@@ -530,14 +730,33 @@ class ProcurementView(tk.Frame):
 
         tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in self.products]
-        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=32)
+        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=28)
         if p_vals: cb_prod.current(0)
         cb_prod.pack(side="left", padx=4, ipady=2)
 
-        tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(8, 4))
-        ent_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=8)
+        lbl_prod_supp = tk.Label(sel_row, text="Supplier: -", font=(FONT_NAME, 8, "italic"), fg="#64748b", bg="#f1f5f9")
+        lbl_prod_supp.pack(side="left", padx=(2, 6))
+
+        def _on_prod_select(e=None):
+            if cb_prod.get():
+                p_id = int(cb_prod.get().split()[0])
+                prod = next((p for p in self.products if p["id"] == p_id), None)
+                if prod:
+                    s_name = prod.get("supplier_name", "-")
+                    lbl_prod_supp.configure(text=f"Pemasok: {s_name}")
+                    # If target supplier is not selected yet and product has a supplier, auto-select it
+                    if cb_pr_supp.current() == 0 and prod.get("supplier_id"):
+                        for idx_s, s in enumerate(self.suppliers):
+                            if s["id"] == prod["supplier_id"]:
+                                cb_pr_supp.current(idx_s + 1)
+                                break
+        cb_prod.bind("<<ComboboxSelected>>", _on_prod_select)
+        _on_prod_select()
+
+        tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
+        ent_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_qty.insert(0, "10")
-        ent_qty.pack(side="left", padx=4, ipady=3)
+        ent_qty.pack(side="left", padx=2, ipady=3)
 
         items_table_data = []
 
@@ -558,7 +777,13 @@ class ProcurementView(tk.Frame):
             if existing:
                 existing["qty"] += q
             else:
-                items_table_data.append({"product_id": p_id, "name": prod["name"], "unit": prod.get("unit","PCS"), "qty": q})
+                items_table_data.append({
+                    "product_id": p_id,
+                    "name": prod["name"],
+                    "supplier_name": prod.get("supplier_name", "-"),
+                    "unit": prod.get("unit", "PCS"),
+                    "qty": q
+                })
 
             _refresh_table()
 
@@ -573,24 +798,28 @@ class ProcurementView(tk.Frame):
         tbl_frame = tk.Frame(card, bg="#ffffff")
         tbl_frame.pack(fill="both", expand=True, pady=(0, 6))
 
-        cols = ("no", "name", "unit", "qty")
+        cols = ("no", "name", "supplier", "unit", "qty")
         tree_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
         tree_items.heading("no", text="No.")
         tree_items.heading("name", text="Nama Produk")
+        tree_items.heading("supplier", text="Pemasok Asal")
         tree_items.heading("unit", text="Satuan")
         tree_items.heading("qty", text="Qty Diminta")
 
         tree_items.column("no", width=35, anchor="center")
-        tree_items.column("name", width=320, anchor="w")
-        tree_items.column("unit", width=70, anchor="center")
-        tree_items.column("qty", width=90, anchor="center")
+        tree_items.column("name", width=250, anchor="w")
+        tree_items.column("supplier", width=150, anchor="w")
+        tree_items.column("unit", width=65, anchor="center")
+        tree_items.column("qty", width=80, anchor="center")
         tree_items.pack(fill="both", expand=True)
 
         def _refresh_table():
             for r in tree_items.get_children():
                 tree_items.delete(r)
             for idx, it in enumerate(items_table_data):
-                tree_items.insert("", "end", iid=str(idx), values=(idx + 1, it["name"], it["unit"], it["qty"]))
+                tree_items.insert("", "end", iid=str(idx), values=(
+                    idx + 1, it["name"], it.get("supplier_name", "-"), it["unit"], it["qty"]
+                ))
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.pack(anchor="w", pady=(0, 2))
@@ -618,8 +847,13 @@ class ProcurementView(tk.Frame):
                 messagebox.showwarning("Peringatan", "Daftar item pengajuan masih kosong!", parent=dlg)
                 return
 
+            supp_id = None
+            if cb_pr_supp.current() > 0:
+                supp_id = int(cb_pr_supp.get().split()[0])
+
             payload = {
                 "store_id": client_config.get("store_id", 1),
+                "supplier_id": supp_id,
                 "required_date": ent_due.get().strip(),
                 "notes": ent_notes.get().strip(),
                 "items": [{"product_id": it["product_id"], "requested_qty": it["qty"]} for it in items_table_data]
@@ -645,7 +879,7 @@ class ProcurementView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_submit.configure(command=_submit)
-        center_window(dlg, 720, 540, self.winfo_toplevel())
+        center_window(dlg, 760, 570, self.winfo_toplevel())
 
     def approve_selected_pr(self):
         sel = self.tree_pr.selection()
@@ -695,6 +929,7 @@ class ProcurementView(tk.Frame):
 
         txt = f"=== RINCIAN PENGAJUAN PEMBELIAN (PR) ===\n"
         txt += f"Nomor PR      : {req['request_no']}\n"
+        txt += f"Target Supp   : {req.get('supplier_name', '-')}\n"
         txt += f"Tgl Pengajuan : {req['request_date']}\n"
         txt += f"Tgl Kebutuhan : {req['required_date']}\n"
         txt += f"Pemohon       : {req['requester_name']}\n"
@@ -754,21 +989,39 @@ class ProcurementView(tk.Frame):
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=30)
         if s_vals: cb_supp.current(0)
-        cb_supp.pack(side="left", padx=(6, 15), ipady=2)
+        cb_supp.pack(side="left", padx=(6, 12), ipady=2)
+
+        lbl_supp_info = tk.Label(r1, text="", font=(FONT_NAME, 8, "italic"), fg="#0369a1", bg="#ffffff")
+        lbl_supp_info.pack(side="left", padx=(0, 15))
 
         tk.Label(r1, text="Termin Bayar *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_term = ttk.Combobox(r1, values=["CASH", "TEMPO"], state="readonly", width=10)
         cb_term.current(0)
         cb_term.pack(side="left", padx=(6, 0), ipady=2)
 
+        def _on_supp_change(e=None):
+            if cb_supp.get():
+                s_id = int(cb_supp.get().split()[0])
+                supp = next((s for s in self.suppliers if s["id"] == s_id), None)
+                if supp:
+                    term_days = supp.get("payment_terms_days", 0)
+                    pkp_str = "PKP" if supp.get("is_pkp") else "Non-PKP"
+                    lbl_supp_info.configure(text=f"({pkp_str} | TOP: {term_days} Hari)")
+                    if term_days > 0:
+                        cb_term.set("TEMPO")
+                    else:
+                        cb_term.set("CASH")
+        cb_supp.bind("<<ComboboxSelected>>", _on_supp_change)
+        _on_supp_change()
+
         # Row 2: Rujukan PR & Est Kirim
         r2 = tk.Frame(card, bg="#ffffff")
         r2.pack(fill="x", pady=(0, 8))
 
         approved_prs = [r for r in self.pr_list if r["status"] == "APPROVED"]
-        pr_vals = ["(Tanpa PR - PO Langsung)"] + [f"{r['id']} - {r['request_no']} ({r['requester_name']})" for r in approved_prs]
+        pr_vals = ["(Tanpa PR - PO Langsung)"] + [f"{r['id']} - {r['request_no']} ({r.get('supplier_name','-')})" for r in approved_prs]
         tk.Label(r2, text="Rujukan PR", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        cb_pr_ref = ttk.Combobox(r2, values=pr_vals, state="readonly", width=30)
+        cb_pr_ref = ttk.Combobox(r2, values=pr_vals, state="readonly", width=32)
         cb_pr_ref.current(0)
         cb_pr_ref.pack(side="left", padx=(6, 15), ipady=2)
 
@@ -787,6 +1040,9 @@ class ProcurementView(tk.Frame):
         if p_vals: cb_prod.current(0)
         cb_prod.pack(side="left", padx=4, ipady=2)
 
+        lbl_po_prod_supp = tk.Label(sel_row, text="Pemasok: -", font=(FONT_NAME, 8, "italic"), fg="#64748b", bg="#f1f5f9")
+        lbl_po_prod_supp.pack(side="left", padx=(2, 6))
+
         tk.Label(sel_row, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
         ent_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_qty.insert(0, "20")
@@ -802,6 +1058,7 @@ class ProcurementView(tk.Frame):
                 p_id = int(cb_prod.get().split()[0])
                 prod = next((p for p in self.products if p["id"] == p_id), None)
                 if prod:
+                    lbl_po_prod_supp.configure(text=f"Pemasok: {prod.get('supplier_name', '-')}")
                     ent_price.delete(0, "end")
                     ent_price.insert(0, str(int(float(prod.get("buy_price", 0)))))
         cb_prod.bind("<<ComboboxSelected>>", _on_prod_change)
@@ -814,6 +1071,13 @@ class ProcurementView(tk.Frame):
                 pr_id = int(cb_pr_ref.get().split()[0])
                 pr = next((r for r in self.pr_list if r["id"] == pr_id), None)
                 if pr:
+                    # Auto-select supplier if PR has supplier_id
+                    if pr.get("supplier_id"):
+                        for idx_s, s in enumerate(self.suppliers):
+                            if s["id"] == pr["supplier_id"]:
+                                cb_supp.current(idx_s)
+                                _on_supp_change()
+                                break
                     po_items_data.clear()
                     for it in pr.get("items", []):
                         po_items_data.append({
@@ -970,10 +1234,10 @@ class ProcurementView(tk.Frame):
         txt += f"==================================================\n"
         txt += f"Nomor PO      : {po['po_no']}\n"
         txt += f"Tanggal Order : {po['order_date']}\n"
-        txt += f"Est. Kirim    : {po['expected_delivery_date']}\n"
-        txt += f"Supplier      : {po['supplier_name']}\n"
-        txt += f"Termin Bayar  : {po['payment_term']} (Jatuh Tempo: {po['payment_due_date']})\n"
-        txt += f"Dibuat Oleh   : {po['created_by']}\n"
+        txt += f"Est. Kirim    : {po.get('expected_delivery_date', '-')}\n"
+        txt += f"Supplier      : {po.get('supplier_name', '-')}\n"
+        txt += f"Termin Bayar  : {po.get('payment_term', 'TEMPO')} (Jatuh Tempo: {po.get('payment_due_date', '-')})\n"
+        txt += f"Dibuat Oleh   : {po.get('created_by_name', po.get('created_by', 'Admin'))}\n"
         txt += f"Status        : {po['status']}\n"
         txt += "-" * 50 + "\n"
         txt += f"{'PRODUK':<22} {'QTY':>6} {'HARGA':>10} {'SUBTOTAL':>10}\n"
@@ -993,7 +1257,7 @@ class ProcurementView(tk.Frame):
     def open_add_gr_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (Bukti Penerimaan Barang - BPB)")
-        dlg.geometry("740x560")
+        dlg.geometry("760x570")
         dlg.resizable(False, False)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -1031,7 +1295,7 @@ class ProcurementView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         open_pos = [p for p in self.po_list if p["status"] in ["ORDERED", "PARTIAL_RECEIVED"]]
-        po_vals = ["(Penerimaan Langsung Tanpa PO)"] + [f"{p['id']} - {p['po_no']} ({p['supplier_name']})" for p in open_pos]
+        po_vals = ["(Penerimaan Langsung Tanpa PO)"] + [f"{p['id']} - {p['po_no']} ({p.get('supplier_name','-')})" for p in open_pos]
         tk.Label(r1, text="Rujukan PO", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_po_ref = ttk.Combobox(r1, values=po_vals, state="readonly", width=30)
         cb_po_ref.current(0)
@@ -1064,9 +1328,26 @@ class ProcurementView(tk.Frame):
 
         tk.Label(sel_row, text="Produk *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(4, 4))
         p_vals = [f"{p['id']} - {p['name']}" for p in self.products]
-        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=25)
+        cb_prod = ttk.Combobox(sel_row, values=p_vals, state="readonly", width=24)
         if p_vals: cb_prod.current(0)
         cb_prod.pack(side="left", padx=4, ipady=2)
+
+        lbl_gr_prod_supp = tk.Label(sel_row, text="Pemasok: -", font=(FONT_NAME, 8, "italic"), fg="#64748b", bg="#f1f5f9")
+        lbl_gr_prod_supp.pack(side="left", padx=(2, 6))
+
+        def _on_gr_prod_change(e=None):
+            if cb_prod.get():
+                p_id = int(cb_prod.get().split()[0])
+                prod = next((p for p in self.products if p["id"] == p_id), None)
+                if prod:
+                    lbl_gr_prod_supp.configure(text=f"Pemasok: {prod.get('supplier_name', '-')}")
+                    if cb_po_ref.current() == 0 and prod.get("supplier_id"):
+                        for idx_s, s in enumerate(self.suppliers):
+                            if s["id"] == prod["supplier_id"]:
+                                cb_supp.current(idx_s)
+                                break
+        cb_prod.bind("<<ComboboxSelected>>", _on_gr_prod_change)
+        _on_gr_prod_change()
 
         tk.Label(sel_row, text="Qty Terima *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
         ent_rec_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
@@ -1234,7 +1515,7 @@ class ProcurementView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_gr.configure(command=_submit_gr)
-        center_window(dlg, 740, 560, self.winfo_toplevel())
+        center_window(dlg, 760, 570, self.winfo_toplevel())
 
     def print_selected_gr(self):
         sel = self.tree_gr.selection()
@@ -1248,11 +1529,11 @@ class ProcurementView(tk.Frame):
         txt += f"        BUKTI PENERIMAAN BARANG (BPB / LPB)       \n"
         txt += f"==================================================\n"
         txt += f"Nomor BPB     : {gr['receipt_no']}\n"
-        txt += f"Nomor PO      : {gr['po_no']}\n"
+        txt += f"Nomor PO      : {gr.get('po_no', '-')}\n"
         txt += f"Tgl Terima    : {gr['receipt_date']}\n"
-        txt += f"Supplier      : {gr['supplier_name']}\n"
-        txt += f"Surat Jalan   : {gr['delivery_note_no']}\n"
-        txt += f"Penerima      : {gr['received_by']}\n"
+        txt += f"Supplier      : {gr.get('supplier_name', '-')}\n"
+        txt += f"Surat Jalan   : {gr.get('delivery_note_no', '-')}\n"
+        txt += f"Penerima      : {gr.get('received_by', '-')}\n"
         txt += "-" * 50 + "\n"
         txt += f"{'PRODUK':<20} {'LOKASI':<10} {'QTY':>6} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"
@@ -1271,7 +1552,7 @@ class ProcurementView(tk.Frame):
     def open_add_ret_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Retur Pembelian Barang ke Supplier")
-        dlg.geometry("740x560")
+        dlg.geometry("760x570")
         dlg.resizable(False, False)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -1323,7 +1604,7 @@ class ProcurementView(tk.Frame):
         r2 = tk.Frame(card, bg="#ffffff")
         r2.pack(fill="x", pady=(0, 8))
 
-        gr_vals = ["(Retur Bebas / Stok Rusak Toko)"] + [f"{g['id']} - {g['receipt_no']} ({g['supplier_name']})" for g in self.gr_list]
+        gr_vals = ["(Retur Bebas / Stok Rusak Toko)"] + [f"{g['id']} - {g['receipt_no']} ({g.get('supplier_name','-')})" for g in self.gr_list]
         tk.Label(r2, text="Rujukan BPB", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
         cb_gr_ref = ttk.Combobox(r2, values=gr_vals, state="readonly", width=32)
         cb_gr_ref.current(0)
@@ -1339,12 +1620,53 @@ class ProcurementView(tk.Frame):
         if p_vals: cb_prod.current(0)
         cb_prod.pack(side="left", padx=4, ipady=2)
 
+        lbl_ret_prod_supp = tk.Label(sel_row, text="Pemasok: -", font=(FONT_NAME, 8, "italic"), fg="#64748b", bg="#f1f5f9")
+        lbl_ret_prod_supp.pack(side="left", padx=(2, 6))
+
+        def _on_ret_prod_change(e=None):
+            if cb_prod.get():
+                p_id = int(cb_prod.get().split()[0])
+                prod = next((p for p in self.products if p["id"] == p_id), None)
+                if prod:
+                    lbl_ret_prod_supp.configure(text=f"Pemasok: {prod.get('supplier_name', '-')}")
+                    if cb_gr_ref.current() == 0 and prod.get("supplier_id"):
+                        for idx_s, s in enumerate(self.suppliers):
+                            if s["id"] == prod["supplier_id"]:
+                                cb_supp.current(idx_s)
+                                break
+        cb_prod.bind("<<ComboboxSelected>>", _on_ret_prod_change)
+        _on_ret_prod_change()
+
         tk.Label(sel_row, text="Qty Retur *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(side="left", padx=(6, 2))
         ent_ret_qty = tk.Entry(sel_row, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=6)
         ent_ret_qty.insert(0, "1")
         ent_ret_qty.pack(side="left", padx=2, ipady=3)
 
         ret_items_data = []
+
+        def _on_gr_selected(e=None):
+            if cb_gr_ref.current() > 0:
+                gr_id = int(cb_gr_ref.get().split()[0])
+                gr = next((g for g in self.gr_list if g["id"] == gr_id), None)
+                if gr:
+                    if gr.get("supplier_id"):
+                        for idx_s, s in enumerate(self.suppliers):
+                            if s["id"] == gr["supplier_id"]:
+                                cb_supp.current(idx_s)
+                                break
+                    ret_items_data.clear()
+                    for it in gr.get("items", []):
+                        ret_items_data.append({
+                            "product_id": it["product_id"],
+                            "name": it["product_name"],
+                            "unit": it.get("unit", "PCS"),
+                            "qty": it["received_qty"],
+                            "buy_price": it["buy_price"],
+                            "subtotal": it["received_qty"] * it["buy_price"],
+                            "reason": cb_reason.get()
+                        })
+                    _refresh_ret_table()
+        cb_gr_ref.bind("<<ComboboxSelected>>", _on_gr_selected)
 
         def _add_ret_item():
             if not cb_prod.get(): return
@@ -1482,7 +1804,7 @@ class ProcurementView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_ret.configure(command=_submit_ret)
-        center_window(dlg, 740, 560, self.winfo_toplevel())
+        center_window(dlg, 760, 570, self.winfo_toplevel())
 
     def print_selected_ret(self):
         sel = self.tree_ret.selection()
@@ -1497,9 +1819,9 @@ class ProcurementView(tk.Frame):
         txt += f"==================================================\n"
         txt += f"Nomor Retur   : {ret['return_no']}\n"
         txt += f"Tgl Retur     : {ret['return_date']}\n"
-        txt += f"Supplier      : {ret['supplier_name']}\n"
-        txt += f"Alasan        : {ret['reason']}\n"
-        txt += f"Petugas       : {ret['processed_by']}\n"
+        txt += f"Supplier      : {ret.get('supplier_name', '-')}\n"
+        txt += f"Alasan        : {ret.get('reason', '-')}\n"
+        txt += f"Petugas       : {ret.get('processed_by', '-')}\n"
         txt += "-" * 50 + "\n"
         txt += f"{'PRODUK':<22} {'QTY':>6} {'HARGA':>10} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"

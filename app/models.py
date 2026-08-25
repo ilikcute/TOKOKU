@@ -15,13 +15,15 @@ class StoreTypeEnum(str, Enum):
     WAREHOUSE = "WAREHOUSE"
 
 class MovementTypeEnum(str, Enum):
+    INITIAL_BALANCE = "INITIAL_BALANCE"       # Saldo Awal Sistem / Migrasi
     PURCHASE_RECEIPT = "PURCHASE_RECEIPT"     # Penerimaan barang supplier
     DISPLAY_LOAD = "DISPLAY_LOAD"             # Replenishment Gudang -> Rak Display
     CASHIER_SALE = "CASHIER_SALE"             # Penjualan Kasir
     SALES_RETURN = "SALES_RETURN"             # Retur Konsumen
     SUPPLIER_RETURN = "SUPPLIER_RETURN"       # Retur ke Supplier
-    STOCK_OPNAME = "STOCK_OPNAME"             # Penyesuaian Selisih Fisik
-    INTER_STORE_TRANSFER = "TRANSFER"         # Mutasi Antar Cabang
+    STOCK_OPNAME = "STOCK_OPNAME"             # Penyesuaian Selisih Fisik KKSO
+    DAMAGE_WRITE_OFF = "DAMAGE_WRITE_OFF"     # Pemusnahan Barang Rusak / Kadaluarsa
+    INTER_STORE_TRANSFER = "TRANSFER"         # Mutasi Antar Cabang / Antar Rak
 
 class PaymentMethodEnum(str, Enum):
     CASH = "CASH"
@@ -158,13 +160,33 @@ class Product(Base):
     unit = Column(String(20), default="PCS")
     min_warehouse_stock = Column(Integer, default=10)
     min_display_stock = Column(Integer, default=5)
+    max_warehouse_stock = Column(Integer, default=100)
+    max_display_stock = Column(Integer, default=50)
     image_url = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
+    @property
+    def max_stock(self) -> int:
+        return int((self.max_warehouse_stock or 0) + (self.max_display_stock or 0))
+
+    @property
+    def margin_amount(self) -> float:
+        return round(float(self.sell_price or 0.0) - float(self.buy_price or 0.0), 2)
+
+    @property
+    def margin_percentage(self) -> float:
+        buy_p = float(self.buy_price or 0.0)
+        if buy_p > 0:
+            return round(((float(self.sell_price or 0.0) - buy_p) / buy_p) * 100.0, 2)
+        return 0.0
+
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
+
     category = relationship("Category", back_populates="products")
     unit_rel = relationship("Unit", back_populates="products")
+    supplier = relationship("Supplier", back_populates="products")
     stocks = relationship("ProductStock", back_populates="product", cascade="all, delete-orphan")
     price_tags = relationship("PriceTagQueue", back_populates="product")
     transaction_details = relationship("TransactionDetail", back_populates="product")
@@ -223,6 +245,95 @@ class StockMovement(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.now)
 
+    product = relationship("Product")
+    user = relationship("User")
+
+class DailyStockBalance(Base):
+    __tablename__ = "daily_stock_balances"
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    balance_date = Column(Date, nullable=False, index=True)
+    
+    # 1. Saldo Awal
+    opening_qty = Column(Integer, default=0, nullable=False)
+
+    # 2. Mutasi Masuk (+) Terperinci
+    purchase_qty = Column(Integer, default=0, nullable=False)        # Penerimaan BPB dari Supplier
+    sales_return_qty = Column(Integer, default=0, nullable=False)    # Retur Penjualan Konsumen
+    opname_surplus_qty = Column(Integer, default=0, nullable=False)  # Selisih Lebih Hasil Stock Opname (KKSO)
+    transfer_in_qty = Column(Integer, default=0, nullable=False)     # Mutasi Masuk Antar Cabang / Rak
+    other_in_qty = Column(Integer, default=0, nullable=False)        # Mutasi Masuk Lain-lain
+    total_in_qty = Column(Integer, default=0, nullable=False)        # Total Seluruh Barang Masuk
+
+    # 3. Mutasi Keluar (-) Terperinci
+    sales_qty = Column(Integer, default=0, nullable=False)           # Penjualan Kasir POS
+    purchase_return_qty = Column(Integer, default=0, nullable=False) # Retur Pembelian ke Supplier
+    damage_loss_qty = Column(Integer, default=0, nullable=False)     # Pemusnahan Barang Rusak / Kadaluarsa
+    opname_deficit_qty = Column(Integer, default=0, nullable=False)  # Selisih Kurang Hasil Stock Opname (KKSO)
+    transfer_out_qty = Column(Integer, default=0, nullable=False)    # Mutasi Keluar Antar Cabang / Rak
+    other_out_qty = Column(Integer, default=0, nullable=False)       # Mutasi Keluar Lain-lain
+    total_out_qty = Column(Integer, default=0, nullable=False)       # Total Seluruh Barang Keluar
+
+    # 4. Saldo Akhir & Valuasi Aset
+    closing_qty = Column(Integer, default=0, nullable=False)         # Saldo Fisik Akhir (Opening + Total In - Total Out)
+    buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
+    total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
+
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", "balance_date", name="uq_store_prod_daily_balance"),
+        Index("idx_daily_balance_store_date", "store_id", "balance_date"),
+    )
+
+    store = relationship("WarehouseStore")
+    product = relationship("Product")
+
+class MonthlyStockBalance(Base):
+    __tablename__ = "monthly_stock_balances"
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    period_year = Column(Integer, nullable=False)
+    period_month = Column(Integer, nullable=False)
+
+    # 1. Saldo Awal Bulan
+    opening_qty = Column(Integer, default=0, nullable=False)
+
+    # 2. Akumulasi Mutasi Masuk (+) Terperinci
+    purchase_qty = Column(Integer, default=0, nullable=False)        # Akumulasi Penerimaan BPB
+    sales_return_qty = Column(Integer, default=0, nullable=False)    # Akumulasi Retur Penjualan
+    opname_surplus_qty = Column(Integer, default=0, nullable=False)  # Akumulasi Selisih Lebih Opname
+    transfer_in_qty = Column(Integer, default=0, nullable=False)     # Akumulasi Mutasi Masuk
+    other_in_qty = Column(Integer, default=0, nullable=False)        # Akumulasi Masuk Lain-lain
+    total_in_qty = Column(Integer, default=0, nullable=False)        # Total Barang Masuk Bulanan
+
+    # 3. Akumulasi Mutasi Keluar (-) Terperinci
+    sales_qty = Column(Integer, default=0, nullable=False)           # Akumulasi Penjualan Kasir POS
+    purchase_return_qty = Column(Integer, default=0, nullable=False) # Akumulasi Retur Beli ke Supplier
+    damage_loss_qty = Column(Integer, default=0, nullable=False)     # Akumulasi Barang Rusak / Expired
+    opname_deficit_qty = Column(Integer, default=0, nullable=False)  # Akumulasi Selisih Kurang Opname
+    transfer_out_qty = Column(Integer, default=0, nullable=False)    # Akumulasi Mutasi Keluar
+    other_out_qty = Column(Integer, default=0, nullable=False)       # Akumulasi Keluar Lain-lain
+    total_out_qty = Column(Integer, default=0, nullable=False)       # Total Barang Keluar Bulanan
+
+    # 4. Saldo Akhir Bulan & Valuasi
+    closing_qty = Column(Integer, default=0, nullable=False)
+    buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
+    total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
+
+    is_locked = Column(Boolean, default=False, nullable=False)
+    closed_at = Column(DateTime, default=datetime.now)
+    closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", "period_year", "period_month", name="uq_store_prod_monthly_balance"),
+        Index("idx_monthly_balance_store_period", "store_id", "period_year", "period_month"),
+    )
+
+    store = relationship("WarehouseStore")
     product = relationship("Product")
     user = relationship("User")
 
@@ -422,6 +533,7 @@ class DailyClosing(Base):
     id = Column(Integer, primary_key=True, index=True)
     closing_no = Column(String(50), unique=True, nullable=False, index=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    monthly_closing_id = Column(Integer, ForeignKey("monthly_closings.id"), nullable=True)
     closing_date = Column(Date, nullable=False, index=True)
     total_shifts = Column(Integer, default=0)
     total_transactions = Column(Integer, default=0)
@@ -444,6 +556,42 @@ class DailyClosing(Base):
     store = relationship("WarehouseStore", back_populates="daily_closings")
     user = relationship("User")
     transactions = relationship("Transaction", back_populates="daily_closing")
+    monthly_closing = relationship("MonthlyClosing", back_populates="daily_closings")
+
+# -----------------------------------------------------------------------------
+# CLOSE THE MONTH / END OF MONTH (EOM REPORT) MODEL
+# -----------------------------------------------------------------------------
+class MonthlyClosing(Base):
+    __tablename__ = "monthly_closings"
+    id = Column(Integer, primary_key=True, index=True)
+    closing_no = Column(String(50), unique=True, nullable=False, index=True) # Misal: EOM-1-202608
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    period_year = Column(Integer, nullable=False)
+    period_month = Column(Integer, nullable=False)
+    total_days_operated = Column(Integer, default=0)
+    total_shifts = Column(Integer, default=0)
+    total_transactions = Column(Integer, default=0)
+    grand_total_sales = Column(Numeric(15, 2), default=0.00)
+    total_cash = Column(Numeric(15, 2), default=0.00)
+    total_qris = Column(Numeric(15, 2), default=0.00)
+    total_debit = Column(Numeric(15, 2), default=0.00)
+    total_credit = Column(Numeric(15, 2), default=0.00)
+    total_discrepancy = Column(Numeric(15, 2), default=0.00)
+    total_inventory_items = Column(Integer, default=0)
+    total_inventory_cost_value = Column(Numeric(15, 2), default=0.00)
+    closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.LOCKED)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "period_year", "period_month", name="uq_store_period_monthly_closing"),
+        Index("idx_monthly_closing_store_period", "store_id", "period_year", "period_month"),
+    )
+
+    store = relationship("WarehouseStore")
+    user = relationship("User")
+    daily_closings = relationship("DailyClosing", back_populates="monthly_closing")
 
 # -----------------------------------------------------------------------------
 # POS REGISTER / TERMINAL HARDWARE IDENTIFIER MODEL
@@ -497,11 +645,21 @@ class Supplier(Base):
     phone = Column(String(30), nullable=True)
     email = Column(String(100), nullable=True)
     address = Column(Text, nullable=True)
-    payment_terms_days = Column(Integer, default=0) # 0 = Cash, 14 = Tempo 14 hari, 30 = Tempo 30 hari
-    bank_account = Column(String(150), nullable=True) # BCA 123456789 a/n PT ABC
+    city = Column(String(100), nullable=True)
+    npwp = Column(String(50), nullable=True)
+    is_pkp = Column(Boolean, default=False)
+    payment_terms_days = Column(Integer, default=0) # 0 = Cash/COD, 7, 14, 30, 45, 60 hari
+    bank_name = Column(String(50), nullable=True) # BCA, Mandiri, BRI, dll
+    bank_account_no = Column(String(50), nullable=True)
+    bank_account_name = Column(String(100), nullable=True)
+    bank_account = Column(String(150), nullable=True) # Legacy combined bank string
+    notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
+    products = relationship("Product", back_populates="supplier")
+    purchase_requests = relationship("PurchaseRequest", back_populates="supplier")
     purchase_orders = relationship("PurchaseOrder", back_populates="supplier")
     goods_receipts = relationship("GoodsReceipt", back_populates="supplier")
     purchase_returns = relationship("PurchaseReturn", back_populates="supplier")
@@ -511,6 +669,7 @@ class PurchaseRequest(Base):
     id = Column(Integer, primary_key=True, index=True)
     request_no = Column(String(50), unique=True, nullable=False, index=True) # PR-YYYYMMDD-XXXX
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True) # Target / Rekomendasi Supplier PR
     requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     approver_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     request_date = Column(Date, default=date.today)
@@ -520,6 +679,7 @@ class PurchaseRequest(Base):
     created_at = Column(DateTime, default=datetime.now)
 
     store = relationship("WarehouseStore")
+    supplier = relationship("Supplier", back_populates="purchase_requests")
     requester = relationship("User", foreign_keys=[requester_id])
     approver = relationship("User", foreign_keys=[approver_id])
     details = relationship("PurchaseRequestDetail", back_populates="request", cascade="all, delete-orphan")

@@ -27,6 +27,7 @@ from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
 from desktop.views.master_product_view import MasterProductView
+from desktop.views.master_supplier_view import MasterSupplierView
 from desktop.views.master_unit_view import MasterUnitView
 from desktop.views.master_category_view import MasterCategoryView
 from desktop.views.master_rack_view import MasterRackView
@@ -119,28 +120,37 @@ class MainWindow(tk.Tk):
 
         menu_setting.add_command(label="🖥️ Konfigurasi Station POS", command=self._open_station_config_dialog)
         menu_setting.add_command(label="Setting API Telegram", command=self._open_telegram_config_dialog)
+        menu_setting.add_separator()
+        menu_setting.add_command(label="🔧 Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
         menubar.add_cascade(label="Pengaturan", menu=menu_setting)
 
         # 3. Operasional
         menu_ops = tk.Menu(menubar, tearoff=0)
         menu_ops.add_command(label="🏷️ Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
         menu_ops.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
+        menu_ops.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        menu_ops.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        menu_ops.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
         menu_ops.add_separator()
-        menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
-        menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
+        menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self._open_period_closing_tab("shift"))
+        menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
         menubar.add_cascade(label="Operasional", menu=menu_ops)
 
         # 4. Master Data
         menu_master = tk.Menu(menubar, tearoff=0)
         menu_master.add_command(label="📦 Master Data Produk", command=lambda: self.switch_to_tab("master_products"))
+        menu_master.add_command(label="🏢 Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"))
         menu_master.add_command(label="⚖️ Master Data Satuan", command=lambda: self.switch_to_tab("master_units"))
         menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
         menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
         menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
         menubar.add_cascade(label="Master Data", menu=menu_master)
 
-        # 4. Pembelian & Pengadaan (Supply Chain)
+        # 5. Pembelian & Pengadaan (Supply Chain)
         menu_buy = tk.Menu(menubar, tearoff=0)
+        menu_buy.add_command(label="🏢 Master Data Supplier & Pemasok", command=lambda: self.switch_to_tab("master_suppliers"))
+        menu_buy.add_separator()
         menu_buy.add_command(label="📋 1. Pengajuan Permintaan Pembelian (PR)", command=lambda: self._open_procurement_tab(0))
         menu_buy.add_command(label="📑 2. Purchase Order (PO Supplier Resmi)", command=lambda: self._open_procurement_tab(1))
         menu_buy.add_command(label="🚚 3. Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self._open_procurement_tab(2))
@@ -149,7 +159,7 @@ class MainWindow(tk.Tk):
         menu_buy.add_command(label="📊 Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
         menubar.add_cascade(label="Pembelian", menu=menu_buy)
 
-        # 5. Penjualan
+        # 6. Penjualan
         menu_pos = tk.Menu(menubar, tearoff=0)
         menu_pos.add_command(label="🛒 Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
         menu_pos.add_command(label="🔄 Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
@@ -157,26 +167,45 @@ class MainWindow(tk.Tk):
         menu_pos.add_command(label="🧾 Riwayat Penjualan & Cetak Ulang Struk", command=lambda: self.switch_to_tab("dashboard"))
         menubar.add_cascade(label="Penjualan", menu=menu_pos)
 
-        # 6. Transaksi Lain-lain
+        # 7. Pusat Tutup Periode & Tutup Buku (Shift -> EOD -> EOM)
+        menu_period = tk.Menu(menubar, tearoff=0)
+        menu_period.add_command(label="⏱️ 1. Tutup Shift Kasir (X-Report)", command=lambda: self._open_period_closing_tab("shift"))
+        menu_period.add_command(label="📊 2. Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        menu_period.add_command(label="🗓️ 3. Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
+        menu_period.add_separator()
+        menu_period.add_command(label="📑 4. Arsip Laporan & Riwayat Tutup Periode", command=lambda: self._open_period_closing_tab("archive"))
+        menubar.add_cascade(label="Tutup Periode", menu=menu_period)
+
+        # 8. Transaksi Lain-lain
         menu_trx_lain = tk.Menu(menubar, tearoff=0)
         menu_trx_lain.add_command(label="⏱️ Buka Sesi Shift Kasir (Open Shift)", command=lambda: self._open_shift_modal())
         menu_trx_lain.add_command(label="💰 Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
         menu_trx_lain.add_command(label="⏱️ Tutup Sesi Shift & X-Report", command=lambda: self._open_close_shift_modal())
         menu_trx_lain.add_separator()
         menu_trx_lain.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
+        menu_trx_lain.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        menu_trx_lain.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        menu_trx_lain.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
         menu_trx_lain.add_separator()
-        menu_trx_lain.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
+        menu_trx_lain.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        menu_trx_lain.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
         menubar.add_cascade(label="Transaksi Lain-lain", menu=menu_trx_lain)
 
-        # 7. Laporan-laporan
+        # 9. Laporan-laporan
         menu_reports = tk.Menu(menubar, tearoff=0)
         menu_reports.add_command(label="📊 Laporan Omset & Penjualan Harian", command=lambda: self.switch_to_tab("dashboard"))
         menu_reports.add_command(label="📦 Laporan Saldo & Mutasi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
-        menu_reports.add_command(label="⏱️ Laporan Sesi Shift Kasir (X-Report Log)", command=lambda: self.switch_to_tab("shift"))
-        menu_reports.add_command(label="📑 Laporan Tutup Hari (Z-Report Log)", command=lambda: self.switch_to_tab("eod"))
+        menu_reports.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        menu_reports.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
+        menu_reports.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        menu_reports.add_separator()
+        menu_reports.add_command(label="⏱️ Laporan Sesi Shift Kasir (X-Report Log)", command=lambda: self._open_period_closing_tab("shift"))
+        menu_reports.add_command(label="📑 Laporan Tutup Hari (Z-Report Log)", command=lambda: self._open_period_closing_tab("eod"))
+        menu_reports.add_command(label="🗓️ Laporan Tutup Bulan (EOM Report Log)", command=lambda: self._open_period_closing_tab("eom"))
+        menu_reports.add_command(label="📑 Arsip Laporan Periode Terpadu", command=lambda: self._open_period_closing_tab("archive"))
         menubar.add_cascade(label="Laporan-laporan", menu=menu_reports)
 
-        # 8. About
+        # 10. About
         menu_about = tk.Menu(menubar, tearoff=0)
         menu_about.add_command(label="ℹ️ Tentang MyToko 2.0.4", command=self._show_about_dialog)
         menu_about.add_command(label="⌨️ Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
@@ -347,6 +376,7 @@ class MainWindow(tk.Tk):
             "pos": POSView(self.view_stack, self),
             "inventory": InventoryView(self.view_stack, self),
             "master_products": MasterProductView(self.view_stack, self),
+            "master_suppliers": MasterSupplierView(self.view_stack, self),
             "master_units": MasterUnitView(self.view_stack, self),
             "master_categories": MasterCategoryView(self.view_stack, self),
             "master_racks": MasterRackView(self.view_stack, self),
@@ -437,6 +467,7 @@ class MainWindow(tk.Tk):
             "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
             "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
             "master_products": "📦 MASTER DATA PRODUK",
+            "master_suppliers": "🏢 MASTER DATA SUPPLIER & PEMASOK",
             "master_units": "⚖️ MASTER DATA SATUAN PRODUK",
             "master_categories": "🗂️ MASTER DATA KATEGORI PRODUK",
             "master_racks": "🗄️ MASTER DATA RAK DISPLAY & GUDANG",
@@ -465,6 +496,8 @@ class MainWindow(tk.Tk):
             self.views["inventory"].load_data()
         elif tab_name in ("master_products", "master_data"):
             self.views["master_products"].load_data()
+        elif tab_name == "master_suppliers":
+            self.views["master_suppliers"].load_data()
         elif tab_name == "master_units":
             self.views["master_units"].load_data()
         elif tab_name == "master_categories":
@@ -752,5 +785,42 @@ class MainWindow(tk.Tk):
                 self.views["shift"].refresh_shift_ui()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
+
+    def _open_period_closing_tab(self, sub_tab="eod"):
+        self.switch_to_tab("eod")
+        if "eod" in self.views and hasattr(self.views["eod"], "switch_closing_tab"):
+            self.views["eod"].switch_closing_tab(sub_tab)
+
+    def _open_kkso_report_dialog(self):
+        from desktop.views.inventory_view import KKSOReportDialog, center_window
+        dlg = KKSOReportDialog(self)
+        center_window(dlg, 1140, 720, self)
+
+    def _open_stock_card_dialog(self):
+        from desktop.views.inventory_view import StockCardDialog, center_window
+        store_id = client_config.get("store_id", 1)
+        prods = []
+        try:
+            prods = api_client.get_products(store_id=store_id) or []
+        except Exception:
+            prods = []
+        dlg = StockCardDialog(self, products=prods)
+        center_window(dlg, 1140, 740, self)
+
+    def _open_movement_summary_dialog(self):
+        from desktop.views.inventory_view import StockMovementSummaryDialog, center_window
+        store_id = client_config.get("store_id", 1)
+        prods = []
+        try:
+            prods = api_client.get_products(store_id=store_id) or []
+        except Exception:
+            prods = []
+        dlg = StockMovementSummaryDialog(self, products=prods)
+        center_window(dlg, 1240, 760, self)
+
+    def _run_inventory_recalculation(self):
+        from desktop.views.recalculation_dialog import InventoryRecalculationDialog
+        store_id = client_config.get("store_id", 1)
+        InventoryRecalculationDialog(self, store_id=store_id)
 
 FONT_NAME = "Segoe UI"

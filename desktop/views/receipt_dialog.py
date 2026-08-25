@@ -134,3 +134,41 @@ def format_z_report_text(z):
     tmpl = _get_active_template()
     col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
     return ReceiptFormatter.format_z_report(z, width=col_w)
+
+def format_eom_report_text(eom):
+    from desktop.styles import format_rupiah
+    tmpl = _get_active_template()
+    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    sep = "=" * col_w
+    sep_sub = "-" * col_w
+    lines = []
+    lines.append(sep)
+    lines.append("LAPORAN TUTUP BULAN (EOM)".center(col_w))
+    lines.append(f"PERIODE: {eom.get('period', '-')}".center(col_w))
+    lines.append(sep)
+    lines.append(f"No Closing: {eom.get('closing_no', '-')}")
+    lines.append(f"Toko      : {eom.get('store_name', '-')}")
+    lines.append(f"Diproses  : {eom.get('closed_by', '-')}")
+    lines.append(f"Waktu     : {eom.get('created_at', '-')[:19]}")
+    lines.append(sep_sub)
+    lines.append(f"Hari Aktif : {eom.get('total_days_operated', 0)} Hari")
+    lines.append(f"Total Shift: {eom.get('total_shifts_processed', eom.get('total_shifts', 0))} Shift")
+    lines.append(f"Total Trx  : {eom.get('total_transactions', 0)} Transaksi")
+    lines.append(sep_sub)
+    lines.append("RINGKASAN PENJUALAN:")
+    lines.append(f"• Tunai   : {format_rupiah(eom.get('total_cash', 0))}")
+    lines.append(f"• QRIS    : {format_rupiah(eom.get('total_qris', 0))}")
+    lines.append(f"• Debit   : {format_rupiah(eom.get('total_debit', 0))}")
+    lines.append(f"• Kredit  : {format_rupiah(eom.get('total_credit', 0))}")
+    lines.append(f"• Selisih : {format_rupiah(eom.get('total_discrepancy', 0))}")
+    lines.append(sep_sub)
+    lines.append(f"GRAND OMSET: {format_rupiah(eom.get('grand_total_sales', 0))}")
+    lines.append(sep_sub)
+    lines.append("VALUASI PERSEDIAAN AKHIR:")
+    lines.append(f"• Total SKU: {eom.get('total_inventory_items', 0)} Item")
+    lines.append(f"• Nilai Aset: {format_rupiah(eom.get('total_inventory_cost_value', 0))}")
+    lines.append(sep)
+    lines.append("STATUS: DATA DIKUNCI PERMANEN".center(col_w))
+    lines.append(sep)
+    return "\n".join(lines)
+

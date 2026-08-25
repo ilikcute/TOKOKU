@@ -5,7 +5,11 @@ from typing import List, Optional
 from datetime import datetime
 
 from app.database import get_db
-from app.models import Product, Category, Unit, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
+from app.models import (
+    Product, Category, Unit, Supplier, ProductStock, RackShelf,
+    WarehouseStore, StockMovement, MovementTypeEnum,
+    PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
+)
 from app.schemas import CategoryCreate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
 from app.auth import get_current_user, require_role
 
@@ -332,6 +336,8 @@ def list_products(
         Category.name.label("category_name"),
         Product.unit_id,
         Unit.name.label("unit_name"),
+        Product.supplier_id,
+        Supplier.name.label("supplier_name"),
         Product.sku,
         Product.barcode,
         Product.name,
@@ -341,12 +347,15 @@ def list_products(
         Product.unit,
         Product.min_warehouse_stock,
         Product.min_display_stock,
+        Product.max_warehouse_stock,
+        Product.max_display_stock,
         Product.is_active,
         disp_expr,
         wh_expr,
         disp_rack_expr
     ).outerjoin(Category, Category.id == Product.category_id)\
      .outerjoin(Unit, Unit.id == Product.unit_id)\
+     .outerjoin(Supplier, Supplier.id == Product.supplier_id)\
      .outerjoin(ProductStock, join_cond)\
      .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
      .filter(Product.is_active == True)
@@ -369,6 +378,8 @@ def list_products(
         Category.name,
         Product.unit_id,
         Unit.name,
+        Product.supplier_id,
+        Supplier.name,
         Product.sku,
         Product.barcode,
         Product.name,
@@ -378,6 +389,8 @@ def list_products(
         Product.unit,
         Product.min_warehouse_stock,
         Product.min_display_stock,
+        Product.max_warehouse_stock,
+        Product.max_display_stock,
         Product.is_active
     ).order_by(Product.name.asc())
 
@@ -391,21 +404,35 @@ def list_products(
     for r in rows:
         disp_qty = int(r.total_display_stock)
         wh_qty = int(r.total_warehouse_stock)
+        buy_p = float(r.buy_price or 0.0)
+        sell_p = float(r.sell_price or 0.0)
+        margin_amt = round(sell_p - buy_p, 2)
+        margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+        max_wh = getattr(r, "max_warehouse_stock", 100) or 100
+        max_disp = getattr(r, "max_display_stock", 50) or 50
+
         results.append(ProductOut(
             id=r.id,
             category_id=r.category_id,
             category_name=r.category_name or "-",
             unit_id=r.unit_id,
             unit_name=r.unit_name or r.unit,
+            supplier_id=r.supplier_id,
+            supplier_name=r.supplier_name or "-",
             sku=r.sku,
             barcode=r.barcode,
             name=r.name,
             description=r.description,
-            buy_price=float(r.buy_price),
-            sell_price=float(r.sell_price),
+            buy_price=buy_p,
+            sell_price=sell_p,
+            margin_amount=margin_amt,
+            margin_percentage=margin_pct,
             unit=r.unit,
             min_warehouse_stock=r.min_warehouse_stock,
             min_display_stock=r.min_display_stock,
+            max_warehouse_stock=max_wh,
+            max_display_stock=max_disp,
+            max_stock=max_wh + max_disp,
             total_warehouse_stock=wh_qty,
             total_display_stock=disp_qty,
             total_stock=wh_qty + disp_qty,
@@ -430,21 +457,35 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
     display_stock = sum(s.stock_qty for s in all_stocks if s.rack and s.rack.is_display_rack)
     display_rack_id = next((s.rack_shelf_id for s in all_stocks if s.rack and s.rack.is_display_rack), None)
 
+    buy_p = float(p.buy_price or 0.0)
+    sell_p = float(p.sell_price or 0.0)
+    margin_amt = round(sell_p - buy_p, 2)
+    margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+    max_wh = p.max_warehouse_stock or 100
+    max_disp = p.max_display_stock or 50
+
     return ProductOut(
         id=p.id,
         category_id=p.category_id,
         category_name=p.category.name if p.category else "-",
         unit_id=p.unit_id,
         unit_name=p.unit_rel.name if p.unit_rel else p.unit,
+        supplier_id=p.supplier_id,
+        supplier_name=p.supplier.name if p.supplier else "-",
         sku=p.sku,
         barcode=p.barcode,
         name=p.name,
         description=p.description,
-        buy_price=float(p.buy_price),
-        sell_price=float(p.sell_price),
+        buy_price=buy_p,
+        sell_price=sell_p,
+        margin_amount=margin_amt,
+        margin_percentage=margin_pct,
         unit=p.unit,
         min_warehouse_stock=p.min_warehouse_stock,
         min_display_stock=p.min_display_stock,
+        max_warehouse_stock=max_wh,
+        max_display_stock=max_disp,
+        max_stock=max_wh + max_disp,
         total_warehouse_stock=wh_stock,
         total_display_stock=display_stock,
         total_stock=wh_stock + display_stock,
@@ -483,6 +524,7 @@ def create_product(
     new_prod = Product(
         category_id=payload.category_id,
         unit_id=unit_id,
+        supplier_id=payload.supplier_id if payload.supplier_id and payload.supplier_id > 0 else None,
         sku=payload.sku,
         barcode=payload.barcode,
         name=payload.name,
@@ -492,6 +534,8 @@ def create_product(
         unit=unit_code,
         min_warehouse_stock=payload.min_warehouse_stock,
         min_display_stock=payload.min_display_stock,
+        max_warehouse_stock=payload.max_warehouse_stock,
+        max_display_stock=payload.max_display_stock,
         is_active=True
     )
     db.add(new_prod)
@@ -521,11 +565,11 @@ def create_product(
             ))
 
         # Display stock
-        if payload.initial_display_stock > 0 and payload.initial_rack_id:
+        if payload.initial_display_stock > 0 and payload.initial_display_rack_id:
             disp_stock = ProductStock(
                 product_id=new_prod.id,
                 warehouse_store_id=store_id,
-                rack_shelf_id=payload.initial_rack_id,
+                rack_shelf_id=payload.initial_display_rack_id,
                 stock_qty=payload.initial_display_stock
             )
             db.add(disp_stock)
@@ -533,7 +577,7 @@ def create_product(
             db.add(StockMovement(
                 product_id=new_prod.id,
                 warehouse_store_id=store_id,
-                rack_shelf_id=payload.initial_rack_id,
+                rack_shelf_id=payload.initial_display_rack_id,
                 movement_type=MovementTypeEnum.REPLENISH_TO_DISPLAY,
                 qty=payload.initial_display_stock,
                 reference_no="INIT-DISP",
@@ -558,6 +602,8 @@ def update_product(
 
     if payload.category_id is not None:
         prod.category_id = payload.category_id
+    if payload.supplier_id is not None:
+        prod.supplier_id = payload.supplier_id if payload.supplier_id > 0 else None
 
     # Resolve Unit Relation on Update
     if payload.unit_id is not None:
@@ -577,7 +623,6 @@ def update_product(
     if payload.sku is not None:
         prod.sku = payload.sku
     if payload.barcode is not None:
-        # Check duplicate
         dup = db.query(Product).filter(Product.barcode == payload.barcode, Product.id != product_id).first()
         if dup:
             raise HTTPException(status_code=400, detail="Barcode sudah digunakan produk lain!")
@@ -591,7 +636,6 @@ def update_product(
     if payload.sell_price is not None:
         new_price = payload.sell_price
         if new_price != old_sell_price:
-            # Add to price tag queue for printing!
             queue_item = PriceTagQueue(
                 product_id=prod.id,
                 old_price=old_sell_price,
@@ -604,6 +648,10 @@ def update_product(
         prod.min_warehouse_stock = payload.min_warehouse_stock
     if payload.min_display_stock is not None:
         prod.min_display_stock = payload.min_display_stock
+    if payload.max_warehouse_stock is not None:
+        prod.max_warehouse_stock = payload.max_warehouse_stock
+    if payload.max_display_stock is not None:
+        prod.max_display_stock = payload.max_display_stock
     if payload.is_active is not None:
         prod.is_active = payload.is_active
 
@@ -703,6 +751,7 @@ def bulk_import_products(
             buy_price = float(row.get("buy_price", 0) or 0)
             sell_price = float(row.get("sell_price", 0) or 0)
             min_stock = int(row.get("min_stock", 10) or 10)
+            max_stock = int(row.get("max_stock", 100) or 100)
             initial_stock = int(row.get("initial_stock", 0) or 0)
         except (ValueError, TypeError) as e:
             errors.append(f"Baris {idx + 1} ({name}): Format harga atau stok tidak valid!")
@@ -726,6 +775,8 @@ def bulk_import_products(
             existing_prod.sell_price = sell_price
             existing_prod.min_warehouse_stock = min_stock
             existing_prod.min_display_stock = min_stock
+            existing_prod.max_warehouse_stock = max_stock
+            existing_prod.max_display_stock = max_stock // 2
             existing_prod.is_active = True
             updated_count += 1
         else:
@@ -741,6 +792,8 @@ def bulk_import_products(
                 sell_price=sell_price,
                 min_warehouse_stock=min_stock,
                 min_display_stock=min_stock,
+                max_warehouse_stock=max_stock,
+                max_display_stock=max_stock // 2,
                 is_active=True
             )
             db.add(new_prod)

@@ -1,0 +1,234 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+import pytest
+from datetime import date
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from main import app
+from app.database import Base, get_db, ensure_schema_migrations
+from app.models import (
+    User, Role, WarehouseStore, StoreTypeEnum,
+    Supplier, Category, Product, PurchaseRequest, PurchaseOrder,
+    GoodsReceipt, PurchaseReturn, ProductStock, StockMovement
+)
+from app.routers.auth_router import get_current_user
+
+# Test database
+TEST_DB_URL = "sqlite:///./test_procurement_supplier.db"
+engine = create_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# Mock admin user
+mock_admin = User(
+    id=1,
+    username="admin_proc",
+    full_name="Admin Procurement",
+    role=Role(name="Admin"),
+    is_active=True
+)
+
+def override_get_current_user():
+    return mock_admin
+
+app.dependency_overrides[get_db] = override_get_db
+app.dependency_overrides[get_current_user] = override_get_current_user
+
+client = TestClient(app)
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_db():
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()
+
+    db = TestingSessionLocal()
+    # Seed Store
+    st = WarehouseStore(id=1, code="STR-01", name="Toko Utama", type=StoreTypeEnum.STORE, is_active=True)
+    db.add(st)
+
+    # Seed Supplier 1 & 2
+    s1 = Supplier(
+        id=1, code="SUP-001", name="PT Indofood Makmur", contact_person="Budi",
+        phone="08123456789", city="Jakarta", is_pkp=True, payment_terms_days=30
+    )
+    s2 = Supplier(
+        id=2, code="SUP-002", name="CV Wings Distributor", contact_person="Dewi",
+        phone="08198765432", city="Surabaya", is_pkp=False, payment_terms_days=14
+    )
+    db.add_all([s1, s2])
+
+    # Seed Category & Products
+    cat = Category(id=1, name="Makanan Ringan")
+    db.add(cat)
+    p1 = Product(
+        id=1, sku="SKU-IND-01", barcode="899123456701", name="Indomie Goreng", category_id=1,
+        supplier_id=1, unit="PCS", buy_price=2800, sell_price=3500, is_active=True
+    )
+    p2 = Product(
+        id=2, sku="SKU-MIE-02", barcode="899123456702", name="Mie Sedaap Goreng", category_id=1,
+        supplier_id=2, unit="PCS", buy_price=2700, sell_price=3400, is_active=True
+    )
+    db.add_all([p1, p2])
+    db.commit()
+    db.close()
+
+    yield
+
+    engine.dispose()
+    try:
+        if os.path.exists("./test_procurement_supplier.db"):
+            os.remove("./test_procurement_supplier.db")
+    except Exception:
+        pass
+
+
+def test_create_pr_with_supplier():
+    # 1. Create PR with explicit supplier_id
+    payload = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "required_date": str(date.today()),
+        "notes": "Pengajuan Stok Indofood",
+        "items": [
+            {"product_id": 1, "requested_qty": 50, "notes": "Segera kirim"}
+        ]
+    }
+    resp = client.post("/api/procurement/requests", json=payload)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert "PR-" in data["request_no"]
+    assert data["supplier_id"] == 1
+    pr_id = data["id"]
+
+    # 2. List PR and verify supplier info
+    resp_list = client.get("/api/procurement/requests?supplier_id=1")
+    assert resp_list.status_code == 200
+    prs = resp_list.json()
+    assert len(prs) == 1
+    assert prs[0]["supplier_name"] == "PT Indofood Makmur"
+    assert prs[0]["supplier_id"] == 1
+    assert prs[0]["items"][0]["supplier_name"] == "PT Indofood Makmur"
+
+    # 3. Approve PR
+    resp_appr = client.put(f"/api/procurement/requests/{pr_id}/approve", json={"status": "APPROVED"})
+    assert resp_appr.status_code == 200
+
+    # 4. Create PO referencing approved PR
+    po_payload = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "request_id": pr_id,
+        "expected_delivery_date": str(date.today()),
+        "payment_term": "TEMPO",
+        "notes": "PO Resmi Indofood",
+        "items": [
+            {"product_id": 1, "ordered_qty": 50, "buy_price": 2800}
+        ]
+    }
+    resp_po = client.post("/api/procurement/orders", json=po_payload)
+    assert resp_po.status_code == 200
+    po_data = resp_po.json()
+    assert "PO-" in po_data["po_no"]
+    po_id = po_data["id"]
+
+    # 5. List PO and verify supplier
+    resp_pos = client.get(f"/api/procurement/orders?supplier_id=1")
+    assert resp_pos.status_code == 200
+    pos = resp_pos.json()
+    assert len(pos) >= 1
+    assert pos[0]["supplier_name"] == "PT Indofood Makmur"
+
+    # 6. Create BPB (Goods Receipt) referencing PO
+    bpb_payload = {
+        "po_id": po_id,
+        "store_id": 1,
+        "supplier_id": 1,
+        "delivery_note_no": "SJ-INDF-9988",
+        "notes": "Penerimaan Indomie 50 PCS",
+        "items": [
+            {"product_id": 1, "rack_shelf_id": None, "received_qty": 50, "buy_price": 2800}
+        ]
+    }
+    resp_bpb = client.post("/api/procurement/receipts", json=bpb_payload)
+    assert resp_bpb.status_code == 200
+    bpb_data = resp_bpb.json()
+    assert "BPB-" in bpb_data["receipt_no"]
+    bpb_id = bpb_data["id"]
+
+    # Verify Stock increased in DB
+    db = TestingSessionLocal()
+    stk = db.query(ProductStock).filter(ProductStock.product_id == 1).first()
+    assert stk is not None
+    assert stk.stock_qty == 50
+
+    # Verify StockMovement ledger
+    mov = db.query(StockMovement).filter(StockMovement.product_id == 1).first()
+    assert mov is not None
+    assert "BPB-" in mov.reference_no
+    db.close()
+
+    # 7. List BPB
+    resp_grs = client.get("/api/procurement/receipts?supplier_id=1")
+    assert resp_grs.status_code == 200
+    grs = resp_grs.json()
+    assert len(grs) >= 1
+    assert grs[0]["supplier_name"] == "PT Indofood Makmur"
+    assert grs[0]["delivery_note_no"] == "SJ-INDF-9988"
+
+    # 8. Create Purchase Return (Retur) referencing BPB
+    ret_payload = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "receipt_id": bpb_id,
+        "reason": "Kemasan Rusak / Cacat Pabrik",
+        "notes": "Retur 5 pcs Indomie cacat",
+        "items": [
+            {"product_id": 1, "return_qty": 5, "buy_price": 2800, "reason": "Kemasan Rusak"}
+        ]
+    }
+    resp_ret = client.post("/api/procurement/returns", json=ret_payload)
+    assert resp_ret.status_code == 200
+    ret_data = resp_ret.json()
+    assert "RET-" in ret_data["return_no"]
+
+    # Verify Stock decreased
+    db = TestingSessionLocal()
+    stk_after = db.query(ProductStock).filter(ProductStock.product_id == 1).first()
+    assert stk_after.stock_qty == 45 # 50 - 5 = 45
+    db.close()
+
+    # 9. List Returns
+    resp_rets = client.get("/api/procurement/returns?supplier_id=1")
+    assert resp_rets.status_code == 200
+    rets = resp_rets.json()
+    assert len(rets) >= 1
+    assert rets[0]["supplier_name"] == "PT Indofood Makmur"
+    assert rets[0]["reason"] == "Kemasan Rusak / Cacat Pabrik"
+
+
+def test_create_pr_auto_infer_supplier():
+    # If all items belong to Supplier 2 (Wings), supplier_id should auto-infer to 2
+    payload = {
+        "store_id": 1,
+        "required_date": str(date.today()),
+        "notes": "PR Auto Infer Wings",
+        "items": [
+            {"product_id": 2, "requested_qty": 30}
+        ]
+    }
+    resp = client.post("/api/procurement/requests", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["supplier_id"] == 2

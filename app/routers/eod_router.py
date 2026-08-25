@@ -5,11 +5,14 @@ from typing import List, Optional
 from datetime import datetime, date
 
 from app.database import get_db
-from app.models import DailyClosing, ShiftLog, Transaction, ShiftStatusEnum, ClosingStatusEnum, User, WarehouseStore
-from app.schemas import CloseTheDaySchema
+from app.models import (
+    DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
+    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance
+)
+from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_role
 
-router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD) & Z-Report"])
+router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
 
 @router.post("/close-day")
 def close_the_day(
@@ -115,6 +118,16 @@ def close_the_day(
         )
 
         db.commit()
+
+        # ⚡ INVENTORY LEDGER: Generate Daily & Monthly Stock Snapshots
+        try:
+            from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
+            generate_daily_stock_snapshot(db, payload.store_id, target_date)
+            generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
+        except Exception as snap_err:
+            import logging
+            logging.getLogger(__name__).error(f"[EOD SNAPSHOT ERROR] Gagal mengkompilasi snapshot stok: {snap_err}")
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -199,3 +212,223 @@ def get_z_report(
         "notes": c.notes,
         "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
     }
+
+# =============================================================================
+# CLOSE THE MONTH / END OF MONTH (EOM) ENDPOINTS
+# =============================================================================
+@router.post("/close-month")
+def close_the_month(
+    payload: CloseTheMonthSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Eksekusi Tutup Buku Bulanan (End of Month / EOM):
+    Mengkonsolidasi seluruh laporan harian (Z-Report) dalam bulan tersebut,
+    mengunci snapshot saldo bulanan (monthly_stock_balances), dan menerbitkan Laporan Resmi EOM.
+    """
+    from decimal import Decimal
+    import calendar
+
+    # 1. Kunci Toko
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
+    if not store:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data toko tidak ditemukan!")
+
+    # 2. Cek apakah bulan ini sudah pernah ditutup
+    existing = db.query(MonthlyClosing).filter(
+        MonthlyClosing.store_id == payload.store_id,
+        MonthlyClosing.period_year == payload.period_year,
+        MonthlyClosing.period_month == payload.period_month
+    ).first()
+
+    if existing:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tutup Buku Bulanan (EOM) untuk periode {payload.period_year}-{payload.period_month:02d} di toko ini sudah pernah dilakukan (No: {existing.closing_no})!"
+        )
+
+    # 3. Cari seluruh DailyClosing di bulan tersebut
+    _, last_day = calendar.monthrange(payload.period_year, payload.period_month)
+    first_date = date(payload.period_year, payload.period_month, 1)
+    last_date = date(payload.period_year, payload.period_month, last_day)
+
+    daily_closings = db.query(DailyClosing).filter(
+        DailyClosing.store_id == payload.store_id,
+        DailyClosing.closing_date >= first_date,
+        DailyClosing.closing_date <= last_date
+    ).all()
+
+    if not daily_closings:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tidak ditemukan data Tutup Hari (EOD / Z-Report) pada periode {payload.period_year}-{payload.period_month:02d} untuk dikonsolidasi."
+        )
+
+    # 4. Agregasi Finansial Bulanan
+    total_days = len(daily_closings)
+    total_shifts = sum(d.total_shifts for d in daily_closings)
+    total_trxs = sum(d.total_transactions for d in daily_closings)
+    grand_sales = sum(Decimal(str(d.grand_total_sales)) for d in daily_closings)
+    total_cash = sum(Decimal(str(d.total_cash)) for d in daily_closings)
+    total_qris = sum(Decimal(str(d.total_qris)) for d in daily_closings)
+    total_debit = sum(Decimal(str(d.total_debit)) for d in daily_closings)
+    total_credit = sum(Decimal(str(d.total_credit)) for d in daily_closings)
+    total_discrepancy = sum(Decimal(str(d.total_discrepancy)) for d in daily_closings)
+
+    # 5. Kunci Snapshot Persediaan Bulanan (MonthlyStockBalance)
+    try:
+        from app.services.inventory_ledger_service import generate_monthly_stock_snapshot
+        generate_monthly_stock_snapshot(db, payload.store_id, payload.period_year, payload.period_month, current_user.id)
+    except Exception as snap_err:
+        import logging
+        logging.getLogger(__name__).error(f"[EOM SNAPSHOT ERROR] Gagal mengkompilasi snapshot persediaan bulanan: {snap_err}")
+
+    # 6. Hitung Total Nilai Aset Persediaan dari MonthlyStockBalance
+    inv_stats = db.query(
+        func.count(MonthlyStockBalance.id).label("tot_items"),
+        func.coalesce(func.sum(MonthlyStockBalance.total_cost_value), 0).label("tot_val")
+    ).filter(
+        MonthlyStockBalance.store_id == payload.store_id,
+        MonthlyStockBalance.period_year == payload.period_year,
+        MonthlyStockBalance.period_month == payload.period_month
+    ).first()
+
+    total_inv_items = int(inv_stats.tot_items) if inv_stats else 0
+    total_inv_cost = float(inv_stats.tot_val) if inv_stats else 0.0
+
+    closing_no = f"EOM-{payload.store_id}-{payload.period_year}{payload.period_month:02d}"
+
+    # 7. Simpan Record MonthlyClosing
+    new_m_closing = MonthlyClosing(
+        closing_no=closing_no,
+        store_id=payload.store_id,
+        period_year=payload.period_year,
+        period_month=payload.period_month,
+        total_days_operated=total_days,
+        total_shifts=total_shifts,
+        total_transactions=total_trxs,
+        grand_total_sales=float(grand_sales),
+        total_cash=float(total_cash),
+        total_qris=float(total_qris),
+        total_debit=float(total_debit),
+        total_credit=float(total_credit),
+        total_discrepancy=float(total_discrepancy),
+        total_inventory_items=total_inv_items,
+        total_inventory_cost_value=total_inv_cost,
+        closed_by=current_user.id,
+        status=ClosingStatusEnum.LOCKED,
+        notes=payload.notes
+    )
+    db.add(new_m_closing)
+    db.flush()
+
+    # Link daily closings to this monthly closing
+    db.query(DailyClosing).filter(
+        DailyClosing.store_id == payload.store_id,
+        DailyClosing.closing_date >= first_date,
+        DailyClosing.closing_date <= last_date
+    ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
+
+    db.commit()
+
+    return {
+        "message": f"Tutup Buku Bulanan (EOM) {payload.period_year}-{payload.period_month:02d} Berhasil & Data Dikunci",
+        "eom_report": {
+            "closing_no": closing_no,
+            "period": f"{payload.period_year}-{payload.period_month:02d}",
+            "store_name": new_m_closing.store.name if new_m_closing.store else "-",
+            "closed_by": current_user.full_name,
+            "total_days_operated": total_days,
+            "total_shifts_processed": total_shifts,
+            "total_transactions": total_trxs,
+            "grand_total_sales": float(grand_sales),
+            "total_cash": float(total_cash),
+            "total_qris": float(total_qris),
+            "total_debit": float(total_debit),
+            "total_credit": float(total_credit),
+            "total_discrepancy": float(total_discrepancy),
+            "total_inventory_items": total_inv_items,
+            "total_inventory_cost_value": total_inv_cost,
+            "status": new_m_closing.status.value,
+            "created_at": new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S")
+        }
+    }
+
+
+@router.get("/monthly/history")
+def list_monthly_closings(
+    store_id: Optional[int] = None,
+    limit: int = 24,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Mengambil arsip riwayat Tutup Buku Bulanan (Monthly Closing History).
+    """
+    query = db.query(MonthlyClosing)
+    if store_id:
+        query = query.filter(MonthlyClosing.store_id == store_id)
+
+    closings = query.order_by(MonthlyClosing.period_year.desc(), MonthlyClosing.period_month.desc()).limit(limit).all()
+    results = []
+    for c in closings:
+        results.append({
+            "id": c.id,
+            "closing_no": c.closing_no,
+            "store_name": c.store.name if c.store else "-",
+            "period": f"{c.period_year}-{c.period_month:02d}",
+            "period_year": c.period_year,
+            "period_month": c.period_month,
+            "total_days_operated": c.total_days_operated,
+            "total_shifts": c.total_shifts,
+            "total_transactions": c.total_transactions,
+            "grand_total_sales": float(c.grand_total_sales),
+            "total_discrepancy": float(c.total_discrepancy),
+            "total_inventory_items": c.total_inventory_items,
+            "total_inventory_cost_value": float(c.total_inventory_cost_value),
+            "closed_by": c.user.full_name if c.user else "-",
+            "status": c.status.value,
+            "notes": c.notes,
+            "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
+        })
+    return results
+
+
+@router.get("/monthly-report/{closing_no}")
+def get_monthly_report(
+    closing_no: str,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Mengambil data laporan lengkap Tutup Buku Bulanan (EOM Report) untuk dicetak / dipratinjau.
+    """
+    c = db.query(MonthlyClosing).filter(MonthlyClosing.closing_no == closing_no).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Data laporan Tutup Bulan (EOM) tidak ditemukan")
+
+    return {
+        "closing_no": c.closing_no,
+        "period": f"{c.period_year}-{c.period_month:02d}",
+        "store_name": c.store.name if c.store else "-",
+        "closed_by": c.user.full_name if c.user else "-",
+        "total_days_operated": c.total_days_operated,
+        "total_shifts_processed": c.total_shifts,
+        "total_transactions": c.total_transactions,
+        "grand_total_sales": float(c.grand_total_sales),
+        "total_cash": float(c.total_cash),
+        "total_qris": float(c.total_qris),
+        "total_debit": float(c.total_debit),
+        "total_credit": float(c.total_credit),
+        "total_discrepancy": float(c.total_discrepancy),
+        "total_inventory_items": c.total_inventory_items,
+        "total_inventory_cost_value": float(c.total_inventory_cost_value),
+        "status": c.status.value,
+        "notes": c.notes,
+        "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
+    }
+

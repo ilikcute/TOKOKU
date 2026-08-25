@@ -28,13 +28,97 @@ router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain 
 @router.get("/suppliers", response_model=List[SupplierOut])
 def list_suppliers(
     q: Optional[str] = None,
+    is_pkp: Optional[bool] = None,
     db: Session = Depends(get_db)
 ):
     query = db.query(Supplier).filter(Supplier.is_active == True)
     if q:
-        search_fmt = f"%{q}%"
-        query = query.filter(or_(Supplier.code.ilike(search_fmt), Supplier.name.ilike(search_fmt)))
-    return query.order_by(Supplier.name.asc()).all()
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Supplier.code.ilike(search_fmt),
+                Supplier.name.ilike(search_fmt),
+                Supplier.contact_person.ilike(search_fmt),
+                Supplier.phone.ilike(search_fmt),
+                Supplier.city.ilike(search_fmt)
+            )
+        )
+    if is_pkp is not None:
+        query = query.filter(Supplier.is_pkp == is_pkp)
+
+    suppliers = query.order_by(Supplier.name.asc()).all()
+
+    # Calculate product count and active PO count
+    results = []
+    for s in suppliers:
+        prod_count = db.query(Product).filter(Product.supplier_id == s.id, Product.is_active == True).count()
+        po_count = db.query(PurchaseOrder).filter(
+            PurchaseOrder.supplier_id == s.id,
+            PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+        ).count()
+
+        results.append(SupplierOut(
+            id=s.id,
+            code=s.code,
+            name=s.name,
+            contact_person=s.contact_person,
+            phone=s.phone,
+            email=s.email,
+            address=s.address,
+            city=s.city,
+            npwp=s.npwp,
+            is_pkp=bool(s.is_pkp),
+            payment_terms_days=s.payment_terms_days or 0,
+            bank_name=s.bank_name,
+            bank_account_no=s.bank_account_no,
+            bank_account_name=s.bank_account_name,
+            bank_account=s.bank_account or (f"{s.bank_name} {s.bank_account_no} a/n {s.bank_account_name}" if s.bank_account_no else None),
+            notes=s.notes,
+            product_count=prod_count,
+            active_po_count=po_count,
+            is_active=s.is_active,
+            created_at=s.created_at
+        ))
+
+    return results
+
+@router.get("/suppliers/{supplier_id}", response_model=SupplierOut)
+def get_supplier(
+    supplier_id: int,
+    db: Session = Depends(get_db)
+):
+    s = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+
+    prod_count = db.query(Product).filter(Product.supplier_id == s.id, Product.is_active == True).count()
+    po_count = db.query(PurchaseOrder).filter(
+        PurchaseOrder.supplier_id == s.id,
+        PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+    ).count()
+
+    return SupplierOut(
+        id=s.id,
+        code=s.code,
+        name=s.name,
+        contact_person=s.contact_person,
+        phone=s.phone,
+        email=s.email,
+        address=s.address,
+        city=s.city,
+        npwp=s.npwp,
+        is_pkp=bool(s.is_pkp),
+        payment_terms_days=s.payment_terms_days or 0,
+        bank_name=s.bank_name,
+        bank_account_no=s.bank_account_no,
+        bank_account_name=s.bank_account_name,
+        bank_account=s.bank_account or (f"{s.bank_name} {s.bank_account_no} a/n {s.bank_account_name}" if s.bank_account_no else None),
+        notes=s.notes,
+        product_count=prod_count,
+        active_po_count=po_count,
+        is_active=s.is_active,
+        created_at=s.created_at
+    )
 
 @router.post("/suppliers", response_model=SupplierOut)
 def create_supplier(
@@ -42,25 +126,37 @@ def create_supplier(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Supplier).filter(Supplier.code == payload.code.strip()).first()
+    code_clean = payload.code.strip().upper()
+    existing = db.query(Supplier).filter(Supplier.code == code_clean).first()
     if existing:
         raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah terdaftar!")
 
+    bank_combined = payload.bank_account
+    if not bank_combined and payload.bank_name and payload.bank_account_no:
+        bank_combined = f"{payload.bank_name} {payload.bank_account_no}" + (f" a/n {payload.bank_account_name}" if payload.bank_account_name else "")
+
     supp = Supplier(
-        code=payload.code.strip().upper(),
+        code=code_clean,
         name=payload.name.strip(),
-        contact_person=payload.contact_person,
-        phone=payload.phone,
-        email=payload.email,
-        address=payload.address,
+        contact_person=payload.contact_person.strip() if payload.contact_person else None,
+        phone=payload.phone.strip() if payload.phone else None,
+        email=payload.email.strip() if payload.email else None,
+        address=payload.address.strip() if payload.address else None,
+        city=payload.city.strip() if payload.city else None,
+        npwp=payload.npwp.strip() if payload.npwp else None,
+        is_pkp=payload.is_pkp,
         payment_terms_days=payload.payment_terms_days or 0,
-        bank_account=payload.bank_account,
+        bank_name=payload.bank_name.strip() if payload.bank_name else None,
+        bank_account_no=payload.bank_account_no.strip() if payload.bank_account_no else None,
+        bank_account_name=payload.bank_account_name.strip() if payload.bank_account_name else None,
+        bank_account=bank_combined,
+        notes=payload.notes.strip() if payload.notes else None,
         is_active=True
     )
     db.add(supp)
     db.commit()
     db.refresh(supp)
-    return supp
+    return get_supplier(supp.id, db)
 
 @router.put("/suppliers/{supplier_id}", response_model=SupplierOut)
 def update_supplier(
@@ -74,23 +170,38 @@ def update_supplier(
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
 
     if payload.code:
-        dup = db.query(Supplier).filter(Supplier.code == payload.code.strip(), Supplier.id != supplier_id).first()
+        code_clean = payload.code.strip().upper()
+        dup = db.query(Supplier).filter(Supplier.code == code_clean, Supplier.id != supplier_id).first()
         if dup:
             raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah digunakan supplier lain!")
-        supp.code = payload.code.strip().upper()
+        supp.code = code_clean
 
-    if payload.name: supp.name = payload.name.strip()
-    if payload.contact_person is not None: supp.contact_person = payload.contact_person
-    if payload.phone is not None: supp.phone = payload.phone
-    if payload.email is not None: supp.email = payload.email
-    if payload.address is not None: supp.address = payload.address
+    if payload.name is not None: supp.name = payload.name.strip()
+    if payload.contact_person is not None: supp.contact_person = payload.contact_person.strip() or None
+    if payload.phone is not None: supp.phone = payload.phone.strip() or None
+    if payload.email is not None: supp.email = payload.email.strip() or None
+    if payload.address is not None: supp.address = payload.address.strip() or None
+    if payload.city is not None: supp.city = payload.city.strip() or None
+    if payload.npwp is not None: supp.npwp = payload.npwp.strip() or None
+    if payload.is_pkp is not None: supp.is_pkp = payload.is_pkp
     if payload.payment_terms_days is not None: supp.payment_terms_days = payload.payment_terms_days
-    if payload.bank_account is not None: supp.bank_account = payload.bank_account
+    if payload.bank_name is not None: supp.bank_name = payload.bank_name.strip() or None
+    if payload.bank_account_no is not None: supp.bank_account_no = payload.bank_account_no.strip() or None
+    if payload.bank_account_name is not None: supp.bank_account_name = payload.bank_account_name.strip() or None
+    if payload.notes is not None: supp.notes = payload.notes.strip() or None
+    if payload.bank_account is not None:
+        supp.bank_account = payload.bank_account
+    else:
+        b_name = supp.bank_name or ""
+        b_no = supp.bank_account_no or ""
+        b_an = supp.bank_account_name or ""
+        if b_no:
+            supp.bank_account = f"{b_name} {b_no}" + (f" a/n {b_an}" if b_an else "")
     if payload.is_active is not None: supp.is_active = payload.is_active
 
     db.commit()
     db.refresh(supp)
-    return supp
+    return get_supplier(supp.id, db)
 
 @router.delete("/suppliers/{supplier_id}")
 def delete_supplier(
@@ -101,9 +212,18 @@ def delete_supplier(
     supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    
+    # Check if supplier has open PO
+    open_pos = db.query(PurchaseOrder).filter(
+        PurchaseOrder.supplier_id == supplier_id,
+        PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+    ).count()
+    if open_pos > 0:
+        raise HTTPException(status_code=400, detail=f"Supplier '{supp.name}' tidak dapat dinonaktifkan karena masih memiliki {open_pos} Purchase Order yang sedang aktif/berjalan!")
+
     supp.is_active = False
     db.commit()
-    return {"message": f"Supplier '{supp.name}' dinonaktifkan"}
+    return {"message": f"Supplier '{supp.name}' berhasil dinonaktifkan"}
 
 
 # =============================================================================
@@ -112,12 +232,15 @@ def delete_supplier(
 @router.get("/requests")
 def list_purchase_requests(
     store_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseRequest)
     if store_id:
         query = query.filter(PurchaseRequest.store_id == store_id)
+    if supplier_id:
+        query = query.filter(PurchaseRequest.supplier_id == supplier_id)
     if status_filter and status_filter != "ALL":
         query = query.filter(PurchaseRequest.status == status_filter)
 
@@ -131,6 +254,8 @@ def list_purchase_requests(
                 "product_id": d.product_id,
                 "product_name": d.product.name if d.product else "-",
                 "barcode": d.product.barcode if d.product else "-",
+                "supplier_id": d.product.supplier_id if d.product else None,
+                "supplier_name": d.product.supplier.name if (d.product and d.product.supplier) else "-",
                 "unit": d.product.unit if d.product else "PCS",
                 "buy_price": float(d.product.buy_price) if d.product else 0,
                 "requested_qty": d.requested_qty,
@@ -142,6 +267,9 @@ def list_purchase_requests(
             "request_no": r.request_no,
             "store_id": r.store_id,
             "store_name": r.store.name if r.store else "-",
+            "supplier_id": r.supplier_id,
+            "supplier_name": r.supplier.name if r.supplier else "-",
+            "supplier_phone": r.supplier.phone if r.supplier else "-",
             "requester_id": r.requester_id,
             "requester_name": r.requester.full_name if r.requester else "-",
             "approver_name": r.approver.full_name if r.approver else "-",
@@ -175,9 +303,19 @@ def create_purchase_request(
         except Exception:
             pass
 
+    # Auto-infer supplier if not given
+    supp_id = payload.supplier_id
+    if not supp_id and payload.items:
+        p_ids = [it.product_id for it in payload.items]
+        prods = db.query(Product).filter(Product.id.in_(p_ids)).all()
+        supp_set = {p.supplier_id for p in prods if p.supplier_id}
+        if len(supp_set) == 1:
+            supp_id = next(iter(supp_set))
+
     new_pr = PurchaseRequest(
         request_no=req_no,
         store_id=payload.store_id,
+        supplier_id=supp_id,
         requester_id=current_user.id,
         request_date=req_date,
         required_date=req_due,
@@ -199,7 +337,7 @@ def create_purchase_request(
         db.add(det)
 
     db.commit()
-    return {"message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan", "id": new_pr.id, "request_no": req_no}
+    return {"message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan", "id": new_pr.id, "request_no": req_no, "supplier_id": supp_id}
 
 @router.put("/requests/{request_id}/approve")
 def approve_purchase_request(
@@ -415,7 +553,10 @@ def list_goods_receipts(
             "receipt_no": gr.receipt_no,
             "po_id": gr.po_id,
             "po_no": gr.purchase_order.po_no if gr.purchase_order else "-",
+            "supplier_id": gr.supplier_id,
+            "supplier_code": gr.supplier.code if gr.supplier else "-",
             "supplier_name": gr.supplier.name if gr.supplier else "-",
+            "supplier_phone": gr.supplier.phone if gr.supplier else "-",
             "delivery_note_no": gr.delivery_note_no or "-",
             "receipt_date": str(gr.receipt_date),
             "total_amount": float(gr.total_amount),
@@ -533,29 +674,29 @@ def create_goods_receipt(
             if po_det:
                 po_det.received_qty += itm.received_qty
 
-    # Update Status PO
+    # 4. Update status PO jika seluruh item telah diterima
     if payload.po_id:
         po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
         if po:
             all_received = True
-            partially_received = False
+            has_received = False
             for d in po.details:
+                if d.received_qty > 0:
+                    has_received = True
                 if d.received_qty < d.ordered_qty:
                     all_received = False
-                if d.received_qty > 0:
-                    partially_received = True
 
             if all_received:
                 po.status = POStatusEnum.RECEIVED
-            elif partially_received:
+            elif has_received:
                 po.status = POStatusEnum.PARTIAL_RECEIVED
 
     db.commit()
-    return {"message": f"Penerimaan Barang '{receipt_no}' berhasil disimpan dan stok otomatis bertambah!", "receipt_no": receipt_no}
+    return {"message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.", "id": new_gr.id, "receipt_no": receipt_no}
 
 
 # =============================================================================
-# 5. RETUR PEMBELIAN (PURCHASE RETURN) -> MENGURANGI STOK
+# 5. RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN) -> MENGURANGI STOK
 # =============================================================================
 @router.get("/returns")
 def list_purchase_returns(
@@ -589,7 +730,11 @@ def list_purchase_returns(
             "id": ret.id,
             "return_no": ret.return_no,
             "receipt_id": ret.receipt_id,
+            "po_id": ret.po_id,
+            "supplier_id": ret.supplier_id,
+            "supplier_code": ret.supplier.code if ret.supplier else "-",
             "supplier_name": ret.supplier.name if ret.supplier else "-",
+            "supplier_phone": ret.supplier.phone if ret.supplier else "-",
             "return_date": str(ret.return_date),
             "total_amount": float(ret.total_amount),
             "reason": ret.reason or "-",

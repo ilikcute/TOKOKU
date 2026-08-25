@@ -35,6 +35,24 @@ class MasterProductView(tk.Frame):
         self.categories = []
         self.racks = []
         self.units = []
+        self.suppliers = []
+
+        self.sort_col = "name"
+        self.sort_reverse = False
+        self.cols_title = {
+            "no": "No.",
+            "sku": "SKU / Kode",
+            "barcode": "Barcode",
+            "name": "Nama Produk",
+            "category": "Kategori",
+            "supplier": "Supplier",
+            "unit": "Satuan",
+            "buy_price": "Harga Beli",
+            "sell_price": "Harga Jual",
+            "margin": "Margin (Profit)",
+            "min_stock": "Batas Min. Stok",
+            "max_stock": "Batas Maks. Stok"
+        }
 
         self._build_ui()
 
@@ -42,56 +60,81 @@ class MasterProductView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
-        # Header Title Card
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 12))
+        # Single Unified Control Toolbar Card
+        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        unified_card.pack(fill="x", pady=(0, 8))
 
-        tk.Label(header, text="📦 MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
-        
-        btn_refresh = create_btn_secondary(
-            header, text="🔄 Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right", padx=15, pady=8)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner.pack(fill="x")
 
-        # Action Toolbar Card
-        bar = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        bar.pack(fill="x", pady=(0, 10))
+        # Row 1: Title & Action CRUD Buttons
+        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(bar, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(12, 4), pady=8)
+        tk.Label(r1, text="📦 MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
+
+        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh.pack(side="right", padx=(2, 0))
+
+        btn_import = create_btn_warning(r1, text="📤 Import", command=self.open_import_dialog)
+        btn_import.pack(side="right", padx=2)
+
+        btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_products)
+        btn_export.pack(side="right", padx=2)
+
+        btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_product)
+        btn_del.pack(side="right", padx=2)
+
+        btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_product_dialog)
+        btn_edit.pack(side="right", padx=2)
+
+        btn_add = create_btn_success(r1, text="+ Tambah Produk", command=self.open_add_product_dialog)
+        btn_add.pack(side="right", padx=2)
+
+        # Row 2: Search, Category Filter, Supplier Filter, Unit Filter, Reset, and Live Count
+        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            bar, placeholder_text="Filter barcode/nama/SKU...", font=(FONT_NAME, 10),
+            r2, placeholder_text="Barcode / Nama / SKU...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
         )
-        self.ent_search.pack(side="left", padx=(0, 15))
+        self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_add = create_btn_success(
-            bar, text="+ Tambah Produk Baru", command=self.open_add_product_dialog
-        )
-        btn_add.pack(side="left", padx=4)
+        tk.Label(r2, text="🏷️ Kategori:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_category = ttk.Combobox(r2, state="readonly", width=15)
+        self.cb_filter_category.pack(side="left", padx=(0, 8))
+        self.cb_filter_category.set("Semua Kategori")
+        self.cb_filter_category.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_edit = create_btn_primary(
-            bar, text="✏️ Edit Produk", command=self.open_edit_product_dialog
-        )
-        btn_edit.pack(side="left", padx=4)
+        tk.Label(r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_supplier = ttk.Combobox(r2, state="readonly", width=15)
+        self.cb_filter_supplier.pack(side="left", padx=(0, 8))
+        self.cb_filter_supplier.set("Semua Supplier")
+        self.cb_filter_supplier.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_del = create_btn_danger(
-            bar, text="🗑️ Hapus Produk", command=self._delete_selected_product
-        )
-        btn_del.pack(side="left", padx=4)
+        tk.Label(r2, text="📏 Satuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_unit = ttk.Combobox(r2, state="readonly", width=11)
+        self.cb_filter_unit.pack(side="left", padx=(0, 8))
+        self.cb_filter_unit.set("Semua Satuan")
+        self.cb_filter_unit.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        # Import & Export Buttons
-        btn_export = create_btn_outline(
-            bar, text="📥 Export Excel/CSV", command=self.export_products
-        )
-        btn_export.pack(side="left", padx=6)
+        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter.pack(side="left", padx=(0, 8))
 
-        btn_import = create_btn_warning(
-            bar, text="📤 Import Excel/CSV", command=self.open_import_dialog
+        self.lbl_sort_info = tk.Label(
+            r2, text="🔀 Urutan: Nama (A-Z)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
-        btn_import.pack(side="left", padx=2)
+        self.lbl_sort_info.pack(side="left")
+
+        self.lbl_filter_count = tk.Label(
+            r2, text="0 produk", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_filter_count.pack(side="right", padx=2)
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -100,27 +143,28 @@ class MasterProductView(tk.Frame):
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(12, 4))
 
-        cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock")
+        cols = ("no", "sku", "barcode", "name", "category", "supplier", "unit", "buy_price", "sell_price", "margin", "min_stock", "max_stock")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
-        self.tree.heading("no", text="No.")
-        self.tree.heading("sku", text="SKU / Kode")
-        self.tree.heading("barcode", text="Barcode")
-        self.tree.heading("name", text="Nama Produk")
-        self.tree.heading("category", text="Kategori")
-        self.tree.heading("unit", text="Satuan")
-        self.tree.heading("buy_price", text="Harga Beli")
-        self.tree.heading("sell_price", text="Harga Jual")
-        self.tree.heading("min_stock", text="Batas Min. Stok")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("sku", width=95, anchor="w")
-        self.tree.column("barcode", width=130, anchor="w")
-        self.tree.column("name", width=250, anchor="w")
-        self.tree.column("category", width=130, anchor="w")
-        self.tree.column("unit", width=65, anchor="center")
-        self.tree.column("buy_price", width=110, anchor="e")
-        self.tree.column("sell_price", width=110, anchor="e")
-        self.tree.column("min_stock", width=100, anchor="center")
+        self._update_tree_headings()
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("sku", width=80, anchor="w")
+        self.tree.column("barcode", width=110, anchor="w")
+        self.tree.column("name", width=190, anchor="w")
+        self.tree.column("category", width=105, anchor="w")
+        self.tree.column("supplier", width=115, anchor="w")
+        self.tree.column("unit", width=50, anchor="center")
+        self.tree.column("buy_price", width=85, anchor="e")
+        self.tree.column("sell_price", width=85, anchor="e")
+        self.tree.column("margin", width=120, anchor="center")
+        self.tree.column("min_stock", width=75, anchor="center")
+        self.tree.column("max_stock", width=75, anchor="center")
+
+        # Treeview row tag colors for margin
+        self.tree.tag_configure("margin_minus", foreground="#dc2626")
+        self.tree.tag_configure("margin_bep", foreground="#d97706")
+        self.tree.tag_configure("margin_plus", foreground="#16a34a")
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -131,6 +175,34 @@ class MasterProductView(tk.Frame):
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
+    def _update_tree_headings(self):
+        for col, base_title in self.cols_title.items():
+            if col == self.sort_col:
+                arrow = " ▼" if self.sort_reverse else " ▲"
+                title = f"{base_title}{arrow}"
+            else:
+                title = base_title
+            self.tree.heading(col, text=title, command=lambda c=col: self._on_sort_column(c))
+
+    def _on_sort_column(self, col):
+        if self.sort_col == col:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_col = col
+            self.sort_reverse = False
+        self._update_tree_headings()
+        self._render_table()
+
+    def _reset_filters(self):
+        self.ent_search.delete(0, "end")
+        self.cb_filter_category.set("Semua Kategori")
+        self.cb_filter_supplier.set("Semua Supplier")
+        self.cb_filter_unit.set("Semua Satuan")
+        self.sort_col = "name"
+        self.sort_reverse = False
+        self._update_tree_headings()
+        self._render_table()
+
     def load_data(self):
         store_id = client_config.get("store_id", 1)
 
@@ -138,6 +210,10 @@ class MasterProductView(tk.Frame):
             prods = api_client.get_products(store_id=store_id)
             try:
                 self.categories = api_client.get_categories() or []
+            except Exception:
+                pass
+            try:
+                self.suppliers = api_client.get_suppliers() or []
             except Exception:
                 pass
             try:
@@ -156,36 +232,146 @@ class MasterProductView(tk.Frame):
             if not self.winfo_exists():
                 return
             self.products = prods
+
+            # Populate category filter values
+            cat_names = sorted(list(set([c.get("name") for c in self.categories if isinstance(c, dict) and c.get("name")])))
+            self.cb_filter_category["values"] = ["Semua Kategori"] + cat_names
+            if not self.cb_filter_category.get():
+                self.cb_filter_category.set("Semua Kategori")
+
+            # Populate supplier filter values
+            supp_names = sorted(list(set([s.get("name") for s in self.suppliers if isinstance(s, dict) and s.get("name")])))
+            self.cb_filter_supplier["values"] = ["Semua Supplier"] + supp_names
+            if not self.cb_filter_supplier.get():
+                self.cb_filter_supplier.set("Semua Supplier")
+
+            # Populate unit filter values
+            unit_set = set()
+            for u in self.units:
+                if isinstance(u, dict):
+                    if u.get("code"): unit_set.add(u["code"])
+                elif isinstance(u, str):
+                    unit_set.add(u)
+            for p in self.products:
+                if p.get("unit"):
+                    unit_set.add(str(p["unit"]).strip())
+            self.cb_filter_unit["values"] = ["Semua Satuan"] + sorted(list(unit_set))
+            if not self.cb_filter_unit.get():
+                self.cb_filter_unit.set("Semua Satuan")
+
             self._render_table()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()
+        cat_filter = self.cb_filter_category.get()
+        supp_filter = self.cb_filter_supplier.get()
+        unit_filter = self.cb_filter_unit.get()
+
         for row in self.tree.get_children():
             self.tree.delete(row)
 
         filtered = []
         for p in self.products:
-            if q and q not in p["name"].lower() and q not in p["barcode"] and q not in p.get("sku", "").lower():
-                continue
+            # 1. Search Query Filter
+            if q:
+                p_name = p.get("name", "").lower()
+                p_barcode = p.get("barcode", "").lower()
+                p_sku = p.get("sku", "").lower()
+                p_supp = p.get("supplier_name", "").lower()
+                if q not in p_name and q not in p_barcode and q not in p_sku and q not in p_supp:
+                    continue
+
+            # 2. Category Filter
+            if cat_filter and cat_filter != "Semua Kategori":
+                if p.get("category_name") != cat_filter:
+                    continue
+
+            # 3. Supplier Filter
+            if supp_filter and supp_filter != "Semua Supplier":
+                if p.get("supplier_name") != supp_filter:
+                    continue
+
+            # 4. Unit Filter
+            if unit_filter and unit_filter != "Semua Satuan":
+                p_unit = str(p.get("unit", "")).strip().upper()
+                u_target = unit_filter.strip().upper()
+                if p_unit != u_target and u_target not in p_unit:
+                    continue
+
             filtered.append(p)
+
+        # 5. Sorting
+        def _sort_key(item):
+            if self.sort_col == "no":
+                return item.get("id", 0) or 0
+            elif self.sort_col in ("buy_price", "sell_price"):
+                return float(item.get(self.sort_col, 0) or 0)
+            elif self.sort_col == "margin":
+                buy_p = float(item.get("buy_price", 0) or 0)
+                sell_p = float(item.get("sell_price", 0) or 0)
+                return sell_p - buy_p
+            elif self.sort_col == "min_stock":
+                return float(item.get("min_warehouse_stock", item.get("min_stock", 0)) or 0)
+            elif self.sort_col == "max_stock":
+                return float(item.get("max_warehouse_stock", item.get("max_stock", 100)) or 0)
+            elif self.sort_col == "category":
+                return str(item.get("category_name", "")).lower()
+            elif self.sort_col == "supplier":
+                return str(item.get("supplier_name", "")).lower()
+            elif self.sort_col == "name":
+                return str(item.get("name", "")).lower()
+            elif self.sort_col == "sku":
+                return str(item.get("sku", "")).lower()
+            elif self.sort_col == "barcode":
+                return str(item.get("barcode", "")).lower()
+            elif self.sort_col == "unit":
+                return str(item.get("unit", "")).lower()
+            return str(item.get(self.sort_col, "")).lower()
+
+        filtered.sort(key=_sort_key, reverse=self.sort_reverse)
+
+        # Update UI sort and count indicators
+        sort_dir = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
+        col_name = self.cols_title.get(self.sort_col, self.sort_col)
+        self.lbl_sort_info.configure(text=f"🔀 Diurutkan: {col_name} ({sort_dir}) [Klik judul kolom tabel untuk mengubah]")
+        self.lbl_filter_count.configure(text=f"Menampilkan {len(filtered)} dari {len(self.products)} produk")
 
         page_items, start_idx = self.paginator.get_slice(filtered)
 
         for idx, p in enumerate(page_items):
-            min_stk = p.get("min_warehouse_stock", p.get("min_stock", 5))
+            min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
+            max_stk = p.get("max_warehouse_stock", p.get("max_stock", 100))
+            buy_p = float(p.get("buy_price", 0) or 0)
+            sell_p = float(p.get("sell_price", 0) or 0)
+            margin_amt = float(p.get("margin_amount", sell_p - buy_p))
+            margin_pct = float(p.get("margin_percentage", ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0))
+
+            if sell_p < buy_p:
+                margin_str = f"⚠️ {margin_pct:+.1f}% ({format_rupiah(margin_amt)})"
+                tag = "margin_minus"
+            elif sell_p == buy_p:
+                margin_str = "0.0% (Impas)"
+                tag = "margin_bep"
+            else:
+                margin_str = f"+{margin_pct:.1f}% ({format_rupiah(margin_amt)})"
+                tag = "margin_plus"
+
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
                 p.get("sku", "-"),
                 p["barcode"],
                 p["name"],
                 p.get("category_name", "-"),
+                p.get("supplier_name", "-"),
                 p.get("unit", "PCS"),
-                format_rupiah(p.get("buy_price", 0)),
-                format_rupiah(p.get("sell_price", 0)),
-                f"{min_stk} {p.get('unit', 'PCS')}"
-            ))
+                format_rupiah(buy_p),
+                format_rupiah(sell_p),
+                margin_str,
+                f"{min_stk} {p.get('unit', 'PCS')}",
+                f"{max_stk} {p.get('unit', 'PCS')}"
+            ), tags=(tag,))
 
     def open_add_product_dialog(self):
         # Lazy load categories, racks & units if empty or invalid format
@@ -207,8 +393,9 @@ class MasterProductView(tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Tambah Master Produk & Stok Awal")
-        dlg.geometry("680x570")
-        dlg.resizable(False, False)
+        dlg.geometry("720x640")
+        dlg.minsize(680, 600)
+        dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
@@ -232,41 +419,41 @@ class MasterProductView(tk.Frame):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, dan Saldo Stok Awal",
+            title_box, text="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
         # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=100)
+        card.columnconfigure(2, weight=0, minsize=110)
         card.columnconfigure(3, weight=1)
 
         # Row 0: SKU & Barcode
-        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
+        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
+        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=4)
         ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_bc.grid(row=0, column=3, sticky="ew", pady=5, ipady=4)
+        ent_bc.grid(row=0, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 1: Nama Produk (Spans across)
-        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=5)
+        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=4)
         ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=5, ipady=4)
+        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
 
         # Row 2: Kategori & Satuan
-        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=5)
+        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
         cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
         if cat_vals: cb_cat.current(0)
-        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=3)
+        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=5)
+        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=4)
         unit_vals = []
         if self.units:
             for u in self.units:
@@ -279,28 +466,103 @@ class MasterProductView(tk.Frame):
 
         cb_unit = ttk.Combobox(card, values=unit_vals, state="readonly")
         if unit_vals: cb_unit.current(0)
-        cb_unit.grid(row=2, column=3, sticky="ew", pady=5, ipady=3)
+        cb_unit.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 3: Harga Beli & Harga Jual
-        tk.Label(card, text="Harga Beli (Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=5)
+        # Row 3: Supplier Utama / Pemasok
+        tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=4)
+        supp_vals = ["-- Tidak Ditentukan (None) --"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if isinstance(s, dict)]
+        cb_supp = ttk.Combobox(card, values=supp_vals, state="readonly")
+        cb_supp.current(0)
+        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+
+        # Row 4: Harga Beli & Harga Jual
+        tk.Label(card, text="Harga Beli (HPP/Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=4)
         ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_buy.insert(0, "0")
-        ent_buy.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+        ent_buy.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=5)
+        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=4)
         ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sell.insert(0, "0")
-        ent_sell.grid(row=3, column=3, sticky="ew", pady=5, ipady=4)
+        ent_sell.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 4: Batas Min Stok
-        tk.Label(card, text="Batas Min Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=5)
+        # Row 5: Live Margin Monitoring & Auto-Calculator Frame
+        margin_card = tk.Frame(card, bg="#f8fafc", padx=10, pady=6, relief="solid", bd=1)
+        margin_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 6))
+
+        lbl_margin_badge = tk.Label(
+            margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            fg="#0f766e", bg="#f8fafc", padx=6, pady=2
+        )
+        lbl_margin_badge.pack(side="left")
+
+        f_calc = tk.Frame(margin_card, bg="#f8fafc")
+        f_calc.pack(side="right")
+
+        tk.Label(f_calc, text="Target Margin %:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").pack(side="left", padx=(0, 4))
+        ent_target_margin = tk.Entry(f_calc, font=(FONT_NAME, 9), width=6, justify="center", bg="#ffffff", relief="solid", bd=1)
+        ent_target_margin.insert(0, "25")
+        ent_target_margin.pack(side="left", padx=(0, 6))
+
+        def _apply_target_margin():
+            try:
+                b = float(ent_buy.get().strip() or "0")
+                t_m = float(ent_target_margin.get().strip() or "0")
+                calc_s = round(b * (1.0 + (t_m / 100.0)))
+                ent_sell.delete(0, "end")
+                ent_sell.insert(0, str(calc_s))
+                _update_margin_indicator()
+            except Exception:
+                pass
+
+        btn_apply_margin = tk.Button(
+            f_calc, text="⚡ Hitung Harga Jual", font=(FONT_NAME, 8, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=6, pady=1,
+            command=_apply_target_margin
+        )
+        btn_apply_margin.pack(side="left")
+
+        def _update_margin_indicator(*args):
+            try:
+                buy = float(ent_buy.get().strip() or "0")
+                sell = float(ent_sell.get().strip() or "0")
+                diff = sell - buy
+                pct = (diff / buy * 100.0) if buy > 0 else 0.0
+                if diff > 0:
+                    lbl_margin_badge.configure(
+                        text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                        fg="#16a34a", bg="#f0fdf4"
+                    )
+                elif diff == 0:
+                    lbl_margin_badge.configure(
+                        text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                        fg="#d97706", bg="#fffbeb"
+                    )
+                else:
+                    lbl_margin_badge.configure(
+                        text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                        fg="#dc2626", bg="#fef2f2"
+                    )
+            except Exception:
+                lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg="#64748b", bg="#f8fafc")
+
+        ent_buy.bind("<KeyRelease>", _update_margin_indicator)
+        ent_sell.bind("<KeyRelease>", _update_margin_indicator)
+
+        # Row 6: Batas Min Stok & Batas Maks Stok
+        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_min_stk.insert(0, "10")
-        ent_min_stk.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
+        ent_min_stk.grid(row=6, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        # Sub-Card: Stok Awal & Rak Display
-        sub_card = tk.Frame(card, bg="#f1f5f9", padx=14, pady=10, relief="solid", bd=1)
-        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(10, 4))
+        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=6, column=2, sticky="w", pady=4)
+        ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_max_stk.insert(0, "100")
+        ent_max_stk.grid(row=6, column=3, sticky="ew", pady=4, ipady=3)
+
+        # Row 7: Sub-Card: Stok Awal & Rak Display
+        sub_card = tk.Frame(card, bg="#f1f5f9", padx=12, pady=8, relief="solid", bd=1)
+        sub_card.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(8, 4))
         sub_card.columnconfigure(0, weight=0, minsize=120)
         sub_card.columnconfigure(1, weight=1)
         sub_card.columnconfigure(2, weight=0, minsize=90)
@@ -318,7 +580,7 @@ class MasterProductView(tk.Frame):
         cb_init_rack.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=8, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
         # 3. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
@@ -347,6 +609,10 @@ class MasterProductView(tk.Frame):
                     raise Exception("SKU, Barcode, dan Nama Produk wajib diisi!")
 
                 cat_id = int(cb_cat.get().split()[0]) if cb_cat.get() else None
+                supp_id = None
+                if cb_supp.get() and not cb_supp.get().startswith("--"):
+                    supp_id = int(cb_supp.get().split()[0])
+
                 rack_id = int(cb_init_rack.get().split()[0]) if cb_init_rack.get() else None
                 init_qty = int(ent_init_stock.get().strip() or "0")
                 unit_raw = cb_unit.get().strip()
@@ -357,20 +623,43 @@ class MasterProductView(tk.Frame):
                         unit_id = u.get("id")
                         break
 
+                buy_p = float(ent_buy.get().strip() or "0")
+                sell_p = float(ent_sell.get().strip() or "0")
+                min_stk = int(ent_min_stk.get().strip() or "10")
+                max_stk = int(ent_max_stk.get().strip() or "100")
+
+                if min_stk > max_stk:
+                    raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
+
+                # Margin protection check
+                if sell_p < buy_p:
+                    warn_msg = (
+                        f"🚨 PERINGATAN MARGIN MINUS:\n\n"
+                        f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
+                        f"• Harga Jual       : {format_rupiah(sell_p)}\n"
+                        f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
+                        f"Harga Jual lebih rendah dari modal. Apakah Anda yakin ingin tetap menyimpan produk ini?"
+                    )
+                    if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
+                        return
+
                 payload = {
                     "sku": sku,
                     "barcode": barcode,
                     "name": name,
                     "category_id": cat_id,
+                    "supplier_id": supp_id,
                     "unit_id": unit_id,
                     "unit": unit_code,
-                    "buy_price": float(ent_buy.get().strip() or "0"),
-                    "sell_price": float(ent_sell.get().strip() or "0"),
-                    "min_display_stock": int(ent_min_stk.get().strip() or "10"),
-                    "min_warehouse_stock": int(ent_min_stk.get().strip() or "10"),
+                    "buy_price": buy_p,
+                    "sell_price": sell_p,
+                    "min_display_stock": min_stk,
+                    "min_warehouse_stock": min_stk,
+                    "max_display_stock": max_stk // 2,
+                    "max_warehouse_stock": max_stk,
                     "initial_warehouse_stock": init_qty,
                     "initial_display_stock": 0,
-                    "initial_rack_id": rack_id,
+                    "initial_display_rack_id": rack_id,
                     "store_id": client_config.get("store_id", 1)
                 }
             except Exception as e:
@@ -410,7 +699,7 @@ class MasterProductView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 680, 570, self.winfo_toplevel())
+        center_window(dlg, 720, 640, self.winfo_toplevel())
 
     def open_edit_product_dialog(self):
         selected = self.tree.selection()
@@ -437,8 +726,9 @@ class MasterProductView(tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Edit Data Produk")
-        dlg.geometry("680x520")
-        dlg.resizable(False, False)
+        dlg.geometry("720x580")
+        dlg.minsize(680, 540)
+        dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
@@ -462,38 +752,44 @@ class MasterProductView(tk.Frame):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Perbarui Informasi SKU, Barcode, Kategori, Satuan, dan Harga",
+            title_box, text="Perbarui SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
         # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=100)
+        card.columnconfigure(2, weight=0, minsize=110)
         card.columnconfigure(3, weight=1)
 
         # Row 0: SKU & Barcode
-        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
+        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
         ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sku.insert(0, prod.get("sku", ""))
-        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
+        ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=3)
 
-        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=6)
+        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
         ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_bc.insert(0, prod["barcode"])
-        ent_bc.grid(row=0, column=3, sticky="ew", pady=6, ipady=4)
+        ent_bc.grid(row=0, column=3, sticky="ew", pady=5, ipady=3)
 
         # Row 1: Nama
-        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=6)
+        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=5)
         ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_name.insert(0, prod["name"])
-        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=6, ipady=4)
+        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=5, ipady=3)
+
+        if not self.suppliers:
+            try:
+                self.suppliers = api_client.get_suppliers() or []
+            except Exception:
+                self.suppliers = []
 
         # Row 2: Kategori & Satuan
-        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=6)
+        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
         cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
         curr_cat_idx = 0
@@ -502,9 +798,9 @@ class MasterProductView(tk.Frame):
                 curr_cat_idx = i
                 break
         if cat_vals: cb_cat.current(curr_cat_idx)
-        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=3)
+        cb_cat.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=6)
+        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=4)
         unit_vals = []
         if self.units:
             for u in self.units:
@@ -529,27 +825,111 @@ class MasterProductView(tk.Frame):
                 break
         if unit_vals:
             cb_unit.current(curr_u_idx if curr_u_idx < len(unit_vals) else 0)
-        cb_unit.grid(row=2, column=3, sticky="ew", pady=6, ipady=3)
+        cb_unit.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 3: Harga Beli & Harga Jual
-        tk.Label(card, text="Harga Beli (Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=6)
+        # Row 3: Supplier Utama / Pemasok
+        tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=4)
+        supp_vals = ["-- Tidak Ditentukan (None) --"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if isinstance(s, dict)]
+        cb_supp = ttk.Combobox(card, values=supp_vals, state="readonly")
+        curr_supp_idx = 0
+        target_supp_id = prod.get("supplier_id")
+        if target_supp_id:
+            for i, s in enumerate(self.suppliers):
+                if isinstance(s, dict) and s.get("id") == target_supp_id:
+                    curr_supp_idx = i + 1
+                    break
+        if supp_vals:
+            cb_supp.current(curr_supp_idx if curr_supp_idx < len(supp_vals) else 0)
+        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+
+        # Row 4: Harga Beli & Harga Jual
+        tk.Label(card, text="Harga Beli (HPP/Modal)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=4)
         ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_buy.insert(0, str(prod.get("buy_price", 0)))
-        ent_buy.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
+        ent_buy.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=6)
+        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=4)
         ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sell.insert(0, str(prod.get("sell_price", 0)))
-        ent_sell.grid(row=3, column=3, sticky="ew", pady=6, ipady=4)
+        ent_sell.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 4: Min Stok
-        tk.Label(card, text="Batas Min Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=6)
+        # Row 5: Live Margin Monitoring & Auto-Calculator Frame
+        margin_card = tk.Frame(card, bg="#f8fafc", padx=10, pady=6, relief="solid", bd=1)
+        margin_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 6))
+
+        lbl_margin_badge = tk.Label(
+            margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            fg="#0f766e", bg="#f8fafc", padx=6, pady=2
+        )
+        lbl_margin_badge.pack(side="left")
+
+        f_calc = tk.Frame(margin_card, bg="#f8fafc")
+        f_calc.pack(side="right")
+
+        tk.Label(f_calc, text="Target Margin %:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").pack(side="left", padx=(0, 4))
+        ent_target_margin = tk.Entry(f_calc, font=(FONT_NAME, 9), width=6, justify="center", bg="#ffffff", relief="solid", bd=1)
+        ent_target_margin.insert(0, "25")
+        ent_target_margin.pack(side="left", padx=(0, 6))
+
+        def _apply_target_margin_edit():
+            try:
+                b = float(ent_buy.get().strip() or "0")
+                t_m = float(ent_target_margin.get().strip() or "0")
+                calc_s = round(b * (1.0 + (t_m / 100.0)))
+                ent_sell.delete(0, "end")
+                ent_sell.insert(0, str(calc_s))
+                _update_margin_indicator_edit()
+            except Exception:
+                pass
+
+        btn_apply_margin = tk.Button(
+            f_calc, text="⚡ Hitung Harga Jual", font=(FONT_NAME, 8, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=6, pady=1,
+            command=_apply_target_margin_edit
+        )
+        btn_apply_margin.pack(side="left")
+
+        def _update_margin_indicator_edit(*args):
+            try:
+                buy = float(ent_buy.get().strip() or "0")
+                sell = float(ent_sell.get().strip() or "0")
+                diff = sell - buy
+                pct = (diff / buy * 100.0) if buy > 0 else 0.0
+                if diff > 0:
+                    lbl_margin_badge.configure(
+                        text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                        fg="#16a34a", bg="#f0fdf4"
+                    )
+                elif diff == 0:
+                    lbl_margin_badge.configure(
+                        text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                        fg="#d97706", bg="#fffbeb"
+                    )
+                else:
+                    lbl_margin_badge.configure(
+                        text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                        fg="#dc2626", bg="#fef2f2"
+                    )
+            except Exception:
+                lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg="#64748b", bg="#f8fafc")
+
+        ent_buy.bind("<KeyRelease>", _update_margin_indicator_edit)
+        ent_sell.bind("<KeyRelease>", _update_margin_indicator_edit)
+        _update_margin_indicator_edit()
+
+        # Row 6: Min & Max Stok
+        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_min_stk.insert(0, str(prod.get("min_warehouse_stock", 10)))
-        ent_min_stk.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=6, ipady=4)
+        ent_min_stk.grid(row=6, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+
+        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=6, column=2, sticky="w", pady=4)
+        ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_max_stk.insert(0, str(prod.get("max_warehouse_stock", 100)))
+        ent_max_stk.grid(row=6, column=3, sticky="ew", pady=4, ipady=3)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(4, 0))
 
         # 3. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
@@ -581,7 +961,15 @@ class MasterProductView(tk.Frame):
                 if cb_cat.get():
                     cat_id = int(cb_cat.get().split()[0])
 
+                supp_id = None
+                if cb_supp.get() and not cb_supp.get().startswith("--"):
+                    supp_id = int(cb_supp.get().split()[0])
+
                 min_val = int(ent_min_stk.get().strip() or "10")
+                max_val = int(ent_max_stk.get().strip() or "100")
+                if min_val > max_val:
+                    raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
+
                 unit_raw = cb_unit.get().strip()
                 unit_code = unit_raw.split()[0] if unit_raw else "PCS"
                 unit_id = None
@@ -590,17 +978,34 @@ class MasterProductView(tk.Frame):
                         unit_id = u.get("id")
                         break
 
+                buy_p = float(ent_buy.get().strip() or "0")
+                sell_p = float(ent_sell.get().strip() or "0")
+
+                if sell_p < buy_p:
+                    warn_msg = (
+                        f"🚨 PERINGATAN MARGIN MINUS:\n\n"
+                        f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
+                        f"• Harga Jual       : {format_rupiah(sell_p)}\n"
+                        f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
+                        f"Harga Jual lebih rendah dari modal. Apakah Anda yakin ingin tetap menyimpan perubahan ini?"
+                    )
+                    if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
+                        return
+
                 payload = {
                     "sku": sku,
                     "barcode": barcode,
                     "name": name,
                     "category_id": cat_id,
+                    "supplier_id": supp_id,
                     "unit_id": unit_id,
                     "unit": unit_code,
-                    "buy_price": float(ent_buy.get().strip() or "0"),
-                    "sell_price": float(ent_sell.get().strip() or "0"),
+                    "buy_price": buy_p,
+                    "sell_price": sell_p,
                     "min_display_stock": min_val,
-                    "min_warehouse_stock": min_val
+                    "min_warehouse_stock": min_val,
+                    "max_display_stock": max_val // 2,
+                    "max_warehouse_stock": max_val
                 }
             except Exception as e:
                 messagebox.showerror("Gagal", str(e), parent=dlg)
@@ -612,15 +1017,15 @@ class MasterProductView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_buy.configure(state="disabled")
             ent_sell.configure(state="disabled")
-            lbl_loading.configure(text="Sedang menyimpan perubahan data produk ke server...")
+            lbl_loading.configure(text="Sedang menyimpan perubahan...")
 
             def _task():
-                return api_client.update_product(prod["id"], payload)
+                return api_client.update_product(prod_id, payload)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                messagebox.showinfo("Sukses", f"Data produk '{name}' berhasil diperbarui!", parent=dlg)
+                messagebox.showinfo("Sukses", f"Perubahan produk '{name}' berhasil disimpan!", parent=dlg)
                 dlg.destroy()
                 self.load_data()
 
@@ -639,7 +1044,7 @@ class MasterProductView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_edit_prod)
-        center_window(dlg, 680, 520, self.winfo_toplevel())
+        center_window(dlg, 720, 580, self.winfo_toplevel())
 
     def _delete_selected_product(self):
         selected = self.tree.selection()
@@ -682,7 +1087,7 @@ class MasterProductView(tk.Frame):
                 ws = wb.active
                 ws.title = "Master Produk"
 
-                headers = ["No", "SKU / Kode", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Batas Min Stok", "Total Stok Fisik"]
+                headers = ["No", "SKU / Kode", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Margin (Rp)", "Margin (%)", "Batas Min Stok", "Batas Maks Stok", "Total Stok Fisik"]
                 ws.append(headers)
 
                 header_fill = PatternFill(start_color="0284C7", end_color="0284C7", fill_type="solid")
@@ -696,7 +1101,13 @@ class MasterProductView(tk.Frame):
 
                 for idx, p in enumerate(self.products, 1):
                     min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
+                    max_stk = p.get("max_warehouse_stock", p.get("max_stock", 100))
                     tot_stk = p.get("total_stock", 0)
+                    buy_p = float(p.get("buy_price", 0) or 0)
+                    sell_p = float(p.get("sell_price", 0) or 0)
+                    margin_amt = sell_p - buy_p
+                    margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+
                     ws.append([
                         idx,
                         str(p.get("sku", "-")),
@@ -704,9 +1115,12 @@ class MasterProductView(tk.Frame):
                         str(p.get("name", "-")),
                         str(p.get("category_name", "-")),
                         str(p.get("unit", "PCS")),
-                        float(p.get("buy_price", 0)),
-                        float(p.get("sell_price", 0)),
+                        buy_p,
+                        sell_p,
+                        round(margin_amt, 2),
+                        f"{margin_pct:.2f}%",
                         int(min_stk),
+                        int(max_stk),
                         int(tot_stk)
                     ])
 
@@ -724,11 +1138,17 @@ class MasterProductView(tk.Frame):
 
                 with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
                     writer = csv.writer(f)
-                    headers = ["No", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Batas Min Stok", "Total Stok Fisik"]
+                    headers = ["No", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Margin (Rp)", "Margin (%)", "Batas Min Stok", "Batas Maks Stok", "Total Stok Fisik"]
                     writer.writerow(headers)
                     for idx, p in enumerate(self.products, 1):
                         min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
+                        max_stk = p.get("max_warehouse_stock", p.get("max_stock", 100))
                         tot_stk = p.get("total_stock", 0)
+                        buy_p = float(p.get("buy_price", 0) or 0)
+                        sell_p = float(p.get("sell_price", 0) or 0)
+                        margin_amt = sell_p - buy_p
+                        margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+
                         writer.writerow([
                             idx,
                             p.get("sku", "-"),
@@ -736,9 +1156,12 @@ class MasterProductView(tk.Frame):
                             p.get("name", "-"),
                             p.get("category_name", "-"),
                             p.get("unit", "PCS"),
-                            p.get("buy_price", 0),
-                            p.get("sell_price", 0),
+                            buy_p,
+                            sell_p,
+                            round(margin_amt, 2),
+                            f"{margin_pct:.2f}%",
                             min_stk,
+                            max_stk,
                             tot_stk
                         ])
 
@@ -764,12 +1187,12 @@ class MasterProductView(tk.Frame):
         if not filepath:
             return
 
-        headers = ["SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Min Stok", "Stok Awal"]
+        headers = ["SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Min Stok", "Maks Stok", "Stok Awal"]
         samples = [
-            ["BRG-001", "8991001100110", "Indomie Goreng Spesial 85g", "Makanan & Snack", "PCS", 2800, 3500, 10, 50],
-            ["BRG-002", "8992002200220", "Ultra Milk Cokelat 250ml", "Minuman & Juice", "BTL", 5500, 7000, 10, 30],
-            ["BRG-003", "8993003300330", "Minyak Goreng Bimoli 2L", "Sembako & Dapur", "POUCH", 32000, 38000, 5, 20],
-            ["BRG-004", "8994004400440", "Sabun Lifebuoy Total 10 85g", "Perawatan & Rumah Tangga", "PCS", 3500, 4500, 12, 40],
+            ["BRG-001", "8991001100110", "Indomie Goreng Spesial 85g", "Makanan & Snack", "PCS", 2800, 3500, 10, 100, 50],
+            ["BRG-002", "8992002200220", "Ultra Milk Cokelat 250ml", "Minuman & Juice", "BTL", 5500, 7000, 10, 50, 30],
+            ["BRG-003", "8993003300330", "Minyak Goreng Bimoli 2L", "Sembako & Dapur", "POUCH", 32000, 38000, 5, 30, 20],
+            ["BRG-004", "8994004400440", "Sabun Lifebuoy Total 10 85g", "Perawatan & Rumah Tangga", "PCS", 3500, 4500, 12, 60, 40],
         ]
 
         try:
@@ -821,7 +1244,7 @@ class MasterProductView(tk.Frame):
     def open_import_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Import Data Master Produk (Excel / CSV)")
-        dlg.geometry("860x600")
+        dlg.geometry("900x600")
         dlg.resizable(False, False)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -884,7 +1307,7 @@ class MasterProductView(tk.Frame):
         preview_box = tk.Frame(card, bg="#ffffff")
         preview_box.pack(fill="both", expand=True, pady=(0, 8))
 
-        prev_cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock", "init_stock")
+        prev_cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock", "max_stock", "init_stock")
         tree_prev = ttk.Treeview(preview_box, columns=prev_cols, show="headings", selectmode="browse", height=9)
         tree_prev.heading("no", text="No.")
         tree_prev.heading("sku", text="SKU")
@@ -895,18 +1318,20 @@ class MasterProductView(tk.Frame):
         tree_prev.heading("buy_price", text="Harga Beli")
         tree_prev.heading("sell_price", text="Harga Jual")
         tree_prev.heading("min_stock", text="Min Stok")
+        tree_prev.heading("max_stock", text="Maks Stok")
         tree_prev.heading("init_stock", text="Stok Awal")
 
         tree_prev.column("no", width=35, anchor="center")
-        tree_prev.column("sku", width=80, anchor="w")
-        tree_prev.column("barcode", width=110, anchor="w")
-        tree_prev.column("name", width=200, anchor="w")
-        tree_prev.column("category", width=110, anchor="w")
-        tree_prev.column("unit", width=55, anchor="center")
-        tree_prev.column("buy_price", width=85, anchor="e")
-        tree_prev.column("sell_price", width=85, anchor="e")
-        tree_prev.column("min_stock", width=65, anchor="center")
-        tree_prev.column("init_stock", width=65, anchor="center")
+        tree_prev.column("sku", width=75, anchor="w")
+        tree_prev.column("barcode", width=105, anchor="w")
+        tree_prev.column("name", width=180, anchor="w")
+        tree_prev.column("category", width=100, anchor="w")
+        tree_prev.column("unit", width=50, anchor="center")
+        tree_prev.column("buy_price", width=80, anchor="e")
+        tree_prev.column("sell_price", width=80, anchor="e")
+        tree_prev.column("min_stock", width=60, anchor="center")
+        tree_prev.column("max_stock", width=60, anchor="center")
+        tree_prev.column("init_stock", width=60, anchor="center")
 
         scroll_prev_y = ttk.Scrollbar(preview_box, orient="vertical", command=tree_prev.yview)
         tree_prev.configure(yscrollcommand=scroll_prev_y.set)
@@ -1011,6 +1436,7 @@ class MasterProductView(tk.Frame):
                     buy_p = _parse_num(r.get("harga beli") or r.get("harga_beli") or r.get("buy_price") or 0)
                     sell_p = _parse_num(r.get("harga jual") or r.get("harga_jual") or r.get("sell_price") or 0)
                     min_stk = int(_parse_num(r.get("min stok") or r.get("min_stok") or r.get("min stock") or 10, default=10))
+                    max_stk = int(_parse_num(r.get("maks stok") or r.get("max stok") or r.get("max_stok") or r.get("maks_stok") or r.get("max stock") or 100, default=100))
                     init_stk = int(_parse_num(r.get("stok awal") or r.get("stok_awal") or r.get("initial stock") or 0, default=0))
 
                     if bc or name:
@@ -1023,6 +1449,7 @@ class MasterProductView(tk.Frame):
                             "buy_price": buy_p,
                             "sell_price": sell_p,
                             "min_stock": min_stk,
+                            "max_stock": max_stk,
                             "initial_stock": init_stk
                         })
 
@@ -1041,6 +1468,7 @@ class MasterProductView(tk.Frame):
                         format_rupiah(p["buy_price"]),
                         format_rupiah(p["sell_price"]),
                         p["min_stock"],
+                        p["max_stock"],
                         p["initial_stock"]
                     ))
 

@@ -322,7 +322,7 @@ def get_x_report(
 @router.get("")
 def list_shifts(
     store_id: Optional[int] = None,
-    limit: int = 30,
+    limit: int = 200,
     db: Session = Depends(get_db)
 ):
     query = db.query(ShiftLog)

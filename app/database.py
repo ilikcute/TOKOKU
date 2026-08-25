@@ -82,6 +82,100 @@ def ensure_schema_migrations():
                 conn.commit()
             except Exception:
                 pass
+
+            # 4. daily_stock_balances cleanup & breakdown columns
+            for old_col in ["in_qty", "out_qty", "adjustment_qty"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE daily_stock_balances DROP COLUMN {old_col};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            daily_cols = [
+                "purchase_qty INT NOT NULL DEFAULT 0",
+                "sales_return_qty INT NOT NULL DEFAULT 0",
+                "opname_surplus_qty INT NOT NULL DEFAULT 0",
+                "transfer_in_qty INT NOT NULL DEFAULT 0",
+                "other_in_qty INT NOT NULL DEFAULT 0",
+                "total_in_qty INT NOT NULL DEFAULT 0",
+                "sales_qty INT NOT NULL DEFAULT 0",
+                "purchase_return_qty INT NOT NULL DEFAULT 0",
+                "damage_loss_qty INT NOT NULL DEFAULT 0",
+                "opname_deficit_qty INT NOT NULL DEFAULT 0",
+                "transfer_out_qty INT NOT NULL DEFAULT 0",
+                "other_out_qty INT NOT NULL DEFAULT 0",
+                "total_out_qty INT NOT NULL DEFAULT 0"
+            ]
+            for col_def in daily_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE daily_stock_balances ADD COLUMN {col_def};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 5. monthly_stock_balances cleanup & breakdown columns
+            for old_col in ["in_qty", "out_qty", "adjustment_qty"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE monthly_stock_balances DROP COLUMN {old_col};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            for col_def in daily_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE monthly_stock_balances ADD COLUMN {col_def};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 6. daily_closings.monthly_closing_id
+            try:
+                conn.execute(text("ALTER TABLE daily_closings ADD COLUMN monthly_closing_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # 7. products.max_warehouse_stock, products.max_display_stock & products.supplier_id
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN max_warehouse_stock INT NOT NULL DEFAULT 100;"))
+                conn.commit()
+            except Exception:
+                pass
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN max_display_stock INT NOT NULL DEFAULT 50;"))
+                conn.commit()
+            except Exception:
+                pass
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN supplier_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # 8. suppliers enhanced columns (PKP, NPWP, City, Bank Details, Notes, Updated_at)
+            supplier_cols = [
+                "city VARCHAR(100) NULL",
+                "npwp VARCHAR(50) NULL",
+                "is_pkp TINYINT(1) NOT NULL DEFAULT 0",
+                "bank_name VARCHAR(50) NULL",
+                "bank_account_no VARCHAR(50) NULL",
+                "bank_account_name VARCHAR(100) NULL",
+                "notes TEXT NULL",
+                "updated_at DATETIME NULL"
+            ]
+            for col_def in supplier_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE suppliers ADD COLUMN {col_def};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 9. purchase_requests.supplier_id
+            try:
+                conn.execute(text("ALTER TABLE purchase_requests ADD COLUMN supplier_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
     except Exception as e:
         logger.warning(f"Schema migration info: {e}")
 

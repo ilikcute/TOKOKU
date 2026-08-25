@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import datetime
+from datetime import datetime, date, timedelta
 import qrcode
 from PIL import Image, ImageTk
 from desktop.styles import (
@@ -96,6 +96,26 @@ class InventoryView(tk.Frame):
         )
         btn_kkso_start.pack(side="left", padx=4)
 
+        btn_stock_card = create_btn_secondary(
+            act_frame, text="📋 Kartu Stok", command=self._open_stock_card_dialog
+        )
+        btn_stock_card.pack(side="left", padx=4)
+
+        btn_rekap = create_btn_secondary(
+            act_frame, text="📊 Rekap Mutasi", command=self._open_movement_summary
+        )
+        btn_rekap.pack(side="left", padx=4)
+
+        btn_report = create_btn_secondary(
+            act_frame, text="📑 Laporan Hasil Opname", command=self._open_kkso_report
+        )
+        btn_report.pack(side="left", padx=4)
+
+        btn_recalc = create_btn_secondary(
+            act_frame, text="🔧 Rekalkulasi", command=self._open_recalculation_dialog
+        )
+        btn_recalc.pack(side="left", padx=4)
+
         btn_so_single = create_btn_warning(
             act_frame, text="🔍 Quick Opname Satuan", command=self.open_stock_opname_dialog
         )
@@ -138,6 +158,7 @@ class InventoryView(tk.Frame):
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
+        self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
 
         self.paginator = TablePaginator(table_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=15, pady=(0, 8))
@@ -246,7 +267,32 @@ class InventoryView(tk.Frame):
             messagebox.showinfo("KKSO", "Tidak ada sesi KKSO yang sedang aktif.", parent=self)
             return
         dlg = KKSOReconciliationDialog(self, session_data=self.active_kkso, on_finalized=self.load_data)
-        center_window(dlg, 1120, 720, self.winfo_toplevel())
+        center_window(dlg, 1180, 750, self.winfo_toplevel())
+
+    def _open_kkso_report(self):
+        dlg = KKSOReportDialog(self.winfo_toplevel())
+        center_window(dlg, 1140, 720, self.winfo_toplevel())
+
+    def _open_stock_card_dialog(self, product_id=None):
+        target_p_id = product_id
+        if not target_p_id:
+            sel = self.tree.selection()
+            if sel:
+                try:
+                    target_p_id = int(sel[0])
+                except Exception:
+                    target_p_id = None
+        dlg = StockCardDialog(self.winfo_toplevel(), products=self.products, initial_product_id=target_p_id)
+        center_window(dlg, 1140, 740, self.winfo_toplevel())
+
+    def _open_movement_summary(self):
+        dlg = StockMovementSummaryDialog(self.winfo_toplevel(), products=self.products)
+        center_window(dlg, 1200, 750, self.winfo_toplevel())
+
+    def _open_recalculation_dialog(self):
+        from desktop.views.recalculation_dialog import InventoryRecalculationDialog
+        store_id = client_config.get("store_id", 1)
+        InventoryRecalculationDialog(self.winfo_toplevel(), store_id=store_id)
 
     def _cancel_active_kkso(self):
         if not self.active_kkso:
@@ -1852,9 +1898,22 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 return
             messagebox.showinfo(
                 "Finalisasi Berhasil",
-                f"Sesi Stock Opname '{self.session_data.get('opname_no')}' berhasil difinalisasi!\n\n{res.get('adjusted_items_count', 0)} item berhasil disesuaikan.",
+                f"Sesi Stock Opname '{self.session_data.get('opname_no')}' berhasil difinalisasi!\n\n"
+                f"{res.get('adjusted_items_count', 0)} item berhasil disesuaikan secara permanen ke saldo stok toko.\n\n"
+                f"Sistem akan menampilkan Berita Acara Resmi Finalisasi Penyesuaian Stok.",
                 parent=self
             )
+            
+            # Fetch latest finalized reconciliation and show Official Final Berita Acara
+            try:
+                final_recon = api_client.get_stock_opname_reconciliation(self.session_data["id"])
+                final_doc = generate_berita_acara_text(final_recon, is_final=True)
+            except Exception:
+                final_doc = generate_berita_acara_text(self.recon_data, is_final=True)
+
+            doc_dlg = KKSODocumentPreviewDialog(self.master, doc_text=final_doc, opname_no=self.session_data.get("opname_no", "KKSO"))
+            center_window(doc_dlg, 1080, 740, self.winfo_toplevel())
+
             self.destroy()
             if self.on_finalized:
                 self.on_finalized()
@@ -1870,86 +1929,119 @@ class KKSOReconciliationDialog(tk.Toplevel):
     def _print_preview_kkso(self):
         if not self.recon_data:
             return
-
+        is_final = (self.session_data.get("status") == "FINALIZED")
+        full_doc = generate_berita_acara_text(self.recon_data, is_final=is_final)
         session = self.recon_data.get("session", {})
-        items = self.recon_data.get("items", [])
-        summary = self.recon_data.get("summary", {})
-        acc_info = self.recon_data.get("accuracy_analysis", {})
-
-        now_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
-        st_str = session.get("start_time", "-")
-        if st_str and "T" in str(st_str):
-            try:
-                dt = datetime.fromisoformat(str(st_str).replace("Z", ""))
-                st_str = dt.strftime("%d-%m-%Y %H:%M:%S")
-            except Exception:
-                st_str = str(st_str)[:19]
-
-        TOTAL_WIDTH = 121
-        sep_double = "=" * TOTAL_WIDTH
-        sep_single = "-" * TOTAL_WIDTH
-
-        lines = []
-        lines.append(sep_double)
-        lines.append("BERITA ACARA STOCK OPNAME (KKSO)".center(TOTAL_WIDTH))
-        lines.append("TOKOKU RETAIL SYSTEM".center(TOTAL_WIDTH))
-        lines.append(sep_double)
-        lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
-        lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
-        cakupan_str = f"Rak {session.get('target_rack_name')}" if session.get('opname_type') == 'BY_RACK' else "Seluruh Stok Toko (Full Store)"
-        lines.append(f" Tipe Cakupan      : {cakupan_str}")
-        lines.append(f" Waktu Mulai       : {st_str}")
-        lines.append(f" Waktu Cetak       : {now_str}")
-        lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
-        lines.append(sep_single)
-        
-        # Exact 121-character monospaced tabular format
-        col_fmt = " {no:>3}  {bc:<14}  {name:<26}  {cap:>5}  {sales:>5}  {rcvd:>5}  {disp:>6}  {wh:>6}  {tot:>6}  {diff:>8}  {val:>16}"
-
-        lines.append(col_fmt.format(
-            no="No", bc="Barcode", name="Nama Produk", cap="Awal", sales="Jual", rcvd="Msk",
-            disp="F.Toko", wh="F.Gdng", tot="F.Tot", diff="Selisih", val="Nilai Varian"
-        ))
-        lines.append(sep_single)
-
-        for idx, it in enumerate(items, 1):
-            p_name = str(it.get("product_name", "-"))[:26]
-            p_bc = str(it.get("product_barcode", "-"))[:14]
-            cap = int(it.get("captured_system_stock", 0))
-            sales = int(it.get("sales_out_qty", 0))
-            rcvd = int(it.get("received_in_qty", 0))
-            f_disp = int(it.get("physical_qty_display", 0))
-            f_wh = int(it.get("physical_qty_warehouse", 0))
-            f_tot = int(it.get("total_physical_qty", 0))
-            diff_q = int(it.get("difference_qty", 0))
-            diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
-            diff_rp = format_rupiah(it.get("difference_amount", 0))
-
-            lines.append(col_fmt.format(
-                no=idx, bc=p_bc, name=p_name, cap=cap, sales=sales, rcvd=rcvd,
-                disp=f_disp, wh=f_wh, tot=f_tot, diff=diff_str, val=diff_rp
-            ))
-
-        lines.append(sep_double)
-        lines.append(" RINGKASAN & ANALISIS KETELITIAN STOCK OPNAME:")
-        lines.append(f" • Total Produk Diaudit          : {summary.get('total_items', 0)} Item")
-        lines.append(f" • Akurasi Hitung Pertama        : {acc_info.get('first_count_accuracy_pct', 100.0):.1f}% ({acc_info.get('initial_matched_items', 0)} Item Match Sejak Awal)")
-        lines.append(f" • Item Dikoreksi (Revisi Ulang) : {acc_info.get('revised_items_count', 0)} Item")
-        lines.append(f" • Varian Lebih Akhir (+)        : {summary.get('surplus_items', 0)} Item")
-        lines.append(f" • Varian Kurang Akhir (-)       : {summary.get('deficit_items', 0)} Item")
-        net_qty = summary.get('net_difference_qty', 0)
-        net_qty_str = f"{'+' + str(net_qty) if net_qty > 0 else str(net_qty)}"
-        lines.append(f" • Total Selisih Fisik Final     : {net_qty_str} Unit")
-        lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
-        lines.append(sep_double)
-        lines.append("\n" + "TANDA TANGAN & PENGESAHAN HASIL AUDIT".center(TOTAL_WIDTH) + "\n")
-        lines.append("        Petugas Pelaksana                      Supervisor Toko                          Store Manager       \n\n\n")
-        lines.append("   (                         )        (                         )        (                         )")
-        lines.append(sep_double)
-
-        full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=session.get("opname_no", "KKSO"))
         center_window(dlg, 1080, 740, self.winfo_toplevel())
+
+
+# =============================================================================
+# HELPER: GENERATE MONOSPACED BERITA ACARA KKSO TEXT
+# =============================================================================
+def generate_berita_acara_text(recon_data, is_final=False):
+    if not recon_data:
+        return ""
+
+    session = recon_data.get("session", {})
+    items = recon_data.get("items", [])
+    summary = recon_data.get("summary", {})
+    acc_info = recon_data.get("accuracy_analysis", {})
+
+    now_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    st_str = session.get("start_time", "-")
+    if st_str and "T" in str(st_str):
+        try:
+            dt = datetime.fromisoformat(str(st_str).replace("Z", ""))
+            st_str = dt.strftime("%d-%m-%Y %H:%M:%S")
+        except Exception:
+            st_str = str(st_str)[:19]
+
+    end_str = session.get("end_time", "-")
+    if end_str and "T" in str(end_str):
+        try:
+            dt = datetime.fromisoformat(str(end_str).replace("Z", ""))
+            end_str = dt.strftime("%d-%m-%Y %H:%M:%S")
+        except Exception:
+            end_str = str(end_str)[:19]
+
+    TOTAL_WIDTH = 121
+    sep_double = "=" * TOTAL_WIDTH
+    sep_single = "-" * TOTAL_WIDTH
+
+    title_doc = "BERITA ACARA RESMI PENYESUAIAN STOK OPNAME (KKSO)" if is_final else "BERITA ACARA STOCK OPNAME (KKSO)"
+
+    lines = []
+    lines.append(sep_double)
+    lines.append(title_doc.center(TOTAL_WIDTH))
+    lines.append("TOKOKU RETAIL SYSTEM".center(TOTAL_WIDTH))
+    lines.append(sep_double)
+
+    if is_final:
+        lines.append(" STATUS DOKUMEN    : RESMI / FINAL (PENYESUAIAN SALDO STOK TELAH DIBUKUKAN KE DATABASE)")
+    else:
+        lines.append(" STATUS DOKUMEN    : DRAFT REKONSILIASI / HASIL HITUNGAN AUDIT FISIK")
+
+    lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
+    lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
+    cakupan_str = f"Rak {session.get('target_rack_name')}" if session.get('opname_type') == 'BY_RACK' else "Seluruh Stok Toko (Full Store)"
+    lines.append(f" Tipe Cakupan      : {cakupan_str}")
+    lines.append(f" Waktu Mulai       : {st_str}")
+    if is_final and end_str and end_str != "-":
+        lines.append(f" Waktu Finalisasi  : {end_str}")
+    lines.append(f" Waktu Cetak       : {now_str}")
+    lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
+    if is_final and session.get('finalized_by_name'):
+        lines.append(f" Supervisor/Final  : {session.get('finalized_by_name')}")
+    lines.append(sep_single)
+
+    # Exact 121-character monospaced tabular format
+    col_fmt = " {no:>3}  {bc:<14}  {name:<26}  {cap:>5}  {sales:>5}  {rcvd:>5}  {disp:>6}  {wh:>6}  {tot:>6}  {diff:>8}  {val:>16}"
+
+    lines.append(col_fmt.format(
+        no="No", bc="Barcode", name="Nama Produk", cap="Awal", sales="Jual", rcvd="Msk",
+        disp="F.Toko", wh="F.Gdng", tot="F.Tot", diff="Selisih", val="Nilai Varian"
+    ))
+    lines.append(sep_single)
+
+    for idx, it in enumerate(items, 1):
+        p_name = str(it.get("product_name", "-"))[:26]
+        p_bc = str(it.get("product_barcode", "-"))[:14]
+        cap = int(it.get("captured_system_stock", 0))
+        sales = int(it.get("sales_out_qty", 0))
+        rcvd = int(it.get("received_in_qty", 0))
+        f_disp = int(it.get("physical_qty_display", 0))
+        f_wh = int(it.get("physical_qty_warehouse", 0))
+        f_tot = int(it.get("total_physical_qty", 0))
+        diff_q = int(it.get("difference_qty", 0))
+        diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
+        diff_rp = format_rupiah(it.get("difference_amount", 0))
+
+        lines.append(col_fmt.format(
+            no=idx, bc=p_bc, name=p_name, cap=cap, sales=sales, rcvd=rcvd,
+            disp=f_disp, wh=f_wh, tot=f_tot, diff=diff_str, val=diff_rp
+        ))
+
+    lines.append(sep_double)
+    lines.append(" RINGKASAN & ANALISIS KETELITIAN STOCK OPNAME:")
+    lines.append(f" • Total Produk Diaudit          : {summary.get('total_items', 0)} Item")
+    lines.append(f" • Akurasi Hitung Pertama        : {acc_info.get('first_count_accuracy_pct', 100.0):.1f}% ({acc_info.get('initial_matched_items', 0)} Item Match Sejak Awal)")
+    lines.append(f" • Item Dikoreksi (Revisi Ulang) : {acc_info.get('revised_items_count', 0)} Item")
+    lines.append(f" • Varian Lebih Akhir (+)        : {summary.get('surplus_items', 0)} Item")
+    lines.append(f" • Varian Kurang Akhir (-)       : {summary.get('deficit_items', 0)} Item")
+    net_qty = summary.get('net_difference_qty', 0)
+    net_qty_str = f"{'+' + str(net_qty) if net_qty > 0 else str(net_qty)}"
+    lines.append(f" • Total Selisih Fisik Final     : {net_qty_str} Unit")
+    lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
+    if is_final:
+        lines.append(" • Catatan Penyesuaian Database  : Saldo stok toko telah disesuaikan dan mutasi audit STOCK_OPNAME dicatat.")
+    lines.append(sep_double)
+    lines.append("\n" + "TANDA TANGAN & PENGESAHAN HASIL AUDIT".center(TOTAL_WIDTH) + "\n")
+    lines.append("        Petugas Pelaksana                      Supervisor Toko                          Store Manager       \n\n\n")
+    lines.append("   (                         )        (                         )        (                         )")
+    lines.append(sep_double)
+
+    return "\n".join(lines)
 
 
 # =============================================================================
@@ -2073,4 +2165,1111 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
 
     def _do_print(self):
         messagebox.showinfo("Cetak Berhasil", "Perintah cetak dokumen Berita Acara KKSO telah dikirim ke printer sistem.", parent=self)
+
+
+# =============================================================================
+# DIALOG 5: LAPORAN & RIWAYAT HASIL STOCK OPNAME (KKSO)
+# =============================================================================
+class KKSOReportDialog(tk.Toplevel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title("Laporan Hasil Stock Opname (KKSO)")
+        self.geometry("1140x720")
+        self.minsize(980, 580)
+        self.resizable(True, True)
+        self.configure(bg="#009688")
+
+        self.sessions = []
+        self._build_ui()
+        center_window(self, 1140, 720, parent)
+        self.load_sessions()
+        self.focus_set()
+
+    def _build_ui(self):
+        # 1. Header
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📑", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Laporan Hasil Stock Opname (KKSO)",
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Arsip & Riwayat Seluruh Sesi Audit Fisik Toko, Penyesuaian Saldo, Analisis Akurasi, dan Cetak Berita Acara",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_print_ba = tk.Button(
+            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._print_selected_session
+        )
+        btn_print_ba.pack(side="right", padx=(0, 8))
+
+        btn_open_recon = tk.Button(
+            bottom_bar, text="🔍 Buka Detail / Rekonsiliasi", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._open_selected_recon
+        )
+        btn_open_recon.pack(side="right", padx=(0, 8))
+
+        btn_history = tk.Button(
+            bottom_bar, text="📜 Riwayat Log Revisi", font=(FONT_NAME, 10, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._open_selected_revisions
+        )
+        btn_history.pack(side="left")
+
+        # 3. Main Card
+        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+
+        # KPI Summary Row (4 Cards)
+        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row.pack(fill="x", pady=(0, 10))
+        kpi_row.columnconfigure(0, weight=1)
+        kpi_row.columnconfigure(1, weight=1)
+        kpi_row.columnconfigure(2, weight=1)
+        kpi_row.columnconfigure(3, weight=1)
+
+        self.kpi_total_sessions = self._create_kpi_card(kpi_row, 0, "Total Sesi KKSO", "0 Sesi", "#0f766e", "#f0fdfa")
+        self.kpi_finalized_sessions = self._create_kpi_card(kpi_row, 1, "Sesi Selesai (Adjusted)", "0 Sesi", "#16a34a", "#f0fdf4")
+        self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", "#0284c7", "#f0f9ff")
+        self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", "#d97706", "#fffbeb")
+
+        # Filter Bar
+        filter_bar = tk.Frame(card, bg="#f8fafc", padx=10, pady=8, relief="solid", bd=1)
+        filter_bar.pack(fill="x", pady=(0, 8))
+
+        tk.Label(filter_bar, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.cb_status = ttk.Combobox(filter_bar, values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"], state="readonly", font=(FONT_NAME, 9), width=28)
+        self.cb_status.set("Semua Status")
+        self.cb_status.pack(side="left", padx=(0, 12))
+        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+
+        tk.Label(filter_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(8, 4))
+        self.ent_search = tk.Entry(filter_bar, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=20)
+        self.ent_search.pack(side="left", ipady=2)
+        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+
+        btn_refresh = tk.Button(
+            filter_bar, text="🔄 Segarkan", font=(FONT_NAME, 8, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=10, pady=2,
+            command=self.load_sessions
+        )
+        btn_refresh.pack(side="right")
+
+        # Treeview Table
+        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box.pack(fill="both", expand=True)
+
+        cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "finalizer")
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("no", text="No.")
+        self.tree.heading("opname_no", text="No. KKSO")
+        self.tree.heading("store", text="Toko / Cabang")
+        self.tree.heading("type", text="Cakupan")
+        self.tree.heading("items", text="Item (Dihitung)")
+        self.tree.heading("diff_qty", text="Selisih Unit")
+        self.tree.heading("diff_amount", text="Nilai Varian")
+        self.tree.heading("status", text="Status")
+        self.tree.heading("start_time", text="Waktu Mulai")
+        self.tree.heading("end_time", text="Waktu Selesai")
+        self.tree.heading("creator", text="Petugas Input")
+        self.tree.heading("finalizer", text="Finalisator")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("opname_no", width=140, anchor="w")
+        self.tree.column("store", width=110, anchor="w")
+        self.tree.column("type", width=120, anchor="w")
+        self.tree.column("items", width=105, anchor="center")
+        self.tree.column("diff_qty", width=95, anchor="center")
+        self.tree.column("diff_amount", width=120, anchor="e")
+        self.tree.column("status", width=130, anchor="center")
+        self.tree.column("start_time", width=125, anchor="center")
+        self.tree.column("end_time", width=125, anchor="center")
+        self.tree.column("creator", width=110, anchor="w")
+        self.tree.column("finalizer", width=110, anchor="w")
+
+        self.tree.tag_configure("FINALIZED", foreground="#15803d", font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("DRAFT_RECONCILED", foreground="#b45309", font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("IN_PROGRESS", foreground="#0369a1")
+
+        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        scroll_x.pack(side="bottom", fill="x")
+
+        self.tree.bind("<Double-1>", lambda e: self._open_selected_recon())
+
+    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=3)
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=bg_color)
+        lbl_val.pack(anchor="w", pady=(2, 0))
+        return lbl_val
+
+    def load_sessions(self):
+        store_id = client_config.get("store_id", 1)
+
+        def _task():
+            return api_client.get_stock_opname_sessions(store_id=store_id, limit=200)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.sessions = res or []
+            self._render_table()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Laporan", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _render_table(self):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        q = self.ent_search.get().strip().lower()
+        st_filter = self.cb_status.get()
+
+        total_sessions = len(self.sessions)
+        finalized_cnt = 0
+        total_items_audited = 0
+        total_net_var = 0.0
+
+        idx = 1
+        for s in self.sessions:
+            st = s.get("status", "")
+            if st == "FINALIZED":
+                finalized_cnt += 1
+
+            total_items_audited += s.get("total_items", 0)
+            total_net_var += s.get("total_diff_amount", 0.0)
+
+            # Filtering
+            if "FINALIZED" in st_filter and st != "FINALIZED":
+                continue
+            if "DRAFT_RECONCILED" in st_filter and st != "DRAFT_RECONCILED":
+                continue
+            if "IN_PROGRESS" in st_filter and st != "IN_PROGRESS":
+                continue
+
+            op_no = s.get("opname_no", "-")
+            creator = s.get("created_by_name", "-")
+            finalizer = s.get("finalized_by_name", "-") or "-"
+
+            if q and q not in op_no.lower() and q not in creator.lower() and q not in finalizer.lower():
+                continue
+
+            tot_it = s.get("total_items", 0)
+            cnt_it = s.get("counted_items", 0)
+            items_str = f"{cnt_it} / {tot_it}"
+
+            diff_q = s.get("total_diff_qty", 0)
+            diff_q_str = f"{'+' if diff_q > 0 else ''}{diff_q} Unit"
+            diff_amt = s.get("total_diff_amount", 0.0)
+
+            cakupan_str = f"Rak {s.get('target_rack_name')}" if s.get('opname_type') == 'BY_RACK' else "Full Store"
+
+            st_time = s.get("start_time", "-")
+            if st_time and "T" in str(st_time):
+                try:
+                    dt = datetime.fromisoformat(str(st_time).replace("Z", ""))
+                    st_time = dt.strftime("%d-%m-%Y %H:%M")
+                except Exception:
+                    st_time = str(st_time)[:16]
+
+            end_time = s.get("end_time", "-")
+            if end_time and "T" in str(end_time):
+                try:
+                    dt = datetime.fromisoformat(str(end_time).replace("Z", ""))
+                    end_time = dt.strftime("%d-%m-%Y %H:%M")
+                except Exception:
+                    end_time = str(end_time)[:16]
+            else:
+                end_time = "-"
+
+            if st == "FINALIZED":
+                stat_badge = "✅ Selesai (Adjusted)"
+            elif st == "DRAFT_RECONCILED":
+                stat_badge = "🔒 Draft Rekonsiliasi"
+            elif st == "IN_PROGRESS":
+                stat_badge = "⏳ Sedang Dihitung"
+            else:
+                stat_badge = st
+
+            self.tree.insert("", "end", iid=str(s["id"]), values=(
+                idx,
+                op_no,
+                s.get("store_name", "-"),
+                cakupan_str,
+                items_str,
+                diff_q_str,
+                format_rupiah(diff_amt),
+                stat_badge,
+                st_time,
+                end_time,
+                creator,
+                finalizer
+            ), tags=(st,))
+            idx += 1
+
+        self.kpi_total_sessions.configure(text=f"{total_sessions} Sesi")
+        self.kpi_finalized_sessions.configure(text=f"{finalized_cnt} Sesi")
+        self.kpi_total_items.configure(text=f"{total_items_audited} Item")
+        self.kpi_net_variance.configure(text=format_rupiah(total_net_var))
+
+    def _get_selected_session(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning("Pilih Sesi", "Silakan pilih salah satu sesi Stock Opname pada tabel terlebih dahulu.", parent=self)
+            return None
+        s_id = int(sel[0])
+        return next((s for s in self.sessions if s["id"] == s_id), None)
+
+    def _print_selected_session(self):
+        session = self._get_selected_session()
+        if not session:
+            return
+
+        def _task():
+            return api_client.get_stock_opname_reconciliation(session["id"])
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            is_final = (session.get("status") == "FINALIZED")
+            doc_text = generate_berita_acara_text(res, is_final=is_final)
+            dlg = KKSODocumentPreviewDialog(self, doc_text=doc_text, opname_no=session.get("opname_no", "KKSO"))
+            center_window(dlg, 1080, 740, self.winfo_toplevel())
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Detail", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _open_selected_recon(self):
+        session = self._get_selected_session()
+        if not session:
+            return
+        dlg = KKSOReconciliationDialog(self, session_data=session, on_finalized=self.load_sessions)
+        center_window(dlg, 1180, 750, self.winfo_toplevel())
+
+    def _open_selected_revisions(self):
+        session = self._get_selected_session()
+        if not session:
+            return
+        dlg = KKSORevisionHistoryDialog(self, session_id=session["id"], opname_no=session.get("opname_no", "KKSO"))
+        center_window(dlg, 960, 560, self.winfo_toplevel())
+
+
+# =============================================================================
+# DIALOG 6: KARTU STOK PERSIMPANGAN PERSSEDIAAN (STOCK CARD VIEWER)
+# =============================================================================
+class StockCardDialog(tk.Toplevel):
+    def __init__(self, parent, products=None, initial_product_id=None):
+        super().__init__(parent)
+        self.title("Kartu Stok Barang (Inventory Stock Card)")
+        self.geometry("1140x740")
+        self.minsize(980, 600)
+        self.resizable(True, True)
+        self.configure(bg="#009688")
+
+        self.products = products or []
+        self.initial_product_id = initial_product_id
+        self.card_data = None
+
+        self._build_ui()
+        center_window(self, 1140, 740, parent)
+        self._init_defaults()
+        self.focus_set()
+
+    def _build_ui(self):
+        # 1. Header Bar
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📋", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Kartu Stok Barang (Inventory Stock Card)",
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. Bottom Action Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_print = tk.Button(
+            bottom_bar, text="🖨️ Cetak Kartu Stok", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._do_print_preview
+        )
+        btn_print.pack(side="right", padx=(0, 8))
+
+        # 3. Main Container Card
+        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+
+        # Filter Section Box
+        filter_frame = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        filter_frame.pack(fill="x", pady=(0, 10))
+
+        # Row 1: Product Selector
+        row1 = tk.Frame(filter_frame, bg="#f8fafc")
+        row1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(row1, text="Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
+        
+        self.prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
+        self.cb_prod = ttk.Combobox(row1, values=self.prod_options, font=(FONT_NAME, 9), width=50)
+        self.cb_prod.pack(side="left", padx=(0, 12))
+        self.cb_prod.bind("<<ComboboxSelected>>", lambda e: self.load_stock_card())
+
+        # Row 2: Date Filters & Preset Buttons
+        row2 = tk.Frame(filter_frame, bg="#f8fafc")
+        row2.pack(fill="x")
+
+        tk.Label(row2, text="Dari Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_start = tk.Entry(row2, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        self.ent_start.pack(side="left", padx=(0, 10), ipady=2)
+
+        tk.Label(row2, text="Sampai Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_end = tk.Entry(row2, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        self.ent_end.pack(side="left", padx=(0, 10), ipady=2)
+
+        btn_query = tk.Button(
+            row2, text="🔍 Tampilkan Kartu Stok", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=2,
+            command=self.load_stock_card
+        )
+        btn_query.pack(side="left", padx=(0, 12))
+
+        # Quick Presets
+        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8), fg="#94a3b8", bg="#f8fafc").pack(side="left", padx=(6, 4))
+        for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
+            tk.Button(
+                row2, text=label, font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155", relief="flat", cursor="hand2",
+                command=lambda d=days: self._set_date_preset(d)
+            ).pack(side="left", padx=2)
+
+        # Product Profile Info Banner
+        self.info_banner = tk.Frame(card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6)
+        self.info_banner.pack(fill="x", pady=(0, 8))
+        self.lbl_prod_info = tk.Label(
+            self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
+            font=(FONT_NAME, 9), fg="#166534", bg="#f0fdf4"
+        )
+        self.lbl_prod_info.pack(side="left")
+
+        # 4 KPI Summary Cards
+        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row.pack(fill="x", pady=(0, 8))
+        kpi_row.columnconfigure(0, weight=1)
+        kpi_row.columnconfigure(1, weight=1)
+        kpi_row.columnconfigure(2, weight=1)
+        kpi_row.columnconfigure(3, weight=1)
+
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", "#0f766e", "#f0fdfa")
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", "#16a34a", "#f0fdf4")
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", "#dc2626", "#fef2f2")
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", "#0284c7", "#f0f9ff")
+
+        # Treeview Table
+        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box.pack(fill="both", expand=True)
+
+        cols = ("no", "datetime", "doc_no", "type", "qty_in", "qty_out", "running_balance", "user", "notes")
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("no", text="No.")
+        self.tree.heading("datetime", text="Waktu & Tanggal")
+        self.tree.heading("doc_no", text="No. Dokumen / Referensi")
+        self.tree.heading("type", text="Jenis Transaksi / Mutasi")
+        self.tree.heading("qty_in", text="Masuk (+)")
+        self.tree.heading("qty_out", text="Keluar (-)")
+        self.tree.heading("running_balance", text="Saldo Berjalan")
+        self.tree.heading("user", text="Petugas")
+        self.tree.heading("notes", text="Catatan Transaksi")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("datetime", width=125, anchor="center")
+        self.tree.column("doc_no", width=155, anchor="w")
+        self.tree.column("type", width=175, anchor="w")
+        self.tree.column("qty_in", width=85, anchor="center")
+        self.tree.column("qty_out", width=85, anchor="center")
+        self.tree.column("running_balance", width=105, anchor="center")
+        self.tree.column("user", width=115, anchor="w")
+        self.tree.column("notes", width=220, anchor="w")
+
+        self.tree.tag_configure("IN", foreground="#16a34a")
+        self.tree.tag_configure("OUT", foreground="#dc2626")
+        self.tree.tag_configure("OPNAME", foreground="#0284c7")
+
+        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        scroll_x.pack(side="bottom", fill="x")
+
+    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=3)
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=bg_color)
+        lbl_val.pack(anchor="w", pady=(2, 0))
+        return lbl_val
+
+    def _init_defaults(self):
+        today = date.today()
+        start_30 = today - timedelta(days=30)
+        self.ent_start.insert(0, str(start_30))
+        self.ent_end.insert(0, str(today))
+
+        # Select initial product
+        if self.initial_product_id:
+            for idx, p in enumerate(self.products):
+                if p["id"] == self.initial_product_id:
+                    self.cb_prod.current(idx)
+                    break
+        elif self.products:
+            self.cb_prod.current(0)
+
+        if self.cb_prod.get():
+            self.load_stock_card()
+
+    def _set_date_preset(self, preset):
+        today = date.today()
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(today))
+        self.ent_start.delete(0, "end")
+
+        if preset == 0:
+            self.ent_start.insert(0, str(today))
+        elif preset == "month":
+            self.ent_start.insert(0, str(date(today.year, today.month, 1)))
+        else:
+            self.ent_start.insert(0, str(today - timedelta(days=preset)))
+        self.load_stock_card()
+
+    def _get_selected_product_id(self):
+        val = self.cb_prod.get().strip()
+        if not val:
+            return None
+        bc = val.split(" - ")[0].strip()
+        for p in self.products:
+            if p["barcode"] == bc or str(p["id"]) == bc:
+                return p["id"]
+        return None
+
+    def load_stock_card(self):
+        p_id = self._get_selected_product_id()
+        if not p_id:
+            messagebox.showwarning("Pilih Produk", "Silakan pilih salah satu produk dari daftar combobox.", parent=self)
+            return
+
+        store_id = client_config.get("store_id", 1)
+        s_date = self.ent_start.get().strip()
+        e_date = self.ent_end.get().strip()
+
+        def _task():
+            return api_client.get_stock_card(product_id=p_id, store_id=store_id, start_date=s_date, end_date=e_date)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.card_data = res
+            self._render_card()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Kartu Stok", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _render_card(self):
+        if not self.card_data:
+            return
+
+        prod = self.card_data.get("product", {})
+        unit = prod.get("unit", "PCS")
+        op_bal = self.card_data.get("opening_balance", 0)
+        tot_in = self.card_data.get("total_in", 0)
+        tot_out = self.card_data.get("total_out", 0)
+        cl_bal = self.card_data.get("closing_balance", 0)
+        cost_val = self.card_data.get("total_cost_value", 0.0)
+
+        # Update Info Banner
+        info_txt = (
+            f"📦 [{prod.get('barcode')}] {prod.get('name')}  |  "
+            f"Kategori: {prod.get('category_name')}  |  "
+            f"Harga Beli: {format_rupiah(prod.get('buy_price', 0))}  |  "
+            f"Harga Jual: {format_rupiah(prod.get('sell_price', 0))}  |  "
+            f"Total Nilai Aset: {format_rupiah(cost_val)}"
+        )
+        self.lbl_prod_info.configure(text=info_txt)
+
+        # Update KPI Badges
+        self.kpi_opening.configure(text=f"{op_bal} {unit}")
+        self.kpi_in.configure(text=f"+{tot_in} {unit}")
+        self.kpi_out.configure(text=f"-{tot_out} {unit}")
+        self.kpi_closing.configure(text=f"{cl_bal} {unit}")
+
+        # Render Movements Table
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        movements = self.card_data.get("movements", [])
+        for idx, m in enumerate(movements, 1):
+            q_in = f"+{m['qty_in']}" if m['qty_in'] > 0 else "-"
+            q_out = f"-{m['qty_out']}" if m['qty_out'] > 0 else "-"
+            m_type = m.get("movement_type", "")
+
+            tag = "IN" if m['qty_in'] > 0 else ("OUT" if m['qty_out'] > 0 else "OPNAME")
+
+            self.tree.insert("", "end", iid=str(idx), values=(
+                idx,
+                m.get("datetime", "-"),
+                m.get("reference_no", "-"),
+                m.get("type_label", m_type),
+                q_in,
+                q_out,
+                f"{m.get('running_balance', 0)} {unit}",
+                m.get("user_name", "-"),
+                m.get("notes", "-")
+            ), tags=(tag,))
+
+    def _do_print_preview(self):
+        if not self.card_data:
+            return
+
+        prod = self.card_data.get("product", {})
+        store = self.card_data.get("store", {})
+        period = self.card_data.get("period", {})
+        unit = prod.get("unit", "PCS")
+        movements = self.card_data.get("movements", [])
+
+        TOTAL_W = 121
+        sep_double = "=" * TOTAL_W
+        sep_single = "-" * TOTAL_W
+
+        lines = []
+        lines.append(sep_double)
+        lines.append("KARTU STOK PERSIMPANGAN PERSEDIAAN (STOCK CARD)".center(TOTAL_W))
+        lines.append(f"{store.get('name', 'TOKOKU STORE')} - SISTEM MANAJEMEN INVENTORI".center(TOTAL_W))
+        lines.append(sep_double)
+        lines.append(f" Barcode / SKU   : {prod.get('barcode', '-')}       Nama Produk : {prod.get('name', '-')}")
+        lines.append(f" Kategori Barang : {prod.get('category_name', '-')}       Satuan      : {unit}")
+        lines.append(f" Periode Kartu   : {period.get('start_date')} s/d {period.get('end_date')}       Waktu Cetak : {datetime.now().strftime('%d-%m-%Y %H:%M')}")
+        lines.append(sep_single)
+
+        col_fmt = " {no:>3}  {dt:<16}  {doc:<22}  {type:<28}  {qin:>7}  {qout:>7}  {run:>10}  {usr:<12}"
+        lines.append(col_fmt.format(
+            no="No", dt="Waktu & Tgl", doc="No. Referensi", type="Jenis Mutasi",
+            qin="Masuk", qout="Keluar", run="Saldo", usr="Petugas"
+        ))
+        lines.append(sep_single)
+
+        lines.append(col_fmt.format(
+            no="-", dt=f"{period.get('start_date')} 00:00", doc="SALDO-AWAL", type="[SALDO AWAL PERIODE]",
+            qin="-", qout="-", run=f"{self.card_data.get('opening_balance', 0)} {unit}", usr="SISTEM"
+        ))
+
+        for idx, m in enumerate(movements, 1):
+            q_in = f"+{m['qty_in']}" if m['qty_in'] > 0 else "-"
+            q_out = f"-{m['qty_out']}" if m['qty_out'] > 0 else "-"
+            lines.append(col_fmt.format(
+                no=idx, dt=m.get("datetime", "-")[:16], doc=m.get("reference_no", "-")[:22],
+                type=m.get("type_label", "-")[:28], qin=q_in, qout=q_out,
+                run=f"{m.get('running_balance', 0)}", usr=m.get("user_name", "-")[:12]
+            ))
+
+        lines.append(sep_double)
+        lines.append(" RINGKASAN SALDO PERSEDIAAN:")
+        lines.append(f" • Saldo Awal Periode : {self.card_data.get('opening_balance', 0)} {unit}")
+        lines.append(f" • Total Masuk (+)    : {self.card_data.get('total_in', 0)} {unit}")
+        lines.append(f" • Total Keluar (-)   : {self.card_data.get('total_out', 0)} {unit}")
+        lines.append(f" • Saldo Akhir Fisik  : {self.card_data.get('closing_balance', 0)} {unit}")
+        lines.append(f" • Nilai Aset Akhir   : {format_rupiah(self.card_data.get('total_cost_value', 0.0))}")
+        lines.append(sep_double)
+
+        full_doc = "\n".join(lines)
+        dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=f"STKCARD-{prod.get('barcode')}")
+        center_window(dlg, 1080, 740, self.winfo_toplevel())
+
+
+# =============================================================================
+# DIALOG 7: LAPORAN REKAPITULASI MUTASI PERSEDIAAN (STOCK MOVEMENT SUMMARY)
+# =============================================================================
+class StockMovementSummaryDialog(tk.Toplevel):
+    def __init__(self, parent, products=None):
+        super().__init__(parent)
+        self.title("Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary)")
+        self.geometry("1240x760")
+        self.minsize(1050, 620)
+        self.resizable(True, True)
+        self.configure(bg="#009688")
+
+        self.products = products or []
+        self.raw_data = []
+        self.filtered_data = []
+
+        self._build_ui()
+        center_window(self, 1240, 760, parent)
+        self._init_defaults()
+        self.focus_set()
+
+    def _build_ui(self):
+        # 1. Header Bar
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📊", font=(FONT_NAME, 18),
+            bg="#38bdf8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Laporan Rekapitulasi Mutasi Persediaan Barang",
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Matriks Terperinci: Saldo Awal | Pembelian | Retur Jual | Opname (+) | Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. Bottom Action Bar (PACK BOTTOM FIRST)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_print = tk.Button(
+            bottom_bar, text="🖨️ Cetak Rekap Mutasi", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._do_print_preview
+        )
+        btn_print.pack(side="right", padx=(0, 8))
+
+        btn_stk_card = tk.Button(
+            bottom_bar, text="📋 Buka Kartu Stok Item Terpilih", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=5,
+            command=self._open_selected_stock_card
+        )
+        btn_stk_card.pack(side="left")
+
+        # 3. Main Container Card
+        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+
+        # Filter Section Box
+        filter_frame = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        filter_frame.pack(fill="x", pady=(0, 10))
+
+        # Mode Selection & Date Range
+        row1 = tk.Frame(filter_frame, bg="#f8fafc")
+        row1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
+        self.mode_var = tk.StringVar(value="MONTHLY")
+        rb_month = tk.Radiobutton(row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY", font=(FONT_NAME, 9), bg="#f8fafc", command=self._toggle_mode_inputs)
+        rb_month.pack(side="left", padx=(0, 10))
+        rb_daily = tk.Radiobutton(row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY", font=(FONT_NAME, 9), bg="#f8fafc", command=self._toggle_mode_inputs)
+        rb_daily.pack(side="left", padx=(0, 20))
+
+        # Monthly inputs frame
+        self.f_month_inputs = tk.Frame(row1, bg="#f8fafc")
+        self.f_month_inputs.pack(side="left")
+        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_year = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), width=8, relief="solid", bd=1)
+        self.ent_year.pack(side="left", padx=(0, 10), ipady=2)
+        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_month = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), width=6, relief="solid", bd=1)
+        self.ent_month.pack(side="left", padx=(0, 12), ipady=2)
+
+        # Daily inputs frame
+        self.f_daily_inputs = tk.Frame(row1, bg="#f8fafc")
+        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_daily_from = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        self.ent_daily_from.pack(side="left", padx=(0, 10), ipady=2)
+        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        self.ent_daily_to = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        self.ent_daily_to.pack(side="left", padx=(0, 12), ipady=2)
+
+        btn_load = tk.Button(
+            row1, text="🔍 Tampilkan Rekap Mutasi", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=2,
+            command=self.load_summary_data
+        )
+        btn_load.pack(side="left")
+
+        # Row 2: Search Entry
+        row2 = tk.Frame(filter_frame, bg="#f8fafc")
+        row2.pack(fill="x", pady=(4, 0))
+
+        tk.Label(row2, text="Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
+        self.ent_search = tk.Entry(row2, font=(FONT_NAME, 9), width=35, relief="solid", bd=1)
+        self.ent_search.pack(side="left", padx=(0, 10), ipady=2)
+        self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
+
+        # 5 KPI Summary Cards
+        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row.pack(fill="x", pady=(0, 8))
+        kpi_row.columnconfigure(0, weight=1)
+        kpi_row.columnconfigure(1, weight=1)
+        kpi_row.columnconfigure(2, weight=1)
+        kpi_row.columnconfigure(3, weight=1)
+        kpi_row.columnconfigure(4, weight=1)
+
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Total Saldo Awal", "0", "#0f766e", "#f0fdfa")
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", "#16a34a", "#f0fdf4")
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", "#dc2626", "#fef2f2")
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", "#0284c7", "#f0f9ff")
+        self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", "#4338ca", "#eef2ff")
+
+        # Treeview Matrix Table
+        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box.pack(fill="both", expand=True)
+
+        cols = (
+            "no", "barcode", "name", "opening",
+            "p_qty", "s_ret", "op_surp", "tot_in",
+            "s_qty", "p_ret", "dmg", "op_def", "tot_out",
+            "closing", "unit", "cost_val"
+        )
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("no", text="No.")
+        self.tree.heading("barcode", text="Barcode")
+        self.tree.heading("name", text="Nama Produk")
+        self.tree.heading("opening", text="Awal")
+        self.tree.heading("p_qty", text="Beli(+)")
+        self.tree.heading("s_ret", text="Ret.Jual(+)")
+        self.tree.heading("op_surp", text="Opn(+)")
+        self.tree.heading("tot_in", text="Tot.In")
+        self.tree.heading("s_qty", text="Jual(-)")
+        self.tree.heading("p_ret", text="Ret.Beli(-)")
+        self.tree.heading("dmg", text="Rusak(-)")
+        self.tree.heading("op_def", text="Opn(-)")
+        self.tree.heading("tot_out", text="Tot.Out")
+        self.tree.heading("closing", text="Akhir")
+        self.tree.heading("unit", text="Sat")
+        self.tree.heading("cost_val", text="Nilai Aset (Rp)")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("barcode", width=105, anchor="w")
+        self.tree.column("name", width=190, anchor="w")
+        self.tree.column("opening", width=55, anchor="center")
+        self.tree.column("p_qty", width=60, anchor="center")
+        self.tree.column("s_ret", width=65, anchor="center")
+        self.tree.column("op_surp", width=55, anchor="center")
+        self.tree.column("tot_in", width=60, anchor="center")
+        self.tree.column("s_qty", width=60, anchor="center")
+        self.tree.column("p_ret", width=65, anchor="center")
+        self.tree.column("dmg", width=55, anchor="center")
+        self.tree.column("op_def", width=55, anchor="center")
+        self.tree.column("tot_out", width=60, anchor="center")
+        self.tree.column("closing", width=60, anchor="center")
+        self.tree.column("unit", width=45, anchor="center")
+        self.tree.column("cost_val", width=110, anchor="e")
+
+        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        scroll_x.pack(side="bottom", fill="x")
+
+        self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
+
+    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=10, pady=6)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=2)
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=bg_color)
+        lbl_val.pack(anchor="w", pady=(1, 0))
+        return lbl_val
+
+    def _toggle_mode_inputs(self):
+        mode = self.mode_var.get()
+        if mode == "MONTHLY":
+            self.f_daily_inputs.pack_forget()
+            self.f_month_inputs.pack(side="left")
+        else:
+            self.f_month_inputs.pack_forget()
+            self.f_daily_inputs.pack(side="left")
+
+    def _init_defaults(self):
+        today = date.today()
+        self.ent_year.insert(0, str(today.year))
+        self.ent_month.insert(0, str(today.month))
+        self.ent_daily_from.insert(0, str(today - timedelta(days=7)))
+        self.ent_daily_to.insert(0, str(today))
+        self.load_summary_data()
+
+    def load_summary_data(self):
+        store_id = client_config.get("store_id", 1)
+        mode = self.mode_var.get()
+
+        def _task():
+            if mode == "MONTHLY":
+                try:
+                    yr = int(self.ent_year.get().strip())
+                except ValueError:
+                    yr = date.today().year
+                try:
+                    mo = int(self.ent_month.get().strip())
+                except ValueError:
+                    mo = date.today().month
+                return api_client.get_monthly_stock_balances(store_id=store_id, year=yr, month=mo)
+            else:
+                d_from = self.ent_daily_from.get().strip()
+                d_to = self.ent_daily_to.get().strip()
+                return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=500)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.raw_data = res or []
+            self._filter_table()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Rekap Mutasi", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _filter_table(self):
+        kw = self.ent_search.get().strip().lower()
+        if kw:
+            self.filtered_data = [
+                r for r in self.raw_data
+                if kw in r.get("product_name", "").lower() or kw in r.get("product_barcode", "").lower()
+            ]
+        else:
+            self.filtered_data = list(self.raw_data)
+
+        self._render_table()
+
+    def _render_table(self):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        tot_op = 0
+        tot_in = 0
+        tot_out = 0
+        tot_cl = 0
+        tot_val = 0.0
+
+        for idx, r in enumerate(self.filtered_data, 1):
+            op = r.get("opening_qty", 0)
+            p_q = r.get("purchase_qty", 0)
+            s_ret = r.get("sales_return_qty", 0)
+            op_surp = r.get("opname_surplus_qty", 0)
+            t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+
+            s_q = r.get("sales_qty", 0)
+            p_ret = r.get("purchase_return_qty", 0)
+            dmg = r.get("damage_loss_qty", 0)
+            op_def = r.get("opname_deficit_qty", 0)
+            t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+
+            cl = r.get("closing_qty", 0)
+            c_val = r.get("total_cost_value", 0.0)
+            unit = r.get("unit", "PCS")
+
+            tot_op += op
+            tot_in += t_in
+            tot_out += t_out
+            tot_cl += cl
+            tot_val += c_val
+
+            self.tree.insert("", "end", iid=str(r.get("product_id", idx)), values=(
+                idx,
+                r.get("product_barcode", "-"),
+                r.get("product_name", "-"),
+                op,
+                f"+{p_q}" if p_q > 0 else "-",
+                f"+{s_ret}" if s_ret > 0 else "-",
+                f"+{op_surp}" if op_surp > 0 else "-",
+                f"+{t_in}" if t_in > 0 else "-",
+                f"-{s_q}" if s_q > 0 else "-",
+                f"-{p_ret}" if p_ret > 0 else "-",
+                f"-{dmg}" if dmg > 0 else "-",
+                f"-{op_def}" if op_def > 0 else "-",
+                f"-{t_out}" if t_out > 0 else "-",
+                cl,
+                unit,
+                format_rupiah(c_val)
+            ))
+
+        self.kpi_opening.configure(text=f"{tot_op:,}")
+        self.kpi_in.configure(text=f"+{tot_in:,}")
+        self.kpi_out.configure(text=f"-{tot_out:,}")
+        self.kpi_closing.configure(text=f"{tot_cl:,}")
+        self.kpi_cost.configure(text=format_rupiah(tot_val))
+
+    def _open_selected_stock_card(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo("Pilih Produk", "Silakan pilih salah satu baris produk pada tabel.", parent=self)
+            return
+        try:
+            p_id = int(sel[0])
+        except Exception:
+            return
+        dlg = StockCardDialog(self.winfo_toplevel(), products=self.products, initial_product_id=p_id)
+        center_window(dlg, 1140, 740, self.winfo_toplevel())
+
+    def _do_print_preview(self):
+        if not self.filtered_data:
+            messagebox.showinfo("Rekap Mutasi", "Tidak ada data untuk dicetak.", parent=self)
+            return
+
+        store_id = client_config.get("store_id", 1)
+        store_name = client_config.get("store_name", f"TOKOKU STORE #{store_id}")
+        mode = self.mode_var.get()
+        period_str = f"{self.ent_year.get()}-{self.ent_month.get()}" if mode == "MONTHLY" else f"{self.ent_daily_from.get()} s/d {self.ent_daily_to.get()}"
+
+        TOTAL_W = 136
+        sep_double = "=" * TOTAL_W
+        sep_single = "-" * TOTAL_W
+
+        lines = []
+        lines.append(sep_double)
+        lines.append("LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG".center(TOTAL_W))
+        lines.append(f"{store_name} - SISTEM MANAJEMEN INVENTORI".center(TOTAL_W))
+        lines.append(sep_double)
+        lines.append(f" Periode Rekap : {period_str}                Mode : {mode}                Waktu Cetak : {datetime.now().strftime('%d-%m-%Y %H:%M')}")
+        lines.append(sep_single)
+
+        col_fmt = " {no:>3}  {bc:<13}  {name:<24}  {op:>5}  {p:>5}  {sret:>5}  {ops:>5}  {tin:>5}  {s:>5}  {pret:>5}  {dmg:>5}  {opd:>5}  {tout:>5}  {cl:>5}  {val:>13}"
+        lines.append(col_fmt.format(
+            no="No", bc="Barcode", name="Nama Produk", op="Awal",
+            p="Beli", sret="RetJ", ops="Opn+", tin="TotIn",
+            s="Jual", pret="RetB", dmg="Rsk", opd="Opn-", tout="TotOut",
+            cl="Akhir", val="Nilai Aset"
+        ))
+        lines.append(sep_single)
+
+        tot_op = 0
+        tot_in = 0
+        tot_out = 0
+        tot_cl = 0
+        tot_val = 0.0
+
+        for idx, r in enumerate(self.filtered_data, 1):
+            op = r.get("opening_qty", 0)
+            p_q = r.get("purchase_qty", 0)
+            s_ret = r.get("sales_return_qty", 0)
+            op_surp = r.get("opname_surplus_qty", 0)
+            t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+
+            s_q = r.get("sales_qty", 0)
+            p_ret = r.get("purchase_return_qty", 0)
+            dmg = r.get("damage_loss_qty", 0)
+            op_def = r.get("opname_deficit_qty", 0)
+            t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+
+            cl = r.get("closing_qty", 0)
+            c_val = r.get("total_cost_value", 0.0)
+
+            tot_op += op
+            tot_in += t_in
+            tot_out += t_out
+            tot_cl += cl
+            tot_val += c_val
+
+            lines.append(col_fmt.format(
+                no=idx,
+                bc=r.get("product_barcode", "-")[:13],
+                name=r.get("product_name", "-")[:24],
+                op=op,
+                p=p_q if p_q > 0 else "-",
+                sret=s_ret if s_ret > 0 else "-",
+                ops=op_surp if op_surp > 0 else "-",
+                tin=t_in if t_in > 0 else "-",
+                s=s_q if s_q > 0 else "-",
+                pret=p_ret if p_ret > 0 else "-",
+                dmg=dmg if dmg > 0 else "-",
+                opd=op_def if op_def > 0 else "-",
+                tout=t_out if t_out > 0 else "-",
+                cl=cl,
+                val=format_rupiah(c_val)
+            ))
+
+        lines.append(sep_double)
+        lines.append(" RINGKASAN TOTAL REKAPITULASI MUTASI:")
+        lines.append(f" • Total Saldo Awal  : {tot_op:,} Unit")
+        lines.append(f" • Total Masuk (+)   : +{tot_in:,} Unit (Pembelian + Retur Penjualan + Opname Surplus)")
+        lines.append(f" • Total Keluar (-)  : -{tot_out:,} Unit (Penjualan + Retur Supplier + Rusak + Opname Defisit)")
+        lines.append(f" • Total Saldo Akhir : {tot_cl:,} Unit Fisik")
+        lines.append(f" • Total Nilai Aset  : {format_rupiah(tot_val)}")
+        lines.append(sep_double)
+
+        full_doc = "\n".join(lines)
+        dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=f"REKAPMUTASI-{period_str}")
+        center_window(dlg, 1140, 750, self.winfo_toplevel())
+
+
+
 

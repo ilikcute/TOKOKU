@@ -359,8 +359,11 @@ class APIClient:
         return self.request("DELETE", f"/api/products/promotions/{promo_id}")
 
     # --- SHIFTS ---
-    def get_active_shift(self, register_no=None):
-        return self.request("GET", "/api/shifts/active", params={"register_no": register_no})
+    def get_active_shift(self, register_no=None, store_id=None):
+        params = {}
+        if register_no: params["register_no"] = register_no
+        if store_id is not None: params["store_id"] = store_id
+        return self.request("GET", "/api/shifts/active", params=params)
 
     def open_shift(self, store_id, shift_number, register_no, initial_float):
         return self.request("POST", "/api/shifts/open", data={
@@ -388,8 +391,11 @@ class APIClient:
     def get_x_report(self, shift_id):
         return self.request("GET", f"/api/shifts/{shift_id}/x-report")
 
-    def get_shift_history(self, store_id=None):
-        return self.request("GET", "/api/shifts", params={"store_id": store_id})
+    def get_shift_history(self, store_id=None, limit=200):
+        params = {"limit": limit}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/shifts", params=params)
 
     # --- POS CHECKOUT ---
     def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None):
@@ -452,6 +458,14 @@ class APIClient:
     def finalize_stock_opname(self, session_id, notes=""):
         return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={"notes": notes})
 
+    def get_stock_opname_sessions(self, store_id=None, status_filter=None, limit=100):
+        params = {"limit": limit}
+        if store_id:
+            params["store_id"] = store_id
+        if status_filter:
+            params["status_filter"] = status_filter
+        return self.request("GET", "/api/inventory/opname/sessions", params=params)
+
     def cancel_stock_opname(self, session_id):
         return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
 
@@ -468,6 +482,39 @@ class APIClient:
 
     def get_low_stock_alerts(self, store_id=None):
         return self.request("GET", "/api/inventory/low-stock-alerts", params={"store_id": store_id})
+
+    # --- UNIFIED INVENTORY LEDGER & STOCK CARD ---
+    def get_stock_card(self, product_id, store_id=1, start_date=None, end_date=None):
+        params = {"product_id": product_id, "store_id": store_id}
+        if start_date:
+            params["start_date"] = str(start_date)
+        if end_date:
+            params["end_date"] = str(end_date)
+        return self.request("GET", "/api/inventory/stock-card", params=params)
+
+    def get_daily_stock_balances(self, store_id=1, date_from=None, date_to=None, product_id=None):
+        params = {"store_id": store_id}
+        if date_from:
+            params["date_from"] = str(date_from)
+        if date_to:
+            params["date_to"] = str(date_to)
+        if product_id:
+            params["product_id"] = product_id
+        return self.request("GET", "/api/inventory/daily-balances", params=params)
+
+    def get_monthly_stock_balances(self, store_id=1, year=None, month=None):
+        params = {"store_id": store_id}
+        if year:
+            params["year"] = int(year)
+        if month:
+            params["month"] = int(month)
+        return self.request("GET", "/api/inventory/monthly-balances", params=params)
+
+    def recalculate_inventory(self, store_id=1, start_date=None):
+        params = {"store_id": store_id}
+        if start_date:
+            params["start_date"] = str(start_date)
+        return self.request("POST", "/api/inventory/recalculate", params=params)
 
     # --- PRICE TAG QUEUE ---
     def get_price_tag_queue(self, status="PENDING"):
@@ -530,8 +577,11 @@ class APIClient:
         return self.request("GET", f"/api/terminals/{terminal_id}")
 
     # --- PROCUREMENT & SUPPLY CHAIN ---
-    def get_suppliers(self, q=None):
-        return self.request("GET", "/api/procurement/suppliers", params={"q": q} if q else None)
+    def get_suppliers(self, q=None, is_pkp=None):
+        params = {}
+        if q: params["q"] = q
+        if is_pkp is not None: params["is_pkp"] = is_pkp
+        return self.request("GET", "/api/procurement/suppliers", params=params or None)
 
     def create_supplier(self, data):
         return self.request("POST", "/api/procurement/suppliers", data=data)
@@ -586,6 +636,40 @@ class APIClient:
 
     def create_purchase_return(self, data):
         return self.request("POST", "/api/procurement/returns", data=data)
+
+    # --- END OF DAY (EOD / Z-REPORT) & END OF MONTH (EOM) CLOSING ---
+    def close_the_day(self, store_id, closing_date, notes=""):
+        return self.request("POST", "/api/eod/close-day", data={
+            "store_id": int(store_id),
+            "closing_date": str(closing_date),
+            "notes": notes
+        })
+
+    def get_eod_history(self, store_id=None, limit=30):
+        params = {"limit": limit}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/eod/history", params=params)
+
+    def get_z_report(self, closing_no):
+        return self.request("GET", f"/api/eod/{closing_no}")
+
+    def close_month(self, store_id, year, month, notes=""):
+        return self.request("POST", "/api/eod/close-month", data={
+            "store_id": int(store_id),
+            "period_year": int(year),
+            "period_month": int(month),
+            "notes": notes
+        })
+
+    def get_monthly_closings(self, store_id=None, limit=24):
+        params = {"limit": limit}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/eod/monthly/history", params=params)
+
+    def get_monthly_report(self, closing_no):
+        return self.request("GET", f"/api/eod/monthly-report/{closing_no}")
 
 api_client = APIClient()
 

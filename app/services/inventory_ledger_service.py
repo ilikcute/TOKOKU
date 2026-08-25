@@ -1,0 +1,638 @@
+import logging
+from datetime import datetime, date, timedelta
+from typing import Optional, Dict, Any, List
+from sqlalchemy.orm import Session
+from sqlalchemy import func, and_, or_
+
+from app.models import (
+    Product, ProductStock, StockMovement, MovementTypeEnum,
+    DailyStockBalance, MonthlyStockBalance, WarehouseStore, User
+)
+
+logger = logging.getLogger(__name__)
+
+# =============================================================================
+# 1. CORE MOVEMENT RECORDING (ATOMIC TRANSACTION HELPER)
+# =============================================================================
+def record_stock_movement(
+    db: Session,
+    product_id: int,
+    movement_type: MovementTypeEnum,
+    qty: int,
+    created_by: int,
+    reference_no: Optional[str] = None,
+    from_store_id: Optional[int] = None,
+    to_store_id: Optional[int] = None,
+    from_rack_id: Optional[int] = None,
+    to_rack_id: Optional[int] = None,
+    notes: Optional[str] = None,
+    created_at: Optional[datetime] = None
+) -> StockMovement:
+    """
+    Mencatat pergerakan stok ke tabel `stock_movements` (Single Source of Truth)
+    dan memperbarui saldo real-time pada tabel `product_stocks` secara atomik.
+    """
+    now = created_at or datetime.now()
+    mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}"
+
+    movement = StockMovement(
+        movement_no=mov_no,
+        product_id=product_id,
+        from_store_id=from_store_id,
+        from_rack_id=from_rack_id,
+        to_store_id=to_store_id,
+        to_rack_id=to_rack_id,
+        qty=qty,
+        movement_type=movement_type,
+        reference_no=reference_no,
+        notes=notes,
+        created_by=created_by,
+        created_at=now
+    )
+    db.add(movement)
+
+    # 1. Update stok toko keluar (dari toko asal)
+    if from_store_id and qty > 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+        stock_from = db.query(ProductStock).filter(
+            ProductStock.product_id == product_id,
+            ProductStock.warehouse_store_id == from_store_id,
+            ProductStock.rack_shelf_id == from_rack_id if from_rack_id else True
+        ).first()
+        if stock_from:
+            stock_from.stock_qty = max(0, stock_from.stock_qty - qty)
+            stock_from.updated_at = now
+
+    # 2. Update stok toko masuk (ke toko tujuan)
+    if to_store_id and qty > 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+        stock_to = db.query(ProductStock).filter(
+            ProductStock.product_id == product_id,
+            ProductStock.warehouse_store_id == to_store_id,
+            ProductStock.rack_shelf_id == to_rack_id if to_rack_id else True
+        ).first()
+        if stock_to:
+            stock_to.stock_qty = stock_to.stock_qty + qty
+            stock_to.updated_at = now
+        else:
+            new_stock = ProductStock(
+                product_id=product_id,
+                warehouse_store_id=to_store_id,
+                rack_shelf_id=to_rack_id,
+                stock_qty=qty,
+                updated_at=now
+            )
+            db.add(new_stock)
+
+    # 3. Penyesuaian Stock Opname (bisa bernilai + atau -)
+    if movement_type == MovementTypeEnum.STOCK_OPNAME:
+        target_store_id = to_store_id or from_store_id
+        if target_store_id:
+            stock_rec = db.query(ProductStock).filter(
+                ProductStock.product_id == product_id,
+                ProductStock.warehouse_store_id == target_store_id
+            ).first()
+            if stock_rec:
+                stock_rec.stock_qty = max(0, stock_rec.stock_qty + qty)
+                stock_rec.updated_at = now
+            else:
+                new_stock = ProductStock(
+                    product_id=product_id,
+                    warehouse_store_id=target_store_id,
+                    stock_qty=max(0, qty),
+                    updated_at=now
+                )
+                db.add(new_stock)
+
+    return movement
+
+
+# =============================================================================
+# 2. DAILY STOCK BALANCE SNAPSHOT GENERATION (END OF DAY HELPER)
+# =============================================================================
+def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date) -> Dict[str, Any]:
+    """
+    Mengkompilasi dan menyimpan snapshot saldo harian ke tabel `daily_stock_balances`
+    untuk seluruh produk aktif di toko pada tanggal `closing_date` dengan breakdown transaksi terperinci.
+    Formula: Saldo Akhir = Saldo Awal + Total Masuk - Total Keluar
+    """
+    start_dt = datetime.combine(closing_date, datetime.min.time())
+    end_dt = datetime.combine(closing_date, datetime.max.time())
+    prev_date = closing_date - timedelta(days=1)
+
+    # Ambil seluruh produk aktif
+    products = db.query(Product).filter(Product.is_active == True).all()
+
+    # Ambil saldo akhir hari kemarin sebagai baseline saldo awal
+    prev_balances_q = db.query(DailyStockBalance).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.balance_date == prev_date
+    ).all()
+    prev_map = {b.product_id: b.closing_qty for b in prev_balances_q}
+
+    # Ambil seluruh mutasi stok pada tanggal closing_date
+    movements = db.query(StockMovement).filter(
+        or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
+        StockMovement.created_at >= start_dt,
+        StockMovement.created_at <= end_dt
+    ).all()
+
+    # Agregasi pergerakan terperinci per produk
+    purchase_map: Dict[int, int] = {}
+    sales_ret_map: Dict[int, int] = {}
+    op_surplus_map: Dict[int, int] = {}
+    tf_in_map: Dict[int, int] = {}
+    other_in_map: Dict[int, int] = {}
+
+    sales_map: Dict[int, int] = {}
+    pur_ret_map: Dict[int, int] = {}
+    damage_map: Dict[int, int] = {}
+    op_deficit_map: Dict[int, int] = {}
+    tf_out_map: Dict[int, int] = {}
+    other_out_map: Dict[int, int] = {}
+
+    for m in movements:
+        p_id = m.product_id
+        qty_val = m.qty
+
+        # Kelompok Masuk (+)
+        if m.movement_type == MovementTypeEnum.PURCHASE_RECEIPT and m.to_store_id == store_id:
+            purchase_map[p_id] = purchase_map.get(p_id, 0) + qty_val
+        elif m.movement_type == MovementTypeEnum.SALES_RETURN and m.to_store_id == store_id:
+            sales_ret_map[p_id] = sales_ret_map.get(p_id, 0) + qty_val
+        elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
+            op_surplus_map[p_id] = op_surplus_map.get(p_id, 0) + qty_val
+        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.to_store_id == store_id:
+            tf_in_map[p_id] = tf_in_map.get(p_id, 0) + qty_val
+        elif m.to_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
+            other_in_map[p_id] = other_in_map.get(p_id, 0) + qty_val
+
+        # Kelompok Keluar (-)
+        if m.movement_type == MovementTypeEnum.CASHIER_SALE and m.from_store_id == store_id:
+            sales_map[p_id] = sales_map.get(p_id, 0) + qty_val
+        elif m.movement_type == MovementTypeEnum.SUPPLIER_RETURN and m.from_store_id == store_id:
+            pur_ret_map[p_id] = pur_ret_map.get(p_id, 0) + qty_val
+        elif m.movement_type == MovementTypeEnum.DAMAGE_WRITE_OFF and m.from_store_id == store_id:
+            damage_map[p_id] = damage_map.get(p_id, 0) + qty_val
+        elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val < 0:
+            op_deficit_map[p_id] = op_deficit_map.get(p_id, 0) + abs(qty_val)
+        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.from_store_id == store_id:
+            tf_out_map[p_id] = tf_out_map.get(p_id, 0) + qty_val
+        elif m.from_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
+            other_out_map[p_id] = other_out_map.get(p_id, 0) + qty_val
+
+    processed_count = 0
+    now = datetime.now()
+
+    for p in products:
+        p_id = p.id
+        buy_p = float(p.buy_price or 0.0)
+
+        # Saldo awal
+        if p_id in prev_map:
+            opening_qty = prev_map[p_id]
+        else:
+            # Hitung total mutasi sebelum hari ini jika belum ada snapshot kemarin
+            in_before = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+                .filter(StockMovement.product_id == p_id, StockMovement.to_store_id == store_id, StockMovement.created_at < start_dt)\
+                .scalar() or 0
+            out_before = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+                .filter(StockMovement.product_id == p_id, StockMovement.from_store_id == store_id, StockMovement.created_at < start_dt)\
+                .scalar() or 0
+            adj_before = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+                .filter(StockMovement.product_id == p_id, StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
+                        or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id), StockMovement.created_at < start_dt)\
+                .scalar() or 0
+            opening_qty = int(in_before - out_before + adj_before)
+
+        # Mutasi Masuk
+        p_qty = purchase_map.get(p_id, 0)
+        s_ret_qty = sales_ret_map.get(p_id, 0)
+        op_surplus = op_surplus_map.get(p_id, 0)
+        tf_in = tf_in_map.get(p_id, 0)
+        oth_in = other_in_map.get(p_id, 0)
+        tot_in = p_qty + s_ret_qty + op_surplus + tf_in + oth_in
+
+        # Mutasi Keluar
+        s_qty = sales_map.get(p_id, 0)
+        p_ret_qty = pur_ret_map.get(p_id, 0)
+        dmg_qty = damage_map.get(p_id, 0)
+        op_deficit = op_deficit_map.get(p_id, 0)
+        tf_out = tf_out_map.get(p_id, 0)
+        oth_out = other_out_map.get(p_id, 0)
+        tot_out = s_qty + p_ret_qty + dmg_qty + op_deficit + tf_out + oth_out
+
+        closing_qty = max(0, opening_qty + tot_in - tot_out)
+        cost_val = float(closing_qty) * buy_p
+
+        # Upsert record daily balance
+        rec = db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id == p_id,
+            DailyStockBalance.balance_date == closing_date
+        ).first()
+
+        if rec:
+            rec.opening_qty = opening_qty
+            rec.purchase_qty = p_qty
+            rec.sales_return_qty = s_ret_qty
+            rec.opname_surplus_qty = op_surplus
+            rec.transfer_in_qty = tf_in
+            rec.other_in_qty = oth_in
+            rec.total_in_qty = tot_in
+            rec.sales_qty = s_qty
+            rec.purchase_return_qty = p_ret_qty
+            rec.damage_loss_qty = dmg_qty
+            rec.opname_deficit_qty = op_deficit
+            rec.transfer_out_qty = tf_out
+            rec.other_out_qty = oth_out
+            rec.total_out_qty = tot_out
+            rec.closing_qty = closing_qty
+            rec.buy_price = buy_p
+            rec.total_cost_value = cost_val
+            rec.updated_at = now
+        else:
+            rec = DailyStockBalance(
+                store_id=store_id,
+                product_id=p_id,
+                balance_date=closing_date,
+                opening_qty=opening_qty,
+                purchase_qty=p_qty,
+                sales_return_qty=s_ret_qty,
+                opname_surplus_qty=op_surplus,
+                transfer_in_qty=tf_in,
+                other_in_qty=oth_in,
+                total_in_qty=tot_in,
+                sales_qty=s_qty,
+                purchase_return_qty=p_ret_qty,
+                damage_loss_qty=dmg_qty,
+                opname_deficit_qty=op_deficit,
+                transfer_out_qty=tf_out,
+                other_out_qty=oth_out,
+                total_out_qty=tot_out,
+                closing_qty=closing_qty,
+                buy_price=buy_p,
+                total_cost_value=cost_val,
+                created_at=now,
+                updated_at=now
+            )
+            db.add(rec)
+        processed_count += 1
+
+    db.commit()
+    logger.info(f"[EOD LEDGER] Snapshot harian toko #{store_id} tgl {closing_date} berhasil diproses ({processed_count} produk).")
+
+    return {
+        "store_id": store_id,
+        "balance_date": str(closing_date),
+        "products_processed": processed_count
+    }
+
+
+# =============================================================================
+# 3. MONTHLY STOCK BALANCE SNAPSHOT (TUTUP BUKU BULANAN / MAJOR CHECKPOINT)
+# =============================================================================
+def generate_monthly_stock_snapshot(
+    db: Session, store_id: int, year: int, month: int, user_id: Optional[int] = None
+) -> Dict[str, Any]:
+    """
+    Mengunci dan merekam snapshot bulanan (Major Checkpoint) untuk periode `(year, month)` dengan rincian breakdown lengkap.
+    """
+    import calendar
+    _, last_day = calendar.monthrange(year, month)
+    first_date = date(year, month, 1)
+    last_date = date(year, month, last_day)
+
+    products = db.query(Product).filter(Product.is_active == True).all()
+    processed_count = 0
+    now = datetime.now()
+
+    for p in products:
+        p_id = p.id
+        buy_p = float(p.buy_price or 0.0)
+
+        # Ambil snapshot harian pertama dan terakhir di bulan tersebut jika ada
+        first_day_bal = db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id == p_id,
+            DailyStockBalance.balance_date == first_date
+        ).first()
+
+        last_day_bal = db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id == p_id,
+            DailyStockBalance.balance_date == last_date
+        ).first()
+
+        # Agregasi total mutasi harian di bulan tersebut secara terperinci
+        daily_stats = db.query(
+            func.coalesce(func.sum(DailyStockBalance.purchase_qty), 0).label("tot_purchase"),
+            func.coalesce(func.sum(DailyStockBalance.sales_return_qty), 0).label("tot_sales_return"),
+            func.coalesce(func.sum(DailyStockBalance.opname_surplus_qty), 0).label("tot_opname_surplus"),
+            func.coalesce(func.sum(DailyStockBalance.transfer_in_qty), 0).label("tot_transfer_in"),
+            func.coalesce(func.sum(DailyStockBalance.other_in_qty), 0).label("tot_other_in"),
+            func.coalesce(func.sum(DailyStockBalance.total_in_qty), 0).label("tot_in"),
+            func.coalesce(func.sum(DailyStockBalance.sales_qty), 0).label("tot_sales"),
+            func.coalesce(func.sum(DailyStockBalance.purchase_return_qty), 0).label("tot_purchase_return"),
+            func.coalesce(func.sum(DailyStockBalance.damage_loss_qty), 0).label("tot_damage_loss"),
+            func.coalesce(func.sum(DailyStockBalance.opname_deficit_qty), 0).label("tot_opname_deficit"),
+            func.coalesce(func.sum(DailyStockBalance.transfer_out_qty), 0).label("tot_transfer_out"),
+            func.coalesce(func.sum(DailyStockBalance.other_out_qty), 0).label("tot_other_out"),
+            func.coalesce(func.sum(DailyStockBalance.total_out_qty), 0).label("tot_out")
+        ).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id == p_id,
+            DailyStockBalance.balance_date >= first_date,
+            DailyStockBalance.balance_date <= last_date
+        ).first()
+
+        opening_qty = first_day_bal.opening_qty if first_day_bal else 0
+        p_qty = int(daily_stats.tot_purchase) if daily_stats else 0
+        s_ret_qty = int(daily_stats.tot_sales_return) if daily_stats else 0
+        op_surplus = int(daily_stats.tot_opname_surplus) if daily_stats else 0
+        tf_in = int(daily_stats.tot_transfer_in) if daily_stats else 0
+        oth_in = int(daily_stats.tot_other_in) if daily_stats else 0
+        tot_in = int(daily_stats.tot_in) if daily_stats else 0
+
+        s_qty = int(daily_stats.tot_sales) if daily_stats else 0
+        p_ret_qty = int(daily_stats.tot_purchase_return) if daily_stats else 0
+        dmg_qty = int(daily_stats.tot_damage_loss) if daily_stats else 0
+        op_deficit = int(daily_stats.tot_opname_deficit) if daily_stats else 0
+        tf_out = int(daily_stats.tot_transfer_out) if daily_stats else 0
+        oth_out = int(daily_stats.tot_other_out) if daily_stats else 0
+        tot_out = int(daily_stats.tot_out) if daily_stats else 0
+
+        closing_qty = last_day_bal.closing_qty if last_day_bal else max(0, opening_qty + tot_in - tot_out)
+        cost_val = float(closing_qty) * buy_p
+
+        # Upsert monthly balance
+        m_rec = db.query(MonthlyStockBalance).filter(
+            MonthlyStockBalance.store_id == store_id,
+            MonthlyStockBalance.product_id == p_id,
+            MonthlyStockBalance.period_year == year,
+            MonthlyStockBalance.period_month == month
+        ).first()
+
+        if m_rec:
+            m_rec.opening_qty = opening_qty
+            m_rec.purchase_qty = p_qty
+            m_rec.sales_return_qty = s_ret_qty
+            m_rec.opname_surplus_qty = op_surplus
+            m_rec.transfer_in_qty = tf_in
+            m_rec.other_in_qty = oth_in
+            m_rec.total_in_qty = tot_in
+            m_rec.sales_qty = s_qty
+            m_rec.purchase_return_qty = p_ret_qty
+            m_rec.damage_loss_qty = dmg_qty
+            m_rec.opname_deficit_qty = op_deficit
+            m_rec.transfer_out_qty = tf_out
+            m_rec.other_out_qty = oth_out
+            m_rec.total_out_qty = tot_out
+            m_rec.closing_qty = closing_qty
+            m_rec.buy_price = buy_p
+            m_rec.total_cost_value = cost_val
+            m_rec.is_locked = True
+            m_rec.closed_at = now
+            m_rec.closed_by = user_id
+        else:
+            m_rec = MonthlyStockBalance(
+                store_id=store_id,
+                product_id=p_id,
+                period_year=year,
+                period_month=month,
+                opening_qty=opening_qty,
+                purchase_qty=p_qty,
+                sales_return_qty=s_ret_qty,
+                opname_surplus_qty=op_surplus,
+                transfer_in_qty=tf_in,
+                other_in_qty=oth_in,
+                total_in_qty=tot_in,
+                sales_qty=s_qty,
+                purchase_return_qty=p_ret_qty,
+                damage_loss_qty=dmg_qty,
+                opname_deficit_qty=op_deficit,
+                transfer_out_qty=tf_out,
+                other_out_qty=oth_out,
+                total_out_qty=tot_out,
+                closing_qty=closing_qty,
+                buy_price=buy_p,
+                total_cost_value=cost_val,
+                is_locked=True,
+                closed_at=now,
+                closed_by=user_id
+            )
+            db.add(m_rec)
+        processed_count += 1
+
+    db.commit()
+    logger.info(f"[MONTHLY CLOSING] Snapshot bulanan toko #{store_id} {year}-{month:02d} terkunci ({processed_count} produk).")
+
+    return {
+        "store_id": store_id,
+        "period": f"{year}-{month:02d}",
+        "products_processed": processed_count
+    }
+
+
+# =============================================================================
+# 4. DISASTER RECOVERY & RECALCULATION ENGINE (SELF-HEALING)
+# =============================================================================
+def recalculate_and_heal_inventory_ledger(
+    db: Session, store_id: int, start_from_date: Optional[date] = None
+) -> Dict[str, Any]:
+    """
+    ENGINE REKALKULASI & PEMULIHAN SALDO INVENTORI:
+    Merekonstruksi seluruh snapshot harian/bulanan dari tabel `stock_movements` (SSOT),
+    dan mensinkronkan kembali saldo real-time `ProductStock.stock_qty`.
+    """
+    now = datetime.now()
+    today = date.today()
+
+    # 1. Tentukan tanggal mulai rekalkulasi
+    if not start_from_date:
+        earliest_mov = db.query(func.min(StockMovement.created_at))\
+            .filter(or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id))\
+            .scalar()
+        if earliest_mov:
+            start_from_date = earliest_mov.date()
+        else:
+            start_from_date = today
+
+    # 2. Loop dari start_from_date sampai hari ini
+    curr_date = start_from_date
+    days_count = 0
+    while curr_date <= today:
+        generate_daily_stock_snapshot(db, store_id, curr_date)
+        # Jika akhir bulan, update snapshot bulanan
+        import calendar
+        _, last_d = calendar.monthrange(curr_date.year, curr_date.month)
+        if curr_date.day == last_d or curr_date == today:
+            generate_monthly_stock_snapshot(db, store_id, curr_date.year, curr_date.month)
+        curr_date += timedelta(days=1)
+        days_count += 1
+
+    # 3. Sinkronkan saldo live `product_stocks` dengan snapshot hari ini
+    latest_balances = db.query(DailyStockBalance).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.balance_date == today
+    ).all()
+
+    discrepancies_fixed = 0
+    for b in latest_balances:
+        p_stock = db.query(ProductStock).filter(
+            ProductStock.product_id == b.product_id,
+            ProductStock.warehouse_store_id == store_id
+        ).first()
+
+        if p_stock:
+            if p_stock.stock_qty != b.closing_qty:
+                discrepancies_fixed += 1
+                p_stock.stock_qty = b.closing_qty
+                p_stock.updated_at = now
+        else:
+            new_stk = ProductStock(
+                product_id=b.product_id,
+                warehouse_store_id=store_id,
+                stock_qty=b.closing_qty,
+                updated_at=now
+            )
+            db.add(new_stk)
+            discrepancies_fixed += 1
+
+    db.commit()
+
+    return {
+        "status": "success",
+        "store_id": store_id,
+        "start_date": str(start_from_date),
+        "days_rebuilt": days_count,
+        "discrepancies_healed": discrepancies_fixed,
+        "total_products": len(latest_balances),
+        "timestamp": now.strftime("%d-%m-%Y %H:%M:%S")
+    }
+
+
+# =============================================================================
+# 5. KARTU STOK (STOCK CARD REPORT GENERATOR)
+# =============================================================================
+def get_stock_card_report(
+    db: Session, store_id: int, product_id: int, start_date: date, end_date: date
+) -> Dict[str, Any]:
+    """
+    Menghasilkan data Kartu Stok komprehensif untuk suatu produk pada rentang tanggal tertentu.
+    Struktur: Saldo Awal -> Pergerakan Kronologis (Tanggal, Jam, No. Dokumen, Tipe, Masuk, Keluar, Saldo Berjalan, Ket) -> Saldo Akhir.
+    """
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise ValueError(f"Produk #{product_id} tidak ditemukan.")
+
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
+    store_name = store.name if store else f"Toko #{store_id}"
+
+    start_dt = datetime.combine(start_date, datetime.min.time())
+    end_dt = datetime.combine(end_date, datetime.max.time())
+
+    # 1. Hitung Saldo Awal sebelum start_date
+    prev_date = start_date - timedelta(days=1)
+    prev_snap = db.query(DailyStockBalance).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.product_id == product_id,
+        DailyStockBalance.balance_date == prev_date
+    ).first()
+
+    if prev_snap:
+        opening_balance = prev_snap.closing_qty
+    else:
+        # Hitung net mutasi sebelum start_dt
+        in_b = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+            .filter(StockMovement.product_id == product_id, StockMovement.to_store_id == store_id, StockMovement.created_at < start_dt)\
+            .scalar() or 0
+        out_b = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+            .filter(StockMovement.product_id == product_id, StockMovement.from_store_id == store_id, StockMovement.created_at < start_dt)\
+            .scalar() or 0
+        adj_b = db.query(func.coalesce(func.sum(StockMovement.qty), 0))\
+            .filter(StockMovement.product_id == product_id, StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
+                    or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id), StockMovement.created_at < start_dt)\
+            .scalar() or 0
+        opening_balance = int(in_b - out_b + adj_b)
+
+    # 2. Ambil mutasi dalam rentang tanggal
+    movements = db.query(StockMovement).filter(
+        StockMovement.product_id == product_id,
+        or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
+        StockMovement.created_at >= start_dt,
+        StockMovement.created_at <= end_dt
+    ).order_by(StockMovement.created_at.asc()).all()
+
+    running_qty = opening_balance
+    total_in = 0
+    total_out = 0
+    entries = []
+
+    type_label_map = {
+        MovementTypeEnum.PURCHASE_RECEIPT: "Penerimaan Supplier (BPB)",
+        MovementTypeEnum.SUPPLIER_RETURN: "Retur ke Supplier",
+        MovementTypeEnum.CASHIER_SALE: "Penjualan Kasir POS",
+        MovementTypeEnum.SALES_RETURN: "Retur Penjualan",
+        MovementTypeEnum.STOCK_OPNAME: "Koreksi Stock Opname (KKSO)",
+        MovementTypeEnum.DAMAGE_WRITE_OFF: "Pemusnahan Rusak/Expired",
+        MovementTypeEnum.INTER_STORE_TRANSFER: "Transfer Antar Cabang/Rak",
+        MovementTypeEnum.INITIAL_BALANCE: "Saldo Awal Sistem"
+    }
+
+    for m in movements:
+        qty_in = 0
+        qty_out = 0
+
+        if m.movement_type == MovementTypeEnum.STOCK_OPNAME:
+            if m.qty >= 0:
+                qty_in = m.qty
+                running_qty += qty_in
+                total_in += qty_in
+            else:
+                qty_out = abs(m.qty)
+                running_qty -= qty_out
+                total_out += qty_out
+        else:
+            if m.to_store_id == store_id:
+                qty_in = m.qty
+                running_qty += qty_in
+                total_in += qty_in
+            if m.from_store_id == store_id:
+                qty_out = m.qty
+                running_qty -= qty_out
+                total_out += qty_out
+
+        user_name = m.user.full_name if m.user else "Sistem"
+        t_label = type_label_map.get(m.movement_type, m.movement_type.value)
+
+        entries.append({
+            "movement_no": m.movement_no,
+            "datetime": m.created_at.strftime("%d-%m-%Y %H:%M"),
+            "reference_no": m.reference_no or "-",
+            "movement_type": m.movement_type.value,
+            "type_label": t_label,
+            "qty_in": qty_in,
+            "qty_out": qty_out,
+            "running_balance": max(0, running_qty),
+            "notes": m.notes or "-",
+            "user_name": user_name
+        })
+
+    return {
+        "store": {"id": store_id, "name": store_name},
+        "product": {
+            "id": product.id,
+            "barcode": product.barcode,
+            "name": product.name,
+            "unit": product.unit or "PCS",
+            "buy_price": float(product.buy_price or 0.0),
+            "sell_price": float(product.sell_price or 0.0),
+            "category_name": product.category.name if product.category else "-"
+        },
+        "period": {"start_date": str(start_date), "end_date": str(end_date)},
+        "opening_balance": opening_balance,
+        "total_in": total_in,
+        "total_out": total_out,
+        "closing_balance": max(0, running_qty),
+        "total_cost_value": max(0, running_qty) * float(product.buy_price or 0.0),
+        "movements": entries
+    }
