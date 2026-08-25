@@ -20,9 +20,14 @@ def get_dashboard_summary(
     db: Session = Depends(get_db)
 ):
     today = date.today()
+    today_start = datetime.combine(today, datetime.min.time())
+    tomorrow_start = today_start + timedelta(days=1)
 
-    # Query Transaksi Hari ini
-    trx_query = db.query(Transaction).filter(func.date(Transaction.created_at) == today)
+    # 1. Query Transaksi Hari Ini (Strictly Today)
+    trx_query = db.query(Transaction).filter(
+        Transaction.created_at >= today_start,
+        Transaction.created_at < tomorrow_start
+    )
     if store_id:
         trx_query = trx_query.filter(Transaction.store_id == store_id)
 
@@ -32,7 +37,7 @@ def get_dashboard_summary(
     today_qris = sum(float(t.grand_total) for t in today_trxs if t.payment_method.value == "QRIS")
     today_edc = sum(float(t.grand_total) for t in today_trxs if t.payment_method.value in ("DEBIT", "CREDIT"))
 
-    # Hourly Sales Distribution (07:00 to 22:00)
+    # 2. Hourly Sales Distribution Hari Ini (07:00 to 22:00)
     hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
     for t in today_trxs:
         if t.created_at:
@@ -42,43 +47,47 @@ def get_dashboard_summary(
                 hourly_dict[h]["count"] += 1
     hourly_sales = list(hourly_dict.values())
 
-    # Daily Trend for the Last 7 Days
-    seven_days_ago = today - timedelta(days=6)
+    # 3. Daily Trend 7 Hari Terakhir
+    seven_days_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
     trend_query = db.query(
         func.date(Transaction.created_at).label("trx_date"),
         func.sum(Transaction.grand_total).label("total_sales"),
         func.count(Transaction.id).label("total_count")
-    ).filter(func.date(Transaction.created_at) >= seven_days_ago)
+    ).filter(
+        Transaction.created_at >= seven_days_start,
+        Transaction.created_at < tomorrow_start
+    )
     if store_id:
         trend_query = trend_query.filter(Transaction.store_id == store_id)
     trend_data = {row.trx_date: (float(row.total_sales or 0), int(row.total_count or 0)) for row in trend_query.group_by(func.date(Transaction.created_at)).all()}
 
     daily_trend = []
     for i in range(7):
-        d = seven_days_ago + timedelta(days=i)
+        d = (today - timedelta(days=6)) + timedelta(days=i)
         d_str = d.strftime("%Y-%m-%d")
         d_lbl = d.strftime("%d/%m")
         s_val, c_val = trend_data.get(d_str, (0.0, 0))
         daily_trend.append({"date": d_lbl, "full_date": d_str, "sales": s_val, "count": c_val})
 
-    # Payment Methods Breakdown
+    # 4. Breakdown Metode Pembayaran Hari Ini
     payment_breakdown = [
         {"method": "CASH (Tunai)", "code": "CASH", "total": today_cash, "pct": round(today_cash / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#059669"},
         {"method": "QRIS Dinamis", "code": "QRIS", "total": today_qris, "pct": round(today_qris / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#0284c7"},
         {"method": "Debit / EDC", "code": "EDC", "total": today_edc, "pct": round(today_edc / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#d97706"},
     ]
 
-    # Category Sales Distribution (Top 5 Categories)
+    # 5. Distribusi Penjualan Kategori Hari Ini (Strictly Today)
     cat_query = db.query(
         func.coalesce(Category.name, "Umum / Non-Kategori").label("cat_name"),
         func.sum(TransactionDetail.subtotal).label("revenue")
     ).select_from(TransactionDetail)\
      .join(Product, Product.id == TransactionDetail.product_id)\
      .outerjoin(Category, Product.category_id == Category.id)\
-     .join(Transaction, Transaction.id == TransactionDetail.transaction_id)
-
-    if len(today_trxs) > 0:
-        cat_query = cat_query.filter(func.date(Transaction.created_at) == today)
+     .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .filter(
+         Transaction.created_at >= today_start,
+         Transaction.created_at < tomorrow_start
+     )
     if store_id:
         cat_query = cat_query.filter(Transaction.store_id == store_id)
 
@@ -93,16 +102,16 @@ def get_dashboard_summary(
             "revenue": float(row.revenue or 0)
         })
 
-    # Active Shifts count
+    # 6. Active Shifts count
     shift_query = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN)
     if store_id:
         shift_query = shift_query.filter(ShiftLog.store_id == store_id)
     active_shifts_count = shift_query.count()
 
-    # Total Products count
+    # 7. Total Products count
     total_products = db.query(Product).filter(Product.is_active == True).count()
 
-    # Low Stock Items Count (Single Store Stock Ledger)
+    # 8. Low Stock Items Count
     join_cond = (ProductStock.product_id == Product.id)
     if store_id:
         join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
@@ -116,10 +125,10 @@ def get_dashboard_summary(
         .having(tot_sum_expr <= Product.min_warehouse_stock)\
         .count()
 
-    # Pending Price Tags count
+    # 9. Pending Price Tags count
     pending_price_tags = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PENDING).count()
 
-    # Top 10 Best Selling Products
+    # 10. Top 10 Produk Terlaris Hari Ini (Strictly Today)
     top_selling = db.query(
         Product.id,
         Product.name,
@@ -130,7 +139,10 @@ def get_dashboard_summary(
     ).outerjoin(Category, Product.category_id == Category.id)\
      .join(TransactionDetail, Product.id == TransactionDetail.product_id)\
      .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(func.date(Transaction.created_at) == today if len(today_trxs) > 0 else True)
+     .filter(
+         Transaction.created_at >= today_start,
+         Transaction.created_at < tomorrow_start
+     )
     if store_id:
         top_selling = top_selling.filter(Transaction.store_id == store_id)
     top_selling = top_selling.group_by(Product.id, Product.name, Product.barcode, Category.name)\
@@ -151,8 +163,11 @@ def get_dashboard_summary(
             "pct": pct
         })
 
-    # Recent Transactions (Last 10)
-    recent_trxs_query = db.query(Transaction)
+    # 11. Transaksi Terakhir Hari Ini (Strictly Today)
+    recent_trxs_query = db.query(Transaction).filter(
+        Transaction.created_at >= today_start,
+        Transaction.created_at < tomorrow_start
+    )
     if store_id:
         recent_trxs_query = recent_trxs_query.filter(Transaction.store_id == store_id)
     recent_trxs = recent_trxs_query.order_by(Transaction.id.desc()).limit(10).all()
