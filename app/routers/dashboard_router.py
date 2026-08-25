@@ -70,20 +70,26 @@ def get_dashboard_summary(
 
     # Category Sales Distribution (Top 5 Categories)
     cat_query = db.query(
-        Category.name,
+        func.coalesce(Category.name, "Umum / Non-Kategori").label("cat_name"),
         func.sum(TransactionDetail.subtotal).label("revenue")
-    ).join(Product, Product.category_id == Category.id)\
-     .join(TransactionDetail, TransactionDetail.product_id == Product.id)\
-     .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(func.date(Transaction.created_at) == today)
+    ).select_from(TransactionDetail)\
+     .join(Product, Product.id == TransactionDetail.product_id)\
+     .outerjoin(Category, Product.category_id == Category.id)\
+     .join(Transaction, Transaction.id == TransactionDetail.transaction_id)
+
+    if len(today_trxs) > 0:
+        cat_query = cat_query.filter(func.date(Transaction.created_at) == today)
     if store_id:
         cat_query = cat_query.filter(Transaction.store_id == store_id)
-    cat_rows = cat_query.group_by(Category.name).order_by(desc("revenue")).limit(5).all()
+
+    cat_rows = cat_query.group_by(func.coalesce(Category.name, "Umum / Non-Kategori"))\
+                        .order_by(desc("revenue"))\
+                        .limit(5).all()
 
     category_sales = []
     for row in cat_rows:
         category_sales.append({
-            "category": row.name or "Lainnya",
+            "category": row.cat_name or "Umum",
             "revenue": float(row.revenue or 0)
         })
 

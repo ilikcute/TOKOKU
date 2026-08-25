@@ -367,17 +367,21 @@ class DashboardView(tk.Frame):
 
         if not category_sales:
             tk.Label(
-                self.category_container, text="Belum ada transaksi per kategori hari ini.",
+                self.category_container, text="Belum ada transaksi per kategori.",
                 font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff"
             ).pack(pady=25)
             return
 
-        cat_colors = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626"]
+        total_base = sum(item.get("revenue", 0.0) for item in category_sales)
+        if total_base <= 0:
+            total_base = today_sales if today_sales > 0 else 1.0
+
+        cat_colors = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
 
         for i, item in enumerate(category_sales[:5]):
-            cat_name = item.get("category", "Lainnya")
+            cat_name = item.get("category", "Umum")
             rev = item.get("revenue", 0.0)
-            pct = (rev / today_sales * 100) if today_sales > 0 else 0.0
+            pct = (rev / total_base * 100) if total_base > 0 else 0.0
             color = cat_colors[i % len(cat_colors)]
 
             row_frame = tk.Frame(self.category_container, bg="#ffffff")
@@ -398,7 +402,7 @@ class DashboardView(tk.Frame):
             bar_bg = tk.Frame(row_frame, bg="#f1f5f9", height=5)
             bar_bg.pack(fill="x", pady=(2, 4))
             bar_fill = tk.Frame(bar_bg, bg=color, height=5)
-            bar_fill.place(relx=0, rely=0, relwidth=min(1.0, pct / 100), relheight=1.0)
+            bar_fill.place(relx=0, rely=0, relwidth=max(0.02, min(1.0, pct / 100)), relheight=1.0)
 
     def load_data(self):
         user = self.main_app.current_user
