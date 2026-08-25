@@ -71,7 +71,6 @@ class MainWindow(tk.Tk):
         self._build_menu_bar()
         self._build_header()
         self._build_app_body()
-        self._build_statusbar()
         self._bind_global_shortcuts()
 
         # Update initial auth UI state (menus disabled when logged out)
@@ -291,6 +290,22 @@ class MainWindow(tk.Tk):
         )
         self.lbl_shift_badge.pack(side="left")
 
+        # Status Row: User Aktif & Station POS / Server Online
+        status_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
+        status_box.pack(anchor="e", pady=(3, 0))
+
+        self.lbl_status_user = tk.Label(
+            status_box, text="👤 USER : <NONE>", font=(FONT_NAME, 8, "bold"),
+            fg="#64748b", bg="#f1f5f9", padx=6, pady=2, relief="solid", bd=1
+        )
+        self.lbl_status_user.pack(side="left", padx=(0, 6))
+
+        self.lbl_status_station = tk.Label(
+            status_box, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 8, "bold"),
+            fg="#0f766e", bg="#f0fdfa", padx=6, pady=2, relief="solid", bd=1
+        )
+        self.lbl_status_station.pack(side="left")
+
     # =========================================================================
     # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)
     # =========================================================================
@@ -407,26 +422,7 @@ class MainWindow(tk.Tk):
         self.close_active_view()
 
     # =========================================================================
-    # 4. STATUS BAR (FOOTER: USER : <NONE>)
-    # =========================================================================
-    def _build_statusbar(self):
-        self.statusbar = tk.Frame(self, bg=BG_STATUS_BAR, padx=15, pady=4, relief="flat")
-        self.statusbar.pack(fill="x", side="bottom")
-
-        self.lbl_status_user = tk.Label(
-            self.statusbar, text="USER : <NONE>",
-            font=(FONT_NAME, 10, "bold"), fg="#000000", bg=BG_STATUS_BAR
-        )
-        self.lbl_status_user.pack(side="left")
-
-        self.lbl_status_station = tk.Label(
-            self.statusbar, text=f"Station: {client_config.get('station_id', 'POS-01')} | Server: Online",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_STATUS_BAR
-        )
-        self.lbl_status_station.pack(side="right")
-
-    # =========================================================================
-    # 5. LIVE CLOCK & HOVER HANDLERS (INDONESIA ASIA/JAKARTA WIB)
+    # 4. LIVE CLOCK & HOVER HANDLERS (INDONESIA ASIA/JAKARTA WIB)
     # =========================================================================
     def _update_clock(self):
         now_wib = get_now_wib()
@@ -777,13 +773,26 @@ class MainWindow(tk.Tk):
         self.after(200, self._open_login_modal)
 
     def _update_statusbar_user(self):
-        if self.current_user:
-            u_name = self.current_user.get("username", "USER").upper()
-            u_role = self.current_user.get("role", "STAFF").upper()
-            shift_txt = self.active_shift["shift_number"] if self.active_shift else "<NONE>"
-            self.lbl_status_user.configure(text=f"USER : {u_name} [{u_role}] / SHIFT : {shift_txt}")
-        else:
-            self.lbl_status_user.configure(text="USER : <NONE> / SHIFT : <NONE>")
+        if hasattr(self, "lbl_status_user"):
+            if self.current_user:
+                u_name = self.current_user.get("username", "USER").upper()
+                u_role = self.current_user.get("role", "STAFF").upper()
+                self.lbl_status_user.configure(
+                    text=f"👤 {u_name} [{u_role}]",
+                    fg="#0f766e", bg="#f0fdfa"
+                )
+            else:
+                self.lbl_status_user.configure(
+                    text="👤 USER : <NONE>",
+                    fg="#64748b", bg="#f1f5f9"
+                )
+
+        if hasattr(self, "lbl_status_station"):
+            station = client_config.get("station_id", "POS-01")
+            self.lbl_status_station.configure(
+                text=f"🖥️ {station} (Online)",
+                fg="#0f766e", bg="#f0fdfa"
+            )
 
     def _open_activation_dialog(self, is_mandatory=False):
         def _on_activated(serial):
