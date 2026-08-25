@@ -16,7 +16,7 @@ from app.models import (
     Supplier, Category, Product, PurchaseRequest, PurchaseOrder,
     GoodsReceipt, PurchaseReturn, ProductStock, StockMovement
 )
-from app.routers.auth_router import get_current_user
+from app.auth import get_current_user
 
 # Test database
 TEST_DB_URL = "sqlite:///./test_procurement_supplier.db"
@@ -53,6 +53,9 @@ def setup_db():
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
 
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = override_get_current_user
+
     db = TestingSessionLocal()
     # Seed Store
     st = WarehouseStore(id=1, code="STR-01", name="Toko Utama", type=StoreTypeEnum.STORE, is_active=True)
@@ -64,16 +67,18 @@ def setup_db():
         phone="08123456789", city="Jakarta", is_pkp=True, payment_terms_days=30
     )
     s2 = Supplier(
-        id=2, code="SUP-002", name="CV Wings Distributor", contact_person="Dewi",
-        phone="08198765432", city="Surabaya", is_pkp=False, payment_terms_days=14
+        id=2, code="SUP-002", name="PT Wings Surya", contact_person="Dewi",
+        phone="08198765432", city="Surabaya", is_pkp=False, payment_terms_days=0
     )
     db.add_all([s1, s2])
 
-    # Seed Category & Products
-    cat = Category(id=1, name="Makanan Ringan")
+    # Seed Category
+    cat = Category(id=1, name="Makanan Instan")
     db.add(cat)
+
+    # Seed Products
     p1 = Product(
-        id=1, sku="SKU-IND-01", barcode="899123456701", name="Indomie Goreng", category_id=1,
+        id=1, sku="SKU-MIE-01", barcode="899123456701", name="Indomie Goreng", category_id=1,
         supplier_id=1, unit="PCS", buy_price=2800, sell_price=3500, is_active=True
     )
     p2 = Product(
@@ -86,6 +91,8 @@ def setup_db():
 
     yield
 
+    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(get_current_user, None)
     engine.dispose()
     try:
         if os.path.exists("./test_procurement_supplier.db"):

@@ -576,6 +576,36 @@ class APIClient:
     def get_terminal(self, terminal_id):
         return self.request("GET", f"/api/terminals/{terminal_id}")
 
+    # --- CUSTOMER & LOYALTY MEMBER ---
+    def get_customers(self, q=None, tier=None, is_active=None, sort_by="name"):
+        params = {}
+        if q: params["q"] = q
+        if tier and tier != "Semua Tier" and tier != "ALL": params["tier"] = tier
+        if is_active is not None: params["is_active"] = is_active
+        if sort_by: params["sort_by"] = sort_by
+        return self.request("GET", "/api/customers", params=params or None)
+
+    def get_customer(self, customer_id):
+        return self.request("GET", f"/api/customers/{customer_id}")
+
+    def lookup_customer(self, query_str):
+        return self.request("GET", "/api/customers/lookup/search", params={"q": query_str})
+
+    def create_customer(self, data):
+        return self.request("POST", "/api/customers", data=data)
+
+    def update_customer(self, customer_id, data):
+        return self.request("PUT", f"/api/customers/{customer_id}", data=data)
+
+    def delete_customer(self, customer_id):
+        return self.request("DELETE", f"/api/customers/{customer_id}")
+
+    def adjust_customer_points(self, customer_id, points_delta, reason):
+        return self.request("POST", f"/api/customers/{customer_id}/adjust-points", data={
+            "points_delta": int(points_delta),
+            "reason": str(reason)
+        })
+
     # --- PROCUREMENT & SUPPLY CHAIN ---
     def get_suppliers(self, q=None, is_pkp=None):
         params = {}

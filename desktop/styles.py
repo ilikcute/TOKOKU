@@ -303,22 +303,50 @@ def switch_theme(root, theme_name="flatly"):
     return apply_ttk_theme(root, theme_name=theme_name)
 
 # -----------------------------------------------------------------------------
-# 4. WINDOW HELPER: CENTER ON SCREEN & SET ICON
+# 4. WINDOW HELPER: CENTER ON MAIN CANVAS & SET ICON
 # -----------------------------------------------------------------------------
 def center_window(window, width, height, parent=None):
     """
-    Memposisikan jendela tepat di tengah layar / parent,
-    dan otomatis memasang Logo Keranjang Belanjaan pada titlebar.
+    Memposisikan jendela tepat di tengah area canvas / konten utama parent (home_canvas / content_container),
+    sehingga dialog tidak bergeser ke kiri karena terdorong sidebar navigasi lebar 225px.
+    Otomatis memasang Logo Keranjang Belanjaan pada titlebar.
     """
     set_window_icon(window)
     window.update_idletasks()
+
     if parent and parent.winfo_exists() and parent.winfo_viewable():
-        pw = parent.winfo_width()
-        ph = parent.winfo_height()
-        px = parent.winfo_x()
-        py = parent.winfo_y()
-        x = max(0, px + (pw - width) // 2)
-        y = max(0, py + (ph - height) // 2)
+        top = parent.winfo_toplevel() if hasattr(parent, "winfo_toplevel") else parent
+        target = None
+        for attr in ("home_canvas", "content_container", "view_stack", "body_frame"):
+            candidate = getattr(parent, attr, getattr(top, attr, None))
+            if candidate and candidate.winfo_exists() and candidate.winfo_viewable():
+                candidate.update_idletasks()
+                if candidate.winfo_width() > 100 and candidate.winfo_height() > 100:
+                    target = candidate
+                    break
+
+        if target:
+            # Gunakan koordinat root global dari target canvas
+            rx = target.winfo_rootx()
+            ry = target.winfo_rooty()
+            rw = target.winfo_width()
+            rh = target.winfo_height()
+            x = max(0, rx + (rw - width) // 2)
+            y = max(0, ry + (rh - height) // 2)
+        else:
+            # Fallback ke parent dengan memperhitungkan offset sidebar (225px) dan header (75px) jika parent adalah toplevel utama
+            pw = parent.winfo_width()
+            ph = parent.winfo_height()
+            px = parent.winfo_rootx() if hasattr(parent, "winfo_rootx") else parent.winfo_x()
+            py = parent.winfo_rooty() if hasattr(parent, "winfo_rooty") else parent.winfo_y()
+
+            sidebar_offset = 225 if (hasattr(top, "sidebar") or hasattr(parent, "sidebar")) else 0
+            header_offset = 75 if (hasattr(top, "header") or hasattr(parent, "header")) else 0
+
+            cw = max(100, pw - sidebar_offset)
+            ch = max(100, ph - header_offset)
+            x = max(0, px + sidebar_offset + (cw - width) // 2)
+            y = max(0, py + header_offset + (ch - height) // 2)
     else:
         sw = window.winfo_screenwidth()
         sh = window.winfo_screenheight()

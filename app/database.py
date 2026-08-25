@@ -176,6 +176,13 @@ def ensure_schema_migrations():
                 conn.commit()
             except Exception:
                 pass
+
+            # 10. transactions.customer_id
+            try:
+                conn.execute(text("ALTER TABLE transactions ADD COLUMN customer_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
     except Exception as e:
         logger.warning(f"Schema migration info: {e}")
 

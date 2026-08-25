@@ -65,6 +65,12 @@ class OpnameStatusEnum(str, Enum):
     FINALIZED = "FINALIZED"                   # Selesai & saldo sudah disesuaikan
     CANCELLED = "CANCELLED"                   # Dibatalkan tanpa perubahan saldo
 
+class CustomerTierEnum(str, Enum):
+    REGULAR = "REGULAR"       # Member Standar (Poin reguler)
+    SILVER = "SILVER"         # Member Silver (Diskon 2% + Poin x1.2)
+    GOLD = "GOLD"             # Member Gold (Diskon 5% + Poin x1.5)
+    PLATINUM = "PLATINUM"     # Member Platinum (Diskon 10% + Poin x2.0)
+
 # -----------------------------------------------------------------------------
 # MASTER MODELS
 # -----------------------------------------------------------------------------
@@ -208,6 +214,37 @@ class Promotion(Base):
     created_at = Column(DateTime, default=datetime.now)
 
     product = relationship("Product")
+
+class Customer(Base):
+    __tablename__ = "customers"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True) # CUST-0001 / MBR-0001
+    name = Column(String(100), nullable=False, index=True)
+    phone = Column(String(30), unique=True, nullable=False, index=True) # Unique phone / WhatsApp
+    email = Column(String(100), nullable=True)
+    id_card_number = Column(String(30), nullable=True, index=True) # NIK / KTP
+    gender = Column(String(10), default="L") # L = Laki-laki, P = Perempuan
+    birth_date = Column(Date, nullable=True)
+    address = Column(Text, nullable=True)
+    city = Column(String(50), nullable=True)
+    
+    tier = Column(SQLEnum(CustomerTierEnum), default=CustomerTierEnum.REGULAR)
+    discount_percent = Column(Float, default=0.0) # Diskon khusus member (misal 2.0%)
+    
+    # Loyalty & Achievements
+    points_balance = Column(Integer, default=0) # Saldo poin saat ini
+    lifetime_points = Column(Integer, default=0) # Total poin yang pernah didapatkan
+    total_spent = Column(Numeric(15, 2), default=0.00) # Total akumulasi nilai belanja
+    total_transactions = Column(Integer, default=0) # Total frekuensi transaksi belanja
+    last_transaction_date = Column(DateTime, nullable=True) # Tanggal terakhir belanja
+    join_date = Column(Date, default=date.today)
+    
+    notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    transactions = relationship("Transaction", back_populates="customer")
 
 # -----------------------------------------------------------------------------
 # INVENTORY & MOVEMENT MODELS
@@ -493,6 +530,7 @@ class Transaction(Base):
     daily_closing_id = Column(Integer, ForeignKey("daily_closings.id"), nullable=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     customer_name = Column(String(100), default="Umum")
     subtotal = Column(Numeric(15, 2), nullable=False)
     discount_promo = Column(Numeric(15, 2), default=0.00)
@@ -507,6 +545,7 @@ class Transaction(Base):
     shift = relationship("ShiftLog", back_populates="transactions")
     store = relationship("WarehouseStore", back_populates="transactions")
     user = relationship("User", back_populates="transactions")
+    customer = relationship("Customer", back_populates="transactions")
     daily_closing = relationship("DailyClosing", back_populates="transactions")
     details = relationship("TransactionDetail", back_populates="transaction", cascade="all, delete-orphan")
 

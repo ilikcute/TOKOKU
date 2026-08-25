@@ -15,6 +15,7 @@ from app.routers import (
     store_router,
     terminal_router,
     product_router,
+    customer_router,
     inventory_router,
     procurement_router,
     shift_router,
@@ -171,6 +172,7 @@ app.include_router(auth_router.router)
 app.include_router(store_router.router)
 app.include_router(terminal_router.router)
 app.include_router(product_router.router)
+app.include_router(customer_router.router)
 app.include_router(inventory_router.router)
 app.include_router(procurement_router.router)
 app.include_router(shift_router.router)

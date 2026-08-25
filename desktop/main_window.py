@@ -27,6 +27,7 @@ from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
 from desktop.views.master_product_view import MasterProductView
+from desktop.views.master_customer_view import MasterCustomerView
 from desktop.views.master_supplier_view import MasterSupplierView
 from desktop.views.master_unit_view import MasterUnitView
 from desktop.views.master_category_view import MasterCategoryView
@@ -73,6 +74,9 @@ class MainWindow(tk.Tk):
         self._build_statusbar()
         self._bind_global_shortcuts()
 
+        # Update initial auth UI state (menus disabled when logged out)
+        self._update_auth_ui_state()
+
         # Start live digital clock (Asia/Jakarta / WIB)
         self._update_clock()
 
@@ -92,126 +96,128 @@ class MainWindow(tk.Tk):
     # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
     # =========================================================================
     def _build_menu_bar(self):
-        menubar = tk.Menu(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
+        self.menubar = tk.Menu(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
 
         # 1. Aplikasi
-        menu_app = tk.Menu(menubar, tearoff=0)
-        menu_app.add_command(label="🏠 Halaman Utama / Dashboard", command=lambda: self.switch_to_tab("dashboard"))
-        menu_app.add_command(label="🔑 Ganti Kasir / Logout Sesi", command=self._do_logout)
-        menu_app.add_command(label="🔐 Aktivasi Aplikasi", command=self._open_activation_dialog)
-        menu_app.add_separator()
-        menu_app.add_command(label="❌ Keluar Aplikasi", command=self._do_exit_app)
-        menubar.add_cascade(label="Aplikasi", menu=menu_app)
+        self.menu_app = tk.Menu(self.menubar, tearoff=0)
+        self.menu_app.add_command(label="🏠 Halaman Utama / Dashboard", command=lambda: self.switch_to_tab("dashboard"))
+        self.menu_app.add_command(label="🔑 Ganti Kasir / Logout Sesi", command=self._do_logout)
+        self.menu_app.add_command(label="🔐 Aktivasi Aplikasi", command=self._open_activation_dialog)
+        self.menu_app.add_separator()
+        self.menu_app.add_command(label="❌ Keluar Aplikasi", command=self._do_exit_app)
+        self.menubar.add_cascade(label="Aplikasi", menu=self.menu_app)
 
         # 2. Pengaturan (Sesuai Referensi EMS SOFT: Database | Hak Akses | Profil Toko | Tampilan Nota)
-        menu_setting = tk.Menu(menubar, tearoff=0)
-        menu_setting.add_command(label="Database", command=self._open_database_config_dialog)
-        menu_setting.add_command(label="Hak Akses", command=self._open_rbac_dialog)
-        menu_setting.add_command(label="Profil Toko", command=self._open_store_profile_dialog)
-        menu_setting.add_command(label="Tampilan Nota", command=self._open_receipt_template_dialog)
-        menu_setting.add_separator()
+        self.menu_setting = tk.Menu(self.menubar, tearoff=0)
+        self.menu_setting.add_command(label="Database", command=self._open_database_config_dialog)
+        self.menu_setting.add_command(label="Hak Akses", command=self._open_rbac_dialog)
+        self.menu_setting.add_command(label="Profil Toko", command=self._open_store_profile_dialog)
+        self.menu_setting.add_command(label="Tampilan Nota", command=self._open_receipt_template_dialog)
+        self.menu_setting.add_separator()
 
         # Submenu Pilihan Tema ttkbootstrap
-        menu_theme = tk.Menu(menu_setting, tearoff=0)
-        menu_theme.add_command(label="🌟 Flatly (Modern Clean Light - Default)", command=lambda: self._change_theme("flatly"))
-        menu_theme.add_command(label="🌙 Darkly (Sleek Dark Mode)", command=lambda: self._change_theme("darkly"))
-        menu_theme.add_command(label="📖 Litera (Clean Typography Light)", command=lambda: self._change_theme("litera"))
-        menu_setting.add_cascade(label="🎨 Tema Tampilan (ttkbootstrap)", menu=menu_theme)
+        self.menu_theme = tk.Menu(self.menu_setting, tearoff=0)
+        self.menu_theme.add_command(label="🌟 Flatly (Modern Clean Light - Default)", command=lambda: self._change_theme("flatly"))
+        self.menu_theme.add_command(label="🌙 Darkly (Sleek Dark Mode)", command=lambda: self._change_theme("darkly"))
+        self.menu_theme.add_command(label="📖 Litera (Clean Typography Light)", command=lambda: self._change_theme("litera"))
+        self.menu_setting.add_cascade(label="🎨 Tema Tampilan (ttkbootstrap)", menu=self.menu_theme)
 
-        menu_setting.add_command(label="🖥️ Konfigurasi Station POS", command=self._open_station_config_dialog)
-        menu_setting.add_command(label="Setting API Telegram", command=self._open_telegram_config_dialog)
-        menu_setting.add_separator()
-        menu_setting.add_command(label="🔧 Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
-        menubar.add_cascade(label="Pengaturan", menu=menu_setting)
+        self.menu_setting.add_command(label="🖥️ Konfigurasi Station POS", command=self._open_station_config_dialog)
+        self.menu_setting.add_command(label="Setting API Telegram", command=self._open_telegram_config_dialog)
+        self.menu_setting.add_separator()
+        self.menu_setting.add_command(label="🔧 Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
+        self.menubar.add_cascade(label="Pengaturan", menu=self.menu_setting)
 
         # 3. Operasional
-        menu_ops = tk.Menu(menubar, tearoff=0)
-        menu_ops.add_command(label="🏷️ Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
-        menu_ops.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
-        menu_ops.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        menu_ops.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        menu_ops.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        menu_ops.add_separator()
-        menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self._open_period_closing_tab("shift"))
-        menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
-        menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
-        menubar.add_cascade(label="Operasional", menu=menu_ops)
+        self.menu_ops = tk.Menu(self.menubar, tearoff=0)
+        self.menu_ops.add_command(label="🏷️ Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
+        self.menu_ops.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_ops.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        self.menu_ops.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        self.menu_ops.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
+        self.menu_ops.add_separator()
+        self.menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self._open_period_closing_tab("shift"))
+        self.menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        self.menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
+        self.menubar.add_cascade(label="Operasional", menu=self.menu_ops)
 
         # 4. Master Data
-        menu_master = tk.Menu(menubar, tearoff=0)
-        menu_master.add_command(label="📦 Master Data Produk", command=lambda: self.switch_to_tab("master_products"))
-        menu_master.add_command(label="🏢 Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"))
-        menu_master.add_command(label="⚖️ Master Data Satuan", command=lambda: self.switch_to_tab("master_units"))
-        menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
-        menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
-        menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
-        menubar.add_cascade(label="Master Data", menu=menu_master)
+        self.menu_master = tk.Menu(self.menubar, tearoff=0)
+        self.menu_master.add_command(label="📦 Master Data Produk", command=lambda: self.switch_to_tab("master_products"))
+        self.menu_master.add_command(label="👥 Master Data Pelanggan", command=lambda: self.switch_to_tab("master_customers"))
+        self.menu_master.add_command(label="🏢 Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"))
+        self.menu_master.add_command(label="⚖️ Master Data Satuan", command=lambda: self.switch_to_tab("master_units"))
+        self.menu_master.add_command(label="🗂️ Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
+        self.menu_master.add_command(label="🗄️ Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
+        self.menu_master.add_command(label="🎁 Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
+        self.menubar.add_cascade(label="Master Data", menu=self.menu_master)
 
         # 5. Pembelian & Pengadaan (Supply Chain)
-        menu_buy = tk.Menu(menubar, tearoff=0)
-        menu_buy.add_command(label="🏢 Master Data Supplier & Pemasok", command=lambda: self.switch_to_tab("master_suppliers"))
-        menu_buy.add_separator()
-        menu_buy.add_command(label="📋 1. Pengajuan Permintaan Pembelian (PR)", command=lambda: self._open_procurement_tab(0))
-        menu_buy.add_command(label="📑 2. Purchase Order (PO Supplier Resmi)", command=lambda: self._open_procurement_tab(1))
-        menu_buy.add_command(label="🚚 3. Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self._open_procurement_tab(2))
-        menu_buy.add_command(label="↩️ 4. Retur Pembelian ke Supplier", command=lambda: self._open_procurement_tab(3))
-        menu_buy.add_separator()
-        menu_buy.add_command(label="📊 Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
-        menubar.add_cascade(label="Pembelian", menu=menu_buy)
+        self.menu_buy = tk.Menu(self.menubar, tearoff=0)
+        self.menu_buy.add_command(label="🏢 Master Data Supplier & Pemasok", command=lambda: self.switch_to_tab("master_suppliers"))
+        self.menu_buy.add_separator()
+        self.menu_buy.add_command(label="📋 1. Pengajuan Permintaan Pembelian (PR)", command=lambda: self._open_procurement_tab(0))
+        self.menu_buy.add_command(label="📑 2. Purchase Order (PO Supplier Resmi)", command=lambda: self._open_procurement_tab(1))
+        self.menu_buy.add_command(label="🚚 3. Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self._open_procurement_tab(2))
+        self.menu_buy.add_command(label="↩️ 4. Retur Pembelian ke Supplier", command=lambda: self._open_procurement_tab(3))
+        self.menu_buy.add_separator()
+        self.menu_buy.add_command(label="📊 Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
+        self.menubar.add_cascade(label="Pembelian", menu=self.menu_buy)
 
         # 6. Penjualan
-        menu_pos = tk.Menu(menubar, tearoff=0)
-        menu_pos.add_command(label="🛒 Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
-        menu_pos.add_command(label="🔄 Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
-        menu_pos.add_separator()
-        menu_pos.add_command(label="🧾 Riwayat Penjualan & Cetak Ulang Struk", command=lambda: self.switch_to_tab("dashboard"))
-        menubar.add_cascade(label="Penjualan", menu=menu_pos)
+        self.menu_pos = tk.Menu(self.menubar, tearoff=0)
+        self.menu_pos.add_command(label="🛒 Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
+        self.menu_pos.add_command(label="👥 Pelanggan & Loyalty Member", command=lambda: self.switch_to_tab("master_customers"))
+        self.menu_pos.add_command(label="🔄 Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
+        self.menu_pos.add_separator()
+        self.menu_pos.add_command(label="🧾 Riwayat Penjualan & Cetak Ulang Struk", command=lambda: self.switch_to_tab("dashboard"))
+        self.menubar.add_cascade(label="Penjualan", menu=self.menu_pos)
 
         # 7. Pusat Tutup Periode & Tutup Buku (Shift -> EOD -> EOM)
-        menu_period = tk.Menu(menubar, tearoff=0)
-        menu_period.add_command(label="⏱️ 1. Tutup Shift Kasir (X-Report)", command=lambda: self._open_period_closing_tab("shift"))
-        menu_period.add_command(label="📊 2. Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
-        menu_period.add_command(label="🗓️ 3. Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
-        menu_period.add_separator()
-        menu_period.add_command(label="📑 4. Arsip Laporan & Riwayat Tutup Periode", command=lambda: self._open_period_closing_tab("archive"))
-        menubar.add_cascade(label="Tutup Periode", menu=menu_period)
+        self.menu_period = tk.Menu(self.menubar, tearoff=0)
+        self.menu_period.add_command(label="⏱️ 1. Tutup Shift Kasir (X-Report)", command=lambda: self._open_period_closing_tab("shift"))
+        self.menu_period.add_command(label="📊 2. Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        self.menu_period.add_command(label="🗓️ 3. Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
+        self.menu_period.add_separator()
+        self.menu_period.add_command(label="📑 4. Arsip Laporan & Riwayat Tutup Periode", command=lambda: self._open_period_closing_tab("archive"))
+        self.menubar.add_cascade(label="Tutup Periode", menu=self.menu_period)
 
         # 8. Transaksi Lain-lain
-        menu_trx_lain = tk.Menu(menubar, tearoff=0)
-        menu_trx_lain.add_command(label="⏱️ Buka Sesi Shift Kasir (Open Shift)", command=lambda: self._open_shift_modal())
-        menu_trx_lain.add_command(label="💰 Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
-        menu_trx_lain.add_command(label="⏱️ Tutup Sesi Shift & X-Report", command=lambda: self._open_close_shift_modal())
-        menu_trx_lain.add_separator()
-        menu_trx_lain.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
-        menu_trx_lain.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        menu_trx_lain.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        menu_trx_lain.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        menu_trx_lain.add_separator()
-        menu_trx_lain.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
-        menu_trx_lain.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
-        menubar.add_cascade(label="Transaksi Lain-lain", menu=menu_trx_lain)
+        self.menu_trx_lain = tk.Menu(self.menubar, tearoff=0)
+        self.menu_trx_lain.add_command(label="⏱️ Buka Sesi Shift Kasir (Open Shift)", command=lambda: self._open_shift_modal())
+        self.menu_trx_lain.add_command(label="💰 Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
+        self.menu_trx_lain.add_command(label="⏱️ Tutup Sesi Shift & X-Report", command=lambda: self._open_close_shift_modal())
+        self.menu_trx_lain.add_separator()
+        self.menu_trx_lain.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_trx_lain.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        self.menu_trx_lain.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        self.menu_trx_lain.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
+        self.menu_trx_lain.add_separator()
+        self.menu_trx_lain.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
+        self.menu_trx_lain.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
+        self.menubar.add_cascade(label="Transaksi Lain-lain", menu=self.menu_trx_lain)
 
         # 9. Laporan-laporan
-        menu_reports = tk.Menu(menubar, tearoff=0)
-        menu_reports.add_command(label="📊 Laporan Omset & Penjualan Harian", command=lambda: self.switch_to_tab("dashboard"))
-        menu_reports.add_command(label="📦 Laporan Saldo & Mutasi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
-        menu_reports.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        menu_reports.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        menu_reports.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        menu_reports.add_separator()
-        menu_reports.add_command(label="⏱️ Laporan Sesi Shift Kasir (X-Report Log)", command=lambda: self._open_period_closing_tab("shift"))
-        menu_reports.add_command(label="📑 Laporan Tutup Hari (Z-Report Log)", command=lambda: self._open_period_closing_tab("eod"))
-        menu_reports.add_command(label="🗓️ Laporan Tutup Bulan (EOM Report Log)", command=lambda: self._open_period_closing_tab("eom"))
-        menu_reports.add_command(label="📑 Arsip Laporan Periode Terpadu", command=lambda: self._open_period_closing_tab("archive"))
-        menubar.add_cascade(label="Laporan-laporan", menu=menu_reports)
+        self.menu_reports = tk.Menu(self.menubar, tearoff=0)
+        self.menu_reports.add_command(label="📊 Laporan Omset & Penjualan Harian", command=lambda: self.switch_to_tab("dashboard"))
+        self.menu_reports.add_command(label="📦 Laporan Saldo & Mutasi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_reports.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
+        self.menu_reports.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
+        self.menu_reports.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        self.menu_reports.add_separator()
+        self.menu_reports.add_command(label="⏱️ Laporan Sesi Shift Kasir (X-Report Log)", command=lambda: self._open_period_closing_tab("shift"))
+        self.menu_reports.add_command(label="📑 Laporan Tutup Hari (Z-Report Log)", command=lambda: self._open_period_closing_tab("eod"))
+        self.menu_reports.add_command(label="🗓️ Laporan Tutup Bulan (EOM Report Log)", command=lambda: self._open_period_closing_tab("eom"))
+        self.menu_reports.add_command(label="📑 Arsip Laporan Periode Terpadu", command=lambda: self._open_period_closing_tab("archive"))
+        self.menubar.add_cascade(label="Laporan-laporan", menu=self.menu_reports)
 
         # 10. About
-        menu_about = tk.Menu(menubar, tearoff=0)
-        menu_about.add_command(label="ℹ️ Tentang MyToko 2.0.4", command=self._show_about_dialog)
-        menu_about.add_command(label="⌨️ Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
-        menubar.add_cascade(label="About", menu=menu_about)
+        self.menu_about = tk.Menu(self.menubar, tearoff=0)
+        self.menu_about.add_command(label="ℹ️ Tentang MyToko 2.0.4", command=self._show_about_dialog)
+        self.menu_about.add_command(label="⌨️ Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
+        self.menubar.add_cascade(label="About", menu=self.menu_about)
 
-        self.config(menu=menubar)
+        self.config(menu=self.menubar)
 
     # =========================================================================
     # 2. TOP HEADER (Identitas Toko Dinamis dari Database MySQL)
@@ -288,42 +294,46 @@ class MainWindow(tk.Tk):
         self.nav_buttons = {}
         nav_items = [
             ("login", "👤", "LOGIN", self._toggle_login_action),
-            ("pos", "🛒", "PENJUALAN", lambda: self.switch_to_tab("pos")),
-            ("retur_sales", "➡️", "RETUR PENJUALAN", lambda: self.switch_to_tab("pos")),
-            ("pembelian", "🚚", "PEMBELIAN", lambda: self._open_procurement_tab(2)),
-            ("retur_buy", "⬅️", "RETUR PEMBELIAN", lambda: self._open_procurement_tab(3)),
-            ("koreksi", "📝", "KOREKSI STOK", lambda: self.switch_to_tab("inventory")),
+            ("dashboard", "🏠", "DASHBOARD", lambda: self.switch_to_tab("dashboard")),
+            ("pos", "🛒", "PENJUALAN [F1]", lambda: self.switch_to_tab("pos")),
+            ("retur_sales", "↩️", "RETUR PENJUALAN", lambda: self.switch_to_tab("pos")),
+            ("pembelian", "🚚", "PEMBELIAN (PO)", lambda: self._open_procurement_tab(2)),
+            ("retur_buy", "↪️", "RETUR PEMBELIAN", lambda: self._open_procurement_tab(3)),
+            ("inventory", "📦", "STOK & INVENTORI", lambda: self.switch_to_tab("inventory")),
+            ("master_data", "📁", "MASTER DATA", lambda: self.switch_to_tab("master_products")),
+            ("pricetag", "🏷️", "LABEL HARGA", lambda: self.switch_to_tab("pricetag")),
             ("shift", "⏱️", "SESI SHIFT", lambda: self.switch_to_tab("shift")),
-            ("eod", "📊", "TUTUP HARI", lambda: self.switch_to_tab("eod")),
-            ("keluar", "❌", "KELUAR", self._do_exit_app)
+            ("eod", "📊", "TUTUP HARI (EOD)", lambda: self.switch_to_tab("eod")),
+            ("keluar", "🚪", "KELUAR", self._do_exit_app)
         ]
 
         for key, icon, title, cmd in nav_items:
-            # Elegant Row Card with Fixed Height
-            btn_frame = tk.Frame(self.btn_container, bg=BG_SIDEBAR_TEAL, height=44, cursor="hand2")
-            btn_frame.pack(fill="x", pady=2)
+            # Elegant Compact Pill Row Card
+            btn_frame = tk.Frame(self.btn_container, bg=BG_SIDEBAR_TEAL, height=36, cursor="hand2")
+            btn_frame.pack(fill="x", pady=1)
             btn_frame.pack_propagate(False)
 
-            # Circular Icon Pill Badge
-            icon_canvas = tk.Canvas(btn_frame, width=34, height=34, bg=BG_SIDEBAR_TEAL, highlightthickness=0, cursor="hand2")
-            icon_canvas.pack(side="left", padx=(6, 8), pady=5)
-            icon_canvas.create_oval(2, 2, 32, 32, fill="#ffffff", outline="#004d4d", width=1)
-            icon_canvas.create_text(17, 17, text=icon, font=(FONT_NAME, 13, "bold"), fill=BG_SIDEBAR_TEAL)
+            # Crisp Unified Icon Badge (No clipping white canvas)
+            icon_lbl = tk.Label(
+                btn_frame, text=icon, font=("Segoe UI Emoji", 11),
+                bg="#004d4d", fg="#ffffff", width=3, anchor="center", cursor="hand2"
+            )
+            icon_lbl.pack(side="left", padx=(6, 8), pady=3)
 
             # Symmetrical Bold Text Label
             lbl_txt = tk.Label(
-                btn_frame, text=title, font=(FONT_NAME, 9, "bold"),
+                btn_frame, text=title, font=(FONT_NAME, 8, "bold"),
                 bg=BG_SIDEBAR_TEAL, fg="#ffffff", anchor="w", cursor="hand2"
             )
-            lbl_txt.pack(side="left", fill="both", expand=True, padx=(0, 6))
+            lbl_txt.pack(side="left", fill="both", expand=True, padx=(0, 4))
 
             # Bind hover and click events
-            for w in (btn_frame, icon_canvas, lbl_txt):
-                w.bind("<Button-1>", lambda e, c=cmd: c())
-                w.bind("<Enter>", lambda e, f=btn_frame, c_cv=icon_canvas, t=lbl_txt: self._on_btn_hover(f, c_cv, t, True))
-                w.bind("<Leave>", lambda e, f=btn_frame, c_cv=icon_canvas, t=lbl_txt: self._on_btn_hover(f, c_cv, t, False))
+            for w in (btn_frame, icon_lbl, lbl_txt):
+                w.bind("<Button-1>", lambda e, k=key, c=cmd: self._on_nav_btn_click(k, c))
+                w.bind("<Enter>", lambda e, k=key, f=btn_frame, ic=icon_lbl, t=lbl_txt: self._on_btn_hover(k, f, ic, t, True))
+                w.bind("<Leave>", lambda e, k=key, f=btn_frame, ic=icon_lbl, t=lbl_txt: self._on_btn_hover(k, f, ic, t, False))
 
-            self.nav_buttons[key] = (btn_frame, icon_canvas, lbl_txt)
+            self.nav_buttons[key] = (btn_frame, icon_lbl, lbl_txt)
 
         # Bottom of Sidebar: Live Date & Large Digital Clock
         clock_box = tk.Frame(self.sidebar, bg=BG_SIDEBAR_TEAL)
@@ -366,9 +376,10 @@ class MainWindow(tk.Tk):
         self.view_stack.grid_rowconfigure(0, weight=1)
         self.view_stack.grid_columnconfigure(0, weight=1)
 
-        # Default Empty Mint Canvas Frame
+        # Default Empty Mint Canvas Frame with Centered Lock Screen Card
         self.home_canvas = tk.Frame(self.view_stack, bg=BG_MAIN_CANVAS)
         self.home_canvas.grid(row=0, column=0, sticky="nsew")
+        self._build_lock_screen()
 
         # Initialize Sub-Views
         self.views = {
@@ -376,6 +387,7 @@ class MainWindow(tk.Tk):
             "pos": POSView(self.view_stack, self),
             "inventory": InventoryView(self.view_stack, self),
             "master_products": MasterProductView(self.view_stack, self),
+            "master_customers": MasterCustomerView(self.view_stack, self),
             "master_suppliers": MasterSupplierView(self.view_stack, self),
             "master_units": MasterUnitView(self.view_stack, self),
             "master_categories": MasterCategoryView(self.view_stack, self),
@@ -433,16 +445,134 @@ class MainWindow(tk.Tk):
         except Exception as e:
             messagebox.showerror("Error Tema", f"Gagal mengubah tema: {e}", parent=self)
 
-    def _on_btn_hover(self, frame, canvas, label, is_hover):
+    def _on_btn_hover(self, key, frame, icon_lbl, label, is_hover):
+        if key not in ("login", "keluar") and not self.current_user:
+            return
         bg_col = BG_SIDEBAR_HOVER if is_hover else BG_SIDEBAR_TEAL
+        icon_bg = "#005959" if is_hover else "#004d4d"
         frame.configure(bg=bg_col)
-        canvas.configure(bg=bg_col)
+        icon_lbl.configure(bg=icon_bg)
         label.configure(bg=bg_col)
+
+    def _on_nav_btn_click(self, key, cmd):
+        if key == "login":
+            self._toggle_login_action()
+            return
+        elif key == "keluar":
+            self._do_exit_app()
+            return
+
+        if not self.current_user:
+            messagebox.showwarning(
+                "Akses Ditolak",
+                "Silakan login terlebih dahulu untuk mengakses menu dan transaksi kasir!",
+                parent=self
+            )
+            self._open_login_modal()
+            return
+
+        cmd()
+
+    def _build_lock_screen(self):
+        # Container for Lock Screen inside home_canvas
+        self.lock_screen_frame = tk.Frame(self.home_canvas, bg=BG_MAIN_CANVAS)
+        self.lock_screen_frame.place(relx=0.5, rely=0.48, anchor="center")
+
+        lock_card = tk.Frame(
+            self.lock_screen_frame, bg="#ffffff",
+            highlightbackground="#94a3b8", highlightcolor="#94a3b8", highlightthickness=1,
+            width=540, height=320, padx=24, pady=24
+        )
+        lock_card.pack(padx=20, pady=20)
+        lock_card.pack_propagate(False)
+
+        lbl_icon = tk.Label(lock_card, text="🔒", font=(FONT_NAME, 40), bg="#ffffff", fg="#0f766e")
+        lbl_icon.pack(pady=(4, 2))
+
+        tk.Label(
+            lock_card, text="SISTEM POS TOKOKU TERKUNCI",
+            font=(FONT_NAME, 15, "bold"), fg="#004d40", bg="#ffffff"
+        ).pack(pady=(0, 4))
+
+        tk.Label(
+            lock_card,
+            text="Seluruh menu dan transaksi kasir dinonaktifkan sementara.\nSilakan login menggunakan akun kasir / supervisor / admin yang terdaftar.",
+            font=(FONT_NAME, 10), fg="#64748b", bg="#ffffff", justify="center"
+        ).pack(pady=(0, 16))
+
+        btn_login_center = tk.Button(
+            lock_card, text="🔑 KLIK DISINI UNTUK LOGIN", font=(FONT_NAME, 11, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=24, pady=8, command=self._open_login_modal
+        )
+        btn_login_center.pack(pady=(0, 10))
+
+        tk.Label(
+            lock_card, text="💡 Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
+            font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff"
+        ).pack()
+
+    def _update_auth_ui_state(self):
+        is_logged_in = self.current_user is not None
+
+        # 1. Update Menubar Cascades & Menu Commands
+        if hasattr(self, "menubar"):
+            # Cascade indices: 0: Aplikasi, 1: Pengaturan, 2: Operasional, 3: Master Data, 4: Pembelian, 5: Penjualan, 6: Tutup Periode, 7: Transaksi Lain-lain, 8: Laporan-laporan, 9: About
+            for idx in [1, 2, 3, 4, 5, 6, 7, 8]:
+                try:
+                    self.menubar.entryconfig(idx, state="normal" if is_logged_in else "disabled")
+                except Exception:
+                    pass
+
+            if hasattr(self, "menu_app"):
+                try:
+                    self.menu_app.entryconfig(0, state="normal" if is_logged_in else "disabled")
+                    if is_logged_in:
+                        self.menu_app.entryconfig(1, label="🔑 Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
+                    else:
+                        self.menu_app.entryconfig(1, label="🔑 Login ke Sistem", command=self._open_login_modal, state="normal")
+                except Exception:
+                    pass
+
+        # 2. Update Sidebar Navigation Buttons
+        if hasattr(self, "nav_buttons"):
+            for key, (frame, icon_lbl, lbl) in self.nav_buttons.items():
+                if key == "login":
+                    lbl.configure(text="LOGOUT" if is_logged_in else "LOGIN")
+                    frame.configure(bg=BG_SIDEBAR_TEAL, cursor="hand2")
+                    icon_lbl.configure(bg="#004d4d", fg="#ffffff", cursor="hand2")
+                    lbl.configure(bg=BG_SIDEBAR_TEAL, fg="#ffffff", cursor="hand2")
+                elif key == "keluar":
+                    frame.configure(bg=BG_SIDEBAR_TEAL, cursor="hand2")
+                    icon_lbl.configure(bg="#004d4d", fg="#ffffff", cursor="hand2")
+                    lbl.configure(bg=BG_SIDEBAR_TEAL, fg="#ffffff", cursor="hand2")
+                else:
+                    bg_col = BG_SIDEBAR_TEAL if is_logged_in else "#004040"
+                    icon_bg = "#004d4d" if is_logged_in else "#003333"
+                    fg_col = "#ffffff" if is_logged_in else "#4d8080"
+                    cur_style = "hand2" if is_logged_in else "arrow"
+                    frame.configure(bg=bg_col, cursor=cur_style)
+                    icon_lbl.configure(bg=icon_bg, fg=fg_col, cursor=cur_style)
+                    lbl.configure(bg=bg_col, fg=fg_col, cursor=cur_style)
+
+        # 3. Update Statusbar User Display
+        self._update_statusbar_user()
+
+        # 4. Lock Screen Frame on Home Canvas
+        if hasattr(self, "lock_screen_frame"):
+            if not is_logged_in:
+                self.lock_screen_frame.place(relx=0.5, rely=0.48, anchor="center")
+            else:
+                self.lock_screen_frame.place_forget()
 
     # =========================================================================
     # 6. VIEW NAVIGATION & ACTIONS
     # =========================================================================
     def _open_procurement_tab(self, sub_tab_idx=0):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         self.switch_to_tab("procurement")
         proc_view = self.views.get("procurement")
         if proc_view and hasattr(proc_view, "notebook"):
@@ -453,6 +583,15 @@ class MainWindow(tk.Tk):
                     pass
 
     def switch_to_tab(self, tab_name):
+        if not self.current_user and tab_name != "home":
+            messagebox.showwarning(
+                "Akses Ditolak",
+                "Silakan login terlebih dahulu untuk mengakses menu dan transaksi kasir!",
+                parent=self
+            )
+            self._open_login_modal()
+            return
+
         if tab_name not in self.views:
             return
 
@@ -467,6 +606,7 @@ class MainWindow(tk.Tk):
             "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
             "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
             "master_products": "📦 MASTER DATA PRODUK",
+            "master_customers": "👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
             "master_suppliers": "🏢 MASTER DATA SUPPLIER & PEMASOK",
             "master_units": "⚖️ MASTER DATA SATUAN PRODUK",
             "master_categories": "🗂️ MASTER DATA KATEGORI PRODUK",
@@ -496,6 +636,8 @@ class MainWindow(tk.Tk):
             self.views["inventory"].load_data()
         elif tab_name in ("master_products", "master_data"):
             self.views["master_products"].load_data()
+        elif tab_name == "master_customers":
+            self.views["master_customers"].load_data()
         elif tab_name == "master_suppliers":
             self.views["master_suppliers"].load_data()
         elif tab_name == "master_units":
@@ -522,6 +664,8 @@ class MainWindow(tk.Tk):
             self.active_view_key = None
             self.home_canvas.tkraise()
             self.content_topbar.pack_forget()
+            if hasattr(self, "lock_screen_frame"):
+                self.lock_screen_frame.place(relx=0.5, rely=0.48, anchor="center")
 
     def _toggle_login_action(self):
         if self.current_user:
@@ -557,14 +701,23 @@ class MainWindow(tk.Tk):
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
 
     def _shortcut_scanner(self):
+        if not self.current_user:
+            self._open_login_modal()
+            return
         self.switch_to_tab("pos")
         self.views["pos"].focus_scanner()
 
     def _shortcut_pay(self):
+        if not self.current_user:
+            self._open_login_modal()
+            return
         if self.active_view_key == "pos":
             self.views["pos"].open_checkout()
 
     def _shortcut_pay_qris(self):
+        if not self.current_user:
+            self._open_login_modal()
+            return
         if self.active_view_key == "pos" and self.views["pos"].cart:
             self.views["pos"].open_checkout()
 
@@ -608,32 +761,20 @@ class MainWindow(tk.Tk):
 
     def _on_login_success(self, user):
         self.current_user = user
-        self._update_statusbar_user()
-
-        # Update login button text to LOGOUT
-        if "login" in self.nav_buttons:
-            self.nav_buttons["login"][2].configure(text="LOGOUT")
-
+        self._update_auth_ui_state()
         self._load_stores()
         self.refresh_active_shift()
 
         # Langsung tampilkan Dashboard di Main Content Tengah!
         self.switch_to_tab("dashboard")
 
-    def _toggle_login_action(self):
-        if self.current_user:
-            self._do_logout()
-        else:
-            self._open_login_modal()
-
     def _do_logout(self):
         self.current_user = None
+        self.active_shift = None
         api_client.set_token(None, None)
-        self._update_statusbar_user()
-        if "login" in self.nav_buttons:
-            self.nav_buttons["login"][2].configure(text="LOGIN")
+        self._update_auth_ui_state()
         self.close_active_view()
-        self._check_auth()
+        self.after(200, self._open_login_modal)
 
     def _update_statusbar_user(self):
         if self.current_user:
@@ -657,9 +798,18 @@ class MainWindow(tk.Tk):
         DatabaseConfigDialog(self)
 
     def _open_rbac_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         RBACDialog(self)
 
     def _open_store_profile_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
+
         def _on_profile_saved(updated_data):
             if "name" in updated_data and hasattr(self, "lbl_store_title"):
                 self.lbl_store_title.configure(text=updated_data["name"])
@@ -672,9 +822,18 @@ class MainWindow(tk.Tk):
         StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
 
     def _open_receipt_template_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         ReceiptTemplateDialog(self)
 
     def _open_station_config_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
+
         def _on_station_saved(saved_data):
             if hasattr(self, "lbl_status_station"):
                 st_id = client_config.get("station_id", "POS-01")
@@ -683,19 +842,35 @@ class MainWindow(tk.Tk):
         StationConfigDialog(self, on_saved=_on_station_saved)
 
     def _open_telegram_config_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         TelegramConfigDialog(self)
 
     def _open_shift_modal(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_start_shift_dialog"):
             self.after(200, self.views["shift"]._open_start_shift_dialog)
 
     def _open_cash_movement_modal(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_cash_movement_dialog"):
             self.after(200, self.views["shift"]._open_cash_movement_dialog)
 
     def _open_close_shift_modal(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_close_shift_dialog"):
             self.after(200, self.views["shift"]._open_close_shift_dialog)
@@ -787,16 +962,28 @@ class MainWindow(tk.Tk):
         run_in_background(_fetch, on_done=_update_ui, root=self)
 
     def _open_period_closing_tab(self, sub_tab="eod"):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         self.switch_to_tab("eod")
         if "eod" in self.views and hasattr(self.views["eod"], "switch_closing_tab"):
             self.views["eod"].switch_closing_tab(sub_tab)
 
     def _open_kkso_report_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         from desktop.views.inventory_view import KKSOReportDialog, center_window
         dlg = KKSOReportDialog(self)
         center_window(dlg, 1140, 720, self)
 
     def _open_stock_card_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         from desktop.views.inventory_view import StockCardDialog, center_window
         store_id = client_config.get("store_id", 1)
         prods = []
@@ -808,6 +995,10 @@ class MainWindow(tk.Tk):
         center_window(dlg, 1140, 740, self)
 
     def _open_movement_summary_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         from desktop.views.inventory_view import StockMovementSummaryDialog, center_window
         store_id = client_config.get("store_id", 1)
         prods = []
@@ -819,6 +1010,10 @@ class MainWindow(tk.Tk):
         center_window(dlg, 1240, 760, self)
 
     def _run_inventory_recalculation(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
         from desktop.views.recalculation_dialog import InventoryRecalculationDialog
         store_id = client_config.get("store_id", 1)
         InventoryRecalculationDialog(self, store_id=store_id)

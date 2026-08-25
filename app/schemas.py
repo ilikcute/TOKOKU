@@ -1,7 +1,11 @@
+from enum import Enum
 from pydantic import BaseModel, Field
 from typing import List, Optional, Any
 from datetime import datetime, date
-from app.models import MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum, ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum
+from app.models import (
+    MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum,
+    ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum, CustomerTierEnum
+)
 
 # -----------------------------------------------------------------------------
 # AUTH & USER SCHEMAS
@@ -545,6 +549,71 @@ class SupplierOut(BaseModel):
     active_po_count: int = 0
     is_active: bool = True
     created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+# =============================================================================
+# 11. CUSTOMER & LOYALTY MEMBER SCHEMAS
+# =============================================================================
+class CustomerCreate(BaseModel):
+    code: Optional[str] = None
+    name: str
+    phone: str
+    email: Optional[str] = None
+    id_card_number: Optional[str] = None
+    gender: Optional[str] = "L"
+    birth_date: Optional[date] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    tier: Optional[str] = "REGULAR"
+    discount_percent: Optional[float] = 0.0
+    points_balance: Optional[int] = 0
+    notes: Optional[str] = None
+
+class CustomerUpdate(BaseModel):
+    code: Optional[str] = None
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    id_card_number: Optional[str] = None
+    gender: Optional[str] = None
+    birth_date: Optional[date] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    tier: Optional[str] = None
+    discount_percent: Optional[float] = None
+    points_balance: Optional[int] = None
+    notes: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class CustomerAdjustPoints(BaseModel):
+    points_delta: int
+    reason: str
+
+class CustomerOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    phone: str
+    email: Optional[str] = None
+    id_card_number: Optional[str] = None
+    gender: str = "L"
+    birth_date: Optional[date] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    tier: str = "REGULAR"
+    discount_percent: float = 0.0
+    points_balance: int = 0
+    lifetime_points: int = 0
+    total_spent: float = 0.0
+    total_transactions: int = 0
+    last_transaction_date: Optional[datetime] = None
+    join_date: Optional[date] = None
+    notes: Optional[str] = None
+    is_active: bool = True
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
