@@ -37,6 +37,7 @@ from desktop.views.pricetag_view import PriceTagView
 from desktop.views.barcode_print_view import BarcodePrintView
 from desktop.views.shift_view import ShiftView
 from desktop.views.eod_view import EODView
+from desktop.views.eom_view import EOMView
 from desktop.views.procurement_view import ProcurementView
 
 class MainWindow(tk.Tk):
@@ -137,9 +138,9 @@ class MainWindow(tk.Tk):
         self.menu_ops.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
         self.menu_ops.add_command(label="📊 Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
         self.menu_ops.add_separator()
-        self.menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self._open_period_closing_tab("shift"))
-        self.menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self._open_period_closing_tab("eod"))
-        self.menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self._open_period_closing_tab("eom"))
+        self.menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
+        self.menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
+        self.menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
         self.menubar.add_cascade(label="Operasional", menu=self.menu_ops)
 
         # 4. Master Data
@@ -454,7 +455,8 @@ class MainWindow(tk.Tk):
             "pricetag": PriceTagView(self.view_stack, self),
             "barcode_print": BarcodePrintView(self.view_stack, self),
             "shift": ShiftView(self.view_stack, self),
-            "eod": EODView(self.view_stack, self)
+            "eod": EODView(self.view_stack, self),
+            "eom": EOMView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
 
@@ -655,8 +657,9 @@ class MainWindow(tk.Tk):
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
             "barcode_print": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
-            "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR",
-            "eod": "📊 TUTUP HARI (Z-REPORT)"
+            "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
+            "eod": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
+            "eom": "🗓️ PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)"
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
@@ -696,6 +699,8 @@ class MainWindow(tk.Tk):
             self.views["shift"].refresh_shift_ui()
         elif tab_name == "eod":
             self.views["eod"].load_data()
+        elif tab_name == "eom":
+            self.views["eom"].load_data()
 
     def close_active_view(self):
         if self.current_user:
@@ -1064,9 +1069,8 @@ class MainWindow(tk.Tk):
             messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
             self._open_login_modal()
             return
-        self.switch_to_tab("eod")
-        if "eod" in self.views and hasattr(self.views["eod"], "switch_closing_tab"):
-            self.views["eod"].switch_closing_tab(sub_tab)
+        tab_key = sub_tab if sub_tab in self.views else "eod"
+        self.switch_to_tab(tab_key)
 
     def _open_kkso_report_dialog(self):
         if not self.current_user:
