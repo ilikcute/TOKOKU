@@ -69,6 +69,48 @@ def ensure_schema_migrations():
             except Exception:
                 pass
 
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN rack_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN order_fraction INT NOT NULL DEFAULT 1;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN min_order_qty INT NOT NULL DEFAULT 1;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN lead_time_days INT NOT NULL DEFAULT 3;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN safety_stock_days INT NOT NULL DEFAULT 3;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN target_coverage_days INT NOT NULL DEFAULT 14;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            try:
+                conn.execute(text("ALTER TABLE suppliers ADD COLUMN lead_time_days INT NOT NULL DEFAULT 3;"))
+                conn.commit()
+            except Exception:
+                pass
+
             # Backfill 8-digit unique code for existing products if empty
             try:
                 rows = conn.execute(text("SELECT id, code, sku FROM products;")).fetchall()
@@ -206,6 +248,24 @@ def ensure_schema_migrations():
             for tbl in ["customers", "shift_logs", "cash_movements", "transactions", "daily_closings"]:
                 try:
                     conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 12. promotions enhanced columns
+            promo_cols = [
+                "category_id INT NULL",
+                "reward_product_id INT NULL",
+                "reward_qty INT NOT NULL DEFAULT 1",
+                "is_stackable TINYINT(1) NOT NULL DEFAULT 0",
+                "floor_price_protection TINYINT(1) NOT NULL DEFAULT 1",
+                "target_tier VARCHAR(30) NOT NULL DEFAULT 'ALL'",
+                "auto_price_tag TINYINT(1) NOT NULL DEFAULT 1",
+                "updated_at DATETIME NULL"
+            ]
+            for col_def in promo_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE promotions ADD COLUMN {col_def};"))
                     conn.commit()
                 except Exception:
                     pass

@@ -1,0 +1,263 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import calendar
+from datetime import datetime, date
+from desktop.styles import (
+    FONT_NAME, center_window
+)
+
+class DatePickerModal(tk.Toplevel):
+    """
+    Modern, lightweight Tkinter calendar date picker modal.
+    Allows easy selection of year, month, and day with zero external dependencies.
+    Guarantees bottom action buttons are always clearly visible.
+    """
+    MONTH_NAMES = [
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    ]
+
+    def __init__(self, parent, target_entry, initial_date_str=None, title="Pilih Tanggal"):
+        super().__init__(parent)
+        self.target_entry = target_entry
+        self.title(title)
+        self.geometry("480x560")
+        self.minsize(460, 530)
+        self.resizable(True, True)
+        self.configure(bg="#009688")
+        self.transient(parent)
+        self.grab_set()
+
+        today = date.today()
+        self.sel_year = today.year
+        self.sel_month = today.month
+        self.sel_day = today.day
+
+        if initial_date_str and initial_date_str.strip() and initial_date_str.strip() != "-":
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    d = datetime.strptime(initial_date_str.strip(), fmt).date()
+                    self.sel_year = d.year
+                    self.sel_month = d.month
+                    self.sel_day = d.day
+                    break
+                except ValueError:
+                    pass
+
+        self._build_ui()
+        center_window(self, 480, 560, parent.winfo_toplevel())
+
+    def _build_ui(self):
+        # 1. Header (Top)
+        header = tk.Frame(self, bg="#004d40", height=48, padx=16, pady=10)
+        header.pack(fill="x", side="top")
+
+        tk.Label(
+            header, text="📅 PILIH TANGGAL (KALENDER)", font=(FONT_NAME, 12, "bold"),
+            fg="#38bdf8", bg="#004d40"
+        ).pack(side="left")
+
+        # 2. Bottom Bar FIRST (Guarantees buttons are never cut off)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=14, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_clear = tk.Button(
+            bottom_bar, text="✕ Kosongkan", font=(FONT_NAME, 9, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=12, pady=6,
+            command=self._clear_and_close
+        )
+        btn_clear.pack(side="left")
+
+        btn_set = tk.Button(
+            bottom_bar, text="✓ Terapkan Tanggal", font=(FONT_NAME, 9, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=6,
+            command=self._confirm_and_close
+        )
+        btn_set.pack(side="right")
+
+        btn_today = tk.Button(
+            bottom_bar, text="📅 Hari Ini", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=14, pady=6,
+            command=self._select_today
+        )
+        btn_today.pack(side="right", padx=(0, 8))
+
+        # 3. Main Card (Middle Expandable)
+        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(10, 6))
+
+        # Year & Month Selector Bar
+        sel_bar = tk.Frame(card, bg="#ffffff")
+        sel_bar.pack(fill="x", pady=(0, 8))
+
+        # Month combobox
+        self.cb_month = ttk.Combobox(sel_bar, values=self.MONTH_NAMES, state="readonly", width=14, font=(FONT_NAME, 9))
+        self.cb_month.current(self.sel_month - 1)
+        self.cb_month.pack(side="left", padx=(0, 6), ipady=3)
+        self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_nav_change())
+
+        # Year combobox
+        current_year = date.today().year
+        year_list = [str(y) for y in range(1930, current_year + 10)]
+        self.cb_year = ttk.Combobox(sel_bar, values=year_list, state="readonly", width=8, font=(FONT_NAME, 9))
+        year_idx = year_list.index(str(self.sel_year)) if str(self.sel_year) in year_list else len(year_list) - 1
+        self.cb_year.current(year_idx)
+        self.cb_year.pack(side="left", ipady=3)
+        self.cb_year.bind("<<ComboboxSelected>>", lambda e: self._on_nav_change())
+
+        # Month Navigation Buttons (< and >)
+        btn_next = tk.Button(
+            sel_bar, text="▶", font=(FONT_NAME, 9, "bold"),
+            bg="#f1f5f9", fg="#334155", activebackground="#e2e8f0", relief="flat", cursor="hand2", padx=8, pady=2,
+            command=self._next_month
+        )
+        btn_next.pack(side="right")
+
+        btn_prev = tk.Button(
+            sel_bar, text="◀", font=(FONT_NAME, 9, "bold"),
+            bg="#f1f5f9", fg="#334155", activebackground="#e2e8f0", relief="flat", cursor="hand2", padx=8, pady=2,
+            command=self._prev_month
+        )
+        btn_prev.pack(side="right", padx=(0, 4))
+
+        # Calendar Days Frame
+        self.days_frame = tk.Frame(card, bg="#ffffff")
+        self.days_frame.pack(fill="both", expand=True)
+
+        self._render_calendar_grid()
+
+        # Selected Date Preview Label
+        self.lbl_selected_preview = tk.Label(
+            card, text="", font=(FONT_NAME, 9, "bold"),
+            fg="#0f766e", bg="#f0fdf4", padx=8, pady=5, relief="solid", bd=1
+        )
+        self.lbl_selected_preview.pack(fill="x", pady=(6, 0))
+        self._update_preview()
+
+    def _on_nav_change(self):
+        self.sel_month = self.cb_month.current() + 1
+        try:
+            self.sel_year = int(self.cb_year.get())
+        except Exception:
+            self.sel_year = date.today().year
+        max_days = calendar.monthrange(self.sel_year, self.sel_month)[1]
+        if self.sel_day > max_days:
+            self.sel_day = max_days
+        self._render_calendar_grid()
+        self._update_preview()
+
+    def _prev_month(self):
+        if self.sel_month == 1:
+            if self.sel_year > 1930:
+                self.sel_year -= 1
+                self.sel_month = 12
+        else:
+            self.sel_month -= 1
+        self._sync_combos()
+        self._on_nav_change()
+
+    def _next_month(self):
+        if self.sel_month == 12:
+            self.sel_year += 1
+            self.sel_month = 1
+        else:
+            self.sel_month += 1
+        self._sync_combos()
+        self._on_nav_change()
+
+    def _sync_combos(self):
+        self.cb_month.current(self.sel_month - 1)
+        year_str = str(self.sel_year)
+        if year_str in self.cb_year["values"]:
+            self.cb_year.set(year_str)
+
+    def _select_today(self):
+        today = date.today()
+        self.sel_year = today.year
+        self.sel_month = today.month
+        self.sel_day = today.day
+        self._sync_combos()
+        self._render_calendar_grid()
+        self._update_preview()
+
+    def _render_calendar_grid(self):
+        for widget in self.days_frame.winfo_children():
+            widget.destroy()
+
+        day_headers = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
+        for col_idx, h in enumerate(day_headers):
+            fg_color = "#ef4444" if col_idx == 0 else "#475569"
+            lbl = tk.Label(self.days_frame, text=h, font=(FONT_NAME, 9, "bold"), fg=fg_color, bg="#ffffff", pady=3)
+            lbl.grid(row=0, column=col_idx, sticky="nsew")
+
+        for col_idx in range(7):
+            self.days_frame.columnconfigure(col_idx, weight=1)
+
+        cal = calendar.Calendar(firstweekday=6) # 6 = Sunday
+        month_days = cal.monthdayscalendar(self.sel_year, self.sel_month)
+
+        today = date.today()
+
+        for r_idx, week in enumerate(month_days):
+            for c_idx, day_num in enumerate(week):
+                if day_num == 0:
+                    lbl = tk.Label(self.days_frame, text="", bg="#ffffff")
+                    lbl.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=1, pady=1)
+                else:
+                    is_selected = (day_num == self.sel_day)
+                    is_today = (self.sel_year == today.year and self.sel_month == today.month and day_num == today.day)
+
+                    if is_selected:
+                        btn_bg = "#0284c7"
+                        btn_fg = "#ffffff"
+                    elif is_today:
+                        btn_bg = "#e0f2fe"
+                        btn_fg = "#0369a1"
+                    else:
+                        btn_bg = "#f8fafc"
+                        btn_fg = "#ef4444" if c_idx == 0 else "#0f172a"
+
+                    btn = tk.Button(
+                        self.days_frame, text=str(day_num), font=(FONT_NAME, 9, "bold" if (is_selected or is_today) else "normal"),
+                        bg=btn_bg, fg=btn_fg, activebackground="#38bdf8", activeforeground="#ffffff",
+                        relief="solid" if is_selected else "flat", bd=1 if is_selected else 0,
+                        cursor="hand2", command=lambda d=day_num: self._on_day_clicked(d)
+                    )
+                    btn.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=2, pady=1, ipady=2)
+
+    def _on_day_clicked(self, day_num):
+        self.sel_day = day_num
+        self._render_calendar_grid()
+        self._update_preview()
+
+    def _update_preview(self):
+        try:
+            d = date(self.sel_year, self.sel_month, self.sel_day)
+            formatted = d.strftime("%Y-%m-%d")
+            indo_str = f"{self.sel_day} {self.MONTH_NAMES[self.sel_month - 1]} {self.sel_year}"
+            self.lbl_selected_preview.configure(text=f"Tanggal Terpilih: {indo_str}  ({formatted})")
+        except Exception:
+            self.lbl_selected_preview.configure(text="")
+
+    def _confirm_and_close(self):
+        try:
+            d = date(self.sel_year, self.sel_month, self.sel_day)
+            formatted = d.strftime("%Y-%m-%d")
+            if hasattr(self.target_entry, "delete") and hasattr(self.target_entry, "insert"):
+                self.target_entry.delete(0, "end")
+                self.target_entry.insert(0, formatted)
+                if hasattr(self.target_entry, "event_generate"):
+                    self.target_entry.event_generate("<KeyRelease>")
+            self.destroy()
+        except Exception as e:
+            messagebox.showerror("Error", f"Format tanggal tidak valid: {e}", parent=self)
+
+    def _clear_and_close(self):
+        if hasattr(self.target_entry, "delete"):
+            self.target_entry.delete(0, "end")
+            if hasattr(self.target_entry, "event_generate"):
+                self.target_entry.event_generate("<KeyRelease>")
+        self.destroy()

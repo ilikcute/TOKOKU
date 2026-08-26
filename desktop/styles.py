@@ -312,45 +312,68 @@ def center_window(window, width, height, parent=None):
     Otomatis memasang Logo Keranjang Belanjaan pada titlebar.
     """
     set_window_icon(window)
-    window.update_idletasks()
+    try:
+        window.update_idletasks()
+    except Exception:
+        pass
 
-    if parent and parent.winfo_exists() and parent.winfo_viewable():
-        top = parent.winfo_toplevel() if hasattr(parent, "winfo_toplevel") else parent
-        target = None
-        for attr in ("home_canvas", "content_container", "view_stack", "body_frame"):
-            candidate = getattr(parent, attr, getattr(top, attr, None))
-            if candidate and candidate.winfo_exists() and candidate.winfo_viewable():
-                candidate.update_idletasks()
-                if candidate.winfo_width() > 100 and candidate.winfo_height() > 100:
-                    target = candidate
-                    break
+    positioned = False
+    if parent and hasattr(parent, "winfo_exists"):
+        try:
+            if parent.winfo_exists() and parent.winfo_viewable():
+                top = parent.winfo_toplevel() if hasattr(parent, "winfo_toplevel") else parent
+                target = None
+                for attr in ("home_canvas", "content_container", "view_stack", "body_frame"):
+                    candidate = getattr(parent, attr, getattr(top, attr, None))
+                    if candidate and hasattr(candidate, "winfo_exists") and hasattr(candidate, "winfo_viewable"):
+                        try:
+                            if candidate.winfo_exists() and candidate.winfo_viewable():
+                                candidate.update_idletasks()
+                                cw = candidate.winfo_width()
+                                ch = candidate.winfo_height()
+                                if isinstance(cw, (int, float)) and isinstance(ch, (int, float)):
+                                    if cw > 100 and ch > 100:
+                                        target = candidate
+                                        break
+                        except Exception:
+                            pass
 
-        if target:
-            # Gunakan koordinat root global dari target canvas
-            rx = target.winfo_rootx()
-            ry = target.winfo_rooty()
-            rw = target.winfo_width()
-            rh = target.winfo_height()
-            x = max(0, rx + (rw - width) // 2)
-            y = max(0, ry + (rh - height) // 2)
-        else:
-            # Fallback ke parent dengan memperhitungkan offset sidebar (225px) dan header (75px) jika parent adalah toplevel utama
-            pw = parent.winfo_width()
-            ph = parent.winfo_height()
-            px = parent.winfo_rootx() if hasattr(parent, "winfo_rootx") else parent.winfo_x()
-            py = parent.winfo_rooty() if hasattr(parent, "winfo_rooty") else parent.winfo_y()
+                if target:
+                    rx = target.winfo_rootx()
+                    ry = target.winfo_rooty()
+                    rw = target.winfo_width()
+                    rh = target.winfo_height()
+                    if all(isinstance(v, (int, float)) for v in (rx, ry, rw, rh)):
+                        x = max(0, int(rx + (rw - width) // 2))
+                        y = max(0, int(ry + (rh - height) // 2))
+                        positioned = True
 
-            sidebar_offset = 225 if (hasattr(top, "sidebar") or hasattr(parent, "sidebar")) else 0
-            header_offset = 75 if (hasattr(top, "header") or hasattr(parent, "header")) else 0
+                if not positioned:
+                    pw = parent.winfo_width()
+                    ph = parent.winfo_height()
+                    px = parent.winfo_rootx() if hasattr(parent, "winfo_rootx") else parent.winfo_x()
+                    py = parent.winfo_rooty() if hasattr(parent, "winfo_rooty") else parent.winfo_y()
+                    if all(isinstance(v, (int, float)) for v in (pw, ph, px, py)):
+                        sidebar_offset = 225 if (hasattr(top, "sidebar") or hasattr(parent, "sidebar")) else 0
+                        header_offset = 75 if (hasattr(top, "header") or hasattr(parent, "header")) else 0
+                        cw = max(100, pw - sidebar_offset)
+                        ch = max(100, ph - header_offset)
+                        x = max(0, int(px + sidebar_offset + (cw - width) // 2))
+                        y = max(0, int(py + header_offset + (ch - height) // 2))
+                        positioned = True
+        except Exception:
+            positioned = False
 
-            cw = max(100, pw - sidebar_offset)
-            ch = max(100, ph - header_offset)
-            x = max(0, px + sidebar_offset + (cw - width) // 2)
-            y = max(0, py + header_offset + (ch - height) // 2)
-    else:
-        sw = window.winfo_screenwidth()
-        sh = window.winfo_screenheight()
-        x = max(0, (sw - width) // 2)
-        y = max(0, (sh - height) // 2)
+    if not positioned:
+        try:
+            sw = window.winfo_screenwidth()
+            sh = window.winfo_screenheight()
+            x = max(0, int((sw - width) // 2))
+            y = max(0, int((sh - height) // 2))
+        except Exception:
+            x, y = 100, 100
 
-    window.geometry(f"{width}x{height}+{x}+{y}")
+    try:
+        window.geometry(f"{width}x{height}+{x}+{y}")
+    except Exception:
+        pass

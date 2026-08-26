@@ -80,3 +80,4 @@ tmp/
 *.tmp
 backups/
 *.sha256
+sync_metadata.json

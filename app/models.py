@@ -130,6 +130,7 @@ class RackShelf(Base):
 
     store = relationship("WarehouseStore", back_populates="racks")
     stocks = relationship("ProductStock", back_populates="rack")
+    products = relationship("Product", back_populates="rack")
 
 class Category(Base):
     __tablename__ = "categories"
@@ -157,6 +158,8 @@ class Product(Base):
     id = Column(Integer, primary_key=True, index=True)
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
     unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)
+    rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
     code = Column(String(50), unique=True, nullable=True, index=True) # Kode Produk 8 Digit Unik (00000001 - 99999999)
     sku = Column(String(50), unique=True, nullable=False, index=True)  # SKU / Alias Kode Produk
     barcode = Column(String(50), unique=True, nullable=False, index=True)
@@ -169,6 +172,11 @@ class Product(Base):
     min_display_stock = Column(Integer, default=5)
     max_warehouse_stock = Column(Integer, default=100)
     max_display_stock = Column(Integer, default=50)
+    order_fraction = Column(Integer, default=1)  # Kelipatan pemesanan / fraction karton/dus dari supplier (misal 1, 10, 24, 40)
+    min_order_qty = Column(Integer, default=1)   # Batas minimal order / MOQ (Minimum Order Quantity)
+    lead_time_days = Column(Integer, default=3)  # Estimasi hari tunggu pengiriman supplier sampai tiba
+    safety_stock_days = Column(Integer, default=3)  # Hari cadangan buffer stok pengaman (Safety Stock)
+    target_coverage_days = Column(Integer, default=14)  # Target hari kecukupan stok toko untuk barang ini
     image_url = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
@@ -210,11 +218,10 @@ class Product(Base):
             return round(((float(self.sell_price or 0.0) - buy_p) / buy_p) * 100.0, 2)
         return 0.0
 
-    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
-
     category = relationship("Category", back_populates="products")
     unit_rel = relationship("Unit", back_populates="products")
     supplier = relationship("Supplier", back_populates="products")
+    rack = relationship("RackShelf", back_populates="products")
     stocks = relationship("ProductStock", back_populates="product", cascade="all, delete-orphan")
     price_tags = relationship("PriceTagQueue", back_populates="product")
     transaction_details = relationship("TransactionDetail", back_populates="product")
@@ -230,17 +237,27 @@ class Promotion(Base):
     code = Column(String(50), unique=True, nullable=False, index=True)
     name = Column(String(150), nullable=False)
     promo_type = Column(SQLEnum(PromotionTypeEnum), default=PromotionTypeEnum.DIRECT_DISCOUNT)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # None = Diskon Seluruh Item
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # None = Diskon Seluruh Item / Kategori
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=True) # Promo per Kategori
+    reward_product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # Hadiah Item Gratis (BUY_X_GET_Y)
+    reward_qty = Column(Integer, default=1) # Qty Hadiah
     discount_percent = Column(Float, default=0.0) # misal 10%
     discount_amount = Column(Numeric(15, 2), default=0.00) # misal Rp 2.000
     min_purchase_qty = Column(Integer, default=1)
     min_purchase_amount = Column(Numeric(15, 2), default=0.00)
+    is_stackable = Column(Boolean, default=False) # True = Bisa digabung diskon member tier, False = Best Value Only
+    floor_price_protection = Column(Boolean, default=True) # True = Harga promo tidak boleh di bawah HPP modal
+    target_tier = Column(String(30), default="ALL") # Target Member: ALL, REGULAR, SILVER, GOLD, PLATINUM
+    auto_price_tag = Column(Boolean, default=True) # Otomatis masukkan ke antrean cetak price tag
     start_date = Column(Date, nullable=True)
     end_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    product = relationship("Product")
+    product = relationship("Product", foreign_keys=[product_id])
+    category = relationship("Category", foreign_keys=[category_id])
+    reward_product = relationship("Product", foreign_keys=[reward_product_id])
 
 class Customer(Base):
     __tablename__ = "customers"
@@ -720,6 +737,7 @@ class Supplier(Base):
     npwp = Column(String(50), nullable=True)
     is_pkp = Column(Boolean, default=False)
     payment_terms_days = Column(Integer, default=0) # 0 = Cash/COD, 7, 14, 30, 45, 60 hari
+    lead_time_days = Column(Integer, default=3) # Default hari tunggu pengiriman supplier
     bank_name = Column(String(50), nullable=True) # BCA, Mandiri, BRI, dll
     bank_account_no = Column(String(50), nullable=True)
     bank_account_name = Column(String(100), nullable=True)

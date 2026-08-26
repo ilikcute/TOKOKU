@@ -304,8 +304,8 @@ class MasterSupplierView(tk.Frame):
     def open_add_supplier_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Tambah Supplier Baru")
-        dlg.geometry("680x560")
-        dlg.minsize(640, 520)
+        dlg.geometry("760x650")
+        dlg.minsize(720, 600)
         dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -334,19 +334,36 @@ class MasterSupplierView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER
+        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Supplier", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6
+        )
+        btn_save.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
         card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
-        card.columnconfigure(0, weight=0, minsize=130)
+        card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=110)
+        card.columnconfigure(2, weight=0, minsize=120)
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode & Status PKP
         tk.Label(card, text="Kode Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        # Auto-suggest code
+        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         suggest_code = f"SUP-{(len(self.suppliers) + 1):03d}"
         ent_code.insert(0, suggest_code)
         ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
@@ -367,7 +384,7 @@ class MasterSupplierView(tk.Frame):
         ent_pic.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
         tk.Label(card, text="No. Telp / WA *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=4)
-        ent_phone = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_phone = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_phone.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 3: Email & NPWP
@@ -379,17 +396,17 @@ class MasterSupplierView(tk.Frame):
         ent_npwp = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_npwp.grid(row=3, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 4: Alamat & Kota
+        # Row 4: Alamat Lengkap
         tk.Label(card, text="Alamat Lengkap", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=4)
         ent_addr = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_addr.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_addr.grid(row=4, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
 
-        tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=4)
+        # Row 5: Kota & Termin Pembayaran
+        tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         ent_city = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_city.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
+        ent_city.grid(row=5, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        # Row 5: Termin Bayar
-        tk.Label(card, text="Termin Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Termin Bayar", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=2, sticky="w", pady=4)
         terms_options = [
             "0 - Cash / COD (Bayar Saat Terima)",
             "7 - Tempo 7 Hari",
@@ -400,12 +417,14 @@ class MasterSupplierView(tk.Frame):
         ]
         cb_terms = ttk.Combobox(card, values=terms_options, state="readonly")
         cb_terms.current(0)
-        cb_terms.grid(row=5, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+        cb_terms.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 6: Bank Information Frame
-        bank_frame = tk.LabelFrame(card, text="Informasi Rekening Bank Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc", padx=10, pady=8)
+        bank_frame = tk.LabelFrame(card, text="Informasi Rekening Bank Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc", padx=12, pady=8)
         bank_frame.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        bank_frame.columnconfigure(0, weight=0, minsize=130)
         bank_frame.columnconfigure(1, weight=1)
+        bank_frame.columnconfigure(2, weight=0, minsize=110)
         bank_frame.columnconfigure(3, weight=1)
 
         tk.Label(bank_frame, text="Nama Bank:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=2)
@@ -428,24 +447,6 @@ class MasterSupplierView(tk.Frame):
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.grid(row=8, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Supplier", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
             try:
@@ -508,13 +509,13 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Supplier")
+                btn_save.configure(state="normal", text="💾 Simpan Supplier")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 680, 560, self.winfo_toplevel())
+        center_window(dlg, 760, 650, self.winfo_toplevel())
 
     # =========================================================================
     # EDIT SUPPLIER DIALOG
@@ -532,9 +533,9 @@ class MasterSupplierView(tk.Frame):
             return
 
         dlg = tk.Toplevel(self)
-        dlg.title("Edit Data Supplier")
-        dlg.geometry("680x560")
-        dlg.minsize(640, 520)
+        dlg.title(f"Edit Data Supplier - {supp['name']} ({supp['code']})")
+        dlg.geometry("760x650")
+        dlg.minsize(720, 600)
         dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
@@ -563,18 +564,36 @@ class MasterSupplierView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER
+        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6
+        )
+        btn_save.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
         card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
-        card.columnconfigure(0, weight=0, minsize=130)
+        card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=110)
+        card.columnconfigure(2, weight=0, minsize=120)
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode & Status PKP
         tk.Label(card, text="Kode Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_code.insert(0, supp.get("code", ""))
         ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
@@ -596,7 +615,7 @@ class MasterSupplierView(tk.Frame):
         ent_pic.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
         tk.Label(card, text="No. Telp / WA *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=2, sticky="w", pady=4)
-        ent_phone = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_phone = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_phone.insert(0, supp.get("phone") or "")
         ent_phone.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
@@ -611,19 +630,19 @@ class MasterSupplierView(tk.Frame):
         ent_npwp.insert(0, supp.get("npwp") or "")
         ent_npwp.grid(row=3, column=3, sticky="ew", pady=4, ipady=3)
 
-        # Row 4: Alamat & Kota
+        # Row 4: Alamat Lengkap
         tk.Label(card, text="Alamat Lengkap", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=4)
         ent_addr = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_addr.insert(0, supp.get("address") or "")
-        ent_addr.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_addr.grid(row=4, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
 
-        tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=4)
+        # Row 5: Kota & Termin Pembayaran
+        tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         ent_city = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_city.insert(0, supp.get("city") or "")
-        ent_city.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
+        ent_city.grid(row=5, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
-        # Row 5: Termin Bayar
-        tk.Label(card, text="Termin Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Termin Bayar", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=2, sticky="w", pady=4)
         terms_options = [
             "0 - Cash / COD (Bayar Saat Terima)",
             "7 - Tempo 7 Hari",
@@ -640,12 +659,14 @@ class MasterSupplierView(tk.Frame):
                 match_idx = i
                 break
         cb_terms.current(match_idx)
-        cb_terms.grid(row=5, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+        cb_terms.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 6: Bank Information Frame
-        bank_frame = tk.LabelFrame(card, text="Informasi Rekening Bank Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc", padx=10, pady=8)
+        bank_frame = tk.LabelFrame(card, text="Informasi Rekening Bank Pembayaran", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc", padx=12, pady=8)
         bank_frame.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        bank_frame.columnconfigure(0, weight=0, minsize=130)
         bank_frame.columnconfigure(1, weight=1)
+        bank_frame.columnconfigure(2, weight=0, minsize=110)
         bank_frame.columnconfigure(3, weight=1)
 
         tk.Label(bank_frame, text="Nama Bank:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=2)
@@ -671,24 +692,6 @@ class MasterSupplierView(tk.Frame):
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.grid(row=8, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
             try:
@@ -751,13 +754,13 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Perubahan")
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 680, 560, self.winfo_toplevel())
+        center_window(dlg, 760, 650, self.winfo_toplevel())
 
     # =========================================================================
     # DELETE SUPPLIER

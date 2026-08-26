@@ -7,8 +7,12 @@ import tkinter as tk
 from desktop.views.procurement_view import ProcurementView
 
 def test_procurement_view_instantiation():
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError:
+        import pytest
+        pytest.skip("Tkinter / Tcl display environment not available")
     
     # Mock main app
     class MockApp:

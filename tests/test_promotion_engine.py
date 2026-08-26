@@ -1,0 +1,281 @@
+import pytest
+from fastapi.testclient import TestClient
+from datetime import datetime, date, timedelta
+from main import app
+from app.database import get_db, Base, engine
+from app.models import (
+    Product, Category, Customer, Promotion, PromotionTypeEnum, PriceTagQueue,
+    PriceTagStatusEnum, ShiftLog, ShiftStatusEnum, User, Role, ProductStock
+)
+from app.auth import get_password_hash
+
+client = TestClient(app)
+
+@pytest.fixture(scope="module")
+def setup_promo_data():
+    db = next(get_db())
+    
+    # 1. Admin Role & User
+    role = db.query(Role).filter(Role.name == "Admin").first()
+    if not role:
+        role = Role(name="Admin", description="Administrator")
+        db.add(role)
+        db.commit()
+        db.refresh(role)
+
+    user = db.query(User).filter(User.username == "admin_promo_test").first()
+    if not user:
+        user = User(
+            username="admin_promo_test",
+            password_hash=get_password_hash("password123"),
+            full_name="Admin Promo Test",
+            role_id=role.id,
+            is_active=True
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    # 2. Test Category
+    cat = db.query(Category).filter(Category.name == "Kategori Promo Test").first()
+    if not cat:
+        cat = Category(name="Kategori Promo Test", description="Untuk pengujian promo")
+        db.add(cat)
+        db.commit()
+        db.refresh(cat)
+
+    # 3. Test Products
+    # Product A: Normal margin (HPP 10.000, Jual 15.000)
+    prod_a = db.query(Product).filter(Product.barcode == "PROMO-TEST-001").first()
+    if not prod_a:
+        prod_a = Product(
+            code="PRD-PRM-001",
+            sku="SKU-PRM-001",
+            barcode="PROMO-TEST-001",
+            name="Minyak Goreng Promo Test 1L",
+            buy_price=10000.0,
+            sell_price=15000.0,
+            category_id=cat.id,
+            unit="POUCH",
+            is_active=True
+        )
+        db.add(prod_a)
+        db.commit()
+        db.refresh(prod_a)
+
+    # Product B: Reward product (HPP 2.000, Jual 3.000)
+    prod_b = db.query(Product).filter(Product.barcode == "PROMO-TEST-002").first()
+    if not prod_b:
+        prod_b = Product(
+            code="PRD-PRM-002",
+            sku="SKU-PRM-002",
+            barcode="PROMO-TEST-002",
+            name="Wafer Hadiah Promo Test",
+            buy_price=2000.0,
+            sell_price=3000.0,
+            category_id=cat.id,
+            unit="BKS",
+            is_active=True
+        )
+        db.add(prod_b)
+        db.commit()
+        db.refresh(prod_b)
+
+    # ProductStock for Store 1
+    stock_a = db.query(ProductStock).filter(ProductStock.product_id == prod_a.id, ProductStock.warehouse_store_id == 1).first()
+    if not stock_a:
+        stock_a = ProductStock(
+            product_id=prod_a.id,
+            warehouse_store_id=1,
+            stock_qty=100
+        )
+        db.add(stock_a)
+        db.commit()
+
+    # 4. Test Customer (Platinum Member - 5%)
+    cust_plat = db.query(Customer).filter(Customer.phone == "08999999999").first()
+    if not cust_plat:
+        cust_plat = Customer(
+            code="MBR-PLAT-001",
+            name="Budi Platinum",
+            phone="08999999999",
+            tier="PLATINUM",
+            discount_percent=5.0,
+            is_active=True
+        )
+        db.add(cust_plat)
+        db.commit()
+        db.refresh(cust_plat)
+
+    yield {
+        "user": user,
+        "category": cat,
+        "prod_a": prod_a,
+        "prod_b": prod_b,
+        "cust_plat": cust_plat
+    }
+
+
+def test_promo_simulation_safe_margin(setup_promo_data):
+    """Test simulasi diskon dengan margin aman (≥ 5%)"""
+    data = setup_promo_data
+    prod_a = data["prod_a"]
+
+    # Diskon 10% dari 15.000 = 1.500 -> Harga Akhir 13.500 -> Margin = 3.500 (25.9%)
+    payload = {
+        "product_id": prod_a.id,
+        "promo_type": "DIRECT_DISCOUNT",
+        "discount_percent": 10.0,
+        "discount_amount": 0.0,
+        "min_purchase_qty": 1,
+        "is_stackable": False,
+        "customer_tier": "REGULAR"
+    }
+
+    res = client.post("/api/products/promotions/simulate", json=payload)
+    assert res.status_code == 200
+    res_data = res.json()
+    assert res_data["success"] is True
+    assert len(res_data["items"]) == 1
+
+    item = res_data["items"][0]
+    assert item["buy_price"] == 10000.0
+    assert item["normal_sell_price"] == 15000.0
+    assert item["discount_promo_rp"] == 1500.0
+    assert item["final_sell_price"] == 13500.0
+    assert item["new_margin_rp"] == 3500.0
+    assert item["margin_status"] == "SAFE"
+
+
+def test_promo_simulation_loss_warning(setup_promo_data):
+    """Test simulasi diskon berlebih yang menyebabkan harga jual di bawah HPP modal (LOSS)"""
+    data = setup_promo_data
+    prod_a = data["prod_a"]
+
+    # Diskon Rp 6.000 dari 15.000 -> Harga Akhir 9.000 -> Di bawah HPP (10.000) -> Margin = -1.000
+    payload = {
+        "product_id": prod_a.id,
+        "promo_type": "DIRECT_DISCOUNT",
+        "discount_percent": 0.0,
+        "discount_amount": 6000.0,
+        "min_purchase_qty": 1,
+        "is_stackable": False,
+        "customer_tier": "REGULAR"
+    }
+
+    res = client.post("/api/products/promotions/simulate", json=payload)
+    assert res.status_code == 200
+    res_data = res.json()
+    assert res_data["success"] is True
+    item = res_data["items"][0]
+    assert item["final_sell_price"] == 9000.0
+    assert item["new_margin_rp"] == -1000.0
+    assert item["margin_status"] == "LOSS"
+    assert "di bawah modal HPP" in item["warning_message"]
+
+
+def test_create_promo_and_auto_price_tag(setup_promo_data):
+    """Test pembuatan promo dan verifikasi otomatis masuk ke Antrean Cetak Price Tag"""
+    data = setup_promo_data
+    prod_a = data["prod_a"]
+
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    assert token_res.status_code == 200
+    token = token_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    promo_code = f"TEST-PRM-{int(datetime.now().timestamp())}"
+    promo_payload = {
+        "code": promo_code,
+        "name": "Promo Minyak Goreng Murah",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": prod_a.id,
+        "discount_percent": 10.0,
+        "discount_amount": 0.0,
+        "min_purchase_qty": 1,
+        "min_purchase_amount": 0.0,
+        "is_stackable": False,
+        "floor_price_protection": True,
+        "target_tier": "ALL",
+        "auto_price_tag": True,
+        "start_date": str(date.today()),
+        "end_date": str(date.today() + timedelta(days=7))
+    }
+
+    create_res = client.post("/api/products/promotions", json=promo_payload, headers=headers)
+    assert create_res.status_code == 200
+    p_data = create_res.json()
+    promo_id = p_data["id"]
+
+    # Verifikasi promo muncul di list
+    list_res = client.get("/api/products/promotions/list")
+    assert list_res.status_code == 200
+    all_promos = list_res.json()
+    found = next((p for p in all_promos if p["id"] == promo_id), None)
+    assert found is not None
+    assert found["name"] == "Promo Minyak Goreng Murah"
+    assert found["is_stackable"] is False
+    assert found["floor_price_protection"] is True
+
+    # Verifikasi ada entri di PriceTagQueue untuk prod_a
+    db = next(get_db())
+    pt = db.query(PriceTagQueue).filter(PriceTagQueue.product_id == prod_a.id).order_by(PriceTagQueue.id.desc()).first()
+    assert pt is not None
+    assert pt.old_price == 15000.0
+    assert pt.new_price == 13500.0 # 15.000 - 10%
+
+
+def test_pos_checkout_with_promo_and_stacking_policy(setup_promo_data):
+    """Test kalkulasi POS transaksi kasir dengan promo aktif & kebijakan Best Value vs Stacking"""
+    data = setup_promo_data
+    prod_a = data["prod_a"]
+    user = data["user"]
+    cust_plat = data["cust_plat"]
+
+    db = next(get_db())
+    # Pastikan ada shift aktif
+    shift = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).first()
+    if not shift:
+        shift = ShiftLog(
+            user_id=user.id,
+            store_id=1,
+            register_no="REG-01",
+            shift_number=1,
+            initial_cash_float=100000.0,
+            start_time=datetime.now(),
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add(shift)
+        db.commit()
+        db.refresh(shift)
+
+    # Login Kasir / Admin
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    assert token_res.status_code == 200
+    token = token_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Transaksi 2 item Prod A (Harga normal 2 x 15.000 = 30.000)
+    # Promo Toko 10% = 3.000 (Best Value vs Member 5% = 1.500)
+    # Konsumen Budi Platinum -> Diskon promo 10% (3.000) diterapkan, Total Tagihan = 27.000
+    trx_payload = {
+        "shift_id": shift.id,
+        "store_id": 1,
+        "customer_name": "Budi Platinum",
+        "payment_method": "CASH",
+        "pay_amount": 30000.0,
+        "items": [{
+            "product_id": prod_a.id,
+            "rack_shelf_id": None,
+            "qty": 2,
+            "sell_price": 15000.0,
+            "discount_amount": 3000.0
+        }]
+    }
+
+    checkout_res = client.post("/api/pos/checkout", json=trx_payload, headers=headers)
+    assert checkout_res.status_code == 200
+    c_data = checkout_res.json()
+    assert c_data["receipt"]["discount_promo"] == 3000.0 # 10% promo toko
+    assert c_data["receipt"]["grand_total"] == 27000.0
+    assert c_data["receipt"]["change_amount"] == 3000.0

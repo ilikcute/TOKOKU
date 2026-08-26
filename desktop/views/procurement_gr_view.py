@@ -1,0 +1,928 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import customtkinter as ctk
+from datetime import date
+
+from desktop.styles import (
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
+    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
+    COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
+    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle
+)
+from desktop.api_client import api_client, run_in_background
+from desktop.config import client_config
+from desktop.views.receipt_dialog import ReceiptDialog
+from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.pagination_helper import TablePaginator
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
+
+
+class ProcurementGRView(tk.Frame):
+    """
+    Halaman Terpisah: Penerimaan Barang Supplier (BPB / LPB)
+    Fitur:
+    - Input & Verifikasi Barang Masuk dari Supplier (Menambah Stok Gudang)
+    - Filter Supplier & Pencarian Cepat
+    - Rujukan PO / Penerimaan Langsung
+    - Alokasi Rak Simpan Gudang
+    - Cetak Lembar BPB / LPB
+    - Detail Dokumen BPB
+    - Tabel Interaktif dengan Pagination
+    """
+    def __init__(self, parent, main_app):
+        super().__init__(parent, bg=BG_MAIN)
+        self.main_app = main_app
+
+        self.suppliers = []
+        self.products = []
+        self.racks = []
+        self.po_list = []
+        self.gr_list = []
+
+        self._build_ui()
+
+    def _build_ui(self):
+        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container.pack(fill="both", expand=True)
+
+        # 1. Header Title Card
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header_card.pack(fill="x", pady=(0, 10))
+
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
+        head_row.pack(fill="x")
+
+        tk.Label(
+            head_row,
+            text="🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            font=(FONT_NAME, 13, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE
+        ).pack(side="left")
+
+        btn_refresh = create_btn_secondary(
+            head_row, text="🔄 Refresh Data", command=self.load_data
+        )
+        btn_refresh.pack(side="right")
+
+        # 2. Main Content Card
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
+
+        f = main_card
+
+        # Info Banner
+        info = tk.Frame(f, bg="#064e3b", padx=12, pady=6)
+        info.pack(fill="x", padx=12, pady=(10, 0))
+        tk.Label(
+            info,
+            text="⚡ Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
+            font=(FONT_NAME, 9, "bold"),
+            fg="#6ee7b7",
+            bg="#064e3b"
+        ).pack(anchor="w")
+
+        # Toolbar
+        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        tb.pack(fill="x")
+
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_gr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
+        self.cb_gr_supp_filter.current(0)
+        self.cb_gr_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_gr())
+
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search_gr = ctk.CTkEntry(
+            tb, placeholder_text="No. BPB / No. PO / Surat Jalan...", font=(FONT_NAME, 9),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
+        )
+        self.ent_search_gr.pack(side="left", padx=(0, 8))
+        self.ent_search_gr.bind("<KeyRelease>", lambda e: self._render_gr())
+        attach_focus_lifecycle(self.ent_search_gr)
+
+        btn_reset_gr = create_btn_outline(tb, text="↺ Reset", command=self._reset_gr_filters)
+        btn_reset_gr.pack(side="left", padx=(0, 10))
+
+        btn_add = create_btn_success(
+            tb, text="📥 Terima Barang (BPB)", command=self.open_add_gr_dialog
+        )
+        btn_add.pack(side="left", padx=3)
+
+        btn_view = create_btn_primary(
+            tb, text="🔍 Detail BPB", command=self.view_selected_gr_details
+        )
+        btn_view.pack(side="left", padx=3)
+
+        btn_print = create_btn_secondary(
+            tb, text="🖨️ Cetak BPB", command=self.print_selected_gr
+        )
+        btn_print.pack(side="left", padx=3)
+
+        # Table
+        tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
+        tbl_box.pack(fill="both", expand=True, padx=12, pady=4)
+
+        cols = ("no", "receipt_no", "po_no", "supplier", "surat_jalan", "receipt_date", "total", "received_by", "notes")
+        self.tree_gr = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
+        self.tree_gr.heading("no", text="No.")
+        self.tree_gr.heading("receipt_no", text="Nomor BPB")
+        self.tree_gr.heading("po_no", text="No. PO Rujukan")
+        self.tree_gr.heading("supplier", text="Supplier")
+        self.tree_gr.heading("surat_jalan", text="No. Surat Jalan")
+        self.tree_gr.heading("receipt_date", text="Tgl Terima")
+        self.tree_gr.heading("total", text="Total Nilai Diterima")
+        self.tree_gr.heading("received_by", text="Penerima (Staff)")
+        self.tree_gr.heading("notes", text="Keterangan")
+
+        self.tree_gr.column("no", width=35, anchor="center")
+        self.tree_gr.column("receipt_no", width=130, anchor="center")
+        self.tree_gr.column("po_no", width=130, anchor="center")
+        self.tree_gr.column("supplier", width=180, anchor="w")
+        self.tree_gr.column("surat_jalan", width=130, anchor="center")
+        self.tree_gr.column("receipt_date", width=95, anchor="center")
+        self.tree_gr.column("total", width=130, anchor="e")
+        self.tree_gr.column("received_by", width=120, anchor="w")
+        self.tree_gr.column("notes", width=180, anchor="w")
+
+        sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_gr.yview)
+        self.tree_gr.configure(yscrollcommand=sb.set)
+        self.tree_gr.pack(fill="both", expand=True, side="left")
+        sb.pack(fill="y", side="right")
+
+        self.tree_gr.bind("<Double-1>", lambda e: self.view_selected_gr_details())
+
+        # Pagination
+        self.paginator_gr = TablePaginator(f, self._render_gr, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_gr.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
+
+    def _reset_gr_filters(self):
+        self.cb_gr_supp_filter.set("Semua Supplier")
+        self.ent_search_gr.delete(0, "end")
+        self._render_gr()
+
+    def _render_gr(self):
+        for row in self.tree_gr.get_children():
+            self.tree_gr.delete(row)
+
+        supp_flt = self.cb_gr_supp_filter.get()
+        q = self.ent_search_gr.get().strip().lower()
+
+        filtered = []
+        for r in self.gr_list:
+            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
+                continue
+            if q:
+                rec_no = str(r.get("receipt_no", "")).lower()
+                po_no = str(r.get("po_no", "")).lower()
+                supp = str(r.get("supplier_name", "")).lower()
+                sj = str(r.get("delivery_note_no", "")).lower()
+                notes = str(r.get("notes", "")).lower()
+                if q not in rec_no and q not in po_no and q not in supp and q not in sj and q not in notes:
+                    continue
+            filtered.append(r)
+
+        page_items, start_idx = self.paginator_gr.get_slice(filtered)
+        for idx, r in enumerate(page_items):
+            self.tree_gr.insert("", "end", iid=str(r["id"]), values=(
+                start_idx + idx + 1,
+                r["receipt_no"],
+                r.get("po_no", "-"),
+                r.get("supplier_name", "-"),
+                r.get("delivery_note_no", "-"),
+                r["receipt_date"],
+                format_rupiah(r["total_amount"]),
+                r.get("received_by", "-"),
+                r.get("notes", "-")
+            ))
+
+    def load_data(self):
+        """Memuat data BPB, Supplier, PO, Produk, dan Rak dari backend API"""
+        def _task():
+            store_id = client_config.get("store_id", 1)
+            gr_data = api_client.get_goods_receipts(store_id=store_id) or []
+            supp_data = api_client.get_suppliers() or []
+            prod_data = api_client.get_products() or []
+            po_data = api_client.get_purchase_orders(store_id=store_id) or []
+            rack_data = api_client.get_racks(store_id=store_id) or []
+            return gr_data, supp_data, prod_data, po_data, rack_data
+
+        def _on_done(result):
+            if not self.winfo_exists():
+                return
+            gr_data, supp_data, prod_data, po_data, rack_data = result
+            self.gr_list = gr_data
+            self.suppliers = supp_data
+            self.products = prod_data
+            self.po_list = po_data
+            self.racks = rack_data
+
+            supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
+            self.cb_gr_supp_filter.configure(values=supp_names)
+            if self.cb_gr_supp_filter.get() not in supp_names:
+                self.cb_gr_supp_filter.set("Semua Supplier")
+
+            self._render_gr()
+
+        def _on_err(err):
+            if self.winfo_exists():
+                messagebox.showerror("Error", f"Gagal memuat data BPB: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def open_add_gr_dialog(self):
+        open_pos = [p for p in self.po_list if p.get("status") in ("ORDERED", "APPROVED", "PARTIAL")]
+        if not open_pos:
+            messagebox.showwarning(
+                "Tidak Ada PO Aktif",
+                "Tidak ada Purchase Order (PO) aktif yang dapat diterima (Status ORDERED / PARTIAL)!\n\n"
+                "Penerimaan barang (BPB) wajib merujuk ke PO resmi supplier yang telah disetujui.\n"
+                "Silakan buat dan terbitkan PO terlebih dahulu di menu Purchase Order.",
+                parent=self
+            )
+            return
+
+        dlg = tk.Toplevel(self)
+        dlg.title("Penerimaan Barang Supplier (BPB)")
+        dlg.geometry("980x680")
+        dlg.minsize(900, 600)
+        dlg.resizable(True, True)
+        dlg.configure(bg="#004d40")
+        try:
+            dlg.grab_set()
+        except Exception:
+            pass
+        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+        # 1. HEADER
+        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📥", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Bukti Penerimaan Barang (BPB)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Catat Masuknya Pasokan Barang dari PO Resmi Supplier ke Stok Umum Gudang",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        def _toggle_maximize():
+            try:
+                if dlg.state() == "zoomed":
+                    dlg.state("normal")
+                    btn_max.configure(text="🗖 Maximize")
+                else:
+                    dlg.state("zoomed")
+                    btn_max.configure(text="🗗 Restore")
+            except Exception:
+                pass
+
+        btn_max = tk.Button(
+            header, text="🗖 Maximize", font=(FONT_NAME, 9, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_toggle_maximize
+        )
+        btn_max.pack(side="right", padx=(10, 0))
+
+        def _on_dlg_configure(event=None):
+            try:
+                if dlg.state() == "zoomed":
+                    btn_max.configure(text="🗗 Restore")
+                else:
+                    btn_max.configure(text="🗖 Maximize")
+            except Exception:
+                pass
+        dlg.bind("<Configure>", _on_dlg_configure)
+
+        # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM)
+        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save_gr = tk.Button(
+            bottom_bar, text="Simpan Penerimaan (BPB)", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6
+        )
+        btn_save_gr.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
+        card = tk.Frame(dlg, bg="#ffffff", padx=18, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        # Info Frame (Rujukan PO & Data Surat Jalan)
+        info_frame = tk.Frame(card, bg="#f8fafc", padx=14, pady=10, relief="solid", bd=1)
+        info_frame.pack(fill="x", pady=(0, 10))
+
+        # Row 1: Rujukan PO (Wajib) & Supplier (Read Only)
+        r1 = tk.Frame(info_frame, bg="#f8fafc")
+        r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(r1, text="Rujukan PO *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=14, anchor="w").pack(side="left")
+        po_vals = [f"{p['id']} - {p['po_no']} (Tgl: {p.get('order_date', '-')})" for p in open_pos]
+        cb_po_ref = ttk.Combobox(r1, values=po_vals, state="readonly", width=36)
+        cb_po_ref.current(0)
+        cb_po_ref.pack(side="left", padx=(0, 16), ipady=2)
+
+        tk.Label(r1, text="Supplier (Terkunci):", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=16, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1, font=(FONT_NAME, 10, "bold"), bg="#f1f5f9", fg="#0f172a", relief="solid", bd=1, state="readonly", width=36)
+        ent_supp.pack(side="left", ipady=3)
+
+        # Row 2: No Surat Jalan, Tgl Terima, & Penempatan Stok
+        r2 = tk.Frame(info_frame, bg="#f8fafc")
+        r2.pack(fill="x", pady=(0, 2))
+
+        tk.Label(r2, text="No. Surat Jalan *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=14, anchor="w").pack(side="left")
+        ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=22)
+        ent_sj.insert(0, f"SJ-{date.today().strftime('%Y%m%d')}-01")
+        ent_sj.pack(side="left", padx=(0, 16), ipady=3)
+
+        tk.Label(r2, text="Tgl Terima *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        ent_rec_date = tk.Entry(r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=12)
+        ent_rec_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        ent_rec_date.pack(side="left", ipady=3)
+
+        btn_cal = tk.Button(
+            r2, text="📅", font=(FONT_NAME, 9), relief="flat", cursor="hand2", bg="#e2e8f0",
+            command=lambda: DatePickerModal(dlg, ent_rec_date, ent_rec_date.get(), title="Pilih Tanggal Terima")
+        )
+        btn_cal.pack(side="left", padx=(2, 16))
+
+        tk.Label(r2, text="Penempatan:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        lbl_lokasi = tk.Label(r2, text=" 🏢 Stok Umum Gudang (Wajib) ", font=(FONT_NAME, 9, "bold"), bg="#e0f2fe", fg="#0369a1", relief="solid", bd=1, padx=6, pady=2)
+        lbl_lokasi.pack(side="left")
+
+        # Notice Card
+        notice_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=6, relief="solid", bd=1)
+        notice_box.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            notice_box,
+            text="📦 Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol '✏️ Ubah Qty Diterima' jika barang yang datang sebagian / parsial.",
+            font=(FONT_NAME, 9), fg="#166534", bg="#f0fdf4"
+        ).pack(anchor="w")
+
+        # Table of BPB items with Scrollbar
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 4))
+
+        cols = ("no", "barcode", "name", "ordered_qty", "received_qty", "buy_price", "subtotal")
+        tree_gr_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=8)
+        tree_gr_items.heading("no", text="No.")
+        tree_gr_items.heading("barcode", text="Barcode")
+        tree_gr_items.heading("name", text="Nama Produk")
+        tree_gr_items.heading("ordered_qty", text="Qty PO")
+        tree_gr_items.heading("received_qty", text="Qty Diterima")
+        tree_gr_items.heading("buy_price", text="Harga Satuan (Rp)")
+        tree_gr_items.heading("subtotal", text="Total Nilai (Rp)")
+
+        tree_gr_items.column("no", width=35, minwidth=35, anchor="center")
+        tree_gr_items.column("barcode", width=120, minwidth=100, anchor="center")
+        tree_gr_items.column("name", width=260, minwidth=180, anchor="w")
+        tree_gr_items.column("ordered_qty", width=95, minwidth=80, anchor="center")
+        tree_gr_items.column("received_qty", width=105, minwidth=85, anchor="center")
+        tree_gr_items.column("buy_price", width=120, minwidth=95, anchor="e")
+        tree_gr_items.column("subtotal", width=135, minwidth=105, anchor="e")
+
+        sb_gr_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_gr_items.yview)
+        tree_gr_items.configure(yscrollcommand=sb_gr_y.set)
+        tree_gr_items.pack(side="left", fill="both", expand=True)
+        sb_gr_y.pack(side="right", fill="y")
+
+        gr_items_data = []
+
+        def _refresh_gr_table():
+            for r in tree_gr_items.get_children():
+                tree_gr_items.delete(r)
+            tot = 0.0
+            for idx, it in enumerate(gr_items_data):
+                tot += it["subtotal"]
+                ord_str = f"{it['ordered_qty']} {it['unit']}"
+                rec_str = f"{it['received_qty']} {it['unit']}"
+                tree_gr_items.insert("", "end", iid=str(idx), values=(
+                    idx + 1,
+                    it.get("barcode", "-"),
+                    it["name"],
+                    ord_str,
+                    rec_str,
+                    format_rupiah(it["buy_price"]),
+                    format_rupiah(it["subtotal"])
+                ))
+            lbl_total.configure(text=f"Total Nilai BPB: {format_rupiah(tot)}")
+
+        def _on_po_selected(e=None):
+            if not cb_po_ref.get(): return
+            po_id = int(cb_po_ref.get().split()[0])
+            po = next((p for p in self.po_list if p["id"] == po_id), None)
+            if not po: return
+
+            # Lock supplier name in readonly entry
+            ent_supp.configure(state="normal")
+            ent_supp.delete(0, "end")
+            ent_supp.insert(0, po.get("supplier_name", "-"))
+            ent_supp.configure(state="readonly")
+
+            # Populate items from PO
+            gr_items_data.clear()
+            for it in po.get("items", []):
+                ord_q = int(it.get("ordered_qty", 0) or 0)
+                rec_q = int(it.get("received_qty", 0) or 0)
+                rem_q = max(0, ord_q - rec_q)
+                default_q = rem_q if rem_q > 0 else ord_q
+                b_price = float(it.get("buy_price", 0.0) or 0.0)
+                gr_items_data.append({
+                    "product_id": it["product_id"],
+                    "barcode": it.get("barcode", "-"),
+                    "name": it.get("product_name", "-"),
+                    "unit": it.get("unit", "PCS"),
+                    "ordered_qty": ord_q,
+                    "received_qty": default_q,
+                    "buy_price": b_price,
+                    "subtotal": default_q * b_price
+                })
+            _refresh_gr_table()
+
+        cb_po_ref.bind("<<ComboboxSelected>>", _on_po_selected)
+
+        # Edit Qty Diterima Dialog
+        def _edit_selected_qty():
+            sel = tree_gr_items.selection()
+            if not sel:
+                messagebox.showinfo("Pilih Item", "Pilih baris produk yang ingin diubah kuantitas diterimanya!", parent=dlg)
+                return
+            idx = int(sel[0])
+            if idx < 0 or idx >= len(gr_items_data):
+                return
+            it = gr_items_data[idx]
+
+            eq_dlg = tk.Toplevel(dlg)
+            eq_dlg.title("Ubah Qty Diterima")
+            eq_dlg.geometry("380x280")
+            eq_dlg.resizable(False, False)
+            eq_dlg.configure(bg="#ffffff")
+            try:
+                eq_dlg.grab_set()
+            except Exception:
+                pass
+            center_window(eq_dlg, 380, 280, dlg)
+
+            tk.Label(
+                eq_dlg, text="✏️ Ubah Kuantitas Diterima",
+                font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#ffffff"
+            ).pack(pady=(16, 4))
+
+            tk.Label(
+                eq_dlg, text=it['name'],
+                font=(FONT_NAME, 10, "bold"), fg="#0284c7", bg="#ffffff", wraplength=340
+            ).pack(pady=(0, 10))
+
+            f_inf = tk.Frame(eq_dlg, bg="#f8fafc", padx=12, pady=8, relief="solid", bd=1)
+            f_inf.pack(fill="x", padx=20, pady=(0, 12))
+
+            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg="#475569", bg="#f8fafc").pack(anchor="w")
+            tk.Label(f_inf, text=f"Qty Dipesan di PO: {it['ordered_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f8fafc").pack(anchor="w")
+            tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg="#475569", bg="#f8fafc").pack(anchor="w")
+
+            f_in = tk.Frame(eq_dlg, bg="#ffffff")
+            f_in.pack(pady=(0, 14))
+
+            tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").pack(side="left", padx=(0, 8))
+            ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 11, "bold"), width=10, relief="solid", bd=1, justify="center")
+            ent_new_q.insert(0, str(it['received_qty']))
+            ent_new_q.pack(side="left")
+            ent_new_q.focus_set()
+            ent_new_q.select_range(0, "end")
+
+            def _save_qty():
+                val = ent_new_q.get().strip()
+                if not val.isdigit():
+                    messagebox.showerror("Error", "Kuantitas diterima harus berupa angka bulat positif!", parent=eq_dlg)
+                    return
+                nq = int(val)
+                if nq < 0:
+                    messagebox.showerror("Error", "Kuantitas tidak boleh negatif!", parent=eq_dlg)
+                    return
+                if nq > it['ordered_qty']:
+                    if not messagebox.askyesno(
+                        "Kuantitas Melebihi PO",
+                        f"Qty diterima ({nq} {it['unit']}) melebihi Qty yang dipesan di PO ({it['ordered_qty']} {it['unit']})!\n\n"
+                        "Apakah Anda yakin ingin menerima kelebihan kuantitas ini?",
+                        parent=eq_dlg
+                    ):
+                        return
+
+                it['received_qty'] = nq
+                it['subtotal'] = nq * it['buy_price']
+                _refresh_gr_table()
+                eq_dlg.destroy()
+
+            f_btn = tk.Frame(eq_dlg, bg="#ffffff")
+            f_btn.pack()
+
+            tk.Button(
+                f_btn, text="Simpan", font=(FONT_NAME, 9, "bold"),
+                bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+                relief="flat", cursor="hand2", padx=14, pady=4, command=_save_qty
+            ).pack(side="left", padx=4)
+
+            tk.Button(
+                f_btn, text="Batal", font=(FONT_NAME, 9),
+                bg="#94a3b8", fg="#ffffff", activebackground="#64748b", activeforeground="#ffffff",
+                relief="flat", cursor="hand2", padx=14, pady=4, command=eq_dlg.destroy
+            ).pack(side="left", padx=4)
+
+            eq_dlg.bind("<Return>", lambda e: _save_qty())
+            eq_dlg.bind("<Escape>", lambda e: eq_dlg.destroy())
+
+        tree_gr_items.bind("<Double-1>", lambda e: _edit_selected_qty())
+
+        def _remove_gr_item():
+            sel = tree_gr_items.selection()
+            if not sel:
+                messagebox.showinfo("Pilih Baris", "Pilih baris produk yang tidak dikirim / tidak datang!", parent=dlg)
+                return
+            idx = int(sel[0])
+            if 0 <= idx < len(gr_items_data):
+                item_name = gr_items_data[idx]['name']
+                if messagebox.askyesno(
+                    "Konfirmasi Hapus",
+                    f"Hapus '{item_name}' dari bukti penerimaan barang ini?\n"
+                    "(Gunakan ini jika barang dari PO tersebut memang belum/tidak dikirim pada pengiriman ini).",
+                    parent=dlg
+                ):
+                    del gr_items_data[idx]
+                    _refresh_gr_table()
+
+        tbl_ctrl = tk.Frame(card, bg="#ffffff")
+        tbl_ctrl.pack(fill="x", pady=(2, 2))
+
+        btn_edit_item = tk.Button(
+            tbl_ctrl, text="✏️ Ubah Qty Diterima", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_edit_selected_qty
+        )
+        btn_edit_item.pack(side="left", padx=(0, 6))
+
+        btn_del_item = tk.Button(
+            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Dikirim)", font=(FONT_NAME, 9),
+            bg="#f1f5f9", fg="#b91c1c", activebackground="#fee2e2", activeforeground="#b91c1c",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_remove_gr_item
+        )
+        btn_del_item.pack(side="left", padx=(0, 6))
+
+        btn_reset_item = tk.Button(
+            tbl_ctrl, text="🔄 Muat Ulang Sesuai PO", font=(FONT_NAME, 9),
+            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0", activeforeground="#0f172a",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_on_po_selected
+        )
+        btn_reset_item.pack(side="left")
+
+        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(side="left", padx=10)
+
+        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg="#15803d", bg="#ffffff")
+        lbl_total.pack(side="right")
+
+        # Trigger initial loading of selected PO items
+        _on_po_selected()
+
+        def _submit_gr():
+            if not cb_po_ref.get():
+                messagebox.showerror("Error", "Pilih rujukan Purchase Order (PO)!", parent=dlg)
+                return
+
+            po_id = int(cb_po_ref.get().split()[0])
+            po = next((p for p in self.po_list if p["id"] == po_id), None)
+            if not po:
+                messagebox.showerror("Error", "Data PO tidak ditemukan!", parent=dlg)
+                return
+
+            if not ent_sj.get().strip():
+                messagebox.showwarning("Peringatan", "Nomor Surat Jalan dari supplier wajib diisi!", parent=dlg)
+                ent_sj.focus_set()
+                return
+
+            if not gr_items_data:
+                messagebox.showwarning("Peringatan", "Daftar barang yang diterima tidak boleh kosong!\nKlik 'Muat Ulang Sesuai PO' jika daftar kosong.", parent=dlg)
+                return
+
+            active_items = [it for it in gr_items_data if it["received_qty"] > 0]
+            if not active_items:
+                messagebox.showwarning("Peringatan", "Minimal ada 1 barang yang memiliki Kuantitas Diterima > 0!", parent=dlg)
+                return
+
+            supp_id = po.get("supplier_id")
+            rec_date_str = ent_rec_date.get().strip() or date.today().strftime("%Y-%m-%d")
+
+            payload = {
+                "po_id": po_id,
+                "store_id": client_config.get("store_id", 1),
+                "supplier_id": supp_id,
+                "delivery_note_no": ent_sj.get().strip(),
+                "receipt_date": rec_date_str,
+                "notes": f"Penerimaan BPB dari PO #{po.get('po_no', '-')}",
+                "items": [
+                    {
+                        "product_id": it["product_id"],
+                        "rack_shelf_id": None,  # Default Wajib Stok Umum Gudang!
+                        "received_qty": it["received_qty"],
+                        "buy_price": it["buy_price"]
+                    } for it in active_items
+                ]
+            }
+
+            btn_save_gr.configure(state="disabled", text="Memproses BPB...")
+            lbl_loading.configure(text="Sedang mengupdate ProductStock & mencatat Stock Movement...")
+
+            def _task(): return api_client.create_goods_receipt(payload)
+
+            def _on_done(res):
+                if not dlg.winfo_exists(): return
+                messagebox.showinfo("Sukses", res["message"], parent=dlg)
+                dlg.destroy()
+                self.load_data()
+
+            def _on_err(err):
+                if not dlg.winfo_exists(): return
+                lbl_loading.configure(text="")
+                btn_save_gr.configure(state="normal", text="Simpan Penerimaan (BPB)")
+                messagebox.showerror("Gagal", str(err), parent=dlg)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+        btn_save_gr.configure(command=_submit_gr)
+        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+    def print_selected_gr(self, target_gr=None):
+        if target_gr:
+            gr = target_gr
+        else:
+            sel = self.tree_gr.selection()
+            if not sel:
+                messagebox.showinfo("Pilih BPB", "Pilih baris Bukti Penerimaan Barang yang ingin dicetak!", parent=self)
+                return
+            gr = next((g for g in self.gr_list if g["id"] == int(sel[0])), None)
+            if not gr: return
+
+        txt = f"==================================================\n"
+        txt += f"        BUKTI PENERIMAAN BARANG (BPB / LPB)       \n"
+        txt += f"==================================================\n"
+        txt += f"Nomor BPB     : {gr.get('receipt_no', '-')}\n"
+        txt += f"Nomor PO      : {gr.get('po_no', '-')}\n"
+        txt += f"Tgl Terima    : {gr.get('receipt_date', '-')}\n"
+        txt += f"Supplier      : {gr.get('supplier_name', '-')}\n"
+        txt += f"Surat Jalan   : {gr.get('delivery_note_no', '-')}\n"
+        txt += f"Penerima      : {gr.get('received_by', '-')}\n"
+        txt += "-" * 50 + "\n"
+        txt += f"{'PRODUK':<20} {'LOKASI':<10} {'QTY':>6} {'SUBTOTAL':>10}\n"
+        txt += "-" * 50 + "\n"
+        for it in gr.get("items", []):
+            qty_str = f"{it.get('received_qty', 0)} {it.get('unit', '')}".strip()
+            txt += f"{it.get('product_name', '-')[:18]:<20} {it.get('rack_name', '-')[:9]:<10} {qty_str:>6} {it.get('subtotal', 0):>10,.0f}\n"
+        txt += "-" * 50 + "\n"
+        txt += f"TOTAL DITERIMA: {format_rupiah(gr.get('total_amount', 0))}\n"
+        txt += "==================================================\n"
+        txt += "Stok telah berhasil diverifikasi dan masuk gudang.\n"
+        ReceiptDialog(self, f"Lembar BPB {gr.get('receipt_no', '-')}", txt)
+
+    def view_selected_gr_details(self):
+        sel = self.tree_gr.selection()
+        if not sel:
+            messagebox.showinfo("Pilih BPB", "Pilih baris Bukti Penerimaan Barang yang ingin dilihat detailnya!", parent=self)
+            return
+        gr = next((g for g in self.gr_list if g["id"] == int(sel[0])), None)
+        if not gr: return
+        self.open_view_gr_detail_dialog(gr)
+
+    def open_view_gr_detail_dialog(self, gr):
+        dlg = tk.Toplevel(self)
+        dlg.title(f"Detail Penerimaan Barang - {gr.get('receipt_no', '-')}")
+        dlg.geometry("980x680")
+        dlg.minsize(900, 600)
+        dlg.resizable(True, True)
+        dlg.configure(bg="#004d40")
+        try:
+            dlg.grab_set()
+        except Exception:
+            pass
+        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+        # 1. HEADER
+        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="📋", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 14))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text=f"Detail Bukti Penerimaan Barang: {gr.get('receipt_no', '-')}",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Rincian Dokumen Penerimaan Barang (BPB / LPB) Masuk Gudang",
+            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        def _toggle_maximize():
+            try:
+                if dlg.state() == "zoomed":
+                    dlg.state("normal")
+                    btn_max.configure(text="🗖 Maximize")
+                else:
+                    dlg.state("zoomed")
+                    btn_max.configure(text="🗗 Restore")
+            except Exception:
+                pass
+
+        btn_max = tk.Button(
+            header, text="🗖 Maximize", font=(FONT_NAME, 9, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_toggle_maximize
+        )
+        btn_max.pack(side="right", padx=(10, 0))
+
+        def _on_dlg_configure(event=None):
+            try:
+                if dlg.state() == "zoomed":
+                    btn_max.configure(text="🗗 Restore")
+                else:
+                    btn_max.configure(text="🗖 Maximize")
+            except Exception:
+                pass
+        dlg.bind("<Configure>", _on_dlg_configure)
+
+        # 2. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = tk.Button(
+            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6, command=dlg.destroy
+        )
+        btn_close.pack(side="right")
+
+        btn_print_inside = tk.Button(
+            bottom_bar, text="🖨️ Cetak Lembar BPB", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6, command=lambda: self.print_selected_gr(gr)
+        )
+        btn_print_inside.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
+        card = tk.Frame(dlg, bg="#ffffff", padx=18, pady=14, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        # Info Frame (3 columns grid)
+        info_frame = tk.Frame(card, bg="#f8fafc", padx=16, pady=12, relief="solid", bd=1)
+        info_frame.pack(fill="x", pady=(0, 10))
+
+        info_frame.columnconfigure(0, weight=1)
+        info_frame.columnconfigure(1, weight=1)
+        info_frame.columnconfigure(2, weight=1)
+
+        # Column 1: BPB, PO, Tgl Terima
+        col1 = tk.Frame(info_frame, bg="#f8fafc")
+        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+
+        c1_r1 = tk.Frame(col1, bg="#f8fafc")
+        c1_r1.pack(fill="x", pady=2)
+        tk.Label(c1_r1, text="Nomor BPB:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r1, text=gr.get("receipt_no", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+
+        c1_r2 = tk.Frame(col1, bg="#f8fafc")
+        c1_r2.pack(fill="x", pady=2)
+        tk.Label(c1_r2, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r2, text=gr.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+
+        c1_r3 = tk.Frame(col1, bg="#f8fafc")
+        c1_r3.pack(fill="x", pady=2)
+        tk.Label(c1_r3, text="Tgl Terima:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r3, text=gr.get("receipt_date", "-"), font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+
+        # Column 2: Supplier, Surat Jalan, Catatan
+        col2 = tk.Frame(info_frame, bg="#f8fafc")
+        col2.grid(row=0, column=1, sticky="nsew", padx=(0, 14))
+
+        c2_r1 = tk.Frame(col2, bg="#f8fafc")
+        c2_r1.pack(fill="x", pady=2)
+        tk.Label(c2_r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r1, text=gr.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+
+        c2_r2 = tk.Frame(col2, bg="#f8fafc")
+        c2_r2.pack(fill="x", pady=2)
+        tk.Label(c2_r2, text="Surat Jalan:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r2, text=gr.get("delivery_note_no", "-"), font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+
+        c2_r3 = tk.Frame(col2, bg="#f8fafc")
+        c2_r3.pack(fill="x", pady=2)
+        tk.Label(c2_r3, text="Catatan:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r3, text=gr.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg="#64748b", bg="#f8fafc", anchor="w").pack(side="left")
+
+        # Column 3: Penerima
+        col3 = tk.Frame(info_frame, bg="#f8fafc")
+        col3.grid(row=0, column=2, sticky="nsew")
+
+        c3_r1 = tk.Frame(col3, bg="#f8fafc")
+        c3_r1.pack(fill="x", pady=2)
+        tk.Label(c3_r1, text="Penerima:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        tk.Label(c3_r1, text=gr.get("received_by", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+
+        # Rekapan Summary Box
+        items = gr.get("items", [])
+        total_items_count = len(items)
+        total_qty = sum(int(it.get("received_qty", 0) or 0) for it in items)
+        unit_counts = {}
+        for it in items:
+            u = it.get("unit", "PCS")
+            unit_counts[u] = unit_counts.get(u, 0) + int(it.get("received_qty", 0) or 0)
+        unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
+
+        recap_box = tk.Frame(card, bg="#f0fdf4", padx=14, pady=8, relief="solid", bd=1)
+        recap_box.pack(fill="x", pady=(0, 10))
+
+        tk.Label(
+            recap_box,
+            text=f"📊 REKAPAN PENERIMAAN:  {total_items_count} Macam Produk   |   Total Diterima: {unit_summary_str}",
+            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
+        ).pack(side="left")
+
+        tk.Label(
+            recap_box,
+            text=f"Total Nilai: {format_rupiah(gr.get('total_amount', 0))}",
+            font=(FONT_NAME, 11, "bold"), fg="#15803d", bg="#f0fdf4"
+        ).pack(side="right")
+
+        # Table of Items
+        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame.pack(fill="both", expand=True)
+
+        cols = ("no", "barcode", "name", "rack", "qty", "price", "subtotal")
+        tree_dtl = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=8)
+        tree_dtl.heading("no", text="No.")
+        tree_dtl.heading("barcode", text="Barcode")
+        tree_dtl.heading("name", text="Nama Produk")
+        tree_dtl.heading("rack", text="Lokasi Rak")
+        tree_dtl.heading("qty", text="Qty Diterima")
+        tree_dtl.heading("price", text="Harga Beli")
+        tree_dtl.heading("subtotal", text="Subtotal")
+
+        tree_dtl.column("no", width=40, minwidth=40, anchor="center")
+        tree_dtl.column("barcode", width=120, minwidth=100, anchor="center")
+        tree_dtl.column("name", width=250, minwidth=180, anchor="w")
+        tree_dtl.column("rack", width=110, minwidth=90, anchor="center")
+        tree_dtl.column("qty", width=100, minwidth=80, anchor="center")
+        tree_dtl.column("price", width=120, minwidth=90, anchor="e")
+        tree_dtl.column("subtotal", width=140, minwidth=100, anchor="e")
+
+        sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
+        tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        tree_dtl.pack(side="left", fill="both", expand=True)
+        sb_dtl_y.pack(side="right", fill="y")
+
+        for idx, it in enumerate(items):
+            qty_str = f"{it.get('received_qty', 0)} {it.get('unit', 'PCS')}"
+            tree_dtl.insert("", "end", values=(
+                idx + 1,
+                it.get("barcode", "-"),
+                it.get("product_name", "-"),
+                it.get("rack_name", "-"),
+                qty_str,
+                format_rupiah(it.get("buy_price", 0)),
+                format_rupiah(it.get("subtotal", 0))
+            ))
+
+
+# Aliases
+GoodsReceiptView = ProcurementGRView

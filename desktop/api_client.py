@@ -273,6 +273,9 @@ class APIClient:
     def delete_rack(self, rack_id):
         return self.request("DELETE", f"/api/stores/racks/{rack_id}")
 
+    def get_rack_planogram(self, rack_id):
+        return self.request("GET", f"/api/stores/racks/{rack_id}/planogram")
+
     # --- PRODUCTS & CATEGORIES ---
     def get_categories(self):
         return self.request("GET", "/api/products/categories")
@@ -352,8 +355,14 @@ class APIClient:
     def get_promotions(self):
         return self.request("GET", "/api/products/promotions/list")
 
+    def simulate_promotion(self, data):
+        return self.request("POST", "/api/products/promotions/simulate", data=data)
+
     def create_promotion(self, data):
         return self.request("POST", "/api/products/promotions", data=data)
+
+    def update_promotion(self, promo_id, data):
+        return self.request("PUT", f"/api/products/promotions/{promo_id}", data=data)
 
     def delete_promotion(self, promo_id):
         return self.request("DELETE", f"/api/products/promotions/{promo_id}")
@@ -648,11 +657,14 @@ class APIClient:
         return self.request("POST", "/api/procurement/orders", data=data)
 
     # Goods Receipts (BPB / LPB)
-    def get_goods_receipts(self, store_id=None, supplier_id=None):
-        return self.request("GET", "/api/procurement/receipts", params={
-            "store_id": store_id,
-            "supplier_id": supplier_id
-        })
+    def get_goods_receipts(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if supplier_id: params["supplier_id"] = supplier_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        if q: params["q"] = q
+        return self.request("GET", "/api/procurement/receipts", params=params or None)
 
     def create_goods_receipt(self, data):
         return self.request("POST", "/api/procurement/receipts", data=data)

@@ -121,14 +121,36 @@ def pos_checkout(
     if not payload.items:
         raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
 
-    # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY)
-    from app.models import Promotion
+    # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY & STACKING POLICY)
+    from app.models import Promotion, Customer
     today_dt = date.today()
     active_promos = db.query(Promotion).filter(
         Promotion.is_active == True,
         or_(Promotion.start_date.is_(None), Promotion.start_date <= today_dt),
         or_(Promotion.end_date.is_(None), Promotion.end_date >= today_dt)
     ).all()
+
+    # Evaluasi Customer & Tier Member Discount
+    customer_rec = None
+    cust_name_query = (payload.customer_name or "").strip()
+    if cust_name_query and cust_name_query.lower() not in ("umum", "-", ""):
+        customer_rec = db.query(Customer).filter(
+            or_(
+                Customer.name == cust_name_query,
+                Customer.phone == cust_name_query,
+                Customer.code == cust_name_query
+            ),
+            Customer.is_active == True
+        ).first()
+
+    tier_discount_map = {
+        "REGULAR": 0.0,
+        "SILVER": 2.0,
+        "GOLD": 3.5,
+        "PLATINUM": 5.0
+    }
+    customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
+    member_disc_pct = float(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, 0.0)
 
     validated_items = []
     canonical_subtotal = 0.0
@@ -143,16 +165,52 @@ def pos_checkout(
             raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
 
         canonical_price = float(prod.sell_price)
+        buy_price = float(prod.buy_price or 0.0)
         line_gross = item.qty * canonical_price
 
-        # Evaluasi Diskon Promosi per Produk
-        line_discount = 0.0
+        # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
+        applicable_promos = []
+
         for prm in active_promos:
-            if prm.product_id == prod.id and item.qty >= prm.min_purchase_qty:
+            # Cek kecocokan target tier (ALL atau sama dengan tier customer)
+            if prm.target_tier and prm.target_tier != "ALL" and prm.target_tier.upper() != customer_tier:
+                continue
+
+            matches_product = (prm.product_id == prod.id)
+            matches_category = (prm.category_id is not None and prm.category_id == prod.category_id)
+
+            if (matches_product or matches_category) and item.qty >= (prm.min_purchase_qty or 1):
+                p_disc = 0.0
                 if prm.discount_amount and float(prm.discount_amount) > 0:
-                    line_discount += float(prm.discount_amount) * item.qty
+                    p_disc = float(prm.discount_amount) * item.qty
                 elif prm.discount_percent and float(prm.discount_percent) > 0:
-                    line_discount += (float(prm.discount_percent) / 100.0) * line_gross
+                    p_disc = (float(prm.discount_percent) / 100.0) * line_gross
+                elif prm.promo_type == "BUY_X_GET_Y":
+                    reward_qty = prm.reward_qty or 1
+                    min_qty = prm.min_purchase_qty or 1
+                    multiplier = item.qty // min_qty
+                    reward_p = float(prm.reward_product.sell_price) if prm.reward_product else canonical_price
+                    p_disc = multiplier * (reward_qty * reward_p)
+
+                applicable_promos.append((prm, p_disc))
+
+        # Evaluasi Stacking Policy & Diskon Member Tier
+        member_discount = (member_disc_pct / 100.0) * line_gross if member_disc_pct > 0 else 0.0
+        line_discount = 0.0
+
+        if applicable_promos:
+            top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
+            if top_prm.is_stackable:
+                line_discount = top_p_disc + member_discount
+            else:
+                line_discount = max(top_p_disc, member_discount)
+
+            if top_prm.floor_price_protection:
+                min_floor_total = item.qty * buy_price
+                max_allowable_discount = max(0.0, line_gross - min_floor_total)
+                line_discount = min(line_discount, max_allowable_discount)
+        else:
+            line_discount = member_discount
 
         line_discount = min(line_discount, line_gross)
         canonical_subtotal += line_gross
@@ -171,11 +229,13 @@ def pos_checkout(
     # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
     cart_discount = 0.0
     for prm in active_promos:
-        if prm.product_id is None and canonical_subtotal >= float(prm.min_purchase_amount):
+        if prm.product_id is None and prm.category_id is None and canonical_subtotal >= float(prm.min_purchase_amount or 0):
+            if prm.target_tier and prm.target_tier != "ALL" and prm.target_tier.upper() != customer_tier:
+                continue
             if prm.discount_percent and float(prm.discount_percent) > 0:
-                cart_discount += (float(prm.discount_percent) / 100.0) * canonical_subtotal
+                cart_discount = max(cart_discount, (float(prm.discount_percent) / 100.0) * canonical_subtotal)
             elif prm.discount_amount and float(prm.discount_amount) > 0:
-                cart_discount += float(prm.discount_amount)
+                cart_discount = max(cart_discount, float(prm.discount_amount))
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
     grand_total = max(0.0, canonical_subtotal - total_discount)

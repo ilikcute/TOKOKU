@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+from datetime import datetime, date
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -17,6 +18,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.datepicker_modal import DatePickerModal
 
 class MasterPromoView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -24,47 +26,94 @@ class MasterPromoView(tk.Frame):
         self.main_app = main_app
         self.promotions = []
         self.products = []
+        self.categories = []
 
         self._build_ui()
+        self.load_data()
+        self._load_metadata()
+
+    def _load_metadata(self):
+        def _fetch():
+            st_id = client_config.get("store_id", 1)
+            prods = api_client.get_products(store_id=st_id) or []
+            cats = api_client.get_categories() or []
+            return prods, cats
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            self.products, self.categories = res
+
+        run_in_background(_fetch, on_done=_done, root=self)
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
-        # Header Title Card
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 12))
+        # Single Unified Control Toolbar Card
+        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        unified_card.pack(fill="x", pady=(0, 8))
 
-        tk.Label(header, text="🎁 MASTER DATA PROMOSI & DISKON", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
-        
-        btn_refresh = create_btn_secondary(
-            header, text="🔄 Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right", padx=15, pady=8)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner.pack(fill="x")
 
-        # Action Toolbar Card
-        bar = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        bar.pack(fill="x", pady=(0, 10))
+        # Row 1: Title & Action CRUD Buttons
+        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(bar, text="Cari Promosi:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(12, 4), pady=8)
+        tk.Label(
+            r1, text="🎁 MASTER DATA PROMOSI & DISKON",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(2, 10))
+
+        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh.pack(side="right", padx=(2, 0))
+
+        btn_del = create_btn_danger(r1, text="🗑️ Hapus Promosi", command=self._delete_selected_promo)
+        btn_del.pack(side="right", padx=2)
+
+        btn_edit = create_btn_primary(r1, text="✏️ Edit Promosi", command=self._edit_selected_promo)
+        btn_edit.pack(side="right", padx=2)
+
+        btn_add = create_btn_success(r1, text="+ Tambah Promosi", command=self.open_add_promo_dialog)
+        btn_add.pack(side="right", padx=2)
+
+        # Row 2: Search, Filter Type, Status Filter, Reset, and Live Count Info
+        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            bar, placeholder_text="Filter kode/nama promo...", font=(FONT_NAME, 10),
+            r2, placeholder_text="Filter kode / nama promosi...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=200
         )
-        self.ent_search.pack(side="left", padx=(0, 15))
+        self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_add = create_btn_success(
-            bar, text="+ Tambah Promosi Baru", command=self.open_add_promo_dialog
-        )
-        btn_add.pack(side="left", padx=4)
+        tk.Label(r2, text="Tipe:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_type = ttk.Combobox(r2, state="readonly", width=18, values=[
+            "Semua Tipe", "Potongan Langsung", "Beli X Gratis Y", "Minimal Belanja"
+        ])
+        self.cb_filter_type.pack(side="left", padx=(0, 8))
+        self.cb_filter_type.set("Semua Tipe")
+        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_del = create_btn_danger(
-            bar, text="🗑️ Hapus Promosi", command=self._delete_selected_promo
+        tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=12, values=["Semua Status", "Aktif", "Nonaktif"])
+        self.cb_filter_status.pack(side="left", padx=(0, 8))
+        self.cb_filter_status.set("Semua Status")
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+
+        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter.pack(side="left", padx=(0, 8))
+
+        self.lbl_count_info = tk.Label(
+            r2, text="Total: 0 promosi", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
-        btn_del.pack(side="left", padx=4)
+        self.lbl_count_info.pack(side="right", padx=(0, 4))
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -73,27 +122,31 @@ class MasterPromoView(tk.Frame):
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(12, 4))
 
-        cols = ("no", "code", "name", "target", "type", "discount", "min_qty", "min_amount", "status")
+        cols = ("no", "code", "name", "target", "type", "discount", "min_qty", "min_amount", "stacking", "period", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
         self.tree.heading("no", text="No.")
         self.tree.heading("code", text="Kode Promo")
         self.tree.heading("name", text="Nama Promosi")
-        self.tree.heading("target", text="Target Produk")
+        self.tree.heading("target", text="Target Item/Kategori")
         self.tree.heading("type", text="Tipe Promo")
         self.tree.heading("discount", text="Nilai Diskon")
         self.tree.heading("min_qty", text="Min Qty")
         self.tree.heading("min_amount", text="Min Belanja")
+        self.tree.heading("stacking", text="Stacking / Tier")
+        self.tree.heading("period", text="Periode Berlaku")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("code", width=110, anchor="w")
-        self.tree.column("name", width=190, anchor="w")
-        self.tree.column("target", width=170, anchor="w")
-        self.tree.column("type", width=130, anchor="center")
-        self.tree.column("discount", width=110, anchor="e")
-        self.tree.column("min_qty", width=70, anchor="center")
-        self.tree.column("min_amount", width=105, anchor="e")
-        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("code", width=95, anchor="w")
+        self.tree.column("name", width=170, anchor="w")
+        self.tree.column("target", width=160, anchor="w")
+        self.tree.column("type", width=120, anchor="center")
+        self.tree.column("discount", width=95, anchor="e")
+        self.tree.column("min_qty", width=60, anchor="center")
+        self.tree.column("min_amount", width=95, anchor="e")
+        self.tree.column("stacking", width=100, anchor="center")
+        self.tree.column("period", width=150, anchor="center")
+        self.tree.column("status", width=75, anchor="center")
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -101,8 +154,16 @@ class MasterPromoView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
+        self.tree.bind("<Double-1>", lambda e: self._edit_selected_promo())
+
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+
+    def _reset_filters(self):
+        self.ent_search.delete(0, "end")
+        self.cb_filter_type.set("Semua Tipe")
+        self.cb_filter_status.set("Semua Status")
+        self._render_table()
 
     def load_data(self):
         def _fetch():
@@ -120,210 +181,84 @@ class MasterPromoView(tk.Frame):
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()
+        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
+        ft = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
+
         for row in self.tree.get_children():
             self.tree.delete(row)
 
         filtered = []
         for pr in self.promotions:
-            if q and q not in pr.get("name", "").lower() and q not in pr.get("code", "").lower():
+            name = pr.get("name", "").lower()
+            code = pr.get("code", "").lower()
+            target = pr.get("product_name", "").lower()
+            if q and (q not in name and q not in code and q not in target):
                 continue
+
+            is_act = pr.get("is_active", True)
+            if st == "Aktif" and not is_act:
+                continue
+            if st == "Nonaktif" and is_act:
+                continue
+
+            ptype = pr.get("promo_type", "DIRECT_DISCOUNT")
+            if ft == "Potongan Langsung" and ptype != "DIRECT_DISCOUNT":
+                continue
+            if ft == "Beli X Gratis Y" and ptype != "BUY_X_GET_Y":
+                continue
+            if ft == "Minimal Belanja" and ptype != "MIN_PURCHASE":
+                continue
+
             filtered.append(pr)
+
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {len(filtered)} promosi")
 
         page_items, start_idx = self.paginator.get_slice(filtered)
 
         for idx, pr in enumerate(page_items):
-            disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
+            ptype = pr.get("promo_type", "DIRECT_DISCOUNT")
+            if ptype == "DIRECT_DISCOUNT":
+                disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
+                type_label = "Potongan Langsung"
+            elif ptype == "BUY_X_GET_Y":
+                rew_name = pr.get("reward_product_name") or "Item Sama"
+                disc_str = f"Gratis {pr.get('reward_qty', 1)} {rew_name}"
+                type_label = "Beli X Gratis Y"
+            elif ptype == "MIN_PURCHASE":
+                disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
+                type_label = "Minimal Belanja"
+            else:
+                disc_str = format_rupiah(pr.get("discount_amount", 0))
+                type_label = ptype
+
+            stack_str = "Stackable" if pr.get("is_stackable") else "Best Value"
+            tier_str = pr.get("target_tier", "ALL")
+            if tier_str != "ALL":
+                stack_str += f" ({tier_str})"
+
+            sd = pr.get("start_date") or "-"
+            ed = pr.get("end_date") or "-"
+            period_str = f"{sd} s.d {ed}" if (sd != "-" or ed != "-") else "Selamanya"
+
             self.tree.insert("", "end", iid=str(pr["id"]), values=(
                 start_idx + idx + 1,
                 pr.get("code", "-"),
                 pr.get("name", "-"),
                 pr.get("product_name", "Seluruh Produk"),
-                pr.get("promo_type", "DIRECT_DISCOUNT"),
+                type_label,
                 disc_str,
                 pr.get("min_purchase_qty", 1),
                 format_rupiah(pr.get("min_purchase_amount", 0)),
-                "Aktif" if pr.get("is_active", True) else "Nonaktif"
+                stack_str,
+                period_str,
+                "Aktif" if is_act else "Nonaktif"
             ))
-
-    def open_add_promo_dialog(self):
-        if not self.products:
-            try:
-                self.products = api_client.get_products(store_id=client_config.get("store_id", 1)) or []
-            except Exception:
-                self.products = []
-
-        dlg = tk.Toplevel(self)
-        dlg.title("Tambah Master Promosi / Diskon")
-        dlg.geometry("640x530")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🎁", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Tambah Master Promosi & Diskon Baru",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Konfigurasi Kode Promo, Diskon Persen/Nominal, dan Syarat Belanja",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
-
-        card.columnconfigure(0, weight=0, minsize=140)
-        card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=110)
-        card.columnconfigure(3, weight=1)
-
-        # Row 0: Kode Promo & Nama Promo
-        tk.Label(card, text="Kode Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
-
-        tk.Label(card, text="Nama Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
-        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_name.grid(row=0, column=3, sticky="ew", pady=5, ipady=4)
-
-        # Row 1: Target Produk
-        tk.Label(card, text="Target Produk", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=5)
-        prod_vals = ["(Semua Produk / Transaksi)"] + [f"{p['id']} - {p['name']}" for p in self.products]
-        cb_prod = ttk.Combobox(card, values=prod_vals, state="readonly")
-        cb_prod.current(0)
-        cb_prod.grid(row=1, column=1, columnspan=3, sticky="ew", pady=5, ipady=3)
-
-        # Row 2: Tipe Promo
-        tk.Label(card, text="Tipe Promo *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=5)
-        cb_type = ttk.Combobox(card, values=["DIRECT_DISCOUNT", "BUY_X_GET_Y", "MIN_PURCHASE"], state="readonly")
-        cb_type.current(0)
-        cb_type.grid(row=2, column=1, columnspan=3, sticky="ew", pady=5, ipady=3)
-
-        # Row 3: Diskon Persen & Diskon Rupiah
-        tk.Label(card, text="Diskon Persen (%)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=5)
-        ent_pct = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_pct.insert(0, "0")
-        ent_pct.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
-
-        tk.Label(card, text="Diskon Rupiah", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=2, sticky="w", pady=5)
-        ent_amt = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_amt.insert(0, "0")
-        ent_amt.grid(row=3, column=3, sticky="ew", pady=5, ipady=4)
-
-        # Row 4: Min Qty & Min Belanja
-        tk.Label(card, text="Min Qty (Pcs)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=5)
-        ent_qty = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_qty.insert(0, "1")
-        ent_qty.grid(row=4, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=4)
-
-        tk.Label(card, text="Min Belanja (Rp)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=2, sticky="w", pady=5)
-        ent_min_spend = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_min_spend.insert(0, "0")
-        ent_min_spend.grid(row=4, column=3, sticky="ew", pady=5, ipady=4)
-
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Promosi", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
-
-        def _submit_promo():
-            try:
-                code = ent_code.get().strip()
-                name = ent_name.get().strip()
-                if not code or not name:
-                    raise Exception("Kode dan Nama Promo wajib diisi!")
-
-                prod_id = None
-                if cb_prod.current() > 0:
-                    prod_id = int(cb_prod.get().split()[0])
-
-                payload = {
-                    "code": code,
-                    "name": name,
-                    "product_id": prod_id,
-                    "promo_type": cb_type.get(),
-                    "discount_percent": float(ent_pct.get().strip() or "0"),
-                    "discount_amount": float(ent_amt.get().strip() or "0"),
-                    "min_purchase_qty": int(ent_qty.get().strip() or "1"),
-                    "min_purchase_amount": float(ent_min_spend.get().strip() or "0"),
-                    "is_active": True
-                }
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
-                return
-
-            btn_save.configure(state="disabled", text="Menyimpan...")
-            ent_code.configure(state="disabled")
-            ent_name.configure(state="disabled")
-            ent_pct.configure(state="disabled")
-            ent_amt.configure(state="disabled")
-            ent_qty.configure(state="disabled")
-            ent_min_spend.configure(state="disabled")
-            lbl_loading.configure(text="Sedang mendaftarkan skema promosi ke database...")
-
-            def _task():
-                return api_client.create_promotion(payload)
-
-            def _on_done(res):
-                if not dlg.winfo_exists():
-                    return
-                messagebox.showinfo("Sukses", f"Promosi '{name}' berhasil didaftarkan!", parent=dlg)
-                dlg.destroy()
-                self.load_data()
-
-            def _on_err(err):
-                if not dlg.winfo_exists():
-                    return
-                lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Promosi")
-                ent_code.configure(state="normal")
-                ent_name.configure(state="normal")
-                ent_pct.configure(state="normal")
-                ent_amt.configure(state="normal")
-                ent_qty.configure(state="normal")
-                ent_min_spend.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
-
-            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
-
-        btn_save.configure(command=_submit_promo)
-        center_window(dlg, 640, 530, self.winfo_toplevel())
 
     def _delete_selected_promo(self):
         selected = self.tree.selection()
         if not selected:
-            messagebox.showinfo("Pilih Promo", "Pilih promosi yang ingin dihapus!", parent=self)
+            messagebox.showinfo("Pilih Promo", "Silakan pilih promosi yang ingin dihapus!", parent=self)
             return
 
         promo_id = int(selected[0])
@@ -333,7 +268,513 @@ class MasterPromoView(tk.Frame):
         if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menghapus promosi '{promo_name}'?", parent=self):
             try:
                 api_client.delete_promotion(promo_id)
-                messagebox.showinfo("Sukses", f"Promosi '{promo_name}' berhasil dihapus.", parent=self)
+                messagebox.showinfo("Sukses", f"Promosi '{promo_name}' berhasil dinonaktifkan.", parent=self)
                 self.load_data()
             except Exception as e:
                 messagebox.showerror("Gagal", str(e), parent=self)
+
+    def _edit_selected_promo(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Pilih Promo", "Silakan pilih promosi yang ingin diedit!", parent=self)
+            return
+        promo_id = int(selected[0])
+        promo = next((pr for pr in self.promotions if pr["id"] == promo_id), None)
+        if promo:
+            self._open_promo_form_dialog(promo=promo)
+
+    def open_add_promo_dialog(self):
+        self._open_promo_form_dialog(promo=None)
+
+    def _open_promo_form_dialog(self, promo=None):
+        is_edit = (promo is not None)
+        dlg = tk.Toplevel(self)
+        dlg.title("Edit Promosi & Diskon" if is_edit else "Tambah Promosi & Diskon Baru")
+        dlg.geometry("780x680")
+        dlg.minsize(740, 620)
+        dlg.resizable(True, True)
+        dlg.configure(bg="#009688")
+        dlg.transient(self)
+        dlg.grab_set()
+
+        # 1. BOTTOM BAR FIRST (guarantees buttons are always visible)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Perubahan" if is_edit else "💾 Daftarkan Promosi",
+            font=(FONT_NAME, 10, "bold"), bg="#059669", fg="#ffffff",
+            activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6
+        )
+        btn_save.pack(side="right", padx=(0, 10))
+
+        btn_simulate = tk.Button(
+            bottom_bar, text="⚡ Jalankan Simulasi Margin", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=14, pady=6
+        )
+        btn_simulate.pack(side="left")
+
+        # 2. HEADER
+        header = tk.Frame(dlg, bg="#004d40", height=58, padx=18, pady=10)
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="🎁", font=(FONT_NAME, 16),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        )
+        lbl_badge.pack(side="left", padx=(0, 12))
+
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
+
+        tk.Label(
+            title_box, text="Edit Parameter Promosi & Diskon" if is_edit else "Daftarkan Promosi & Diskon Baru",
+            font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
+            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 3. SCROLLABLE / EXPANDABLE CONTENT CARD
+        content_frame = tk.Frame(dlg, bg="#f8fafc", padx=14, pady=10)
+        content_frame.pack(fill="both", expand=True, padx=12, pady=(8, 6))
+
+        # --- Sub-Card 1: Basic Promo Info ---
+        card1 = tk.LabelFrame(content_frame, text=" 1. INFORMASI & TARGET PROMOSI ", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff", padx=12, pady=8, relief="solid", bd=1)
+        card1.pack(fill="x", pady=(0, 8))
+        card1.columnconfigure(0, weight=0, minsize=120)
+        card1.columnconfigure(1, weight=1)
+        card1.columnconfigure(2, weight=0, minsize=110)
+        card1.columnconfigure(3, weight=1)
+
+        # Row 0: Kode & Nama
+        tk.Label(card1, text="Kode Promo *", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=3)
+        ent_code = tk.Entry(card1, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=3, ipady=3)
+        if is_edit:
+            ent_code.insert(0, promo.get("code", ""))
+            ent_code.configure(state="disabled")
+        else:
+            # Auto-suggest
+            next_num = len(self.promotions) + 1
+            ent_code.insert(0, f"PRM-{next_num:04d}")
+
+        tk.Label(card1, text="Nama Promosi *", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=0, column=2, sticky="w", pady=3)
+        ent_name = tk.Entry(card1, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_name.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
+        if is_edit:
+            ent_name.insert(0, promo.get("name", ""))
+
+        # Row 1: Tipe Promo & Target Scope
+        tk.Label(card1, text="Tipe Promo *", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=3)
+        cb_type = ttk.Combobox(card1, values=[
+            "Potongan Langsung (Direct Discount)",
+            "Beli X Gratis Y (Buy X Get Y)",
+            "Minimal Belanja (Min Spending)"
+        ], state="readonly", font=(FONT_NAME, 9))
+        cb_type.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=3, ipady=3)
+
+        ptype_val = promo.get("promo_type", "DIRECT_DISCOUNT") if is_edit else "DIRECT_DISCOUNT"
+        if ptype_val == "BUY_X_GET_Y":
+            cb_type.current(1)
+        elif ptype_val == "MIN_PURCHASE":
+            cb_type.current(2)
+        else:
+            cb_type.current(0)
+
+        tk.Label(card1, text="Target Promo *", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=1, column=2, sticky="w", pady=3)
+        cb_target_scope = ttk.Combobox(card1, values=[
+            "Produk Spesifik (Pilih SKU)",
+            "Per Kategori Produk",
+            "Seluruh Produk Toko"
+        ], state="readonly", font=(FONT_NAME, 9))
+        cb_target_scope.grid(row=1, column=3, sticky="ew", pady=3, ipady=3)
+
+        if is_edit and promo.get("product_id"):
+            cb_target_scope.current(0)
+        elif is_edit and promo.get("category_id"):
+            cb_target_scope.current(1)
+        elif is_edit:
+            cb_target_scope.current(2)
+        else:
+            cb_target_scope.current(0)
+
+        # Row 2: Dynamic Target Selector
+        tk.Label(card1, text="Pilih Produk Target", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=3)
+        prod_items = ["-- Pilih Produk --"] + [f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}" for p in self.products]
+        cb_product = ttk.Combobox(card1, values=prod_items, state="readonly", font=(FONT_NAME, 8))
+        cb_product.grid(row=2, column=1, columnspan=3, sticky="ew", pady=3, ipady=3)
+        cb_product.current(0)
+
+        if is_edit and promo.get("product_id"):
+            target_pid = promo["product_id"]
+            for idx, p in enumerate(self.products):
+                if p["id"] == target_pid:
+                    cb_product.current(idx + 1)
+                    break
+
+        # Row 3: Category / Reward Product Selector
+        lbl_cat_rew = tk.Label(card1, text="Kategori / Hadiah", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff")
+        lbl_cat_rew.grid(row=3, column=0, sticky="w", pady=3)
+
+        cat_items = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in self.categories]
+        cb_category = ttk.Combobox(card1, values=cat_items, state="readonly", font=(FONT_NAME, 8))
+        cb_category.grid(row=3, column=1, sticky="ew", padx=(0, 10), pady=3, ipady=3)
+        cb_category.current(0)
+        if is_edit and promo.get("category_id"):
+            target_cid = promo["category_id"]
+            for idx, c in enumerate(self.categories):
+                if c["id"] == target_cid:
+                    cb_category.current(idx + 1)
+                    break
+
+        tk.Label(card1, text="Item Hadiah (Gratis)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=3, column=2, sticky="w", pady=3)
+        cb_reward_prod = ttk.Combobox(card1, values=prod_items, state="readonly", font=(FONT_NAME, 8))
+        cb_reward_prod.grid(row=3, column=3, sticky="ew", pady=3, ipady=3)
+        cb_reward_prod.current(0)
+        if is_edit and promo.get("reward_product_id"):
+            target_rid = promo["reward_product_id"]
+            for idx, p in enumerate(self.products):
+                if p["id"] == target_rid:
+                    cb_reward_prod.current(idx + 1)
+                    break
+
+        # --- Sub-Card 2: Discount Value & Threshold ---
+        card2 = tk.LabelFrame(content_frame, text=" 2. NILAI DISKON & SYARAT BELANJA ", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff", padx=12, pady=8, relief="solid", bd=1)
+        card2.pack(fill="x", pady=(0, 8))
+        card2.columnconfigure(0, weight=0, minsize=120)
+        card2.columnconfigure(1, weight=1)
+        card2.columnconfigure(2, weight=0, minsize=110)
+        card2.columnconfigure(3, weight=1)
+
+        # Row 0: Diskon % & Diskon Rp
+        tk.Label(card2, text="Diskon Persen (%)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=3)
+        ent_disc_pct = tk.Entry(card2, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_disc_pct.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=3, ipady=3)
+        ent_disc_pct.insert(0, str(promo.get("discount_percent", 0.0)) if is_edit else "0")
+
+        tk.Label(card2, text="Diskon Nominal (Rp)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=0, column=2, sticky="w", pady=3)
+        ent_disc_amt = tk.Entry(card2, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_disc_amt.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
+        ent_disc_amt.insert(0, str(int(promo.get("discount_amount", 0))) if is_edit else "0")
+
+        # Row 1: Min Qty & Min Spend
+        tk.Label(card2, text="Min Beli (Qty)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=3)
+        ent_min_qty = tk.Entry(card2, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_min_qty.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=3, ipady=3)
+        ent_min_qty.insert(0, str(promo.get("min_purchase_qty", 1)) if is_edit else "1")
+
+        tk.Label(card2, text="Min Belanja (Rp)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=1, column=2, sticky="w", pady=3)
+        ent_min_spend = tk.Entry(card2, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_min_spend.grid(row=1, column=3, sticky="ew", pady=3, ipady=3)
+        ent_min_spend.insert(0, str(int(promo.get("min_purchase_amount", 0))) if is_edit else "0")
+
+        # Row 2: Dates with Calendar Picker
+        tk.Label(card2, text="Tanggal Mulai", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=3)
+        f_start = tk.Frame(card2, bg="#ffffff")
+        f_start.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=3)
+        ent_start_date = tk.Entry(f_start, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_start_date.pack(side="left", fill="x", expand=True, ipady=3)
+        if is_edit and promo.get("start_date") and promo["start_date"] != "-":
+            ent_start_date.insert(0, str(promo["start_date"]))
+        btn_pick_start = tk.Button(
+            f_start, text="📅", font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155",
+            relief="flat", cursor="hand2", padx=6, pady=2,
+            command=lambda: DatePickerModal(dlg, ent_start_date, ent_start_date.get(), title="Pilih Tanggal Mulai Promo")
+        )
+        btn_pick_start.pack(side="right", padx=(4, 0))
+
+        tk.Label(card2, text="Tanggal Berakhir", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").grid(row=2, column=2, sticky="w", pady=3)
+        f_end = tk.Frame(card2, bg="#ffffff")
+        f_end.grid(row=2, column=3, sticky="ew", pady=3)
+        ent_end_date = tk.Entry(f_end, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1)
+        ent_end_date.pack(side="left", fill="x", expand=True, ipady=3)
+        if is_edit and promo.get("end_date") and promo["end_date"] != "-":
+            ent_end_date.insert(0, str(promo["end_date"]))
+        btn_pick_end = tk.Button(
+            f_end, text="📅", font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155",
+            relief="flat", cursor="hand2", padx=6, pady=2,
+            command=lambda: DatePickerModal(dlg, ent_end_date, ent_end_date.get(), title="Pilih Tanggal Berakhir Promo")
+        )
+        btn_pick_end.pack(side="right", padx=(4, 0))
+
+        # --- Sub-Card 3: Stacking Policy & Jagaan Margin ---
+        card3 = tk.LabelFrame(content_frame, text=" 3. KEBIJAKAN STACKING, TIER MEMBER & JAGAAN MARGIN ", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff", padx=12, pady=8, relief="solid", bd=1)
+        card3.pack(fill="x", pady=(0, 8))
+
+        f_stack = tk.Frame(card3, bg="#ffffff")
+        f_stack.pack(fill="x", pady=2)
+
+        var_stackable = tk.BooleanVar(value=bool(promo.get("is_stackable", False)) if is_edit else False)
+        chk_stackable = tk.Checkbutton(
+            f_stack, text="Boleh Digabung dengan Diskon Member (Stackable)",
+            variable=var_stackable, font=(FONT_NAME, 8, "bold"), fg="#0f172a", bg="#ffffff",
+            activebackground="#ffffff", selectcolor="#ffffff"
+        )
+        chk_stackable.pack(side="left")
+
+        var_floor = tk.BooleanVar(value=bool(promo.get("floor_price_protection", True)) if is_edit else True)
+        chk_floor = tk.Checkbutton(
+            f_stack, text="Proteksi Floor Price (Batas bawah harga tidak boleh di bawah HPP modal)",
+            variable=var_floor, font=(FONT_NAME, 8, "bold"), fg="#0369a1", bg="#ffffff",
+            activebackground="#ffffff", selectcolor="#ffffff"
+        )
+        chk_floor.pack(side="left", padx=(15, 0))
+
+        var_auto_pt = tk.BooleanVar(value=bool(promo.get("auto_price_tag", True)) if is_edit else True)
+        chk_auto_pt = tk.Checkbutton(
+            f_stack, text="Otomatis Antrean Cetak Price Tag Promo",
+            variable=var_auto_pt, font=(FONT_NAME, 8, "bold"), fg="#059669", bg="#ffffff",
+            activebackground="#ffffff", selectcolor="#ffffff"
+        )
+        chk_auto_pt.pack(side="left", padx=(15, 0))
+
+        # Target Member Tier & Simulation Test Tier
+        f_tier = tk.Frame(card3, bg="#ffffff")
+        f_tier.pack(fill="x", pady=(6, 0))
+        tk.Label(f_tier, text="Target Tier Member:", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").pack(side="left", padx=(0, 6))
+        cb_tier = ttk.Combobox(f_tier, values=["ALL", "REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly", width=12, font=(FONT_NAME, 8))
+        cb_tier.pack(side="left", padx=(0, 15))
+        cb_tier.set(promo.get("target_tier", "ALL") if is_edit else "ALL")
+
+        tk.Label(f_tier, text="Uji Simulasi Konsumen:", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff").pack(side="left", padx=(0, 6))
+        cb_sim_tier = ttk.Combobox(f_tier, values=["REGULAR (0%)", "SILVER (2%)", "GOLD (3.5%)", "PLATINUM (5%)"], state="readonly", width=16, font=(FONT_NAME, 8))
+        cb_sim_tier.pack(side="left")
+        cb_sim_tier.set("PLATINUM (5%)")
+
+        # --- Sub-Card 4: Live Interactive Price & Margin Simulator ---
+        card4 = tk.LabelFrame(content_frame, text=" 4. LIVE SIMULATOR HARGA & PROTEKSI MARGIN KONSUMEN ", font=(FONT_NAME, 9, "bold"), fg="#0369a1", bg="#f0fdf4", padx=12, pady=8, relief="solid", bd=1)
+        card4.pack(fill="both", expand=True)
+
+        self.lbl_sim_status = tk.Label(
+            card4, text="🟢 Status Margin: AMAN (Siap Disimulasikan)", font=(FONT_NAME, 9, "bold"),
+            fg="#047857", bg="#ecfdf5", padx=8, pady=4, relief="solid", bd=1
+        )
+        self.lbl_sim_status.pack(fill="x", pady=(0, 6))
+
+        # Simulation Grid Display
+        f_sim_grid = tk.Frame(card4, bg="#f0fdf4")
+        f_sim_grid.pack(fill="x")
+        for i in range(5):
+            f_sim_grid.columnconfigure(i, weight=1)
+
+        # Col 0: HPP Modal
+        tk.Label(f_sim_grid, text="HPP Modal", font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f0fdf4").grid(row=0, column=0, sticky="w")
+        lbl_sim_hpp = tk.Label(f_sim_grid, text="Rp 0", font=(FONT_NAME, 10, "bold"), fg="#334155", bg="#f0fdf4")
+        lbl_sim_hpp.grid(row=1, column=0, sticky="w")
+
+        # Col 1: Harga Normal & Margin
+        tk.Label(f_sim_grid, text="Harga Normal & Margin", font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f0fdf4").grid(row=0, column=1, sticky="w")
+        lbl_sim_normal = tk.Label(f_sim_grid, text="Rp 0 (Margin: 0%)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f0fdf4")
+        lbl_sim_normal.grid(row=1, column=1, sticky="w")
+
+        # Col 2: Total Diskon
+        tk.Label(f_sim_grid, text="Potongan Promo / Member", font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f0fdf4").grid(row=0, column=2, sticky="w")
+        lbl_sim_disc = tk.Label(f_sim_grid, text="- Rp 0", font=(FONT_NAME, 9, "bold"), fg="#b91c1c", bg="#f0fdf4")
+        lbl_sim_disc.grid(row=1, column=2, sticky="w")
+
+        # Col 3: Harga Akhir Konsumen
+        tk.Label(f_sim_grid, text="Harga Akhir Konsumen", font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f0fdf4").grid(row=0, column=3, sticky="w")
+        lbl_sim_final = tk.Label(f_sim_grid, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg="#0284c7", bg="#f0fdf4")
+        lbl_sim_final.grid(row=1, column=3, sticky="w")
+
+        # Col 4: Sisa Margin Baru
+        tk.Label(f_sim_grid, text="Sisa Margin Promo", font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f0fdf4").grid(row=0, column=4, sticky="w")
+        lbl_sim_margin = tk.Label(f_sim_grid, text="Rp 0 (0%)", font=(FONT_NAME, 10, "bold"), fg="#047857", bg="#f0fdf4")
+        lbl_sim_margin.grid(row=1, column=4, sticky="w")
+
+        lbl_sim_warning = tk.Label(card4, text="", font=(FONT_NAME, 8, "bold"), fg="#dc2626", bg="#f0fdf4")
+        lbl_sim_warning.pack(anchor="w", pady=(4, 0))
+
+        # Simulation runner function
+        def _run_live_simulation():
+            try:
+                prod_idx = cb_product.current()
+                sel_pid = None
+                if prod_idx > 0 and len(self.products) >= prod_idx:
+                    sel_pid = self.products[prod_idx - 1]["id"]
+
+                cat_idx = cb_category.current()
+                sel_cid = None
+                if cat_idx > 0 and len(self.categories) >= cat_idx:
+                    sel_cid = self.categories[cat_idx - 1]["id"]
+
+                rew_idx = cb_reward_prod.current()
+                sel_rid = None
+                if rew_idx > 0 and len(self.products) >= rew_idx:
+                    sel_rid = self.products[rew_idx - 1]["id"]
+
+                ptype_str = cb_type.get()
+                if "BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str:
+                    clean_type = "BUY_X_GET_Y"
+                elif "MIN_PURCHASE" in ptype_str or "Belanja" in ptype_str:
+                    clean_type = "MIN_PURCHASE"
+                else:
+                    clean_type = "DIRECT_DISCOUNT"
+
+                sim_payload = {
+                    "product_id": sel_pid,
+                    "category_id": sel_cid,
+                    "reward_product_id": sel_rid,
+                    "promo_type": clean_type,
+                    "discount_percent": float(ent_disc_pct.get().strip() or "0"),
+                    "discount_amount": float(ent_disc_amt.get().strip() or "0"),
+                    "min_purchase_qty": int(ent_min_qty.get().strip() or "1"),
+                    "is_stackable": var_stackable.get(),
+                    "customer_tier": cb_sim_tier.get().split()[0]
+                }
+
+                def _sim_task():
+                    return api_client.simulate_promotion(sim_payload)
+
+                def _sim_done(res):
+                    if not dlg.winfo_exists():
+                        return
+                    items = res.get("items") or []
+                    if not items:
+                        self.lbl_sim_status.configure(
+                            text="ℹ️ Pilih produk atau kategori untuk melihat simulasi margin realtime",
+                            fg="#475569", bg="#f1f5f9"
+                        )
+                        return
+
+                    first_item = items[0]
+                    lbl_sim_hpp.configure(text=format_rupiah(first_item["buy_price"]))
+                    lbl_sim_normal.configure(text=f"{format_rupiah(first_item['normal_sell_price'])} ({first_item['normal_margin_pct']}%)")
+                    lbl_sim_disc.configure(text=f"- {format_rupiah(first_item['total_discount_rp'])}")
+                    lbl_sim_final.configure(text=format_rupiah(first_item["final_sell_price"]))
+                    lbl_sim_margin.configure(text=f"{format_rupiah(first_item['new_margin_rp'])} ({first_item['new_margin_pct']}%)")
+
+                    st = first_item["margin_status"]
+                    if st == "LOSS":
+                        self.lbl_sim_status.configure(
+                            text=f"{first_item['margin_status_label']} - Toko Merugi!",
+                            fg="#ffffff", bg="#ef4444"
+                        )
+                        lbl_sim_margin.configure(fg="#dc2626")
+                        lbl_sim_warning.configure(text=first_item.get("warning_message") or "Peringatan: Harga jual di bawah modal HPP!")
+                    elif st == "LOW_MARGIN":
+                        self.lbl_sim_status.configure(
+                            text=f"{first_item['margin_status_label']} - Laba Sangat Rendah",
+                            fg="#854d0e", bg="#fef9c3"
+                        )
+                        lbl_sim_margin.configure(fg="#d97706")
+                        lbl_sim_warning.configure(text=first_item.get("warning_message") or "")
+                    else:
+                        self.lbl_sim_status.configure(
+                            text=f"{first_item['margin_status_label']} - Margin Profit Memadai (≥ 5%)",
+                            fg="#065f46", bg="#d1fae5"
+                        )
+                        lbl_sim_margin.configure(fg="#059669")
+                        lbl_sim_warning.configure(text="")
+
+                run_in_background(_sim_task, on_done=_sim_done, root=dlg)
+            except Exception:
+                pass
+
+        btn_simulate.configure(command=_run_live_simulation)
+
+        # Bind live change events
+        ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
+        ent_disc_amt.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
+        ent_min_qty.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
+        cb_product.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
+        cb_category.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
+        cb_type.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
+        cb_sim_tier.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
+        chk_stackable.configure(command=_run_live_simulation)
+
+        # Trigger initial simulation
+        dlg.after(300, _run_live_simulation)
+
+        # Submit Action
+        def _submit_promo():
+            try:
+                code = ent_code.get().strip()
+                name = ent_name.get().strip()
+                if not name:
+                    raise Exception("Nama Promosi wajib diisi!")
+
+                ptype_str = cb_type.get()
+                if "BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str:
+                    clean_type = "BUY_X_GET_Y"
+                elif "MIN_PURCHASE" in ptype_str or "Belanja" in ptype_str:
+                    clean_type = "MIN_PURCHASE"
+                else:
+                    clean_type = "DIRECT_DISCOUNT"
+
+                prod_idx = cb_product.current()
+                sel_pid = None
+                if prod_idx > 0 and len(self.products) >= prod_idx:
+                    sel_pid = self.products[prod_idx - 1]["id"]
+
+                cat_idx = cb_category.current()
+                sel_cid = None
+                if cat_idx > 0 and len(self.categories) >= cat_idx:
+                    sel_cid = self.categories[cat_idx - 1]["id"]
+
+                rew_idx = cb_reward_prod.current()
+                sel_rid = None
+                if rew_idx > 0 and len(self.products) >= rew_idx:
+                    sel_rid = self.products[rew_idx - 1]["id"]
+
+                payload = {
+                    "code": code,
+                    "name": name,
+                    "promo_type": clean_type,
+                    "product_id": sel_pid,
+                    "category_id": sel_cid,
+                    "reward_product_id": sel_rid,
+                    "discount_percent": float(ent_disc_pct.get().strip() or "0"),
+                    "discount_amount": float(ent_disc_amt.get().strip() or "0"),
+                    "min_purchase_qty": int(ent_min_qty.get().strip() or "1"),
+                    "min_purchase_amount": float(ent_min_spend.get().strip() or "0"),
+                    "start_date": ent_start_date.get().strip() or None,
+                    "end_date": ent_end_date.get().strip() or None,
+                    "is_stackable": var_stackable.get(),
+                    "floor_price_protection": var_floor.get(),
+                    "target_tier": cb_tier.get(),
+                    "auto_price_tag": var_auto_pt.get(),
+                    "is_active": True
+                }
+            except Exception as e:
+                messagebox.showerror("Gagal", str(e), parent=dlg)
+                return
+
+            btn_save.configure(state="disabled", text="Menyimpan...")
+
+            def _task():
+                if is_edit:
+                    return api_client.update_promotion(promo["id"], payload)
+                else:
+                    return api_client.create_promotion(payload)
+
+            def _on_done(res):
+                if not dlg.winfo_exists():
+                    return
+                msg = f"Promosi '{name}' berhasil diperbarui!" if is_edit else f"Promosi '{name}' berhasil didaftarkan!"
+                messagebox.showinfo("Sukses", msg, parent=dlg)
+                dlg.destroy()
+                self.load_data()
+
+            def _on_err(err):
+                if not dlg.winfo_exists():
+                    return
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "💾 Daftarkan Promosi")
+                messagebox.showerror("Gagal", str(err), parent=dlg)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+        btn_save.configure(command=_submit_promo)
+        center_window(dlg, 780, 680, self.winfo_toplevel())

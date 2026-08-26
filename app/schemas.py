@@ -1,5 +1,4 @@
-from enum import Enum
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Any
 from datetime import datetime, date
 from app.models import (
@@ -114,9 +113,35 @@ class RackOut(BaseModel):
     name: str
     is_display_rack: bool
     description: Optional[str] = None
+    product_count: Optional[int] = 0
 
     class Config:
         from_attributes = True
+
+class RackPlanogramItem(BaseModel):
+    id: int
+    code: Optional[str] = None
+    sku: str
+    barcode: str
+    name: str
+    unit: str
+    buy_price: float = 0.0
+    sell_price: float = 0.0
+    min_display_stock: int = 5
+    max_display_stock: int = 50
+    display_stock_qty: int = 0
+    warehouse_stock_qty: int = 0
+
+class RackPlanogramOut(BaseModel):
+    rack_id: int
+    rack_code: str
+    rack_name: str
+    is_display_rack: bool
+    description: Optional[str] = None
+    store_id: int
+    store_name: str
+    total_products: int = 0
+    products: List[RackPlanogramItem] = []
 
 # -----------------------------------------------------------------------------
 # CATEGORY & PRODUCT SCHEMAS
@@ -165,6 +190,7 @@ class UnitOut(BaseModel):
 class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
+    rack_id: Optional[int] = None
     supplier_id: Optional[int] = None
     code: Optional[str] = None # Kode Produk 8 Digit Unik (00000001 - 99999999)
     sku: Optional[str] = None  # SKU / Alias
@@ -178,6 +204,11 @@ class ProductCreate(BaseModel):
     min_display_stock: int = 5
     max_warehouse_stock: int = 100
     max_display_stock: int = 50
+    order_fraction: int = 1
+    min_order_qty: int = 1
+    lead_time_days: int = 3
+    safety_stock_days: int = 3
+    target_coverage_days: int = 14
     initial_warehouse_stock: int = 0
     initial_display_rack_id: Optional[int] = None
     initial_display_stock: int = 0
@@ -186,6 +217,7 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
+    rack_id: Optional[int] = None
     supplier_id: Optional[int] = None
     code: Optional[str] = None
     sku: Optional[str] = None
@@ -199,6 +231,11 @@ class ProductUpdate(BaseModel):
     min_display_stock: Optional[int] = None
     max_warehouse_stock: Optional[int] = None
     max_display_stock: Optional[int] = None
+    order_fraction: Optional[int] = None
+    min_order_qty: Optional[int] = None
+    lead_time_days: Optional[int] = None
+    safety_stock_days: Optional[int] = None
+    target_coverage_days: Optional[int] = None
     is_active: Optional[bool] = None
 
 class ProductStockDetail(BaseModel):
@@ -213,6 +250,9 @@ class ProductOut(BaseModel):
     category_name: Optional[str] = None
     unit_id: Optional[int] = None
     unit_name: Optional[str] = None
+    rack_id: Optional[int] = None
+    rack_code: Optional[str] = None
+    rack_name: Optional[str] = None
     supplier_id: Optional[int] = None
     supplier_name: Optional[str] = None
     code: Optional[str] = None
@@ -229,6 +269,15 @@ class ProductOut(BaseModel):
     min_display_stock: int = 5
     max_warehouse_stock: int = 100
     max_display_stock: int = 50
+    order_fraction: int = 1
+    min_order_qty: int = 1
+    lead_time_days: int = 3
+    safety_stock_days: int = 3
+    target_coverage_days: int = 14
+    avg_daily_sales: float = 0.0
+    dynamic_min_stock: int = 10
+    dynamic_max_stock: int = 100
+    suggested_order_qty: int = 0
     max_stock: int = 150
     total_warehouse_stock: int = 0
     total_display_stock: int = 0
@@ -508,6 +557,7 @@ class SupplierCreate(BaseModel):
     npwp: Optional[str] = None
     is_pkp: bool = False
     payment_terms_days: Optional[int] = 0
+    lead_time_days: Optional[int] = 3
     bank_name: Optional[str] = None
     bank_account_no: Optional[str] = None
     bank_account_name: Optional[str] = None
@@ -525,6 +575,7 @@ class SupplierUpdate(BaseModel):
     npwp: Optional[str] = None
     is_pkp: Optional[bool] = None
     payment_terms_days: Optional[int] = None
+    lead_time_days: Optional[int] = None
     bank_name: Optional[str] = None
     bank_account_no: Optional[str] = None
     bank_account_name: Optional[str] = None
@@ -544,6 +595,7 @@ class SupplierOut(BaseModel):
     npwp: Optional[str] = None
     is_pkp: bool = False
     payment_terms_days: int = 0
+    lead_time_days: int = 3
     bank_name: Optional[str] = None
     bank_account_no: Optional[str] = None
     bank_account_name: Optional[str] = None
@@ -575,6 +627,22 @@ class CustomerCreate(BaseModel):
     points_balance: Optional[int] = 0
     notes: Optional[str] = None
 
+    @field_validator("birth_date", mode="before")
+    @classmethod
+    def parse_birth_date(cls, v):
+        if not v or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, (datetime, date)):
+            return v if isinstance(v, date) else v.date()
+        if isinstance(v, str):
+            v_clean = v.strip()
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    return datetime.strptime(v_clean, fmt).date()
+                except ValueError:
+                    continue
+        return v
+
 class CustomerUpdate(BaseModel):
     code: Optional[str] = None
     name: Optional[str] = None
@@ -590,6 +658,22 @@ class CustomerUpdate(BaseModel):
     points_balance: Optional[int] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("birth_date", mode="before")
+    @classmethod
+    def parse_birth_date_update(cls, v):
+        if not v or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, (datetime, date)):
+            return v if isinstance(v, date) else v.date()
+        if isinstance(v, str):
+            v_clean = v.strip()
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    return datetime.strptime(v_clean, fmt).date()
+                except ValueError:
+                    continue
+        return v
 
 class CustomerAdjustPoints(BaseModel):
     points_delta: int
@@ -690,4 +774,146 @@ class PurchaseReturnCreateSchema(BaseModel):
     reason: Optional[str] = None
     notes: Optional[str] = None
     items: List[ReturnItemSchema]
+
+# -----------------------------------------------------------------------------
+# 5. PROMOTIONS & SIMULATION SCHEMAS
+# -----------------------------------------------------------------------------
+class PromotionCreate(BaseModel):
+    code: Optional[str] = None
+    name: str
+    promo_type: str = "DIRECT_DISCOUNT" # DIRECT_DISCOUNT, BUY_X_GET_Y, MIN_PURCHASE
+    product_id: Optional[int] = None
+    category_id: Optional[int] = None
+    reward_product_id: Optional[int] = None
+    reward_qty: Optional[int] = 1
+    discount_percent: Optional[float] = 0.0
+    discount_amount: Optional[float] = 0.0
+    min_purchase_qty: Optional[int] = 1
+    min_purchase_amount: Optional[float] = 0.0
+    is_stackable: Optional[bool] = False
+    floor_price_protection: Optional[bool] = True
+    target_tier: Optional[str] = "ALL"
+    auto_price_tag: Optional[bool] = True
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    is_active: Optional[bool] = True
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def parse_promo_dates(cls, v):
+        if not v or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, (datetime, date)):
+            return v if isinstance(v, date) else v.date()
+        if isinstance(v, str):
+            v_clean = v.strip()
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    return datetime.strptime(v_clean, fmt).date()
+                except ValueError:
+                    continue
+        return v
+
+class PromotionUpdate(BaseModel):
+    name: Optional[str] = None
+    promo_type: Optional[str] = None
+    product_id: Optional[int] = None
+    category_id: Optional[int] = None
+    reward_product_id: Optional[int] = None
+    reward_qty: Optional[int] = None
+    discount_percent: Optional[float] = None
+    discount_amount: Optional[float] = None
+    min_purchase_qty: Optional[int] = None
+    min_purchase_amount: Optional[float] = None
+    is_stackable: Optional[bool] = None
+    floor_price_protection: Optional[bool] = None
+    target_tier: Optional[str] = None
+    auto_price_tag: Optional[bool] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    is_active: Optional[bool] = None
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def parse_promo_update_dates(cls, v):
+        if not v or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, (datetime, date)):
+            return v if isinstance(v, date) else v.date()
+        if isinstance(v, str):
+            v_clean = v.strip()
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    return datetime.strptime(v_clean, fmt).date()
+                except ValueError:
+                    continue
+        return v
+
+class PromotionOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    promo_type: str
+    product_id: Optional[int] = None
+    product_name: Optional[str] = None
+    product_sku: Optional[str] = None
+    product_barcode: Optional[str] = None
+    category_id: Optional[int] = None
+    category_name: Optional[str] = None
+    reward_product_id: Optional[int] = None
+    reward_product_name: Optional[str] = None
+    reward_qty: int = 1
+    discount_percent: float = 0.0
+    discount_amount: float = 0.0
+    min_purchase_qty: int = 1
+    min_purchase_amount: float = 0.0
+    is_stackable: bool = False
+    floor_price_protection: bool = True
+    target_tier: str = "ALL"
+    auto_price_tag: bool = True
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    is_active: bool = True
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class PromoSimulationRequest(BaseModel):
+    product_id: Optional[int] = None
+    category_id: Optional[int] = None
+    promo_type: str = "DIRECT_DISCOUNT"
+    discount_percent: Optional[float] = 0.0
+    discount_amount: Optional[float] = 0.0
+    min_purchase_qty: Optional[int] = 1
+    reward_product_id: Optional[int] = None
+    reward_qty: Optional[int] = 1
+    is_stackable: Optional[bool] = False
+    customer_tier: Optional[str] = "REGULAR" # REGULAR, SILVER, GOLD, PLATINUM
+
+class PromoSimulationItemResult(BaseModel):
+    product_id: int
+    product_code: str
+    product_name: str
+    buy_price: float # HPP Modal
+    normal_sell_price: float
+    normal_margin_rp: float
+    normal_margin_pct: float
+    discount_promo_rp: float
+    discount_member_rp: float
+    total_discount_rp: float
+    final_sell_price: float
+    new_margin_rp: float
+    new_margin_pct: float
+    margin_status: str # SAFE (>= 5%), LOW_MARGIN (0% - 5%), LOSS (< 0%)
+    margin_status_label: str
+    warning_message: Optional[str] = None
+    reward_info: Optional[str] = None
+
+class PromoSimulationResult(BaseModel):
+    success: bool
+    summary: str
+    items: List[PromoSimulationItemResult]
+
 

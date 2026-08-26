@@ -29,40 +29,59 @@ class MasterCategoryView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
-        # Header Title Card
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 12))
+        # Single Unified Control Toolbar Card
+        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        unified_card.pack(fill="x", pady=(0, 8))
 
-        tk.Label(header, text="🗂️ MASTER DATA KATEGORI PRODUK", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
-        
-        btn_refresh = create_btn_secondary(
-            header, text="🔄 Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right", padx=15, pady=8)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner.pack(fill="x")
 
-        # Action Toolbar Card
-        bar = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        bar.pack(fill="x", pady=(0, 10))
+        # Row 1: Title & Action CRUD Buttons
+        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(bar, text="Cari Kategori:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(12, 4), pady=8)
+        tk.Label(
+            r1, text="🗂️ MASTER DATA KATEGORI PRODUK",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(2, 10))
+
+        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh.pack(side="right", padx=(2, 0))
+
+        btn_del = create_btn_danger(r1, text="🗑️ Hapus Kategori", command=self._delete_selected_category)
+        btn_del.pack(side="right", padx=2)
+
+        btn_add = create_btn_success(r1, text="+ Tambah Kategori", command=self.open_add_category_dialog)
+        btn_add.pack(side="right", padx=2)
+
+        # Row 2: Search, Status Filter, Reset, and Live Count Info
+        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            bar, placeholder_text="Filter nama/deskripsi...", font=(FONT_NAME, 10),
+            r2, placeholder_text="Filter nama / deskripsi...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
-        self.ent_search.pack(side="left", padx=(0, 15))
+        self.ent_search.pack(side="left", padx=(0, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_add = create_btn_success(
-            bar, text="+ Tambah Kategori Baru", command=self.open_add_category_dialog
-        )
-        btn_add.pack(side="left", padx=4)
+        tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Status", "Aktif", "Nonaktif"])
+        self.cb_filter_status.pack(side="left", padx=(0, 10))
+        self.cb_filter_status.set("Semua Status")
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_del = create_btn_danger(
-            bar, text="🗑️ Hapus Kategori", command=self._delete_selected_category
+        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter.pack(side="left", padx=(0, 10))
+
+        self.lbl_count_info = tk.Label(
+            r2, text="Total: 0 kategori", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
-        btn_del.pack(side="left", padx=4)
+        self.lbl_count_info.pack(side="right", padx=(0, 4))
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -92,6 +111,11 @@ class MasterCategoryView(tk.Frame):
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
+    def _reset_filters(self):
+        self.ent_search.delete(0, "end")
+        self.cb_filter_status.set("Semua Status")
+        self._render_table()
+
     def load_data(self):
         def _fetch():
             return api_client.get_categories()
@@ -108,6 +132,7 @@ class MasterCategoryView(tk.Frame):
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()
+        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
@@ -115,7 +140,15 @@ class MasterCategoryView(tk.Frame):
         for c in self.categories:
             if q and q not in c.get("name", "").lower() and q not in (c.get("description") or "").lower():
                 continue
+            is_act = c.get("is_active", True)
+            if st == "Aktif" and not is_act:
+                continue
+            if st == "Nonaktif" and is_act:
+                continue
             filtered.append(c)
+
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {len(filtered)} kategori")
 
         page_items, start_idx = self.paginator.get_slice(filtered)
 

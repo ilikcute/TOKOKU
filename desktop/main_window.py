@@ -39,7 +39,12 @@ from desktop.views.shift_view import ShiftView
 from desktop.views.eod_view import EODView
 from desktop.views.eom_view import EOMView
 from desktop.views.closing_archive_view import ClosingArchiveView
+from desktop.views.procurement_pr_view import ProcurementPRView
+from desktop.views.procurement_po_view import ProcurementPOView
+from desktop.views.procurement_gr_view import ProcurementGRView
+from desktop.views.procurement_return_view import ProcurementReturnView
 from desktop.views.procurement_view import ProcurementView
+from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
 
 class AutoNumberedMenuBar(tk.Menu):
     """
@@ -155,12 +160,12 @@ class MainWindow(tk.Tk):
         self.menu_app.add_action("❌", "Keluar Aplikasi", command=self._do_exit_app)
         self.menubar.add_cascade_menu("Aplikasi", menu=self.menu_app)
 
-        # 2. Pengaturan (Sesuai Referensi EMS SOFT: Database | Hak Akses | Profil Toko | Tampilan Nota)
+        # 2. Pengaturan
         self.menu_setting = AutoNumberedMenu(self.menubar)
         self.menu_setting.add_action("💾", "Database", command=self._open_database_config_dialog)
-        self.menu_setting.add_action("🔐", "Hak Akses", command=self._open_rbac_dialog)
+        self.menu_setting.add_action("🔐", "Hak Akses & Pengguna", command=self._open_rbac_dialog)
         self.menu_setting.add_action("🏪", "Profil Toko", command=self._open_store_profile_dialog)
-        self.menu_setting.add_action("🧾", "Tampilan Nota", command=self._open_receipt_template_dialog)
+        self.menu_setting.add_action("🧾", "Tampilan Nota Struk", command=self._open_receipt_template_dialog)
         self.menu_setting.add_separator()
 
         # Submenu Pilihan Tema ttkbootstrap
@@ -180,15 +185,7 @@ class MainWindow(tk.Tk):
         self.menu_ops = AutoNumberedMenu(self.menubar)
         self.menu_ops.add_action("🏷️", "Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
         self.menu_ops.add_action("📊", "Cetak Barcode Produk & Handbook Kasir", command=lambda: self.switch_to_tab("barcode_print"))
-        self.menu_ops.add_action("📝", "Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
-        self.menu_ops.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        self.menu_ops.add_action("📋", "Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        self.menu_ops.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        self.menu_ops.add_separator()
-        self.menu_ops.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
-        self.menu_ops.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
-        self.menu_ops.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
-        self.menu_ops.add_action("📑", "Arsip Laporan & Riwayat Penutupan", command=lambda: self.switch_to_tab("closing_archive"))
+        self.menu_ops.add_action("📝", "Stock Opname Fisik (KKSO / Koreksi Stok)", command=lambda: self.switch_to_tab("inventory"))
         self.menubar.add_cascade_menu("Operasional", menu=self.menu_ops)
 
         # 4. Master Data
@@ -204,66 +201,45 @@ class MainWindow(tk.Tk):
 
         # 5. Pembelian & Pengadaan (Supply Chain)
         self.menu_buy = AutoNumberedMenu(self.menubar)
-        self.menu_buy.add_action("🏢", "Master Data Supplier & Pemasok", command=lambda: self.switch_to_tab("master_suppliers"))
-        self.menu_buy.add_separator()
-        self.menu_buy.add_action("📋", "Pengajuan Permintaan Pembelian (PR)", command=lambda: self._open_procurement_tab(0))
-        self.menu_buy.add_action("📑", "Purchase Order (PO Supplier Resmi)", command=lambda: self._open_procurement_tab(1))
-        self.menu_buy.add_action("🚚", "Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self._open_procurement_tab(2))
-        self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self._open_procurement_tab(3))
-        self.menu_buy.add_separator()
-        self.menu_buy.add_action("📊", "Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_buy.add_action("📋", "Pengajuan Permintaan Pembelian (PR)", command=lambda: self.switch_to_tab("procurement_pr"))
+        self.menu_buy.add_action("📑", "Purchase Order (PO Supplier Resmi)", command=lambda: self.switch_to_tab("procurement_po"))
+        self.menu_buy.add_action("🚚", "Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self.switch_to_tab("procurement_gr"))
+        self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("procurement_return"))
         self.menubar.add_cascade_menu("Pembelian", menu=self.menu_buy)
 
         # 6. Penjualan
         self.menu_pos = AutoNumberedMenu(self.menubar)
         self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
-        self.menu_pos.add_action("👥", "Pelanggan & Loyalty Member", command=lambda: self.switch_to_tab("master_customers"))
         self.menu_pos.add_action("🔄", "Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
-        self.menu_pos.add_separator()
-        self.menu_pos.add_action("🧾", "Riwayat Penjualan & Cetak Ulang Struk", command=lambda: self.switch_to_tab("dashboard"))
         self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
 
-        # 7. Pusat Tutup Periode & Tutup Buku (Shift -> EOD -> EOM)
+        # 7. Tutup Periode & Tutup Buku
         self.menu_period = AutoNumberedMenu(self.menubar)
-        self.menu_period.add_action("⏱️", "Tutup Shift Kasir (X-Report)", command=lambda: self.switch_to_tab("shift"))
+        self.menu_period.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
         self.menu_period.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
         self.menu_period.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
         self.menu_period.add_separator()
-        self.menu_period.add_action("📑", "Arsip Laporan & Riwayat Tutup Periode", command=lambda: self.switch_to_tab("closing_archive"))
+        self.menu_period.add_action("📑", "Arsip Riwayat Penutupan Periode", command=lambda: self.switch_to_tab("closing_archive"))
         self.menubar.add_cascade_menu("Tutup Periode", menu=self.menu_period)
 
         # 8. Transaksi Lain-lain
         self.menu_trx_lain = AutoNumberedMenu(self.menubar)
-        self.menu_trx_lain.add_action("⏱️", "Buka Sesi Shift Kasir (Open Shift)", command=lambda: self._open_shift_modal())
         self.menu_trx_lain.add_action("💰", "Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
-        self.menu_trx_lain.add_action("⏱️", "Tutup Sesi Shift & X-Report", command=lambda: self._open_close_shift_modal())
-        self.menu_trx_lain.add_separator()
-        self.menu_trx_lain.add_action("📝", "Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
-        self.menu_trx_lain.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        self.menu_trx_lain.add_action("📋", "Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        self.menu_trx_lain.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        self.menu_trx_lain.add_separator()
-        self.menu_trx_lain.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
-        self.menu_trx_lain.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
         self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
 
         # 9. Laporan-laporan
         self.menu_reports = AutoNumberedMenu(self.menubar)
         self.menu_reports.add_action("📊", "Laporan Omset & Penjualan Harian", command=lambda: self.switch_to_tab("dashboard"))
-        self.menu_reports.add_action("📦", "Laporan Saldo & Mutasi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"))
+        self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
         self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
         self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
         self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
-        self.menu_reports.add_separator()
-        self.menu_reports.add_action("⏱️", "Laporan Sesi Shift Kasir (X-Report Log)", command=lambda: self.switch_to_tab("shift"))
-        self.menu_reports.add_action("📊", "Laporan Tutup Hari (Z-Report Log)", command=lambda: self.switch_to_tab("eod"))
-        self.menu_reports.add_action("📅", "Laporan Tutup Bulan (EOM Report Log)", command=lambda: self.switch_to_tab("eom"))
-        self.menu_reports.add_action("📑", "Arsip Laporan Periode Terpadu", command=lambda: self.switch_to_tab("closing_archive"))
         self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
 
         # 10. About
         self.menu_about = AutoNumberedMenu(self.menubar)
-        self.menu_about.add_action("ℹ️", "Tentang MyToko 2.0.4", command=self._show_about_dialog)
+        self.menu_about.add_action("ℹ️", "Tentang TOKOKU POS", command=self._show_about_dialog)
         self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
         self.menubar.add_cascade_menu("About", menu=self.menu_about)
 
@@ -499,15 +475,24 @@ class MainWindow(tk.Tk):
             "master_categories": MasterCategoryView(self.view_stack, self),
             "master_racks": MasterRackView(self.view_stack, self),
             "master_promos": MasterPromoView(self.view_stack, self),
+            "procurement_pr": ProcurementPRView(self.view_stack, self),
+            "procurement_po": ProcurementPOView(self.view_stack, self),
+            "procurement_gr": ProcurementGRView(self.view_stack, self),
+            "procurement_return": ProcurementReturnView(self.view_stack, self),
             "procurement": ProcurementView(self.view_stack, self),
             "pricetag": PriceTagView(self.view_stack, self),
             "barcode_print": BarcodePrintView(self.view_stack, self),
             "shift": ShiftView(self.view_stack, self),
             "eod": EODView(self.view_stack, self),
             "eom": EOMView(self.view_stack, self),
-            "closing_archive": ClosingArchiveView(self.view_stack, self)
+            "closing_archive": ClosingArchiveView(self.view_stack, self),
+            "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
+        self.views["purchase_requests"] = self.views["procurement_pr"]
+        self.views["purchase_orders"] = self.views["procurement_po"]
+        self.views["goods_receipts"] = self.views["procurement_gr"]
+        self.views["purchase_returns"] = self.views["procurement_return"]
 
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")
@@ -703,13 +688,22 @@ class MainWindow(tk.Tk):
             "master_racks": "🏬 MASTER DATA RAK DISPLAY & GUDANG",
             "master_promos": "🎁 MASTER DATA PROMOSI & DISKON",
             "master_data": "📦 MASTER DATA PRODUK",
+            "procurement_pr": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
+            "procurement_po": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
+            "procurement_gr": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            "procurement_return": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
+            "purchase_requests": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
+            "purchase_orders": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
+            "goods_receipts": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            "purchase_returns": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
             "barcode_print": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
             "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
             "eod": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
             "eom": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
-            "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE"
+            "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
+            "report_purchase_bpb": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)"
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
@@ -741,6 +735,14 @@ class MainWindow(tk.Tk):
             self.views["master_racks"].load_data()
         elif tab_name == "master_promos":
             self.views["master_promos"].load_data()
+        elif tab_name in ("procurement_pr", "purchase_requests"):
+            self.views["procurement_pr"].load_data()
+        elif tab_name in ("procurement_po", "purchase_orders"):
+            self.views["procurement_po"].load_data()
+        elif tab_name in ("procurement_gr", "goods_receipts"):
+            self.views["procurement_gr"].load_data()
+        elif tab_name in ("procurement_return", "purchase_returns"):
+            self.views["procurement_return"].load_data()
         elif tab_name == "procurement":
             self.views["procurement"].load_all_data()
         elif tab_name == "pricetag":
@@ -753,6 +755,8 @@ class MainWindow(tk.Tk):
             self.views["eom"].load_data()
         elif tab_name == "closing_archive":
             self.views["closing_archive"].load_data()
+        elif tab_name == "report_purchase_bpb":
+            self.views["report_purchase_bpb"].load_data()
 
     def close_active_view(self):
         if self.current_user:

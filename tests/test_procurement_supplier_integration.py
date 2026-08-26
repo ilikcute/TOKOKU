@@ -239,3 +239,42 @@ def test_create_pr_auto_infer_supplier():
     assert resp.status_code == 200
     data = resp.json()
     assert data["supplier_id"] == 2
+
+
+def test_cannot_reject_approved_pr_and_cannot_approve_rejected_pr():
+    # 1. Create a PR
+    payload = {
+        "store_id": 1,
+        "required_date": str(date.today()),
+        "notes": "Test State Transitions",
+        "items": [{"product_id": 1, "requested_qty": 10}]
+    }
+    r = client.post("/api/procurement/requests", json=payload)
+    assert r.status_code == 200
+    pr_id = r.json()["id"]
+
+    # 2. Approve PR
+    appr_resp = client.put(f"/api/procurement/requests/{pr_id}/approve", json={"status": "APPROVED"})
+    assert appr_resp.status_code == 200
+
+    # 3. Try to Reject the already APPROVED PR -> MUST FAIL (400)
+    rej_resp = client.put(f"/api/procurement/requests/{pr_id}/approve", json={"status": "REJECTED"})
+    assert rej_resp.status_code == 400
+    msg1 = rej_resp.json().get("error", {}).get("message", "") or rej_resp.json().get("detail", "")
+    assert "sudah disetujui (APPROVED), sehingga tidak dapat ditolak" in msg1
+
+    # 4. Create another PR to test rejecting first
+    r2 = client.post("/api/procurement/requests", json=payload)
+    assert r2.status_code == 200
+    pr_id_2 = r2.json()["id"]
+
+    # 5. Reject PR
+    rej_resp2 = client.put(f"/api/procurement/requests/{pr_id_2}/approve", json={"status": "REJECTED"})
+    assert rej_resp2.status_code == 200
+
+    # 6. Try to Approve the already REJECTED PR -> MUST FAIL (400)
+    appr_resp2 = client.put(f"/api/procurement/requests/{pr_id_2}/approve", json={"status": "APPROVED"})
+    assert appr_resp2.status_code == 400
+    msg2 = appr_resp2.json().get("error", {}).get("message", "") or appr_resp2.json().get("detail", "")
+    assert "sudah ditolak (REJECTED), sehingga tidak dapat disetujui" in msg2
+

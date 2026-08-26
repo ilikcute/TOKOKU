@@ -25,9 +25,28 @@ class POSView(tk.Frame):
         self.cart = []
         self.products = []
         self.categories = []
+        self.active_promotions = []
+        self.customers = []
+        self.selected_customer = None
 
         self._build_ui()
         self.load_catalog()
+        self.load_active_promotions()
+
+    def load_active_promotions(self):
+        def _fetch():
+            promos = api_client.get_promotions() or []
+            custs = api_client.get_customers() if hasattr(api_client, "get_customers") else []
+            return promos, custs
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            self.active_promotions, self.customers = res
+            self._recalculate_promos()
+            self.render_cart()
+
+        run_in_background(_fetch, on_done=_done, root=self)
 
     def _build_ui(self):
         # 2-Column Split: Left = Scanner & Catalog, Right = Cart & Checkout
@@ -114,6 +133,7 @@ class POSView(tk.Frame):
         )
         self.ent_customer.pack(side="right")
         self.ent_customer.insert(0, "Umum")
+        self.ent_customer.bind("<KeyRelease>", lambda e: (self._recalculate_promos(), self.render_cart()))
         attach_focus_lifecycle(self.ent_customer)
         tk.Label(cart_header, text="Pelanggan:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, 6))
 
@@ -286,8 +306,74 @@ class POSView(tk.Frame):
             self.render_cart()
 
     def _recalculate_promos(self):
-        # Auto-apply promo logic
-        pass
+        # 1. Customer Member Tier Lookup
+        cust_query = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
+        cust_rec = None
+        if cust_query and cust_query.lower() not in ("umum", "-", ""):
+            for c in self.customers:
+                if c.get("name", "").lower() == cust_query.lower() or c.get("phone") == cust_query or c.get("code") == cust_query:
+                    cust_rec = c
+                    break
+
+        tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 3.5, "PLATINUM": 5.0}
+        cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
+        member_disc_pct = float(cust_rec.get("discount_percent", 0)) if (cust_rec and cust_rec.get("discount_percent")) else tier_map.get(cust_tier, 0.0)
+
+        # 2. Line Item Promos & Stacking Policy
+        for item in self.cart:
+            pid = item["product_id"]
+            qty = item["qty"]
+            price = item["sell_price"]
+            gross = qty * price
+
+            applicable_promos = []
+            for prm in self.active_promotions:
+                if not prm.get("is_active", True):
+                    continue
+                target_t = prm.get("target_tier", "ALL")
+                if target_t and target_t != "ALL" and target_t.upper() != cust_tier:
+                    continue
+
+                is_prod_match = (prm.get("product_id") == pid)
+                is_cat_match = (prm.get("category_id") is not None and prm.get("category_id") == item.get("category_id"))
+                min_q = prm.get("min_purchase_qty", 1) or 1
+
+                if (is_prod_match or is_cat_match) and qty >= min_q:
+                    p_disc = 0.0
+                    ptype = prm.get("promo_type", "DIRECT_DISCOUNT")
+                    if prm.get("discount_amount") and float(prm["discount_amount"]) > 0:
+                        p_disc = float(prm["discount_amount"]) * qty
+                    elif prm.get("discount_percent") and float(prm["discount_percent"]) > 0:
+                        p_disc = (float(prm["discount_percent"]) / 100.0) * gross
+                    elif ptype == "BUY_X_GET_Y":
+                        rew_q = prm.get("reward_qty", 1) or 1
+                        mult = qty // min_q
+                        p_disc = mult * (rew_q * price)
+
+                    applicable_promos.append((prm, p_disc))
+
+            member_disc = (member_disc_pct / 100.0) * gross if member_disc_pct > 0 else 0.0
+            line_disc = 0.0
+            promo_tag = ""
+
+            if applicable_promos:
+                top_prm, top_disc = max(applicable_promos, key=lambda x: x[1])
+                if top_prm.get("is_stackable"):
+                    line_disc = top_disc + member_disc
+                    promo_tag = f"🏷️ {top_prm.get('name', 'Promo')} + Member"
+                else:
+                    if top_disc >= member_disc:
+                        line_disc = top_disc
+                        promo_tag = f"🏷️ {top_prm.get('name', 'Promo')}"
+                    else:
+                        line_disc = member_disc
+                        promo_tag = f"⭐ Member ({cust_tier})"
+            elif member_disc > 0:
+                line_disc = member_disc
+                promo_tag = f"⭐ Member ({cust_tier})"
+
+            item["discount_amount"] = min(line_disc, gross)
+            item["promo_tag"] = promo_tag
 
     def render_cart(self):
         for row in self.cart_tree.get_children():
@@ -301,16 +387,20 @@ class POSView(tk.Frame):
             subtotal += (item["qty"] * item["sell_price"])
             total_discount += item["discount_amount"]
 
+            display_name = item["name"]
+            if item.get("promo_tag"):
+                display_name = f"{item['name']}  [{item['promo_tag']}]"
+
             self.cart_tree.insert("", "end", values=(
                 i,
-                item["name"],
+                display_name,
                 item["qty"],
                 f"{item['sell_price']:,.0f}".replace(",", "."),
                 f"{item['discount_amount']:,.0f}".replace(",", "."),
                 f"{item_subtotal:,.0f}".replace(",", ".")
             ))
 
-        grand_total = subtotal - total_discount
+        grand_total = max(0.0, subtotal - total_discount)
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))

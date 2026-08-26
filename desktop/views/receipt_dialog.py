@@ -12,18 +12,22 @@ from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
 
 class ReceiptDialog(tk.Toplevel):
-    def __init__(self, parent, title, text_content):
+    def __init__(self, parent, title, text_content, width=540, height=680):
         super().__init__(parent)
         self.title(title)
-        self.geometry("480x640")
-        self.resizable(False, False)
+        self.geometry(f"{width}x{height}")
+        self.minsize(460, 540)
+        self.resizable(True, True)
         self.configure(bg="#009688")
         self.transient(parent)
-        self.grab_set()
+        try:
+            self.grab_set()
+        except Exception:
+            pass
 
         self._barcode_photo = None
         self._build_ui(title, text_content)
-        center_window(self, 480, 640, parent)
+        center_window(self, width, height, parent)
 
     def _build_ui(self, title, text_content):
         # 1. HEADER (DEEP TEAL WITH BADGE)
@@ -40,7 +44,7 @@ class ReceiptDialog(tk.Toplevel):
         title_box.pack(side="left", fill="y")
 
         tk.Label(
-            title_box, text=title[:30],
+            title_box, text=title[:35],
             font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
         ).pack(anchor="w")
 
@@ -58,8 +62,10 @@ class ReceiptDialog(tk.Toplevel):
             wrap="none", relief="solid", bd=1, padx=12, pady=12
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
-        text_widget.configure(yscrollcommand=scroll_y.set)
+        scroll_x = tk.Scrollbar(paper_card, orient="horizontal", command=text_widget.xview)
+        text_widget.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
+        scroll_x.pack(side="bottom", fill="x")
         text_widget.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 

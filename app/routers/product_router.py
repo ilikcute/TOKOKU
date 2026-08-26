@@ -8,7 +8,8 @@ from app.database import get_db
 from app.models import (
     Product, Category, Unit, Supplier, ProductStock, RackShelf,
     WarehouseStore, StockMovement, MovementTypeEnum,
-    PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum
+    PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
+    Transaction, TransactionDetail
 )
 from app.schemas import CategoryCreate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
 from app.auth import get_current_user, require_role
@@ -220,26 +221,169 @@ def list_standard_units():
 
 @router.get("/promotions/list")
 def list_promotions(db: Session = Depends(get_db)):
-    promos = db.query(Promotion).filter(Promotion.is_active == True).all()
+    promos = db.query(Promotion).filter(Promotion.is_active == True).order_by(Promotion.id.desc()).all()
     results = []
     for pr in promos:
         results.append({
             "id": pr.id,
             "code": pr.code,
             "name": pr.name,
-            "promo_type": pr.promo_type.value,
+            "promo_type": pr.promo_type.value if hasattr(pr.promo_type, "value") else str(pr.promo_type),
             "product_id": pr.product_id,
-            "product_name": pr.product.name if pr.product else "Seluruh Produk (Nota)",
+            "product_name": pr.product.name if pr.product else ("Per Kategori: " + pr.category.name if pr.category else "Seluruh Produk (Nota)"),
             "product_barcode": pr.product.barcode if pr.product else "-",
-            "discount_percent": pr.discount_percent,
-            "discount_amount": float(pr.discount_amount),
-            "min_purchase_qty": pr.min_purchase_qty,
-            "min_purchase_amount": float(pr.min_purchase_amount),
+            "product_sku": pr.product.code if pr.product else "-",
+            "category_id": pr.category_id,
+            "category_name": pr.category.name if pr.category else None,
+            "reward_product_id": pr.reward_product_id,
+            "reward_product_name": pr.reward_product.name if pr.reward_product else None,
+            "reward_qty": pr.reward_qty or 1,
+            "discount_percent": pr.discount_percent or 0.0,
+            "discount_amount": float(pr.discount_amount or 0),
+            "min_purchase_qty": pr.min_purchase_qty or 1,
+            "min_purchase_amount": float(pr.min_purchase_amount or 0),
+            "is_stackable": bool(pr.is_stackable),
+            "floor_price_protection": bool(pr.floor_price_protection),
+            "target_tier": pr.target_tier or "ALL",
+            "auto_price_tag": bool(pr.auto_price_tag),
             "start_date": str(pr.start_date) if pr.start_date else "-",
             "end_date": str(pr.end_date) if pr.end_date else "-",
             "is_active": pr.is_active
         })
     return results
+
+@router.post("/promotions/simulate")
+def simulate_promotion(
+    payload: dict,
+    db: Session = Depends(get_db)
+):
+    product_id = payload.get("product_id")
+    category_id = payload.get("category_id")
+    promo_type = payload.get("promo_type", "DIRECT_DISCOUNT")
+    discount_percent = float(payload.get("discount_percent") or 0.0)
+    discount_amount = float(payload.get("discount_amount") or 0.0)
+    min_purchase_qty = int(payload.get("min_purchase_qty") or 1)
+    reward_product_id = payload.get("reward_product_id")
+    reward_qty = int(payload.get("reward_qty") or 1)
+    is_stackable = bool(payload.get("is_stackable", False))
+    customer_tier = str(payload.get("customer_tier", "REGULAR")).upper()
+
+    target_products = []
+    if product_id:
+        p = db.query(Product).filter(Product.id == product_id, Product.is_active == True).first()
+        if p:
+            target_products.append(p)
+    elif category_id:
+        target_products = db.query(Product).filter(Product.category_id == category_id, Product.is_active == True).limit(20).all()
+    else:
+        target_products = db.query(Product).filter(Product.is_active == True).limit(5).all()
+
+    if not target_products:
+        return {
+            "success": False,
+            "summary": "Tidak ada produk target untuk disimulasikan.",
+            "items": []
+        }
+
+    tier_discount_map = {
+        "REGULAR": 0.0,
+        "SILVER": 2.0,
+        "GOLD": 3.5,
+        "PLATINUM": 5.0
+    }
+    member_disc_pct = tier_discount_map.get(customer_tier, 0.0)
+
+    reward_prod = None
+    if promo_type == "BUY_X_GET_Y" and reward_product_id:
+        reward_prod = db.query(Product).filter(Product.id == reward_product_id).first()
+
+    results = []
+    has_loss = False
+    has_low = False
+
+    for prod in target_products:
+        buy_price = float(prod.buy_price or 0)
+        normal_sell_price = float(prod.sell_price or 0)
+        normal_margin_rp = normal_sell_price - buy_price
+        normal_margin_pct = (normal_margin_rp / normal_sell_price * 100.0) if normal_sell_price > 0 else 0.0
+
+        discount_promo_rp = 0.0
+        reward_info = None
+
+        if promo_type == "DIRECT_DISCOUNT":
+            if discount_percent > 0:
+                discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
+            elif discount_amount > 0:
+                discount_promo_rp = discount_amount
+        elif promo_type == "BUY_X_GET_Y":
+            reward_name = reward_prod.name if reward_prod else prod.name
+            reward_price = float(reward_prod.sell_price) if reward_prod else normal_sell_price
+            reward_info = f"Beli {min_purchase_qty} unit gratis {reward_qty} unit '{reward_name}'"
+            discount_promo_rp = (reward_qty * reward_price) / min_purchase_qty if min_purchase_qty > 0 else 0.0
+        elif promo_type == "MIN_PURCHASE":
+            if discount_percent > 0:
+                discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
+            elif discount_amount > 0:
+                discount_promo_rp = discount_amount
+
+        discount_member_rp = (member_disc_pct / 100.0) * normal_sell_price if member_disc_pct > 0 else 0.0
+
+        if is_stackable:
+            total_discount_rp = discount_promo_rp + discount_member_rp
+        else:
+            total_discount_rp = max(discount_promo_rp, discount_member_rp)
+
+        final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
+        new_margin_rp = final_sell_price - buy_price
+        new_margin_pct = (new_margin_rp / final_sell_price * 100.0) if final_sell_price > 0 else 0.0
+
+        warning_msg = None
+        if new_margin_rp < 0:
+            margin_status = "LOSS"
+            margin_status_label = "🔴 BAHAYA / JUAL DI BAWAH MODAL"
+            warning_msg = f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {buy_price:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
+            has_loss = True
+        elif new_margin_pct < 5.0:
+            margin_status = "LOW_MARGIN"
+            margin_status_label = "🟡 MARGIN TIPIS (< 5%)"
+            warning_msg = f"Sisa margin sangat tipis ({new_margin_pct:.1f}% / Rp {new_margin_rp:,.0f})."
+            has_low = True
+        else:
+            margin_status = "SAFE"
+            margin_status_label = "🟢 MARGIN AMAN"
+
+        results.append({
+            "product_id": prod.id,
+            "product_code": prod.code or prod.sku,
+            "product_name": prod.name,
+            "buy_price": buy_price,
+            "normal_sell_price": normal_sell_price,
+            "normal_margin_rp": normal_margin_rp,
+            "normal_margin_pct": round(normal_margin_pct, 2),
+            "discount_promo_rp": round(discount_promo_rp, 2),
+            "discount_member_rp": round(discount_member_rp, 2),
+            "total_discount_rp": round(total_discount_rp, 2),
+            "final_sell_price": round(final_sell_price, 2),
+            "new_margin_rp": round(new_margin_rp, 2),
+            "new_margin_pct": round(new_margin_pct, 2),
+            "margin_status": margin_status,
+            "margin_status_label": margin_status_label,
+            "warning_message": warning_msg,
+            "reward_info": reward_info
+        })
+
+    if has_loss:
+        summary = "⚠️ Peringatan: Terdapat produk dengan harga jual promo di bawah modal HPP!"
+    elif has_low:
+        summary = "Perhatian: Terdapat produk dengan margin laba tipis di bawah 5%."
+    else:
+        summary = "✓ Simulasi sukses: Semua margin produk berada dalam batas aman (≥ 5%)."
+
+    return {
+        "success": True,
+        "summary": summary,
+        "items": results
+    }
 
 @router.post("/promotions")
 def create_promotion(
@@ -249,27 +393,165 @@ def create_promotion(
 ):
     code = payload.get("code")
     name = payload.get("name")
-    if not code or not name:
-        raise HTTPException(status_code=400, detail="Kode dan nama promo wajib diisi!")
+    if not name:
+        raise HTTPException(status_code=400, detail="Nama promo wajib diisi!")
+
+    if not code or not code.strip():
+        # Auto generate code
+        last_pr = db.query(Promotion).order_by(Promotion.id.desc()).first()
+        next_num = (last_pr.id + 1) if last_pr else 1
+        code = f"PRM-{next_num:04d}"
 
     if db.query(Promotion).filter(Promotion.code == code).first():
         raise HTTPException(status_code=400, detail=f"Kode promo '{code}' sudah digunakan!")
 
+    promo_type_str = payload.get("promo_type", "DIRECT_DISCOUNT")
+    try:
+        promo_type_enum = PromotionTypeEnum(promo_type_str)
+    except Exception:
+        promo_type_enum = PromotionTypeEnum.DIRECT_DISCOUNT
+
+    from datetime import date
+    start_d = payload.get("start_date")
+    end_d = payload.get("end_date")
+    if isinstance(start_d, str) and start_d.strip() and start_d != "-":
+        try:
+            start_d = datetime.strptime(start_d.strip()[:10], "%Y-%m-%d").date()
+        except Exception:
+            start_d = None
+    else:
+        start_d = None
+
+    if isinstance(end_d, str) and end_d.strip() and end_d != "-":
+        try:
+            end_d = datetime.strptime(end_d.strip()[:10], "%Y-%m-%d").date()
+        except Exception:
+            end_d = None
+    else:
+        end_d = None
+
+    auto_pt = bool(payload.get("auto_price_tag", True))
+    prod_id = payload.get("product_id") or None
+    cat_id = payload.get("category_id") or None
+    reward_prod_id = payload.get("reward_product_id") or None
+
     new_promo = Promotion(
-        code=code,
+        code=code.upper(),
         name=name,
-        promo_type=PromotionTypeEnum(payload.get("promo_type", "DIRECT_DISCOUNT")),
-        product_id=payload.get("product_id") or None,
-        discount_percent=float(payload.get("discount_percent", 0)),
-        discount_amount=float(payload.get("discount_amount", 0)),
-        min_purchase_qty=int(payload.get("min_purchase_qty", 1)),
-        min_purchase_amount=float(payload.get("min_purchase_amount", 0)),
+        promo_type=promo_type_enum,
+        product_id=prod_id,
+        category_id=cat_id,
+        reward_product_id=reward_prod_id,
+        reward_qty=int(payload.get("reward_qty") or 1),
+        discount_percent=float(payload.get("discount_percent") or 0),
+        discount_amount=float(payload.get("discount_amount") or 0),
+        min_purchase_qty=int(payload.get("min_purchase_qty") or 1),
+        min_purchase_amount=float(payload.get("min_purchase_amount") or 0),
+        is_stackable=bool(payload.get("is_stackable", False)),
+        floor_price_protection=bool(payload.get("floor_price_protection", True)),
+        target_tier=str(payload.get("target_tier", "ALL")),
+        auto_price_tag=auto_pt,
+        start_date=start_d,
+        end_date=end_d,
         is_active=True
     )
     db.add(new_promo)
     db.commit()
     db.refresh(new_promo)
-    return {"message": "Promosi berhasil dibuat", "id": new_promo.id}
+
+    # Otomatis Masukkan ke Price Tag Queue jika auto_price_tag aktif
+    if auto_pt and prod_id:
+        target_prod = db.query(Product).filter(Product.id == prod_id).first()
+        if target_prod:
+            old_p = float(target_prod.sell_price)
+            if new_promo.discount_percent and new_promo.discount_percent > 0:
+                new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
+            elif new_promo.discount_amount and new_promo.discount_amount > 0:
+                new_p = max(0.0, old_p - float(new_promo.discount_amount))
+            else:
+                new_p = old_p
+
+            pt = PriceTagQueue(
+                product_id=prod_id,
+                old_price=old_p,
+                new_price=new_p,
+                status=PriceTagStatusEnum.PENDING
+            )
+            db.add(pt)
+            db.commit()
+
+    return {"message": "Promosi berhasil dibuat", "id": new_promo.id, "code": new_promo.code}
+
+@router.put("/promotions/{promo_id}")
+def update_promotion(
+    promo_id: int,
+    payload: dict,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    pr = db.query(Promotion).filter(Promotion.id == promo_id).first()
+    if not pr:
+        raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
+
+    if "name" in payload and payload["name"]:
+        pr.name = payload["name"]
+    if "promo_type" in payload:
+        try:
+            pr.promo_type = PromotionTypeEnum(payload["promo_type"])
+        except Exception:
+            pass
+    if "product_id" in payload:
+        pr.product_id = payload["product_id"] or None
+    if "category_id" in payload:
+        pr.category_id = payload["category_id"] or None
+    if "reward_product_id" in payload:
+        pr.reward_product_id = payload["reward_product_id"] or None
+    if "reward_qty" in payload:
+        pr.reward_qty = int(payload["reward_qty"] or 1)
+    if "discount_percent" in payload:
+        pr.discount_percent = float(payload["discount_percent"] or 0)
+    if "discount_amount" in payload:
+        pr.discount_amount = float(payload["discount_amount"] or 0)
+    if "min_purchase_qty" in payload:
+        pr.min_purchase_qty = int(payload["min_purchase_qty"] or 1)
+    if "min_purchase_amount" in payload:
+        pr.min_purchase_amount = float(payload["min_purchase_amount"] or 0)
+    if "is_stackable" in payload:
+        pr.is_stackable = bool(payload["is_stackable"])
+    if "floor_price_protection" in payload:
+        pr.floor_price_protection = bool(payload["floor_price_protection"])
+    if "target_tier" in payload:
+        pr.target_tier = str(payload["target_tier"])
+    if "auto_price_tag" in payload:
+        pr.auto_price_tag = bool(payload["auto_price_tag"])
+
+    if "start_date" in payload:
+        sd = payload["start_date"]
+        if isinstance(sd, str) and sd.strip() and sd != "-":
+            try:
+                pr.start_date = datetime.strptime(sd.strip()[:10], "%Y-%m-%d").date()
+            except Exception:
+                pr.start_date = None
+        else:
+            pr.start_date = None
+
+    if "end_date" in payload:
+        ed = payload["end_date"]
+        if isinstance(ed, str) and ed.strip() and ed != "-":
+            try:
+                pr.end_date = datetime.strptime(ed.strip()[:10], "%Y-%m-%d").date()
+            except Exception:
+                pr.end_date = None
+        else:
+            pr.end_date = None
+
+    if "is_active" in payload:
+        pr.is_active = bool(payload["is_active"])
+
+    pr.updated_at = datetime.now()
+    db.commit()
+    db.refresh(pr)
+    return {"message": f"Data promosi '{pr.name}' berhasil diperbarui", "id": pr.id}
 
 @router.delete("/promotions/{promo_id}")
 def delete_promotion(
@@ -281,6 +563,7 @@ def delete_promotion(
     if not pr:
         raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
     pr.is_active = False
+    pr.updated_at = datetime.now()
     db.commit()
     return {"message": f"Promosi '{pr.name}' dinonaktifkan"}
 
@@ -289,16 +572,31 @@ def delete_promotion(
 # 4. PRODUCTS CRUD & PARAMETERIZED ROUTES
 # =============================================================================
 @router.get("", response_model=List[ProductOut])
-@router.get("", response_model=List[ProductOut])
 def list_products(
     q: Optional[str] = None,
     category_id: Optional[int] = None,
+    rack_id: Optional[int] = None,
     store_id: Optional[int] = None,
     limit: Optional[int] = None,
     offset: Optional[int] = None,
     db: Session = Depends(get_db)
 ):
     from sqlalchemy import case
+    from sqlalchemy.orm import aliased
+    import math
+    from datetime import datetime, timedelta
+
+    # Aliased Rack for Product Master Rack vs Stock Rack
+    ProdRack = aliased(RackShelf)
+
+    # 30-day sales history subquery
+    thirty_days_ago = datetime.now() - timedelta(days=30)
+    sales_sub = db.query(
+        TransactionDetail.product_id,
+        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sold_30d")
+    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .filter(Transaction.created_at >= thirty_days_ago)\
+     .group_by(TransactionDetail.product_id).subquery()
 
     # Single SQL conditional aggregation query (O(1)) with strict partition rules & store scoping
     disp_expr = func.coalesce(
@@ -336,6 +634,9 @@ def list_products(
         Category.name.label("category_name"),
         Product.unit_id,
         Unit.name.label("unit_name"),
+        Product.rack_id,
+        ProdRack.code.label("rack_code"),
+        ProdRack.name.label("rack_name"),
         Product.supplier_id,
         Supplier.name.label("supplier_name"),
         Product.code,
@@ -350,13 +651,22 @@ def list_products(
         Product.min_display_stock,
         Product.max_warehouse_stock,
         Product.max_display_stock,
+        Product.order_fraction,
+        Product.min_order_qty,
+        Product.lead_time_days,
+        Product.safety_stock_days,
+        Product.target_coverage_days,
+        Supplier.lead_time_days.label("supplier_lead_time_days"),
+        func.coalesce(sales_sub.c.sold_30d, 0).label("total_sold_30d"),
         Product.is_active,
         disp_expr,
         wh_expr,
         disp_rack_expr
     ).outerjoin(Category, Category.id == Product.category_id)\
      .outerjoin(Unit, Unit.id == Product.unit_id)\
+     .outerjoin(ProdRack, ProdRack.id == Product.rack_id)\
      .outerjoin(Supplier, Supplier.id == Product.supplier_id)\
+     .outerjoin(sales_sub, sales_sub.c.product_id == Product.id)\
      .outerjoin(ProductStock, join_cond)\
      .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
      .filter(Product.is_active == True)
@@ -373,6 +683,8 @@ def list_products(
         )
     if category_id:
         query = query.filter(Product.category_id == category_id)
+    if rack_id:
+        query = query.filter(Product.rack_id == rack_id)
 
     query = query.group_by(
         Product.id,
@@ -380,6 +692,9 @@ def list_products(
         Category.name,
         Product.unit_id,
         Unit.name,
+        Product.rack_id,
+        ProdRack.code,
+        ProdRack.name,
         Product.supplier_id,
         Supplier.name,
         Product.code,
@@ -394,6 +709,13 @@ def list_products(
         Product.min_display_stock,
         Product.max_warehouse_stock,
         Product.max_display_stock,
+        Product.order_fraction,
+        Product.min_order_qty,
+        Product.lead_time_days,
+        Product.safety_stock_days,
+        Product.target_coverage_days,
+        Supplier.lead_time_days,
+        sales_sub.c.sold_30d,
         Product.is_active
     ).order_by(Product.name.asc())
 
@@ -407,13 +729,43 @@ def list_products(
     for r in rows:
         disp_qty = int(r.total_display_stock)
         wh_qty = int(r.total_warehouse_stock)
+        total_stk = wh_qty + disp_qty
         buy_p = float(r.buy_price or 0.0)
         sell_p = float(r.sell_price or 0.0)
         margin_amt = round(sell_p - buy_p, 2)
         margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+        min_wh = getattr(r, "min_warehouse_stock", 10) or 10
         max_wh = getattr(r, "max_warehouse_stock", 100) or 100
         max_disp = getattr(r, "max_display_stock", 50) or 50
+        static_max = max_wh + max_disp
         p_code = r.code or r.sku or f"{r.id:08d}"
+
+        # Dynamic Demand Forecasting calculations
+        sold_30d = float(getattr(r, "total_sold_30d", 0) or 0)
+        ads = round(sold_30d / 30.0, 2)
+        effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
+        safety_days = getattr(r, "safety_stock_days", 3) or 3
+        coverage_days = getattr(r, "target_coverage_days", 14) or 14
+
+        if ads > 0:
+            lead_demand = ads * effective_lead
+            safety_stk = ads * safety_days
+            dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
+            dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
+        else:
+            dyn_min = min_wh
+            dyn_max = static_max
+
+        frac = getattr(r, "order_fraction", 1) or 1
+        moq = getattr(r, "min_order_qty", 1) or 1
+        deficit = max(0, dyn_max - total_stk)
+
+        if total_stk <= dyn_min:
+            suggested = max(int(math.ceil(deficit / frac) * frac), moq)
+        elif deficit > 0:
+            suggested = int(math.ceil(deficit / frac) * frac)
+        else:
+            suggested = 0
 
         results.append(ProductOut(
             id=r.id,
@@ -421,6 +773,9 @@ def list_products(
             category_name=r.category_name or "-",
             unit_id=r.unit_id,
             unit_name=r.unit_name or r.unit,
+            rack_id=r.rack_id,
+            rack_code=r.rack_code,
+            rack_name=r.rack_name,
             supplier_id=r.supplier_id,
             supplier_name=r.supplier_name or "-",
             code=p_code,
@@ -437,10 +792,19 @@ def list_products(
             min_display_stock=r.min_display_stock,
             max_warehouse_stock=max_wh,
             max_display_stock=max_disp,
-            max_stock=max_wh + max_disp,
+            order_fraction=frac,
+            min_order_qty=moq,
+            lead_time_days=effective_lead,
+            safety_stock_days=safety_days,
+            target_coverage_days=coverage_days,
+            avg_daily_sales=ads,
+            dynamic_min_stock=dyn_min,
+            dynamic_max_stock=dyn_max,
+            suggested_order_qty=suggested,
+            max_stock=static_max,
             total_warehouse_stock=wh_qty,
             total_display_stock=disp_qty,
-            total_stock=wh_qty + disp_qty,
+            total_stock=total_stk,
             display_rack_id=r.display_rack_id,
             is_active=r.is_active
         ))
@@ -449,6 +813,9 @@ def list_products(
 
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(product_id: int, store_id: Optional[int] = None, db: Session = Depends(get_db)):
+    import math
+    from datetime import datetime, timedelta
+
     p = db.query(Product).filter(Product.id == product_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
@@ -466,8 +833,45 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
     sell_p = float(p.sell_price or 0.0)
     margin_amt = round(sell_p - buy_p, 2)
     margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+    min_wh = p.min_warehouse_stock or 10
     max_wh = p.max_warehouse_stock or 100
     max_disp = p.max_display_stock or 50
+    static_max = max_wh + max_disp
+    total_stk = wh_stock + display_stock
+
+    # 30-day sales calculation
+    thirty_days_ago = datetime.now() - timedelta(days=30)
+    sold_30d = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
+        .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+        .filter(TransactionDetail.product_id == p.id, Transaction.created_at >= thirty_days_ago)\
+        .scalar() or 0
+    sold_30d = float(sold_30d)
+    ads = round(sold_30d / 30.0, 2)
+
+    supp_lead = p.supplier.lead_time_days if p.supplier and hasattr(p.supplier, "lead_time_days") else 3
+    effective_lead = getattr(p, "lead_time_days", None) or supp_lead or 3
+    safety_days = getattr(p, "safety_stock_days", 3) or 3
+    coverage_days = getattr(p, "target_coverage_days", 14) or 14
+
+    if ads > 0:
+        lead_demand = ads * effective_lead
+        safety_stk = ads * safety_days
+        dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
+        dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
+    else:
+        dyn_min = min_wh
+        dyn_max = static_max
+
+    frac = p.order_fraction or 1
+    moq = p.min_order_qty or 1
+    deficit = max(0, dyn_max - total_stk)
+
+    if total_stk <= dyn_min:
+        suggested = max(int(math.ceil(deficit / frac) * frac), moq)
+    elif deficit > 0:
+        suggested = int(math.ceil(deficit / frac) * frac)
+    else:
+        suggested = 0
 
     p_code = p.code or p.sku or f"{p.id:08d}"
 
@@ -477,6 +881,9 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
         category_name=p.category.name if p.category else "-",
         unit_id=p.unit_id,
         unit_name=p.unit_rel.name if p.unit_rel else p.unit,
+        rack_id=p.rack_id,
+        rack_code=p.rack.code if p.rack else None,
+        rack_name=p.rack.name if p.rack else None,
         supplier_id=p.supplier_id,
         supplier_name=p.supplier.name if p.supplier else "-",
         code=p_code,
@@ -493,10 +900,19 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
         min_display_stock=p.min_display_stock,
         max_warehouse_stock=max_wh,
         max_display_stock=max_disp,
-        max_stock=max_wh + max_disp,
+        order_fraction=frac,
+        min_order_qty=moq,
+        lead_time_days=effective_lead,
+        safety_stock_days=safety_days,
+        target_coverage_days=coverage_days,
+        avg_daily_sales=ads,
+        dynamic_min_stock=dyn_min,
+        dynamic_max_stock=dyn_max,
+        suggested_order_qty=suggested,
+        max_stock=static_max,
         total_warehouse_stock=wh_stock,
         total_display_stock=display_stock,
-        total_stock=wh_stock + display_stock,
+        total_stock=total_stk,
         display_rack_id=display_rack_id,
         is_active=p.is_active
     )
@@ -539,9 +955,14 @@ def create_product(
             unit_id = u.id
             unit_code = u.code
 
+    rack_val = payload.rack_id or payload.initial_display_rack_id
+    if rack_val and rack_val <= 0:
+        rack_val = None
+
     new_prod = Product(
         category_id=payload.category_id,
         unit_id=unit_id,
+        rack_id=rack_val,
         supplier_id=payload.supplier_id if payload.supplier_id and payload.supplier_id > 0 else None,
         code=code_val,
         sku=sku_val,
@@ -555,6 +976,11 @@ def create_product(
         min_display_stock=payload.min_display_stock,
         max_warehouse_stock=payload.max_warehouse_stock,
         max_display_stock=payload.max_display_stock,
+        order_fraction=max(1, payload.order_fraction or 1),
+        min_order_qty=max(1, payload.min_order_qty or 1),
+        lead_time_days=max(1, payload.lead_time_days or 3),
+        safety_stock_days=max(1, payload.safety_stock_days or 3),
+        target_coverage_days=max(1, payload.target_coverage_days or 14),
         is_active=True
     )
     db.add(new_prod)
@@ -575,32 +1001,37 @@ def create_product(
             db.add(wh_stock)
             # Log movement
             db.add(StockMovement(
+                movement_no=f"MOV-INIT-{new_prod.id}-WH-{int(datetime.now().timestamp())}",
                 product_id=new_prod.id,
-                warehouse_store_id=store_id,
-                movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                to_store_id=store_id,
                 qty=payload.initial_warehouse_stock,
+                movement_type=MovementTypeEnum.INITIAL_BALANCE,
                 reference_no="INIT-WH",
-                notes="Saldo Stok Awal Gudang"
+                notes="Saldo Stok Awal Gudang",
+                created_by=current_user.id
             ))
 
         # Display stock
-        if payload.initial_display_stock > 0 and payload.initial_display_rack_id:
+        disp_rack_target = payload.initial_display_rack_id or rack_val
+        if payload.initial_display_stock > 0 and disp_rack_target:
             disp_stock = ProductStock(
                 product_id=new_prod.id,
                 warehouse_store_id=store_id,
-                rack_shelf_id=payload.initial_display_rack_id,
+                rack_shelf_id=disp_rack_target,
                 stock_qty=payload.initial_display_stock
             )
             db.add(disp_stock)
             # Log movement
             db.add(StockMovement(
+                movement_no=f"MOV-INIT-{new_prod.id}-DISP-{int(datetime.now().timestamp())}",
                 product_id=new_prod.id,
-                warehouse_store_id=store_id,
-                rack_shelf_id=payload.initial_display_rack_id,
-                movement_type=MovementTypeEnum.REPLENISH_TO_DISPLAY,
+                to_store_id=store_id,
+                to_rack_id=disp_rack_target,
                 qty=payload.initial_display_stock,
+                movement_type=MovementTypeEnum.DISPLAY_LOAD,
                 reference_no="INIT-DISP",
-                notes="Saldo Stok Awal Rak Display"
+                notes="Saldo Stok Awal Rak Display",
+                created_by=current_user.id
             ))
         db.commit()
 
@@ -621,6 +1052,8 @@ def update_product(
 
     if payload.category_id is not None:
         prod.category_id = payload.category_id
+    if payload.rack_id is not None:
+        prod.rack_id = payload.rack_id if payload.rack_id > 0 else None
     if payload.supplier_id is not None:
         prod.supplier_id = payload.supplier_id if payload.supplier_id > 0 else None
 
@@ -680,6 +1113,16 @@ def update_product(
         prod.max_warehouse_stock = payload.max_warehouse_stock
     if payload.max_display_stock is not None:
         prod.max_display_stock = payload.max_display_stock
+    if payload.order_fraction is not None:
+        prod.order_fraction = max(1, payload.order_fraction)
+    if payload.min_order_qty is not None:
+        prod.min_order_qty = max(1, payload.min_order_qty)
+    if payload.lead_time_days is not None:
+        prod.lead_time_days = max(1, payload.lead_time_days)
+    if payload.safety_stock_days is not None:
+        prod.safety_stock_days = max(1, payload.safety_stock_days)
+    if payload.target_coverage_days is not None:
+        prod.target_coverage_days = max(1, payload.target_coverage_days)
     if payload.is_active is not None:
         prod.is_active = payload.is_active
 

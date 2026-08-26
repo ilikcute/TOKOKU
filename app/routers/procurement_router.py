@@ -69,6 +69,7 @@ def list_suppliers(
             npwp=s.npwp,
             is_pkp=bool(s.is_pkp),
             payment_terms_days=s.payment_terms_days or 0,
+            lead_time_days=getattr(s, "lead_time_days", 3) or 3,
             bank_name=s.bank_name,
             bank_account_no=s.bank_account_no,
             bank_account_name=s.bank_account_name,
@@ -109,6 +110,7 @@ def get_supplier(
         npwp=s.npwp,
         is_pkp=bool(s.is_pkp),
         payment_terms_days=s.payment_terms_days or 0,
+        lead_time_days=getattr(s, "lead_time_days", 3) or 3,
         bank_name=s.bank_name,
         bank_account_no=s.bank_account_no,
         bank_account_name=s.bank_account_name,
@@ -146,6 +148,7 @@ def create_supplier(
         npwp=payload.npwp.strip() if payload.npwp else None,
         is_pkp=payload.is_pkp,
         payment_terms_days=payload.payment_terms_days or 0,
+        lead_time_days=max(1, payload.lead_time_days or 3),
         bank_name=payload.bank_name.strip() if payload.bank_name else None,
         bank_account_no=payload.bank_account_no.strip() if payload.bank_account_no else None,
         bank_account_name=payload.bank_account_name.strip() if payload.bank_account_name else None,
@@ -185,6 +188,7 @@ def update_supplier(
     if payload.npwp is not None: supp.npwp = payload.npwp.strip() or None
     if payload.is_pkp is not None: supp.is_pkp = payload.is_pkp
     if payload.payment_terms_days is not None: supp.payment_terms_days = payload.payment_terms_days
+    if payload.lead_time_days is not None: supp.lead_time_days = max(1, payload.lead_time_days)
     if payload.bank_name is not None: supp.bank_name = payload.bank_name.strip() or None
     if payload.bank_account_no is not None: supp.bank_account_no = payload.bank_account_no.strip() or None
     if payload.bank_account_name is not None: supp.bank_account_name = payload.bank_account_name.strip() or None
@@ -262,6 +266,8 @@ def list_purchase_requests(
                 "approved_qty": d.approved_qty,
                 "notes": d.notes or "-"
             })
+        tot_qty = sum(it["requested_qty"] for it in items)
+        tot_amt = sum(it["requested_qty"] * it["buy_price"] for it in items)
         results.append({
             "id": r.id,
             "request_no": r.request_no,
@@ -272,12 +278,14 @@ def list_purchase_requests(
             "supplier_phone": r.supplier.phone if r.supplier else "-",
             "requester_id": r.requester_id,
             "requester_name": r.requester.full_name if r.requester else "-",
-            "approver_name": r.approver.full_name if r.approver else "-",
+            "approver_name": (r.approver.full_name if r.status in (PRStatusEnum.APPROVED, PRStatusEnum.CONVERTED_TO_PO) else "-") if r.approver else "-",
             "request_date": str(r.request_date),
             "required_date": str(r.required_date) if r.required_date else "-",
             "status": r.status.value,
             "notes": r.notes or "-",
             "items_count": len(items),
+            "total_qty": tot_qty,
+            "total_amount": tot_amt,
             "items": items
         })
     return results
@@ -350,7 +358,46 @@ def approve_purchase_request(
     if not pr:
         raise HTTPException(status_code=404, detail="Pengajuan Pembelian tidak ditemukan")
 
-    if payload.status.upper() == "APPROVED":
+    target_status = payload.status.upper()
+
+    # Rule: Jika sudah APPROVED, tidak boleh di-REJECT
+    if pr.status == PRStatusEnum.APPROVED:
+        if target_status == "REJECTED":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Pengajuan Pembelian '{pr.request_no}' sudah disetujui (APPROVED), sehingga tidak dapat ditolak (REJECTED)!"
+            )
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pengajuan Pembelian '{pr.request_no}' sudah berstatus APPROVED!"
+        )
+
+    # Rule: Jika sudah REJECTED, tidak boleh di-APPROVE
+    if pr.status == PRStatusEnum.REJECTED:
+        if target_status == "APPROVED":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Pengajuan Pembelian '{pr.request_no}' sudah ditolak (REJECTED), sehingga tidak dapat disetujui (APPROVED)!"
+            )
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pengajuan Pembelian '{pr.request_no}' sudah berstatus REJECTED!"
+        )
+
+    # Rule: Jika sudah CONVERTED_TO_PO
+    if pr.status == PRStatusEnum.CONVERTED_TO_PO:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pengajuan Pembelian '{pr.request_no}' sudah diterbitkan menjadi PO resmi, status tidak dapat diubah!"
+        )
+
+    if pr.status != PRStatusEnum.PENDING:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pengajuan Pembelian '{pr.request_no}' berstatus '{pr.status.value}', hanya status PENDING yang dapat diproses!"
+        )
+
+    if target_status == "APPROVED":
         pr.status = PRStatusEnum.APPROVED
         pr.approver_id = current_user.id
         if payload.approved_items:
@@ -363,9 +410,11 @@ def approve_purchase_request(
                 ).first()
                 if det:
                     det.approved_qty = qty
-    else:
+    elif target_status == "REJECTED":
         pr.status = PRStatusEnum.REJECTED
         pr.approver_id = current_user.id
+    else:
+        raise HTTPException(status_code=400, detail=f"Status '{payload.status}' tidak valid!")
 
     if payload.notes:
         pr.notes = f"{pr.notes or ''} [Catatan Approval: {payload.notes}]"
@@ -523,19 +572,47 @@ def create_purchase_order(
 def list_goods_receipts(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    q: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
-    query = db.query(GoodsReceipt)
+    query = db.query(GoodsReceipt).outerjoin(Supplier).outerjoin(PurchaseOrder)
     if store_id:
         query = query.filter(GoodsReceipt.store_id == store_id)
     if supplier_id:
         query = query.filter(GoodsReceipt.supplier_id == supplier_id)
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(GoodsReceipt.receipt_date >= sd)
+        except Exception:
+            pass
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(GoodsReceipt.receipt_date <= ed)
+        except Exception:
+            pass
+    if q and q.strip():
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                GoodsReceipt.receipt_no.ilike(search_fmt),
+                GoodsReceipt.delivery_note_no.ilike(search_fmt),
+                Supplier.name.ilike(search_fmt),
+                Supplier.code.ilike(search_fmt),
+                PurchaseOrder.po_no.ilike(search_fmt)
+            )
+        )
 
-    receipts = query.order_by(desc(GoodsReceipt.created_at)).all()
+    receipts = query.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.created_at)).all()
     results = []
     for gr in receipts:
         items = []
+        tot_qty = 0
         for d in gr.details:
+            tot_qty += (d.received_qty or 0)
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
@@ -553,12 +630,16 @@ def list_goods_receipts(
             "receipt_no": gr.receipt_no,
             "po_id": gr.po_id,
             "po_no": gr.purchase_order.po_no if gr.purchase_order else "-",
+            "store_id": gr.store_id,
+            "store_name": gr.store.name if gr.store else "-",
             "supplier_id": gr.supplier_id,
             "supplier_code": gr.supplier.code if gr.supplier else "-",
             "supplier_name": gr.supplier.name if gr.supplier else "-",
             "supplier_phone": gr.supplier.phone if gr.supplier else "-",
             "delivery_note_no": gr.delivery_note_no or "-",
             "receipt_date": str(gr.receipt_date),
+            "total_qty": tot_qty,
+            "item_count": len(items),
             "total_amount": float(gr.total_amount),
             "received_by": gr.user.full_name if gr.user else "-",
             "notes": gr.notes or "-",
@@ -572,8 +653,20 @@ def create_goods_receipt(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
+    if not payload.po_id:
+        raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
+
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+    if not po:
+        raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
+    if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
+        raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diterima tidak boleh kosong!")
+
+    # Supplier wajib mengikuti PO yang diterbitkan
+    supplier_id = po.supplier_id
 
     today_str = datetime.now().strftime("%Y%m%d")
     count_today = db.query(GoodsReceipt).filter(GoodsReceipt.receipt_no.like(f"BPB-{today_str}-%")).count() + 1
@@ -598,7 +691,7 @@ def create_goods_receipt(
         receipt_no=receipt_no,
         po_id=payload.po_id,
         store_id=payload.store_id,
-        supplier_id=payload.supplier_id,
+        supplier_id=supplier_id,
         user_id=current_user.id,
         delivery_note_no=payload.delivery_note_no,
         receipt_date=rec_date,

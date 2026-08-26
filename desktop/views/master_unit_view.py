@@ -29,45 +29,62 @@ class MasterUnitView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
-        # Header Title Card
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 12))
+        # Single Unified Control Toolbar Card
+        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        unified_card.pack(fill="x", pady=(0, 8))
 
-        tk.Label(header, text="⚖️ MASTER DATA SATUAN PRODUK", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=15, pady=12)
-        
-        btn_refresh = create_btn_secondary(
-            header, text="🔄 Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right", padx=15, pady=8)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner.pack(fill="x")
 
-        # Action Toolbar Card
-        bar = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        bar.pack(fill="x", pady=(0, 10))
+        # Row 1: Title & Action CRUD Buttons
+        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(bar, text="Cari Satuan:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(12, 4), pady=8)
+        tk.Label(
+            r1, text="⚖️ MASTER DATA SATUAN PRODUK",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(2, 10))
+
+        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh.pack(side="right", padx=(2, 0))
+
+        btn_del = create_btn_danger(r1, text="🗑️ Hapus Satuan", command=self._delete_selected_unit)
+        btn_del.pack(side="right", padx=2)
+
+        btn_edit = create_btn_primary(r1, text="✏️ Edit Satuan", command=self.open_edit_unit_dialog)
+        btn_edit.pack(side="right", padx=2)
+
+        btn_add = create_btn_success(r1, text="+ Tambah Satuan", command=self.open_add_unit_dialog)
+        btn_add.pack(side="right", padx=2)
+
+        # Row 2: Search, Status Filter, Reset, and Live Count Info
+        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            bar, placeholder_text="Filter kode/nama/simbol...", font=(FONT_NAME, 10),
+            r2, placeholder_text="Filter kode / nama / simbol / keterangan...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
-        self.ent_search.pack(side="left", padx=(0, 15))
+        self.ent_search.pack(side="left", padx=(0, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_add = create_btn_success(
-            bar, text="+ Tambah Satuan Baru", command=self.open_add_unit_dialog
-        )
-        btn_add.pack(side="left", padx=4)
+        tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Status", "Aktif", "Nonaktif"])
+        self.cb_filter_status.pack(side="left", padx=(0, 10))
+        self.cb_filter_status.set("Semua Status")
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_edit = create_btn_primary(
-            bar, text="✏️ Edit Satuan", command=self.open_edit_unit_dialog
-        )
-        btn_edit.pack(side="left", padx=4)
+        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter.pack(side="left", padx=(0, 10))
 
-        btn_del = create_btn_danger(
-            bar, text="🗑️ Hapus Satuan", command=self._delete_selected_unit
+        self.lbl_count_info = tk.Label(
+            r2, text="Total: 0 satuan", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
-        btn_del.pack(side="left", padx=4)
+        self.lbl_count_info.pack(side="right", padx=(0, 4))
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -101,6 +118,11 @@ class MasterUnitView(tk.Frame):
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
+    def _reset_filters(self):
+        self.ent_search.delete(0, "end")
+        self.cb_filter_status.set("Semua Status")
+        self._render_table()
+
     def load_data(self):
         def _fetch():
             return api_client.get_units()
@@ -117,6 +139,7 @@ class MasterUnitView(tk.Frame):
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()
+        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
@@ -124,7 +147,15 @@ class MasterUnitView(tk.Frame):
         for u in self.units:
             if q and q not in u.get("name", "").lower() and q not in u.get("code", "").lower() and q not in (u.get("symbol") or "").lower() and q not in (u.get("description") or "").lower():
                 continue
+            is_act = u.get("is_active", True)
+            if st == "Aktif" and not is_act:
+                continue
+            if st == "Nonaktif" and is_act:
+                continue
             filtered.append(u)
+
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {len(filtered)} satuan")
 
         page_items, start_idx = self.paginator.get_slice(filtered)
 
@@ -140,9 +171,10 @@ class MasterUnitView(tk.Frame):
 
     def open_add_unit_dialog(self):
         dlg = tk.Toplevel(self)
-        dlg.title("Tambah Satuan Produk")
-        dlg.geometry("560x440")
-        dlg.resizable(False, False)
+        dlg.title("Tambah Satuan Produk Baru")
+        dlg.geometry("580x460")
+        dlg.minsize(540, 420)
+        dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
@@ -170,7 +202,25 @@ class MasterUnitView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
+        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Satuan", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6
+        )
+        btn_save.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
         card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
@@ -179,7 +229,7 @@ class MasterUnitView(tk.Frame):
 
         # Row 0: Kode Satuan
         tk.Label(card, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_code.grid(row=0, column=1, sticky="ew", pady=6, ipady=4)
 
         # Row 1: Nama Satuan
@@ -199,24 +249,6 @@ class MasterUnitView(tk.Frame):
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Satuan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_unit():
             try:
@@ -251,7 +283,7 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Satuan")
+                btn_save.configure(state="normal", text="💾 Simpan Satuan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -261,7 +293,7 @@ class MasterUnitView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_unit)
-        center_window(dlg, 560, 440, self.winfo_toplevel())
+        center_window(dlg, 580, 460, self.winfo_toplevel())
 
     def open_edit_unit_dialog(self):
         selected = self.tree.selection()
@@ -276,9 +308,10 @@ class MasterUnitView(tk.Frame):
             return
 
         dlg = tk.Toplevel(self)
-        dlg.title("Edit Satuan Produk")
-        dlg.geometry("560x440")
-        dlg.resizable(False, False)
+        dlg.title(f"Edit Satuan Produk - {unit.get('code')}")
+        dlg.geometry("580x460")
+        dlg.minsize(540, 420)
+        dlg.resizable(True, True)
         dlg.configure(bg="#009688")
         dlg.transient(self)
         dlg.grab_set()
@@ -306,7 +339,25 @@ class MasterUnitView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER
+        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
+        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save = tk.Button(
+            bottom_bar, text="💾 Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=20, pady=6
+        )
+        btn_save.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
         card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
@@ -315,7 +366,7 @@ class MasterUnitView(tk.Frame):
 
         # Row 0: Kode Satuan
         tk.Label(card, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_code.insert(0, unit.get("code", ""))
         ent_code.grid(row=0, column=1, sticky="ew", pady=6, ipady=4)
 
@@ -339,24 +390,6 @@ class MasterUnitView(tk.Frame):
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_edit_unit():
             try:
@@ -397,7 +430,7 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Perubahan")
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -407,7 +440,7 @@ class MasterUnitView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_edit_unit)
-        center_window(dlg, 560, 440, self.winfo_toplevel())
+        center_window(dlg, 580, 460, self.winfo_toplevel())
 
     def _delete_selected_unit(self):
         selected = self.tree.selection()
