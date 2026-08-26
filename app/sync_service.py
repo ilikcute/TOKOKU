@@ -96,6 +96,55 @@ def get_sync_status():
         "tables_summary": sync_info.get("tables_summary", {})
     }
 
+def ensure_sqlite_schema_migrations(sqlite_engine):
+    """
+    Memastikan kolom baru pada SQLite lokal (tokoku.db) ditambahkan dengan ALTER TABLE
+    apabila file SQLite sudah ada sebelumnya dari versi skema lama.
+    """
+    try:
+        inspector = inspect(sqlite_engine)
+        tables = inspector.get_table_names()
+        with sqlite_engine.connect() as conn:
+            # 1. products
+            if "products" in tables:
+                p_cols = [c["name"] for c in inspector.get_columns("products")]
+                if "code" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN code VARCHAR(50);"))
+                if "unit_id" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN unit_id INTEGER;"))
+                if "supplier_id" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN supplier_id INTEGER;"))
+                if "min_display_stock" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN min_display_stock INTEGER DEFAULT 5;"))
+                if "min_warehouse_stock" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN min_warehouse_stock INTEGER DEFAULT 10;"))
+                if "max_display_stock" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN max_display_stock INTEGER DEFAULT 50;"))
+                if "max_warehouse_stock" not in p_cols:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN max_warehouse_stock INTEGER DEFAULT 100;"))
+
+            # 2. stock_opname_items
+            if "stock_opname_items" in tables:
+                so_cols = [c["name"] for c in inspector.get_columns("stock_opname_items")]
+                if "initial_physical_qty_display" not in so_cols:
+                    conn.execute(text("ALTER TABLE stock_opname_items ADD COLUMN initial_physical_qty_display INTEGER DEFAULT 0;"))
+                if "initial_physical_qty_warehouse" not in so_cols:
+                    conn.execute(text("ALTER TABLE stock_opname_items ADD COLUMN initial_physical_qty_warehouse INTEGER DEFAULT 0;"))
+                if "initial_total_physical_qty" not in so_cols:
+                    conn.execute(text("ALTER TABLE stock_opname_items ADD COLUMN initial_total_physical_qty INTEGER DEFAULT 0;"))
+                if "is_revised" not in so_cols:
+                    conn.execute(text("ALTER TABLE stock_opname_items ADD COLUMN is_revised INTEGER DEFAULT 0;"))
+
+            # 3. units
+            if "units" in tables:
+                u_cols = [c["name"] for c in inspector.get_columns("units")]
+                if "symbol" not in u_cols:
+                    conn.execute(text("ALTER TABLE units ADD COLUMN symbol VARCHAR(20);"))
+
+            conn.commit()
+    except Exception as e:
+        logger.warning(f"Error ensuring SQLite schema migrations: {e}")
+
 def sync_mysql_to_sqlite_mirror():
     """
     Menyalin seluruh Master Data dari MySQL Server ke Database SQLite Lokal (tokoku.db).
@@ -115,8 +164,9 @@ def sync_mysql_to_sqlite_mirror():
     sqlite_engine = get_sqlite_engine()
 
     try:
-        # 1. Buat seluruh tabel di SQLite jika belum ada
+        # 1. Buat seluruh tabel di SQLite jika belum ada & migrasikan kolom baru
         Base.metadata.create_all(bind=sqlite_engine)
+        ensure_sqlite_schema_migrations(sqlite_engine)
 
         MySQLSession = sessionmaker(bind=mysql_engine)
         SQLiteSession = sessionmaker(bind=sqlite_engine)
