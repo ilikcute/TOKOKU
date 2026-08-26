@@ -47,7 +47,7 @@ class EOMView(tk.Frame):
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
-            head_inner, text="🗓️", font=(FONT_NAME, 16),
+            head_inner, text="📅", font=(FONT_NAME, 16),
             bg="#7c3aed", fg="#ffffff", width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 12))

@@ -96,7 +96,7 @@ class ClosingArchiveView(tk.Frame):
         rb_shift.pack(side="left", padx=(0, 8))
 
         rb_monthly = tk.Radiobutton(
-            f_inner, text="🗓️ EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
+            f_inner, text="📅 EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#7c3aed", activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_monthly.pack(side="left", padx=(0, 15))
