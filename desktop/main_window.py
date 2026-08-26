@@ -34,6 +34,7 @@ from desktop.views.master_category_view import MasterCategoryView
 from desktop.views.master_rack_view import MasterRackView
 from desktop.views.master_promo_view import MasterPromoView
 from desktop.views.pricetag_view import PriceTagView
+from desktop.views.barcode_print_view import BarcodePrintView
 from desktop.views.shift_view import ShiftView
 from desktop.views.eod_view import EODView
 from desktop.views.procurement_view import ProcurementView
@@ -130,6 +131,7 @@ class MainWindow(tk.Tk):
         # 3. Operasional
         self.menu_ops = tk.Menu(self.menubar, tearoff=0)
         self.menu_ops.add_command(label="🏷️ Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
+        self.menu_ops.add_command(label="📊 Cetak Barcode Produk & Handbook Kasir", command=lambda: self.switch_to_tab("barcode_print"))
         self.menu_ops.add_command(label="📝 Koreksi Stok (Stock Opname Fisik)", command=lambda: self.switch_to_tab("inventory"))
         self.menu_ops.add_command(label="📑 Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
         self.menu_ops.add_command(label="📋 Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
@@ -450,6 +452,7 @@ class MainWindow(tk.Tk):
             "master_promos": MasterPromoView(self.view_stack, self),
             "procurement": ProcurementView(self.view_stack, self),
             "pricetag": PriceTagView(self.view_stack, self),
+            "barcode_print": BarcodePrintView(self.view_stack, self),
             "shift": ShiftView(self.view_stack, self),
             "eod": EODView(self.view_stack, self)
         }
@@ -651,6 +654,7 @@ class MainWindow(tk.Tk):
             "master_data": "📦 MASTER DATA PRODUK",
             "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "pricetag": "🏷️ ANTREAN LABEL HARGA",
+            "barcode_print": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
             "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR",
             "eod": "📊 TUTUP HARI (Z-REPORT)"
         }
