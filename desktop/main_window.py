@@ -38,6 +38,7 @@ from desktop.views.barcode_print_view import BarcodePrintView
 from desktop.views.shift_view import ShiftView
 from desktop.views.eod_view import EODView
 from desktop.views.eom_view import EOMView
+from desktop.views.closing_archive_view import ClosingArchiveView
 from desktop.views.procurement_view import ProcurementView
 
 class MainWindow(tk.Tk):
@@ -140,7 +141,8 @@ class MainWindow(tk.Tk):
         self.menu_ops.add_separator()
         self.menu_ops.add_command(label="⏱️ Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
         self.menu_ops.add_command(label="📊 Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
-        self.menu_ops.add_command(label="🗓️ Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
+        self.menu_ops.add_command(label="🗓️Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
+        self.menu_ops.add_command(label="📑 Arsip Laporan & Riwayat Penutupan", command=lambda: self.switch_to_tab("closing_archive"))
         self.menubar.add_cascade(label="Operasional", menu=self.menu_ops)
 
         # 4. Master Data
@@ -456,7 +458,8 @@ class MainWindow(tk.Tk):
             "barcode_print": BarcodePrintView(self.view_stack, self),
             "shift": ShiftView(self.view_stack, self),
             "eod": EODView(self.view_stack, self),
-            "eom": EOMView(self.view_stack, self)
+            "eom": EOMView(self.view_stack, self),
+            "closing_archive": ClosingArchiveView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
 
@@ -659,7 +662,8 @@ class MainWindow(tk.Tk):
             "barcode_print": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
             "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
             "eod": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-            "eom": "🗓️ PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)"
+            "eom": "🗓️ PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
+            "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE"
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
@@ -701,6 +705,8 @@ class MainWindow(tk.Tk):
             self.views["eod"].load_data()
         elif tab_name == "eom":
             self.views["eom"].load_data()
+        elif tab_name == "closing_archive":
+            self.views["closing_archive"].load_data()
 
     def close_active_view(self):
         if self.current_user:
