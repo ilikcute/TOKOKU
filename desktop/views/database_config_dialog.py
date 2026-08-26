@@ -111,8 +111,8 @@ class DatabaseConfigDialog(tk.Toplevel):
     def __init__(self, parent):
         super().__init__(parent)
         self.title("Pengaturan Database & Sinkronisasi Offline")
-        self.geometry("680x620")
-        self.minsize(620, 580)
+        self.geometry("720x630")
+        self.minsize(680, 580)
         self.resizable(False, False)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -121,7 +121,7 @@ class DatabaseConfigDialog(tk.Toplevel):
         self.current_cfg = parse_database_url()
         self._build_ui()
 
-        center_window(self, 680, 620, parent)
+        center_window(self, 720, 630, parent)
         self.load_sync_status()
 
     def _build_ui(self):
@@ -235,23 +235,25 @@ class DatabaseConfigDialog(tk.Toplevel):
         )
         self.lbl_offline_trxs.pack(anchor="w")
 
-        # Sync Action Buttons Row
+        # Sync Action Buttons Grid (Rata 2 Kolom Simetris, Tidak Terputus)
         sync_btn_bar = tk.Frame(card_container, bg="#ffffff")
-        sync_btn_bar.pack(fill="x", pady=(4, 0))
+        sync_btn_bar.pack(fill="x", pady=(6, 0))
+        sync_btn_bar.columnconfigure(0, weight=1, uniform="sync_action")
+        sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 
         self.btn_mirror_sync = tk.Button(
-            sync_btn_bar, text="🔄 Sinkronkan Master Data (MySQL ➔ SQLite)", font=(FONT_NAME, 8, "bold"),
+            sync_btn_bar, text="🔄 Sinkron Master Data (MySQL ➔ SQLite)", font=(FONT_NAME, 8, "bold"),
             bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=self._do_mirror_sync
+            relief="flat", cursor="hand2", pady=5, command=self._do_mirror_sync
         )
-        self.btn_mirror_sync.pack(side="left")
+        self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
         self.btn_upload_trxs = tk.Button(
-            sync_btn_bar, text="⬆️ Unggah Transaksi Offline (SQLite ➔ MySQL)", font=(FONT_NAME, 8, "bold"),
+            sync_btn_bar, text="⬆️ Unggah Transaksi (SQLite ➔ MySQL)", font=(FONT_NAME, 8, "bold"),
             bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=self._do_upload_offline_trxs
+            relief="flat", cursor="hand2", pady=5, command=self._do_upload_offline_trxs
         )
-        self.btn_upload_trxs.pack(side="left", padx=(6, 0))
+        self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
         # 3. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
