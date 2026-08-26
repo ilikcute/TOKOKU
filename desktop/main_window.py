@@ -41,6 +41,22 @@ from desktop.views.eom_view import EOMView
 from desktop.views.closing_archive_view import ClosingArchiveView
 from desktop.views.procurement_view import ProcurementView
 
+class AutoNumberedMenuBar(tk.Menu):
+    """
+    Menubar tingkat atas (Top-level Menubar) yang mendukung penomoran abjad dinamis (A., B., C...)
+    secara otomatis untuk setiap cascade menu utama yang ditambahkan.
+    """
+    def __init__(self, master=None, **kwargs):
+        super().__init__(master, **kwargs)
+        self._cascade_count = 0
+
+    def add_cascade_menu(self, label, menu, **kwargs):
+        letter = chr(ord('A') + self._cascade_count)
+        full_label = f"{letter}. {label}"
+        self._cascade_count += 1
+        self.add_cascade(label=full_label, menu=menu, **kwargs)
+
+
 class AutoNumberedMenu(tk.Menu):
     """
     Subclass tk.Menu yang mendukung penomoran otomatis (1., 2., 3...)
@@ -128,7 +144,7 @@ class MainWindow(tk.Tk):
     # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
     # =========================================================================
     def _build_menu_bar(self):
-        self.menubar = tk.Menu(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
+        self.menubar = AutoNumberedMenuBar(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
 
         # 1. Aplikasi
         self.menu_app = AutoNumberedMenu(self.menubar)
@@ -137,7 +153,7 @@ class MainWindow(tk.Tk):
         self.menu_app.add_action("🔐", "Aktivasi Aplikasi", command=self._open_activation_dialog)
         self.menu_app.add_separator()
         self.menu_app.add_action("❌", "Keluar Aplikasi", command=self._do_exit_app)
-        self.menubar.add_cascade(label="Aplikasi", menu=self.menu_app)
+        self.menubar.add_cascade_menu("Aplikasi", menu=self.menu_app)
 
         # 2. Pengaturan (Sesuai Referensi EMS SOFT: Database | Hak Akses | Profil Toko | Tampilan Nota)
         self.menu_setting = AutoNumberedMenu(self.menubar)
@@ -158,7 +174,7 @@ class MainWindow(tk.Tk):
         self.menu_setting.add_action("🤖", "Setting API Telegram", command=self._open_telegram_config_dialog)
         self.menu_setting.add_separator()
         self.menu_setting.add_action("🔧", "Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
-        self.menubar.add_cascade(label="Pengaturan", menu=self.menu_setting)
+        self.menubar.add_cascade_menu("Pengaturan", menu=self.menu_setting)
 
         # 3. Operasional
         self.menu_ops = AutoNumberedMenu(self.menubar)
@@ -173,7 +189,7 @@ class MainWindow(tk.Tk):
         self.menu_ops.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
         self.menu_ops.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
         self.menu_ops.add_action("📑", "Arsip Laporan & Riwayat Penutupan", command=lambda: self.switch_to_tab("closing_archive"))
-        self.menubar.add_cascade(label="Operasional", menu=self.menu_ops)
+        self.menubar.add_cascade_menu("Operasional", menu=self.menu_ops)
 
         # 4. Master Data
         self.menu_master = AutoNumberedMenu(self.menubar)
@@ -184,7 +200,7 @@ class MainWindow(tk.Tk):
         self.menu_master.add_action("📁", "Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
         self.menu_master.add_action("🏬", "Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
         self.menu_master.add_action("🎁", "Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
-        self.menubar.add_cascade(label="Master Data", menu=self.menu_master)
+        self.menubar.add_cascade_menu("Master Data", menu=self.menu_master)
 
         # 5. Pembelian & Pengadaan (Supply Chain)
         self.menu_buy = AutoNumberedMenu(self.menubar)
@@ -196,7 +212,7 @@ class MainWindow(tk.Tk):
         self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self._open_procurement_tab(3))
         self.menu_buy.add_separator()
         self.menu_buy.add_action("📊", "Monitoring Stok & Mutasi Toko", command=lambda: self.switch_to_tab("inventory"))
-        self.menubar.add_cascade(label="Pembelian", menu=self.menu_buy)
+        self.menubar.add_cascade_menu("Pembelian", menu=self.menu_buy)
 
         # 6. Penjualan
         self.menu_pos = AutoNumberedMenu(self.menubar)
@@ -205,7 +221,7 @@ class MainWindow(tk.Tk):
         self.menu_pos.add_action("🔄", "Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
         self.menu_pos.add_separator()
         self.menu_pos.add_action("🧾", "Riwayat Penjualan & Cetak Ulang Struk", command=lambda: self.switch_to_tab("dashboard"))
-        self.menubar.add_cascade(label="Penjualan", menu=self.menu_pos)
+        self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
 
         # 7. Pusat Tutup Periode & Tutup Buku (Shift -> EOD -> EOM)
         self.menu_period = AutoNumberedMenu(self.menubar)
@@ -214,7 +230,7 @@ class MainWindow(tk.Tk):
         self.menu_period.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
         self.menu_period.add_separator()
         self.menu_period.add_action("📑", "Arsip Laporan & Riwayat Tutup Periode", command=lambda: self.switch_to_tab("closing_archive"))
-        self.menubar.add_cascade(label="Tutup Periode", menu=self.menu_period)
+        self.menubar.add_cascade_menu("Tutup Periode", menu=self.menu_period)
 
         # 8. Transaksi Lain-lain
         self.menu_trx_lain = AutoNumberedMenu(self.menubar)
@@ -229,7 +245,7 @@ class MainWindow(tk.Tk):
         self.menu_trx_lain.add_separator()
         self.menu_trx_lain.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
         self.menu_trx_lain.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
-        self.menubar.add_cascade(label="Transaksi Lain-lain", menu=self.menu_trx_lain)
+        self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
 
         # 9. Laporan-laporan
         self.menu_reports = AutoNumberedMenu(self.menubar)
@@ -243,13 +259,13 @@ class MainWindow(tk.Tk):
         self.menu_reports.add_action("📊", "Laporan Tutup Hari (Z-Report Log)", command=lambda: self.switch_to_tab("eod"))
         self.menu_reports.add_action("📅", "Laporan Tutup Bulan (EOM Report Log)", command=lambda: self.switch_to_tab("eom"))
         self.menu_reports.add_action("📑", "Arsip Laporan Periode Terpadu", command=lambda: self.switch_to_tab("closing_archive"))
-        self.menubar.add_cascade(label="Laporan-laporan", menu=self.menu_reports)
+        self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
 
         # 10. About
         self.menu_about = AutoNumberedMenu(self.menubar)
         self.menu_about.add_action("ℹ️", "Tentang MyToko 2.0.4", command=self._show_about_dialog)
         self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
-        self.menubar.add_cascade(label="About", menu=self.menu_about)
+        self.menubar.add_cascade_menu("About", menu=self.menu_about)
 
         self.config(menu=self.menubar)
 
