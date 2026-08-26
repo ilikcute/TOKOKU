@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import json
+from PIL import Image, ImageTk
 
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
@@ -11,6 +12,7 @@ from desktop.styles import (
 )
 from desktop.config import client_config, save_client_config
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
+from desktop.utils.barcode_generator import Code128Generator
 
 # Default Template Settings
 DEFAULT_RECEIPT_TEMPLATES = {
@@ -455,26 +457,43 @@ class ReceiptTemplateDialog(tk.Toplevel):
             for chunk in [f3[i:i+col_w] for i in range(0, len(f3), col_w)]:
                 lines.append(chunk.center(col_w))
 
-        if self.var_barcode.get():
-            lines.append("")
-            lines.append("||||| |||||| ||||| ||||||".center(col_w))
-            lines.append("*TRX-20260823-0012*".center(col_w))
-
-        if self.var_autocut.get():
-            lines.append("\n" + "." * col_w + " [GUNTING NOTA]")
-
         return "\n".join(lines)
 
     def _update_preview(self):
         is_80mm = "80mm" in self.cb_paper_size.get()
         size_lbl = "[80mm - 42 Kolom]" if is_80mm else "[58mm - 32 Kolom]"
+        col_w = 42 if is_80mm else 32
         self.lbl_col_indicator.configure(text=size_lbl)
 
         receipt_text = self._generate_receipt_text_from_form()
 
         self.txt_preview.configure(state="normal")
         self.txt_preview.delete("1.0", "end")
+        self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
+
+        # Render Barcode Asli Code-128 (Scannable 1D Barcode)
+        if self.var_barcode.get():
+            try:
+                barcode_pil = Code128Generator.generate_image(
+                    "TRX-20260823-0012",
+                    module_width=1,
+                    height=42,
+                    show_text=True,
+                    bg_color="#ffffff",
+                    fg_color="#000000"
+                )
+                self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
+                self.txt_preview.insert("end", "\n\n", "center")
+                self.txt_preview.image_create("end", image=self._barcode_photo)
+                self.txt_preview.insert("end", "\n", "center")
+            except Exception as e:
+                self.txt_preview.insert("end", f"\n*TRX-20260823-0012*\n", "center")
+
+        # Auto-cut simulation
+        if self.var_autocut.get():
+            self.txt_preview.insert("end", "\n" + "." * col_w + " [GUNTING NOTA]\n")
+
         self.txt_preview.configure(state="disabled")
 
     def _get_current_form_data(self):
@@ -521,6 +540,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "Template Tersimpan",
             f"Pengaturan tampilan nota [{size_key}] berhasil disimpan!\n\n"
             f"• Ukuran Kertas: {size_key} ({form_data['col_width']} Kolom Karakter)\n"
+            f"• Barcode Transaksi: {'Code-128 Standar (Scannable)' if form_data['show_barcode'] else 'Nonaktif'}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
             parent=self
@@ -532,10 +552,14 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
     def _do_test_print(self):
         form_data = self._get_current_form_data()
-        preview_text = self._generate_receipt_text_from_form()
+        barcode_status = "Code-128 Hardware Barcode Aktif (Scannable)" if form_data['show_barcode'] else "Nonaktif"
+        cut_status = "Aktif (ESC/POS Auto-Cut GS V)" if form_data['auto_cut'] else "Nonaktif"
+
         messagebox.showinfo(
             "Simulasi Cetak Printer Thermal",
             f"Perintah cetak struk {form_data['paper_size']} ({form_data['col_width']} Kolom) telah dikirim ke printer kasir aktif!\n\n"
-            f"Hasil cetak printer thermal fisik Anda akan persis seperti pada kotak Live Preview di sebelah kanan.",
+            f"• Barcode Nomor Transaksi: {barcode_status}\n"
+            f"• Pemotong Kertas Otomatis: {cut_status}\n\n"
+            f"Hasil cetak fisik printer thermal Anda mencetak barcode batang resmi yang dapat langsung discan saat retur penjualan.",
             parent=self
         )

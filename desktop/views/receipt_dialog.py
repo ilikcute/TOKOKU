@@ -1,5 +1,7 @@
 import tkinter as tk
 from tkinter import messagebox
+import re
+from PIL import Image, ImageTk
 
 from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
@@ -7,6 +9,7 @@ from desktop.styles import (
     center_window
 )
 from desktop.config import client_config
+from desktop.utils.barcode_generator import Code128Generator
 
 class ReceiptDialog(tk.Toplevel):
     def __init__(self, parent, title, text_content):
@@ -18,6 +21,7 @@ class ReceiptDialog(tk.Toplevel):
         self.transient(parent)
         self.grab_set()
 
+        self._barcode_photo = None
         self._build_ui(title, text_content)
         center_window(self, 480, 640, parent)
 
@@ -59,7 +63,25 @@ class ReceiptDialog(tk.Toplevel):
         text_widget.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
+        text_widget.tag_configure("center", justify="center")
         text_widget.insert("1.0", text_content)
+
+        # Detect transaction number for barcode generation
+        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)
+        if trx_match:
+            trx_code = trx_match.group(1).strip()
+            if len(trx_code) >= 4:
+                try:
+                    barcode_pil = Code128Generator.generate_image(
+                        trx_code, module_width=1, height=42, show_text=True, bg_color="#f8fafc"
+                    )
+                    self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
+                    text_widget.insert("end", "\n\n", "center")
+                    text_widget.image_create("end", image=self._barcode_photo)
+                    text_widget.insert("end", "\n", "center")
+                except Exception:
+                    pass
+
         text_widget.configure(state="disabled")
 
         # 3. BOTTOM ACTION BUTTONS
