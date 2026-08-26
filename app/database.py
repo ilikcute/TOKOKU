@@ -183,6 +183,14 @@ def ensure_schema_migrations():
                 conn.commit()
             except Exception:
                 pass
+
+            # 11. is_synced flags across transactional & customer tables
+            for tbl in ["customers", "shift_logs", "cash_movements", "transactions", "daily_closings"]:
+                try:
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"))
+                    conn.commit()
+                except Exception:
+                    pass
     except Exception as e:
         logger.warning(f"Schema migration info: {e}")
 

@@ -21,7 +21,8 @@ from app.routers import (
     shift_router,
     pos_router,
     eod_router,
-    dashboard_router
+    dashboard_router,
+    sync_router
 )
 
 logger = logging.getLogger("tokoku")
@@ -45,6 +46,15 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Seeding info: {e}")
     finally:
         db.close()
+
+    # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif
+    if "mysql" in str(engine.url):
+        try:
+            from app.sync_service import sync_mysql_to_sqlite_mirror
+            logger.info("Menjalankan mirror sync otomatis Master Data ke SQLite lokal 'tokoku.db'...")
+            sync_mysql_to_sqlite_mirror()
+        except Exception as e:
+            logger.warning(f"Auto-sync SQLite lokal: {e}")
     
     logger.info(f"=== {settings.APP_NAME} Siap Digunakan ===")
     yield
@@ -179,6 +189,7 @@ app.include_router(shift_router.router)
 app.include_router(pos_router.router)
 app.include_router(eod_router.router)
 app.include_router(dashboard_router.router)
+app.include_router(sync_router.router)
 
 @app.get("/mobile/opname")
 def mobile_opname_direct():

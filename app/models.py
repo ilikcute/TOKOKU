@@ -241,6 +241,7 @@ class Customer(Base):
     
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
+    is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -494,6 +495,7 @@ class ShiftLog(Base):
     total_debit_sales = Column(Numeric(15, 2), default=0.00)
     total_credit_sales = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(ShiftStatusEnum), default=ShiftStatusEnum.OPEN)
+    is_synced = Column(Boolean, default=True, index=True)
 
     __table_args__ = (
         Index("idx_shift_user_status", "user_id", "status"),
@@ -512,6 +514,7 @@ class CashMovement(Base):
     movement_type = Column(SQLEnum(CashMovementEnum), nullable=False)
     amount = Column(Numeric(15, 2), nullable=False)
     notes = Column(Text, nullable=True)
+    is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
 
@@ -540,6 +543,7 @@ class Transaction(Base):
     pay_amount = Column(Numeric(15, 2), nullable=False)
     change_amount = Column(Numeric(15, 2), default=0.00)
     status = Column(String(20), default="COMPLETED") # COMPLETED, REFUNDED, VOID
+    is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now, index=True)
 
     shift = relationship("ShiftLog", back_populates="transactions")
@@ -586,6 +590,7 @@ class DailyClosing(Base):
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.CLOSED)
     notes = Column(Text, nullable=True)
+    is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
 
     __table_args__ = (

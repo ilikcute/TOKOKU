@@ -701,5 +701,15 @@ class APIClient:
     def get_monthly_report(self, closing_no):
         return self.request("GET", f"/api/eod/monthly-report/{closing_no}")
 
+    # --- DATABASE OFFLINE SYNCHRONIZATION ---
+    def get_sync_status(self):
+        return self.request("GET", "/api/sync/status")
+
+    def trigger_offline_mirror(self):
+        return self.request("POST", "/api/sync/mirror-to-sqlite")
+
+    def upload_offline_transactions(self):
+        return self.request("POST", "/api/sync/upload-offline-trxs")
+
 api_client = APIClient()
 
