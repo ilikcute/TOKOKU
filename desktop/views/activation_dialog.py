@@ -296,8 +296,8 @@ class ActivationDialog(tk.Toplevel):
     def __init__(self, parent, is_mandatory=False, on_success_callback=None):
         super().__init__(parent)
         self.title("Aktivasi Lisensi Aplikasi - Hardware Locked Security")
-        self.geometry("1020x630")
-        self.minsize(980, 600)
+        self.geometry("1060x650")
+        self.minsize(1020, 620)
         self.resizable(False, False)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -310,7 +310,7 @@ class ActivationDialog(tk.Toplevel):
         self._build_ui()
         self._load_saved_data()
 
-        center_window(self, 1020, 630, parent)
+        center_window(self, 1060, 650, parent)
 
     def _build_ui(self):
         # 1. TOP HEADER BAR
@@ -318,7 +318,7 @@ class ActivationDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_gear = tk.Label(
-            header, text="🛡️", font=(FONT_NAME, 18),
+            header, text="🔑", font=(FONT_NAME, 16),
             bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
         lbl_gear.pack(side="left", padx=(0, 14))
@@ -340,13 +340,13 @@ class ActivationDialog(tk.Toplevel):
         body = tk.Frame(self, bg="#009688", padx=16, pady=12)
         body.pack(fill="both", expand=True)
 
-        # --- LEFT CARD: FORM REGISTRASI & SERIAL (WIDTH ~480PX) ---
+        # --- LEFT CARD: FORM REGISTRASI & SERIAL (WIDTH ~470PX) ---
         left_card = tk.Frame(body, bg="#ffffff", relief="solid", bd=1, padx=16, pady=14, width=470)
         left_card.pack(side="left", fill="both", padx=(0, 12))
         left_card.pack_propagate(False)
 
         tk.Label(
-            left_card, text="🔐 FORM REGISTRASI LISENSI",
+            left_card, text="FORM REGISTRASI LISENSI",
             font=(FONT_NAME, 9, "bold"), fg=BG_SIDEBAR_TEAL, bg="#ffffff"
         ).pack(anchor="w", pady=(0, 8))
 
@@ -386,7 +386,7 @@ class ActivationDialog(tk.Toplevel):
         self.ent_hwid.configure(state="readonly")
 
         btn_copy_hw = tk.Button(
-            hw_box, text="📋 Salin", font=(FONT_NAME, 8, "bold"),
+            hw_box, text="Salin", font=(FONT_NAME, 8, "bold"),
             bg="#f1f5f9", fg="#0f766e", activebackground="#e2e8f0", activeforeground="#0f766e",
             relief="solid", bd=1, cursor="hand2", padx=8, command=self._copy_hwid
         )
@@ -424,14 +424,14 @@ class ActivationDialog(tk.Toplevel):
         btn_bar.columnconfigure(1, weight=1, uniform="act_btn")
 
         self.btn_activate = tk.Button(
-            btn_bar, text="🛡️ Aktifkan Sekarang", font=(FONT_NAME, 9, "bold"),
+            btn_bar, text="Aktifkan Sekarang", font=(FONT_NAME, 9, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
             relief="flat", cursor="hand2", pady=6, command=self._do_activate
         )
         self.btn_activate.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
         self.btn_cancel = tk.Button(
-            btn_bar, text="✕ Tutup / Keluar", font=(FONT_NAME, 9, "bold"),
+            btn_bar, text="Tutup / Keluar", font=(FONT_NAME, 9, "bold"),
             bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
             relief="flat", cursor="hand2", pady=6, command=self._on_close_dialog
         )
@@ -452,32 +452,43 @@ class ActivationDialog(tk.Toplevel):
         right_card.pack(side="right", fill="both", expand=True)
 
         tk.Label(
-            right_card, text="📋 PETUNJUK CARA MEMINTA KODE AKTIVASI",
+            right_card, text="PETUNJUK CARA MEMINTA KODE AKTIVASI",
             font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#ffffff", anchor="w"
-        ).pack(fill="x", pady=(0, 6))
+        ).pack(fill="x", pady=(0, 8))
 
-        # Steps Guide
-        step1_box = tk.Frame(right_card, bg="#ffffff")
-        step1_box.pack(fill="x", pady=(0, 4))
-        tk.Label(step1_box, text="1️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
-        tk.Label(
-            step1_box, text="Lengkapi Nama Pengguna & Nomor Telepon Anda pada form di sebelah kiri.",
-            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", justify="left"
-        ).pack(side="left", fill="x")
+        # Steps Grid (Clean vertical layout with full wraplength)
+        steps_grid = tk.Frame(right_card, bg="#ffffff")
+        steps_grid.pack(fill="x", pady=(0, 4))
+        steps_grid.columnconfigure(0, weight=0, minsize=28)
+        steps_grid.columnconfigure(1, weight=1)
 
-        step2_box = tk.Frame(right_card, bg="#ffffff")
-        step2_box.pack(fill="x", pady=(0, 6))
-        tk.Label(step2_box, text="2️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
+        # Step 1
         tk.Label(
-            step2_box, text=f"Klik tombol di bawah untuk menyalin pesan otomatis, lalu kirim ke Developer via WhatsApp ({DEVELOPER_PHONE}).",
-            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", wraplength=420, justify="left"
-        ).pack(side="left", fill="x")
+            steps_grid, text="[1]", font=(FONT_NAME, 8, "bold"),
+            bg="#004d40", fg="#ffffff", padx=4, pady=1
+        ).grid(row=0, column=0, sticky="nw", pady=(0, 6))
+
+        tk.Label(
+            steps_grid, text="Lengkapi Nama Pengguna & Nomor Telepon Anda pada form di sebelah kiri.",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", justify="left", wraplength=440
+        ).grid(row=0, column=1, sticky="w", padx=(8, 0), pady=(0, 6))
+
+        # Step 2
+        tk.Label(
+            steps_grid, text="[2]", font=(FONT_NAME, 8, "bold"),
+            bg="#004d40", fg="#ffffff", padx=4, pady=1
+        ).grid(row=1, column=0, sticky="nw", pady=(0, 6))
+
+        tk.Label(
+            steps_grid, text=f"Klik tombol di bawah untuk menyalin pesan otomatis, lalu kirim ke WhatsApp Developer ({DEVELOPER_PHONE}).",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", justify="left", wraplength=440
+        ).grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(0, 6))
 
         # 1-Click Copy WhatsApp Message Button
         btn_copy_all = tk.Button(
-            right_card, text="📲 [ SALIN FORMAT PESAN WHATSAPP OTOMATIS ]", font=(FONT_NAME, 8, "bold"),
+            right_card, text="[ SALIN FORMAT PESAN WHATSAPP OTOMATIS ]", font=(FONT_NAME, 8, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", pady=5, command=self._copy_wa_message
+            relief="flat", cursor="hand2", pady=6, command=self._copy_wa_message
         )
         btn_copy_all.pack(fill="x", pady=(0, 6))
 
@@ -492,25 +503,33 @@ class ActivationDialog(tk.Toplevel):
 
         self.lbl_format_preview = tk.Label(
             code_box, text=f"Contoh: MT02 LIKIN 082243311441 {self.current_hwid} {datetime.now().strftime('%Y-%m-%d')}",
-            font=(FONT_NAME, 8, "bold"), fg="#0284c7", bg="#f8fafc", anchor="w", wraplength=420, justify="left"
+            font=(FONT_NAME, 8, "bold"), fg="#0284c7", bg="#f8fafc", anchor="w", wraplength=440, justify="left"
         )
-        self.lbl_format_preview.pack(anchor="w", pady=(1, 0))
+        self.lbl_format_preview.pack(anchor="w", pady=(2, 0))
 
-        step3_box = tk.Frame(right_card, bg="#ffffff")
-        step3_box.pack(fill="x", pady=(0, 6))
-        tk.Label(step3_box, text="3️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
+        # Step 3
+        step3_grid = tk.Frame(right_card, bg="#ffffff")
+        step3_grid.pack(fill="x", pady=(0, 6))
+        step3_grid.columnconfigure(0, weight=0, minsize=28)
+        step3_grid.columnconfigure(1, weight=1)
+
         tk.Label(
-            step3_box, text="Masukkan 5 blok Kode Serial balasan dari Developer ke kotak Kode Aktivasi, lalu klik 'Aktifkan Sekarang'.",
-            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", wraplength=420, justify="left"
-        ).pack(side="left", fill="x")
+            step3_grid, text="[3]", font=(FONT_NAME, 8, "bold"),
+            bg="#004d40", fg="#ffffff", padx=4, pady=1
+        ).grid(row=0, column=0, sticky="nw")
+
+        tk.Label(
+            step3_grid, text="Masukkan 5 blok Kode Serial balasan dari Developer ke kotak Kode Aktivasi, lalu klik tombol 'Aktifkan Sekarang'.",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", justify="left", wraplength=440
+        ).grid(row=0, column=1, sticky="w", padx=(8, 0))
 
         # Hardware Notes Card
-        notes_card = tk.Frame(right_card, bg="#fffbeb", relief="solid", bd=1, padx=10, pady=6)
-        notes_card.pack(fill="x", pady=(2, 6))
+        notes_card = tk.Frame(right_card, bg="#fffbeb", relief="solid", bd=1, padx=10, pady=8)
+        notes_card.pack(fill="x", pady=(4, 8))
 
         tk.Label(
-            notes_card, text="🛡️ CATATAN KEAMANAN HARDWARE:",
-            font=(FONT_NAME, 7, "bold"), fg="#b45309", bg="#fffbeb", anchor="w"
+            notes_card, text="CATATAN KEAMANAN HARDWARE:",
+            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#fffbeb", anchor="w"
         ).pack(anchor="w")
 
         notes_text = (
@@ -520,15 +539,15 @@ class ActivationDialog(tk.Toplevel):
         )
         tk.Label(
             notes_card, text=notes_text,
-            font=(FONT_NAME, 7), fg="#92400e", bg="#fffbeb", justify="left", anchor="w"
-        ).pack(anchor="w", pady=(2, 0))
+            font=(FONT_NAME, 8), fg="#92400e", bg="#fffbeb", justify="left", anchor="w", wraplength=440
+        ).pack(anchor="w", pady=(3, 0))
 
         # Bottom Developer Contact Box
         contact_frame = tk.Frame(right_card, bg="#f1f5f9", relief="solid", bd=1, padx=8, pady=5)
         contact_frame.pack(side="bottom", fill="x")
 
         tk.Label(
-            contact_frame, text=f"📞 Bantuan Developer : Telp/WA: {DEVELOPER_PHONE} | Email: {DEVELOPER_EMAIL}",
+            contact_frame, text=f"Bantuan Developer : Telp/WA: {DEVELOPER_PHONE} | Email: {DEVELOPER_EMAIL}",
             font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f1f5f9"
         ).pack(anchor="center")
 
