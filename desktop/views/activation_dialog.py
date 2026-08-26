@@ -535,7 +535,7 @@ class ActivationDialog(tk.Toplevel):
         notes_text = (
             "• Serial Lisensi terikat unik pada Hardware ID fisik komputer ini.\n"
             "• Masa Percobaan (Trial) berlaku 30 Hari sejak instalasi pertama.\n"
-            "• Jika Windows diinstal ulang pada PC yang sama, lisensi dapat diaktifkan kembali tanpa biaya."
+            "• Jika Windows diinstall ulang pada PC yang sama, lisensi dapat diaktifkan kembali tanpa biaya tambahan dengan syarat dan ketentuan konfirmasi ke Developer sebelum install ulang."
         )
         tk.Label(
             notes_card, text=notes_text,
