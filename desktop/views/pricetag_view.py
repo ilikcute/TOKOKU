@@ -426,71 +426,62 @@ class PriceTagView(tk.Frame):
 
     def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True):
         """
-        Membangun kartu Price Tag persis seperti format sample ritel:
+        Membangun kartu Price Tag ritel (Tanpa Barcode Batang, dengan Font Harga Ekstra Besar):
         - Baris 1: Nama Produk (Bold Uppercase)
-        - Baris 2: Rp. <Harga Besar Tebal>
-        - Baris 3: Barcode Batang Asli (Code 128)
-        - Baris 4: Kode Barcode / PLU (Kiri) & Update : <Tanggal> (Kanan)
+        - Baris 2: Rp. <ANGKA HARGA RAKSASA / EKSTRA BESAR>
+        - Baris 3: Kode Produk / PLU (Kiri) & Update : <Tanggal> (Kanan)
         """
         p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
         barcode = str(item.get("barcode", "0000000")).strip()
         price = item.get("new_price", 0)
+        prod_id = item.get("product_id") or item.get("id") or 1
+        try:
+            code_display = f"{int(prod_id):07d}"
+        except (ValueError, TypeError):
+            code_display = barcode or str(prod_id)
 
         price_val = int(price) if price == int(price) else price
         price_str = f"{price_val:,}".replace(",", ".")
 
-        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=4, pady=4)
+        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=6, pady=6)
 
         # 1. Product Name (Top)
         lbl_name = tk.Label(
             card, text=p_name,
-            font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff",
-            wraplength=115 if is_compact else 320, justify="left", anchor="w"
+            font=(FONT_NAME, 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff",
+            wraplength=120 if is_compact else 340, justify="left", anchor="w"
         )
-        lbl_name.pack(fill="x", anchor="w")
+        lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
-        # 2. Price Row (Rp. + Large Bold Price)
+        # 2. Giant Price Row (Rp. + Extra Large Bold Price)
         p_row = tk.Frame(card, bg="#ffffff")
-        p_row.pack(fill="x", anchor="w", pady=(1, 1))
+        p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
 
         lbl_rp = tk.Label(
-            p_row, text="Rp.", font=(FONT_NAME, 8 if is_compact else 11, "bold"),
+            p_row, text="Rp.", font=(FONT_NAME, 9 if is_compact else 13, "bold"),
             fg="#000000", bg="#ffffff"
         )
-        lbl_rp.pack(side="left", anchor="s", pady=(0, 1))
+        lbl_rp.pack(side="left", anchor="s", pady=(0, 2))
 
         lbl_val = tk.Label(
             p_row, text=f"{price_str}",
-            font=("Arial", 12 if is_compact else 18, "bold"), fg="#000000", bg="#ffffff"
+            font=("Arial", 16 if is_compact else 26, "bold"), fg="#000000", bg="#ffffff"
         )
         lbl_val.pack(side="left", anchor="w", padx=(2, 0))
 
-        # 3. Authentic Scannable Code 128 Barcode Image
-        try:
-            b_pil = Code128Generator.generate_image(
-                barcode, module_width=1, height=14 if is_compact else 22, show_text=False,
-                bg_color="#ffffff", fg_color="#000000"
-            )
-            photo = ImageTk.PhotoImage(b_pil)
-            self._preview_barcode_photos.append(photo)
-            lbl_bc = tk.Label(card, image=photo, bg="#ffffff")
-            lbl_bc.pack(anchor="w", pady=(1, 2))
-        except Exception:
-            pass
-
-        # 4. Bottom Row: PLU Code on Left, Update Date on Right
+        # 3. Bottom Row: PLU Code on Left, Update Date on Right
         f_row = tk.Frame(card, bg="#ffffff")
         f_row.pack(fill="x", side="bottom", pady=(2, 0))
 
         lbl_code = tk.Label(
-            f_row, text=barcode,
-            font=("Consolas", 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffffff"
+            f_row, text=code_display,
+            font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff"
         )
         lbl_code.pack(side="left")
 
         lbl_date = tk.Label(
-            f_row, text=f"Update : {now_date_str}",
-            font=(FONT_NAME, 5 if is_compact else 7), fg="#000000", bg="#ffffff"
+            f_row, text=f"Update :  {now_date_str}",
+            font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffffff"
         )
         lbl_date.pack(side="right")
 
@@ -720,63 +711,55 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
         p_name = str(item.get("product_name", "PRODUK")).upper()
         barcode = str(item.get("barcode", "0000000000000")).strip()
         price = item.get("new_price", 0)
+        prod_id = item.get("product_id") or item.get("id") or 1
+        try:
+            code_display = f"{int(prod_id):07d}"
+        except (ValueError, TypeError):
+            code_display = barcode or str(prod_id)
 
         price_val = int(price) if price == int(price) else price
         price_str = f"{price_val:,}".replace(",", ".")
         now_date_str = datetime.now().strftime("%d-%b-%Y")
 
-        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=6, pady=5)
+        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=8, pady=8)
 
         # 1. Product Name (Top)
         lbl_name = tk.Label(
             card, text=p_name,
-            font=(FONT_NAME, 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff",
+            font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg="#000000", bg="#ffffff",
             wraplength=180 if is_compact else 450, justify="left", anchor="w"
         )
-        lbl_name.pack(fill="x", anchor="w")
+        lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
-        # 2. Price Row (Rp. + Huge Bold Price Number)
+        # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
         p_row = tk.Frame(card, bg="#ffffff")
-        p_row.pack(fill="x", anchor="w", pady=(1, 2))
+        p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
 
         lbl_rp = tk.Label(
-            p_row, text="Rp.", font=(FONT_NAME, 9 if is_compact else 12, "bold"),
+            p_row, text="Rp.", font=(FONT_NAME, 11 if is_compact else 15, "bold"),
             fg="#000000", bg="#ffffff"
         )
-        lbl_rp.pack(side="left", anchor="s", pady=(0, 1))
+        lbl_rp.pack(side="left", anchor="s", pady=(0, 3))
 
         lbl_val = tk.Label(
             p_row, text=f"{price_str}",
-            font=("Arial", 14 if is_compact else 20, "bold"), fg="#000000", bg="#ffffff"
+            font=("Arial", 20 if is_compact else 30, "bold"), fg="#000000", bg="#ffffff"
         )
-        lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+        lbl_val.pack(side="left", anchor="w", padx=(3, 0))
 
-        # 3. Real Code 128 Barcode Image
-        try:
-            b_pil = Code128Generator.generate_image(
-                barcode, module_width=1, height=18 if is_compact else 24, show_text=False,
-                bg_color="#ffffff", fg_color="#000000"
-            )
-            photo = ImageTk.PhotoImage(b_pil)
-            self._barcode_photos.append(photo)
-            lbl_b = tk.Label(card, image=photo, bg="#ffffff")
-            lbl_b.pack(anchor="w", pady=(1, 2))
-        except Exception:
-            pass
-
-        # 4. Bottom Row: PLU Code on Left, Update Date on Right
+        # 3. Bottom Row: PLU Code on Left, Update Date on Right
         f_row = tk.Frame(card, bg="#ffffff")
-        f_row.pack(fill="x", side="bottom", pady=(2, 0))
+        f_row.pack(fill="x", side="bottom", pady=(4, 0))
 
         lbl_code = tk.Label(
-            f_row, text=barcode,
-            font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff"
+            f_row, text=code_display,
+            font=("Consolas", 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff"
         )
         lbl_code.pack(side="left")
 
         lbl_date = tk.Label(
-            f_row, text=f"Update : {now_date_str}",
-            font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffffff"
+            f_row, text=f"Update :  {now_date_str}",
+            font=(FONT_NAME, 7 if is_compact else 9), fg="#000000", bg="#ffffff"
         )
         lbl_date.pack(side="right")
 
