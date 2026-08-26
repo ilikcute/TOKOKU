@@ -1,9 +1,21 @@
+import os
+import csv
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime, date, timedelta
 import qrcode
 from PIL import Image, ImageTk
+
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    HAS_OPENPYXL = True
+except ImportError:
+    openpyxl = None
+    HAS_OPENPYXL = False
+
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -2883,15 +2895,22 @@ class StockMovementSummaryDialog(tk.Toplevel):
         btn_close.pack(side="right")
 
         btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Rekap Mutasi", font=(FONT_NAME, 10, "bold"),
+            bottom_bar, text="🖨️ Cetak Teks / Preview", font=(FONT_NAME, 10, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
             command=self._do_print_preview
         )
         btn_print.pack(side="right", padx=(0, 8))
 
+        btn_export = tk.Button(
+            bottom_bar, text="📊 Export ke Excel (.xlsx)", font=(FONT_NAME, 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+            command=self._export_to_excel
+        )
+        btn_export.pack(side="right", padx=(0, 8))
+
         btn_stk_card = tk.Button(
             bottom_bar, text="📋 Buka Kartu Stok Item Terpilih", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=5,
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=12, pady=5,
             command=self._open_selected_stock_card
         )
         btn_stk_card.pack(side="left")
@@ -3249,6 +3268,278 @@ class StockMovementSummaryDialog(tk.Toplevel):
         full_doc = "\n".join(lines)
         dlg = KKSODocumentPreviewDialog(self, doc_text=full_doc, opname_no=f"REKAPMUTASI-{period_str}")
         center_window(dlg, 1140, 750, self.winfo_toplevel())
+
+    def _export_to_excel(self):
+        if not self.filtered_data:
+            messagebox.showinfo("Export Excel", "Tidak ada data rekapitulasi mutasi untuk diexport.", parent=self)
+            return
+
+        store_id = client_config.get("store_id", 1)
+        store_name = client_config.get("store_name", f"TOKOKU MART #{store_id}")
+        mode = self.mode_var.get()
+        period_str = f"{self.ent_year.get()}-{self.ent_month.get()}" if mode == "MONTHLY" else f"{self.ent_daily_from.get()}_sd_{self.ent_daily_to.get()}"
+        default_fn = f"Rekap_Mutasi_Stok_{period_str}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+
+        file_types = [("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV File (*.csv)", "*.csv")] if HAS_OPENPYXL else [("CSV File (*.csv)", "*.csv")]
+        default_ext = ".xlsx" if HAS_OPENPYXL else ".csv"
+
+        filepath = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Laporan Rekapitulasi Mutasi Stok",
+            initialfile=default_fn + default_ext,
+            defaultextension=default_ext,
+            filetypes=file_types
+        )
+        if not filepath:
+            return
+
+        try:
+            if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = "Rekap Mutasi Stok"
+
+                # 1. Header Information
+                ws.merge_cells("A1:Q1")
+                ws["A1"] = "LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG"
+                ws["A1"].font = Font(name="Arial", size=14, bold=True, color="004D40")
+                ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.merge_cells("A2:Q2")
+                ws["A2"] = f"{store_name} - SISTEM MANAJEMEN INVENTORI & POS"
+                ws["A2"].font = Font(name="Arial", size=11, bold=True, color="0F766E")
+                ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.merge_cells("A3:Q3")
+                mode_desc = f"Bulanan ({period_str})" if mode == "MONTHLY" else f"Harian ({period_str})"
+                ws["A3"] = f"Periode: {mode_desc}   |   Waktu Export: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')} WIB"
+                ws["A3"].font = Font(name="Arial", size=9, italic=True, color="475569")
+                ws["A3"].alignment = Alignment(horizontal="center", vertical="center")
+
+                # 2. Table Column Headers (Row 5)
+                headers = [
+                    "No", "Barcode Batang", "Nama Produk", "Kategori", "Satuan",
+                    "Saldo Awal", "Beli (+)", "Retur Jual (+)", "Opname Surplus (+)", "Total Masuk (+)",
+                    "Jual (-)", "Retur Beli (-)", "Rusak (-)", "Opname Defisit (-)", "Total Keluar (-)",
+                    "Saldo Akhir", "Nilai Aset Persediaan (Rp)"
+                ]
+                
+                header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+                header_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+                border_thin = Border(
+                    left=Side(style="thin", color="CBD5E1"),
+                    right=Side(style="thin", color="CBD5E1"),
+                    top=Side(style="thin", color="CBD5E1"),
+                    bottom=Side(style="thin", color="CBD5E1")
+                )
+                border_total = Border(
+                    top=Side(style="thin", color="0F172A"),
+                    bottom=Side(style="double", color="0F172A"),
+                    left=Side(style="thin", color="CBD5E1"),
+                    right=Side(style="thin", color="CBD5E1")
+                )
+
+                start_row = 5
+                for col_idx, h_text in enumerate(headers, 1):
+                    cell = ws.cell(row=start_row, column=col_idx, value=h_text)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    cell.border = border_thin
+                ws.row_dimensions[start_row].height = 28
+
+                # 3. Data Rows
+                row_fill_alt = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+                row_fill_white = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+
+                curr_row = start_row + 1
+                tot_op = 0
+                tot_p = 0
+                tot_sret = 0
+                tot_ops = 0
+                tot_in = 0
+                tot_s = 0
+                tot_pret = 0
+                tot_dmg = 0
+                tot_opd = 0
+                tot_out = 0
+                tot_cl = 0
+                tot_val = 0.0
+
+                for idx, r in enumerate(self.filtered_data, 1):
+                    op = int(r.get("opening_qty", 0) or 0)
+                    p_q = int(r.get("purchase_qty", 0) or 0)
+                    s_ret = int(r.get("sales_return_qty", 0) or 0)
+                    op_surp = int(r.get("opname_surplus_qty", 0) or 0)
+                    t_in = int(r.get("total_in_qty", p_q + s_ret + op_surp) or 0)
+
+                    s_q = int(r.get("sales_qty", 0) or 0)
+                    p_ret = int(r.get("purchase_return_qty", 0) or 0)
+                    dmg = int(r.get("damage_loss_qty", 0) or 0)
+                    op_def = int(r.get("opname_deficit_qty", 0) or 0)
+                    t_out = int(r.get("total_out_qty", s_q + p_ret + dmg + op_def) or 0)
+
+                    cl = int(r.get("closing_qty", 0) or 0)
+                    c_val = float(r.get("total_cost_value", 0.0) or 0.0)
+                    unit = str(r.get("unit", "PCS"))
+
+                    tot_op += op
+                    tot_p += p_q
+                    tot_sret += s_ret
+                    tot_ops += op_surp
+                    tot_in += t_in
+                    tot_s += s_q
+                    tot_pret += p_ret
+                    tot_dmg += dmg
+                    tot_opd += op_def
+                    tot_out += t_out
+                    tot_cl += cl
+                    tot_val += c_val
+
+                    row_vals = [
+                        idx,
+                        r.get("product_barcode", "-"),
+                        r.get("product_name", "-"),
+                        r.get("category_name", "-"),
+                        unit,
+                        op,
+                        p_q,
+                        s_ret,
+                        op_surp,
+                        t_in,
+                        s_q,
+                        p_ret,
+                        dmg,
+                        op_def,
+                        t_out,
+                        cl,
+                        c_val
+                    ]
+
+                    curr_fill = row_fill_alt if idx % 2 == 0 else row_fill_white
+
+                    for c_idx, val in enumerate(row_vals, 1):
+                        cell = ws.cell(row=curr_row, column=c_idx, value=val)
+                        cell.fill = curr_fill
+                        cell.border = border_thin
+                        
+                        # Formatting alignments and numbers
+                        if c_idx == 1:
+                            cell.alignment = Alignment(horizontal="center")
+                        elif c_idx in (2, 4, 5):
+                            cell.alignment = Alignment(horizontal="center")
+                        elif c_idx == 3:
+                            cell.alignment = Alignment(horizontal="left")
+                        elif c_idx in range(6, 17):
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.number_format = "#,##0"
+                        elif c_idx == 17:
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.number_format = "#,##0"
+
+                    ws.row_dimensions[curr_row].height = 20
+                    curr_row += 1
+
+                # 4. Total Summary Row
+                total_row_vals = [
+                    "TOTAL", "", "RINGKASAN KESELURUHAN", "", "",
+                    tot_op, tot_p, tot_sret, tot_ops, tot_in,
+                    tot_s, tot_pret, tot_dmg, tot_opd, tot_out,
+                    tot_cl, tot_val
+                ]
+                
+                total_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+                total_font = Font(name="Arial", size=10, bold=True, color="0F172A")
+
+                for c_idx, val in enumerate(total_row_vals, 1):
+                    cell = ws.cell(row=curr_row, column=c_idx, value=val)
+                    cell.fill = total_fill
+                    cell.font = total_font
+                    cell.border = border_total
+                    if c_idx in (1, 2, 4, 5):
+                        cell.alignment = Alignment(horizontal="center")
+                    elif c_idx == 3:
+                        cell.alignment = Alignment(horizontal="left")
+                    elif c_idx in range(6, 17):
+                        cell.alignment = Alignment(horizontal="right")
+                        cell.number_format = "#,##0"
+                    elif c_idx == 17:
+                        cell.alignment = Alignment(horizontal="right")
+                        cell.number_format = "Rp #,##0"
+
+                ws.row_dimensions[curr_row].height = 24
+
+                # Auto-fit Column Widths
+                for col in ws.columns:
+                    col_letter = get_column_letter(col[0].column)
+                    max_len = 0
+                    for cell in col:
+                        if cell.row in (1, 2, 3):
+                            continue
+                        val_str = str(cell.value or "")
+                        if len(val_str) > max_len:
+                            max_len = len(val_str)
+                    ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+                ws.column_dimensions["C"].width = 28  # Product name width
+
+                wb.save(filepath)
+
+            else:
+                # CSV Export
+                if not filepath.lower().endswith(".csv"):
+                    filepath += ".csv"
+                with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(["LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG"])
+                    writer.writerow([f"{store_name} - SISTEM MANAJEMEN INVENTORI & POS"])
+                    writer.writerow([f"Periode: {period_str} | Mode: {mode} | Waktu: {datetime.now().strftime('%d-%m-%Y %H:%M')}"])
+                    writer.writerow([])
+                    writer.writerow([
+                        "No", "Barcode", "Nama Produk", "Kategori", "Satuan",
+                        "Saldo Awal", "Pembelian (+)", "Retur Jual (+)", "Opname Surplus (+)", "Total Masuk (+)",
+                        "Penjualan (-)", "Retur Beli (-)", "Rusak (-)", "Opname Defisit (-)", "Total Keluar (-)",
+                        "Saldo Akhir", "Nilai Aset Persediaan (Rp)"
+                    ])
+                    for idx, r in enumerate(self.filtered_data, 1):
+                        op = r.get("opening_qty", 0)
+                        p_q = r.get("purchase_qty", 0)
+                        s_ret = r.get("sales_return_qty", 0)
+                        op_surp = r.get("opname_surplus_qty", 0)
+                        t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+
+                        s_q = r.get("sales_qty", 0)
+                        p_ret = r.get("purchase_return_qty", 0)
+                        dmg = r.get("damage_loss_qty", 0)
+                        op_def = r.get("opname_deficit_qty", 0)
+                        t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+
+                        cl = r.get("closing_qty", 0)
+                        c_val = r.get("total_cost_value", 0.0)
+
+                        writer.writerow([
+                            idx,
+                            r.get("product_barcode", "-"),
+                            r.get("product_name", "-"),
+                            r.get("category_name", "-"),
+                            r.get("unit", "PCS"),
+                            op, p_q, s_ret, op_surp, t_in,
+                            s_q, p_ret, dmg, op_def, t_out,
+                            cl, c_val
+                        ])
+
+            # Prompt to open
+            if messagebox.askyesno(
+                "Export Berhasil",
+                f"Laporan Rekapitulasi Mutasi Persediaan berhasil diexport ke:\n\n{filepath}\n\nApakah Anda ingin langsung membuka file tersebut?",
+                parent=self
+            ):
+                try:
+                    os.startfile(filepath)
+                except Exception as ex:
+                    messagebox.showwarning("Buka File", f"Tidak dapat membuka file secara otomatis: {ex}", parent=self)
+
+        except Exception as e:
+            messagebox.showerror("Gagal Export Excel", f"Terjadi kesalahan saat mengeksport data:\n\n{str(e)}", parent=self)
 
 
 
