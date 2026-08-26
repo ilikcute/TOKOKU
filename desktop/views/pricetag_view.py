@@ -158,118 +158,95 @@ class PriceTagView(tk.Frame):
 
         # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (38% WIDTH) ===
         # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (38% WIDTH) ===
-        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT, width=400)
+        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT, width=440)
         right_card.pack(side="right", fill="both", expand=False, padx=(8, 0))
         right_card.pack_propagate(False)
 
-        right_content = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=14, pady=12)
+        right_content = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=12, pady=10)
         right_content.pack(fill="both", expand=True)
 
         tk.Label(
-            right_content, text="🏷️ PRATINJAU LABEL HARGA & LAYOUT KERTAS",
+            right_content, text="🏷️ PRATINJAU HASIL CETAK DI KERTAS (REAL PREVIEW)",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(0, 8))
+        ).pack(anchor="w", pady=(0, 6))
 
-        # --- SHELF PRICE TAG VISUAL MOCKUP CARD ---
-        self.mockup_card = tk.Frame(right_content, bg="#ffffff", relief="solid", bd=2, padx=12, pady=10)
-        self.mockup_card.pack(fill="x", pady=(0, 10))
+        # --- SIMULATED PAPER WORKSPACE & SHEET CONTAINER ---
+        self.paper_workspace = tk.Frame(right_content, bg="#cbd5e1", relief="solid", bd=1, padx=8, pady=8)
+        self.paper_workspace.pack(fill="both", expand=True, pady=(0, 8))
 
-        # Store Header & Format Badge in Mockup
-        mock_head = tk.Frame(self.mockup_card, bg="#ffffff")
-        mock_head.pack(fill="x")
+        # Sheet Canvas (White Paper Page)
+        self.sheet_container = tk.Frame(self.paper_workspace, bg="#ffffff", relief="solid", bd=1, padx=6, pady=6)
+        self.sheet_container.pack(fill="both", expand=True)
 
-        store_name_cfg = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
-        self.lbl_mock_store = tk.Label(
-            mock_head, text=store_name_cfg,
-            font=(FONT_NAME, 8, "bold"), fg="#004d40", bg="#ccfbf1", padx=6, pady=2, relief="solid", bd=1
+        # Header Info on Sheet
+        self.sheet_header = tk.Frame(self.sheet_container, bg="#ffffff")
+        self.sheet_header.pack(fill="x", pady=(0, 4))
+
+        self.lbl_sheet_title = tk.Label(
+            self.sheet_header, text="📄 KERTAS A4 - GRID 3 KOLOM",
+            font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#ffffff"
         )
-        self.lbl_mock_store.pack(side="left")
+        self.lbl_sheet_title.pack(side="left")
 
-        self.lbl_mock_format_badge = tk.Label(
-            mock_head, text="🏷️ 70 x 35 mm",
-            font=(FONT_NAME, 7, "bold"), fg="#0369a1", bg="#e0f2fe", padx=6, pady=2, relief="solid", bd=1
+        self.lbl_sheet_store = tk.Label(
+            self.sheet_header, text=client_config.get("store_name", "TOKOKU").upper(),
+            font=(FONT_NAME, 7, "bold"), fg="#004d40", bg="#ccfbf1", padx=4, pady=1
         )
-        self.lbl_mock_format_badge.pack(side="left", padx=(6, 0))
+        self.lbl_sheet_store.pack(side="right")
 
-        self.lbl_mock_date = tk.Label(
-            mock_head, text=datetime.now().strftime("%d/%m/%Y"),
-            font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff"
+        # Tags Grid Frame on Sheet
+        self.tags_grid_frame = tk.Frame(self.sheet_container, bg="#ffffff")
+        self.tags_grid_frame.pack(fill="both", expand=True)
+
+        self._preview_barcode_photos = []
+
+        # Sheet Pagination Toolbar (Pages: |< < [ 1 ] > >|)
+        self.sheet_footer = tk.Frame(self.paper_workspace, bg="#e2e8f0", relief="solid", bd=1, padx=4, pady=2)
+        self.sheet_footer.pack(fill="x", side="bottom", pady=(4, 0))
+
+        tk.Label(
+            self.sheet_footer, text="Pages: ", font=(FONT_NAME, 7, "bold"),
+            fg="#475569", bg="#e2e8f0"
+        ).pack(side="left")
+
+        for icon in ["|◀", "◀"]:
+            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg="#64748b", bg="#ffffff", relief="solid", bd=1, padx=3).pack(side="left", padx=1)
+
+        self.lbl_page_indicator = tk.Label(
+            self.sheet_footer, text=" 1 / 1 ", font=(FONT_NAME, 7, "bold"),
+            fg="#0f172a", bg="#ffffff", relief="solid", bd=1, padx=6
         )
-        self.lbl_mock_date.pack(side="right")
+        self.lbl_page_indicator.pack(side="left", padx=2)
 
-        # Product Title in Mockup
-        self.lbl_mock_pname = tk.Label(
-            self.mockup_card, text="PILIH PRODUK DARI TABEL",
-            font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#ffffff", wraplength=340, justify="left"
+        for icon in ["▶", "▶|"]:
+            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg="#64748b", bg="#ffffff", relief="solid", bd=1, padx=3).pack(side="left", padx=1)
+
+        self.lbl_paper_summary = tk.Label(
+            self.sheet_footer, text="24 Label/Lembar", font=(FONT_NAME, 7),
+            fg="#64748b", bg="#e2e8f0"
         )
-        self.lbl_mock_pname.pack(anchor="w", pady=(6, 2))
-
-        # Real Barcode Image & SKU Container
-        barcode_frame = tk.Frame(self.mockup_card, bg="#ffffff")
-        barcode_frame.pack(fill="x", pady=(2, 4))
-
-        self.mock_barcode_photo = None
-        self.lbl_barcode_img = tk.Label(barcode_frame, bg="#ffffff")
-        self.lbl_barcode_img.pack(side="left", padx=(0, 8))
-
-        self.lbl_sku_tag = tk.Label(
-            barcode_frame, text="SKU: -\nPLU: -",
-            font=(FONT_NAME, 8, "bold"), fg="#64748b", bg="#ffffff", justify="left"
-        )
-        self.lbl_sku_tag.pack(side="left", anchor="center")
-
-        # Price Big Badge in Mockup
-        price_box = tk.Frame(self.mockup_card, bg="#f8fafc", relief="solid", bd=1, padx=8, pady=4)
-        price_box.pack(fill="x", pady=(2, 4))
-
-        self.lbl_mock_unit = tk.Label(
-            price_box, text="HARGA RITEL (PCS):",
-            font=(FONT_NAME, 8, "bold"), fg="#64748b", bg="#f8fafc"
-        )
-        self.lbl_mock_unit.pack(anchor="w")
-
-        self.lbl_mock_price = tk.Label(
-            price_box, text="Rp 0,-",
-            font=(FONT_NAME, 16, "bold"), fg="#dc2626", bg="#f8fafc"
-        )
-        self.lbl_mock_price.pack(anchor="w")
-
-        # Shelf Location in Mockup
-        self.lbl_mock_loc = tk.Label(
-            self.mockup_card, text="📍 Rak Display: [ RAK-A1 ] | Satuan: PCS | Min: 5",
-            font=(FONT_NAME, 8), fg="#475569", bg="#ffffff"
-        )
-        self.lbl_mock_loc.pack(anchor="w")
-
-        # Paper Layout Info Box (Dynamic A4 / Thermal / Label)
-        self.lbl_paper_layout_info = tk.Label(
-            self.mockup_card, text="🏷️ Format Cetak: Label Sticker Rak Standar (70 x 35 mm)",
-            font=(FONT_NAME, 8), fg="#475569", bg="#f1f5f9", padx=6, pady=4, relief="solid", bd=1, justify="left", wraplength=340
-        )
-        self.lbl_paper_layout_info.pack(fill="x", pady=(6, 0))
+        self.lbl_paper_summary.pack(side="right")
 
         # --- PRINT CONFIGURATION SECTION ---
         cfg_box = ctk.CTkFrame(right_content, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        cfg_box.pack(fill="x", pady=(0, 10))
+        cfg_box.pack(fill="x", pady=(0, 8))
 
-        cfg_inner = tk.Frame(cfg_box, bg=BG_SURFACE_CARD, padx=12, pady=8)
+        cfg_inner = tk.Frame(cfg_box, bg=BG_SURFACE_CARD, padx=10, pady=6)
         cfg_inner.pack(fill="x")
-
-        tk.Label(cfg_inner, text="KONFIGURASI PENCETAKAN LABEL:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
 
         # Format Label
         tk.Label(cfg_inner, text="Ukuran & Format Layout Kertas:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_paper_format = ttk.Combobox(
             cfg_inner, values=[
-                "🏷️ Label Rak Standar (70 x 35 mm)",
-                "🏷️ Label Rak Mini (40 x 30 mm)",
                 "📄 Kertas Stiker A4 (24 Label / Lembar)",
-                "🧾 Struk Kasir Thermal Roll (58/80 mm)"
+                "🧾 Struk Kasir Thermal Roll (58/80 mm)",
+                "🏷️ Label Rak Standar (70 x 35 mm)",
+                "🏷️ Label Rak Mini (40 x 30 mm)"
             ],
             state="readonly"
         )
         self.cb_paper_format.current(0)
-        self.cb_paper_format.pack(fill="x", pady=(2, 5), ipady=2)
+        self.cb_paper_format.pack(fill="x", pady=(2, 4), ipady=2)
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
         # Target Printer
@@ -280,7 +257,7 @@ class PriceTagView(tk.Frame):
             self.cb_target_printer.set(def_printer)
         elif printers:
             self.cb_target_printer.current(0)
-        self.cb_target_printer.pack(fill="x", pady=(2, 5), ipady=2)
+        self.cb_target_printer.pack(fill="x", pady=(2, 4), ipady=2)
 
         # Quantity of Copies
         qty_row = tk.Frame(cfg_inner, bg=BG_SURFACE_CARD)
@@ -289,7 +266,7 @@ class PriceTagView(tk.Frame):
         tk.Label(qty_row, text="Jml Salinan per Label:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_copies = ctk.CTkEntry(
             qty_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, corner_radius=4, height=26, width=60
+            border_color=BORDER_DEFAULT, corner_radius=4, height=24, width=50
         )
         self.ent_copies.insert(0, "1")
         self.ent_copies.pack(side="right")
@@ -357,70 +334,163 @@ class PriceTagView(tk.Frame):
             self._update_mockup(item)
 
     def _on_paper_format_changed(self, event=None):
-        self._refresh_paper_layout_notice()
-
-    def _refresh_paper_layout_notice(self):
-        fmt = self.cb_paper_format.get()
-        if "A4" in fmt:
-            self.lbl_mock_format_badge.configure(text="📄 Stiker A4 (24 Label)", bg="#e0e7ff", fg="#3730a3")
-            self.lbl_paper_layout_info.configure(
-                text="📄 Layout Kertas A4: 24 Label per Lembar (Grid 3 Kolom x 8 Baris)\nUkuran per label: 70 x 37 mm | Margin: 10 mm (Cocok untuk Printer Laser/Inkjet)",
-                bg="#f0f9ff", fg="#0369a1"
-            )
-        elif "Thermal" in fmt:
-            self.lbl_mock_format_badge.configure(text="🧾 Thermal Roll (58/80mm)", bg="#fef3c7", fg="#92400e")
-            self.lbl_paper_layout_info.configure(
-                text="🧾 Layout Roll Thermal: Cetak Berkelanjutan (Continuous Roll)\nDilengkapi garis pemotong/tear mark otomatis antar label rak",
-                bg="#fefce8", fg="#854d0e"
-            )
-        elif "Mini" in fmt:
-            self.lbl_mock_format_badge.configure(text="🏷️ Mini (40 x 30 mm)", bg="#dcfce7", fg="#166534")
-            self.lbl_paper_layout_info.configure(
-                text="🏷️ Layout Label Mini: Sticker Roll 40 x 30 mm (1 Kolom Direct Thermal)",
-                bg="#f0fdf4", fg="#15803d"
-            )
-        else:
-            self.lbl_mock_format_badge.configure(text="🏷️ Standar (70 x 35 mm)", bg="#e0f2fe", fg="#0369a1")
-            self.lbl_paper_layout_info.configure(
-                text="🏷️ Layout Label Standar: Sticker Roll 70 x 35 mm (Direct Thermal/TT 1 Kolom)",
-                bg="#f8fafc", fg="#475569"
-            )
+        self._render_paper_preview()
 
     def _update_mockup(self, item=None):
-        if item is None:
-            item = self.selected_item
-        if not item:
-            return
-        self.selected_item = item
+        if item is not None:
+            self.selected_item = item
+        self._render_paper_preview()
 
-        p_name = item.get("product_name", "NAMA PRODUK").upper()
-        barcode = str(item.get("barcode", "0000000000000")).strip()
+    def _render_paper_preview(self):
+        if not hasattr(self, "tags_grid_frame"):
+            return
+
+        for widget in self.tags_grid_frame.winfo_children():
+            widget.destroy()
+
+        self._preview_barcode_photos.clear()
+        fmt = self.cb_paper_format.get()
+        now_date_str = datetime.now().strftime("%d-%b-%Y")
+
+        # Determine items to display in preview
+        sel = self.tree.selection()
+        if sel:
+            selected_ids = [int(iid) for iid in sel]
+            display_items = [q for q in self.queues if q["id"] in selected_ids]
+        elif self.selected_item:
+            display_items = [self.selected_item]
+        elif self.queues:
+            display_items = self.queues[:3]
+        else:
+            display_items = [{
+                "id": 0,
+                "product_name": "NIU GREEN TEA ORIGINAL 450ML",
+                "barcode": "0001044",
+                "new_price": 6500
+            }]
+
+        if "A4" in fmt:
+            self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
+            self.lbl_paper_summary.configure(text="24 Label/Lembar (3x8)")
+            self.tags_grid_frame.configure(bg="#ffffff")
+
+            # Setup 3 columns
+            for c in range(3):
+                self.tags_grid_frame.columnconfigure(c, weight=1, uniform="a4previewcol")
+
+            # Ensure we show 3 sample tags in the top row like user's sample
+            tags_to_show = list(display_items)
+            while len(tags_to_show) < 3 and self.queues:
+                for q in self.queues:
+                    if q not in tags_to_show:
+                        tags_to_show.append(q)
+                    if len(tags_to_show) >= 3:
+                        break
+            if len(tags_to_show) < 3:
+                # If still less than 3, replicate selected item
+                while len(tags_to_show) < 3:
+                    tags_to_show.append(tags_to_show[0] if tags_to_show else display_items[0])
+
+            for col_idx, item in enumerate(tags_to_show[:3]):
+                card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=True)
+                card.grid(row=0, column=col_idx, padx=3, pady=4, sticky="nsew")
+
+            # Blank spacer simulating rest of A4 page
+            spacer = tk.Frame(self.tags_grid_frame, bg="#ffffff", height=70)
+            spacer.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=10)
+
+        elif "Thermal" in fmt:
+            self.lbl_sheet_title.configure(text="🧾 ROLL KERTAS THERMAL KASIR (58/80 mm)")
+            self.lbl_paper_summary.configure(text="Continuous Roll")
+            self.tags_grid_frame.configure(bg="#f8fafc")
+
+            for idx, item in enumerate(display_items[:2]):
+                card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=False)
+                card.pack(fill="x", pady=3)
+                tk.Label(
+                    self.tags_grid_frame, text="- - - - - - - [ GUNTING LABEL ] - - - - - - -",
+                    font=(FONT_NAME, 6), fg="#94a3b8", bg="#f8fafc"
+                ).pack(fill="x", pady=1)
+        else:
+            self.lbl_sheet_title.configure(text="🏷️ LABEL RAK STICKER DIE-CUT (70 x 35 mm)")
+            self.lbl_paper_summary.configure(text="Direct Thermal Roll")
+            self.tags_grid_frame.configure(bg="#ffffff")
+
+            item = display_items[0] if display_items else {}
+            card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=False)
+            card.pack(fill="both", expand=True, pady=6)
+
+    def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True):
+        """
+        Membangun kartu Price Tag persis seperti format sample ritel:
+        - Baris 1: Nama Produk (Bold Uppercase)
+        - Baris 2: Rp. <Harga Besar Tebal>
+        - Baris 3: Barcode Batang Asli (Code 128)
+        - Baris 4: Kode Barcode / PLU (Kiri) & Update : <Tanggal> (Kanan)
+        """
+        p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
+        barcode = str(item.get("barcode", "0000000")).strip()
         price = item.get("new_price", 0)
 
-        # Match with master product to get unit & rack details
-        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
-        unit = prod.get("unit", "PCS") if prod else "PCS"
-        sku = prod.get("sku", "-") if prod else "-"
-        min_disp = prod.get("min_display_stock", 5) if prod else 5
-        rack_loc = prod.get("rack_name") or prod.get("rack_id") or "RAK-A1"
+        price_val = int(price) if price == int(price) else price
+        price_str = f"{price_val:,}".replace(",", ".")
 
-        self.lbl_mock_pname.configure(text=p_name)
-        self.lbl_sku_tag.configure(text=f"SKU: {sku}\nPLU: {barcode}")
-        self.lbl_mock_unit.configure(text=f"HARGA RITEL ({unit}):")
-        self.lbl_mock_price.configure(text=f"{format_rupiah(price)},-")
-        self.lbl_mock_loc.configure(text=f"📍 Rak Display: [ {rack_loc} ] | Satuan: {unit} | Min: {min_disp}")
+        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=4, pady=4)
 
-        # Render Real Scannable Code 128 Barcode Image
+        # 1. Product Name (Top)
+        lbl_name = tk.Label(
+            card, text=p_name,
+            font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff",
+            wraplength=115 if is_compact else 320, justify="left", anchor="w"
+        )
+        lbl_name.pack(fill="x", anchor="w")
+
+        # 2. Price Row (Rp. + Large Bold Price)
+        p_row = tk.Frame(card, bg="#ffffff")
+        p_row.pack(fill="x", anchor="w", pady=(1, 1))
+
+        lbl_rp = tk.Label(
+            p_row, text="Rp.", font=(FONT_NAME, 8 if is_compact else 11, "bold"),
+            fg="#000000", bg="#ffffff"
+        )
+        lbl_rp.pack(side="left", anchor="s", pady=(0, 1))
+
+        lbl_val = tk.Label(
+            p_row, text=f"{price_str}",
+            font=("Arial", 12 if is_compact else 18, "bold"), fg="#000000", bg="#ffffff"
+        )
+        lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+
+        # 3. Authentic Scannable Code 128 Barcode Image
         try:
-            barcode_pil = Code128Generator.generate_image(
-                barcode, module_width=1, height=28, show_text=False, bg_color="#ffffff", fg_color="#000000"
+            b_pil = Code128Generator.generate_image(
+                barcode, module_width=1, height=14 if is_compact else 22, show_text=False,
+                bg_color="#ffffff", fg_color="#000000"
             )
-            self.mock_barcode_photo = ImageTk.PhotoImage(barcode_pil)
-            self.lbl_barcode_img.configure(image=self.mock_barcode_photo, text="")
+            photo = ImageTk.PhotoImage(b_pil)
+            self._preview_barcode_photos.append(photo)
+            lbl_bc = tk.Label(card, image=photo, bg="#ffffff")
+            lbl_bc.pack(anchor="w", pady=(1, 2))
         except Exception:
-            self.lbl_barcode_img.configure(image="", text=f"|||| {barcode} ||||")
+            pass
 
-        self._refresh_paper_layout_notice()
+        # 4. Bottom Row: PLU Code on Left, Update Date on Right
+        f_row = tk.Frame(card, bg="#ffffff")
+        f_row.pack(fill="x", side="bottom", pady=(2, 0))
+
+        lbl_code = tk.Label(
+            f_row, text=barcode,
+            font=("Consolas", 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffffff"
+        )
+        lbl_code.pack(side="left")
+
+        lbl_date = tk.Label(
+            f_row, text=f"Update : {now_date_str}",
+            font=(FONT_NAME, 5 if is_compact else 7), fg="#000000", bg="#ffffff"
+        )
+        lbl_date.pack(side="right")
+
+        return card
 
     def _select_all(self):
         self.tree.selection_set(self.tree.get_children())
@@ -643,54 +713,68 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
         self.bind("<Escape>", lambda e: self.destroy())
 
     def _create_label_card(self, parent, item, store_name, now_date, is_compact=False):
-        p_name = item.get("product_name", "PRODUK").upper()
+        p_name = str(item.get("product_name", "PRODUK")).upper()
         barcode = str(item.get("barcode", "0000000000000")).strip()
         price = item.get("new_price", 0)
 
-        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
-        unit = prod.get("unit", "PCS") if prod else "PCS"
-        sku = prod.get("sku", "-") if prod else "-"
-        rack_loc = prod.get("rack_name") or prod.get("rack_id") or "RAK-A1"
+        price_val = int(price) if price == int(price) else price
+        price_str = f"{price_val:,}".replace(",", ".")
+        now_date_str = datetime.now().strftime("%d-%b-%Y")
 
-        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=8, pady=6)
+        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=6, pady=5)
 
-        # Head
-        h_row = tk.Frame(card, bg="#ffffff")
-        h_row.pack(fill="x")
-        tk.Label(h_row, text=store_name, font=(FONT_NAME, 7, "bold"), fg="#004d40", bg="#ccfbf1", padx=4, pady=1).pack(side="left")
-        tk.Label(h_row, text=now_date, font=(FONT_NAME, 7), fg="#64748b", bg="#ffffff").pack(side="right")
-
-        # Product Title
-        tk.Label(
+        # 1. Product Name (Top)
+        lbl_name = tk.Label(
             card, text=p_name,
-            font=(FONT_NAME, 9 if is_compact else 10, "bold"), fg="#0f172a", bg="#ffffff",
+            font=(FONT_NAME, 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff",
             wraplength=180 if is_compact else 450, justify="left", anchor="w"
-        ).pack(fill="x", pady=(3, 1))
+        )
+        lbl_name.pack(fill="x", anchor="w")
 
-        # Real Barcode Image
-        b_frame = tk.Frame(card, bg="#ffffff")
-        b_frame.pack(fill="x", pady=(1, 3))
+        # 2. Price Row (Rp. + Huge Bold Price Number)
+        p_row = tk.Frame(card, bg="#ffffff")
+        p_row.pack(fill="x", anchor="w", pady=(1, 2))
+
+        lbl_rp = tk.Label(
+            p_row, text="Rp.", font=(FONT_NAME, 9 if is_compact else 12, "bold"),
+            fg="#000000", bg="#ffffff"
+        )
+        lbl_rp.pack(side="left", anchor="s", pady=(0, 1))
+
+        lbl_val = tk.Label(
+            p_row, text=f"{price_str}",
+            font=("Arial", 14 if is_compact else 20, "bold"), fg="#000000", bg="#ffffff"
+        )
+        lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+
+        # 3. Real Code 128 Barcode Image
         try:
             b_pil = Code128Generator.generate_image(
-                barcode, module_width=1, height=22 if is_compact else 26, show_text=False, bg_color="#ffffff", fg_color="#000000"
+                barcode, module_width=1, height=18 if is_compact else 24, show_text=False,
+                bg_color="#ffffff", fg_color="#000000"
             )
             photo = ImageTk.PhotoImage(b_pil)
             self._barcode_photos.append(photo)
-            lbl_b = tk.Label(b_frame, image=photo, bg="#ffffff")
-            lbl_b.pack(side="left")
+            lbl_b = tk.Label(card, image=photo, bg="#ffffff")
+            lbl_b.pack(anchor="w", pady=(1, 2))
         except Exception:
-            tk.Label(b_frame, text=barcode, font=(FONT_NAME, 7), bg="#ffffff").pack(side="left")
+            pass
 
-        tk.Label(b_frame, text=f" {barcode}\n SKU:{sku}", font=(FONT_NAME, 6 if is_compact else 7), fg="#475569", bg="#ffffff", justify="left").pack(side="left", padx=4)
+        # 4. Bottom Row: PLU Code on Left, Update Date on Right
+        f_row = tk.Frame(card, bg="#ffffff")
+        f_row.pack(fill="x", side="bottom", pady=(2, 0))
 
-        # Price Box
-        p_box = tk.Frame(card, bg="#f8fafc", relief="solid", bd=1, padx=6, pady=2)
-        p_box.pack(fill="x", pady=(2, 2))
-        tk.Label(p_box, text=f"HARGA ({unit}):", font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(p_box, text=f"{format_rupiah(price)},-", font=(FONT_NAME, 12 if is_compact else 15, "bold"), fg="#dc2626", bg="#f8fafc").pack(anchor="w")
+        lbl_code = tk.Label(
+            f_row, text=barcode,
+            font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff"
+        )
+        lbl_code.pack(side="left")
 
-        # Rack
-        tk.Label(card, text=f"📍 {rack_loc} | Satuan: {unit}", font=(FONT_NAME, 6 if is_compact else 7), fg="#64748b", bg="#ffffff", anchor="w").pack(fill="x")
+        lbl_date = tk.Label(
+            f_row, text=f"Update : {now_date_str}",
+            font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffffff"
+        )
+        lbl_date.pack(side="right")
 
         return card
 
