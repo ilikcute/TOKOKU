@@ -96,33 +96,13 @@ class InventoryView(tk.Frame):
         )
         btn_kkso_start.pack(side="left", padx=4)
 
-        btn_stock_card = create_btn_secondary(
-            act_frame, text="📋 Kartu Stok", command=self._open_stock_card_dialog
-        )
-        btn_stock_card.pack(side="left", padx=4)
-
-        btn_rekap = create_btn_secondary(
-            act_frame, text="📊 Rekap Mutasi", command=self._open_movement_summary
-        )
-        btn_rekap.pack(side="left", padx=4)
-
-        btn_report = create_btn_secondary(
-            act_frame, text="📑 Laporan Hasil Opname", command=self._open_kkso_report
-        )
-        btn_report.pack(side="left", padx=4)
-
-        btn_recalc = create_btn_secondary(
-            act_frame, text="🔧 Rekalkulasi", command=self._open_recalculation_dialog
-        )
-        btn_recalc.pack(side="left", padx=4)
-
         btn_so_single = create_btn_warning(
-            act_frame, text="🔍 Quick Opname Satuan", command=self.open_stock_opname_dialog
+            act_frame, text="📝 Koreksi Stok Satuan", command=self.open_stock_opname_dialog
         )
         btn_so_single.pack(side="left", padx=4)
 
         btn_ref = create_btn_secondary(
-            act_frame, text="🔄 Segarkan", command=self.load_data
+            act_frame, text="🔄 Segarkan Data", command=self.load_data
         )
         btn_ref.pack(side="left", padx=2)
 
