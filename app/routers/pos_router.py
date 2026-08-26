@@ -22,12 +22,12 @@ def scan_product(
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(
-        or_(Product.barcode == code, Product.sku == code),
+        or_(Product.code == code, Product.barcode == code, Product.sku == code),
         Product.is_active == True
     ).first()
 
     if not prod:
-        raise HTTPException(status_code=404, detail=f"Produk dengan barcode/SKU '{code}' tidak ditemukan!")
+        raise HTTPException(status_code=404, detail=f"Produk dengan Kode/Barcode '{code}' tidak ditemukan!")
 
     # Ambil total stok toko ini
     store_stocks = db.query(ProductStock).filter(
@@ -38,9 +38,12 @@ def scan_product(
     total_qty = sum(s.stock_qty for s in store_stocks)
     preferred_rack_id = store_stocks[0].rack_shelf_id if store_stocks else None
 
+    p_code = prod.code or prod.sku or f"{prod.id:08d}"
+
     return {
         "id": prod.id,
-        "sku": prod.sku,
+        "code": p_code,
+        "sku": prod.sku or p_code,
         "barcode": prod.barcode,
         "name": prod.name,
         "category_name": prod.category.name if prod.category else "-",

@@ -2,7 +2,7 @@ from datetime import datetime, date
 from enum import Enum
 from sqlalchemy import (
     Column, Integer, String, Numeric, DateTime, Date, 
-    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint
+    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -157,7 +157,8 @@ class Product(Base):
     id = Column(Integer, primary_key=True, index=True)
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
     unit_id = Column(Integer, ForeignKey("units.id"), nullable=True)
-    sku = Column(String(50), unique=True, nullable=False, index=True)
+    code = Column(String(50), unique=True, nullable=True, index=True) # Kode Produk 8 Digit Unik (00000001 - 99999999)
+    sku = Column(String(50), unique=True, nullable=False, index=True)  # SKU / Alias Kode Produk
     barcode = Column(String(50), unique=True, nullable=False, index=True)
     name = Column(String(150), nullable=False, index=True)
     description = Column(Text, nullable=True)
@@ -172,6 +173,27 @@ class Product(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    @classmethod
+    def generate_next_code(cls, db_session) -> str:
+        """
+        Menghasilkan Kode Produk unik 8 digit berikutnya (00000001 s.d 99999999).
+        """
+        from sqlalchemy import func
+        max_id = db_session.query(func.max(cls.id)).scalar() or 0
+        all_codes = db_session.query(cls.code).all()
+        highest = max_id
+        for (c,) in all_codes:
+            if c and str(c).strip().isdigit():
+                val = int(str(c).strip())
+                if val > highest:
+                    highest = val
+        next_val = highest + 1
+        candidate = f"{next_val:08d}"
+        while db_session.query(cls).filter(cls.code == candidate).first():
+            next_val += 1
+            candidate = f"{next_val:08d}"
+        return candidate
 
     @property
     def max_stock(self) -> int:
@@ -196,6 +218,11 @@ class Product(Base):
     stocks = relationship("ProductStock", back_populates="product", cascade="all, delete-orphan")
     price_tags = relationship("PriceTagQueue", back_populates="product")
     transaction_details = relationship("TransactionDetail", back_populates="product")
+
+@event.listens_for(Product, "before_insert")
+def _auto_set_product_code(mapper, connection, target):
+    if not target.code or not str(target.code).strip():
+        target.code = target.sku or (f"{target.id:08d}" if target.id else "00000001")
 
 class Promotion(Base):
     __tablename__ = "promotions"

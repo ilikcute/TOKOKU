@@ -300,12 +300,14 @@ def seed_initial_data(db: Session):
         }
     ]
 
-    for p_data in sample_products:
+    for idx, p_data in enumerate(sample_products):
         prod = db.query(Product).filter(Product.barcode == p_data["barcode"]).first()
         if not prod:
+            prod_code = p_data.get("code") or f"{idx+1:08d}"
             prod = Product(
                 category_id=p_data["category_id"],
-                sku=p_data["sku"],
+                code=prod_code,
+                sku=p_data.get("sku") or prod_code,
                 barcode=p_data["barcode"],
                 name=p_data["name"],
                 buy_price=p_data["buy_price"],

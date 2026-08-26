@@ -34,6 +34,11 @@ def override_get_current_user():
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_db():
+    if os.path.exists(TEST_DB_PATH):
+        try:
+            os.remove(TEST_DB_PATH)
+        except Exception:
+            pass
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
 

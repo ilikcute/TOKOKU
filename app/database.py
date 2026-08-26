@@ -56,9 +56,27 @@ def ensure_schema_migrations():
         Base.metadata.create_all(bind=engine)
 
         with engine.connect() as conn:
-            # 1. products.unit_id
+            # 1. products.code (Kode Produk 8 Digit) & products.unit_id
+            try:
+                conn.execute(text("ALTER TABLE products ADD COLUMN code VARCHAR(50) NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
             try:
                 conn.execute(text("ALTER TABLE products ADD COLUMN unit_id INT NULL;"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Backfill 8-digit unique code for existing products if empty
+            try:
+                rows = conn.execute(text("SELECT id, code, sku FROM products;")).fetchall()
+                for r in rows:
+                    p_id, p_code, p_sku = r[0], r[1], r[2]
+                    if not p_code or str(p_code).strip() == "":
+                        new_c = f"{p_id:08d}"
+                        conn.execute(text(f"UPDATE products SET code = '{new_c}' WHERE id = {p_id};"))
                 conn.commit()
             except Exception:
                 pass

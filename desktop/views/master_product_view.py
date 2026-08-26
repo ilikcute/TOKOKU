@@ -41,7 +41,7 @@ class MasterProductView(tk.Frame):
         self.sort_reverse = False
         self.cols_title = {
             "no": "No.",
-            "sku": "SKU / Kode",
+            "sku": "Kode Produk (8 Digit)",
             "barcode": "Barcode",
             "name": "Nama Produk",
             "category": "Kategori",
@@ -278,9 +278,9 @@ class MasterProductView(tk.Frame):
             if q:
                 p_name = p.get("name", "").lower()
                 p_barcode = p.get("barcode", "").lower()
-                p_sku = p.get("sku", "").lower()
+                p_code = str(p.get("code") or p.get("sku") or "").lower()
                 p_supp = p.get("supplier_name", "").lower()
-                if q not in p_name and q not in p_barcode and q not in p_sku and q not in p_supp:
+                if q not in p_name and q not in p_barcode and q not in p_code and q not in p_supp:
                     continue
 
             # 2. Category Filter
@@ -323,7 +323,7 @@ class MasterProductView(tk.Frame):
             elif self.sort_col == "name":
                 return str(item.get("name", "")).lower()
             elif self.sort_col == "sku":
-                return str(item.get("sku", "")).lower()
+                return str(item.get("code") or item.get("sku", "")).lower()
             elif self.sort_col == "barcode":
                 return str(item.get("barcode", "")).lower()
             elif self.sort_col == "unit":
@@ -347,6 +347,7 @@ class MasterProductView(tk.Frame):
             sell_p = float(p.get("sell_price", 0) or 0)
             margin_amt = float(p.get("margin_amount", sell_p - buy_p))
             margin_pct = float(p.get("margin_percentage", ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0))
+            p_code_display = str(p.get("code") or p.get("sku") or f"{p['id']:08d}")
 
             if sell_p < buy_p:
                 margin_str = f"⚠️ {margin_pct:+.1f}% ({format_rupiah(margin_amt)})"
@@ -360,7 +361,7 @@ class MasterProductView(tk.Frame):
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
-                p.get("sku", "-"),
+                p_code_display,
                 p["barcode"],
                 p["name"],
                 p.get("category_name", "-"),
@@ -432,8 +433,8 @@ class MasterProductView(tk.Frame):
         card.columnconfigure(2, weight=0, minsize=110)
         card.columnconfigure(3, weight=1)
 
-        # Row 0: SKU & Barcode
-        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=4)
+        # Row 0: Kode Produk (8 Digit) & Barcode
+        tk.Label(card, text="Kode Produk (8 Digit)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
 
@@ -602,11 +603,11 @@ class MasterProductView(tk.Frame):
 
         def _submit():
             try:
-                sku = ent_sku.get().strip()
+                code = ent_sku.get().strip()
                 barcode = ent_bc.get().strip()
                 name = ent_name.get().strip()
-                if not sku or not barcode or not name:
-                    raise Exception("SKU, Barcode, dan Nama Produk wajib diisi!")
+                if not barcode or not name:
+                    raise Exception("Barcode dan Nama Produk wajib diisi!")
 
                 cat_id = int(cb_cat.get().split()[0]) if cb_cat.get() else None
                 supp_id = None
@@ -644,7 +645,8 @@ class MasterProductView(tk.Frame):
                         return
 
                 payload = {
-                    "sku": sku,
+                    "code": code if code else None,
+                    "sku": code if code else None,
                     "barcode": barcode,
                     "name": name,
                     "category_id": cat_id,
@@ -765,10 +767,10 @@ class MasterProductView(tk.Frame):
         card.columnconfigure(2, weight=0, minsize=110)
         card.columnconfigure(3, weight=1)
 
-        # Row 0: SKU & Barcode
-        tk.Label(card, text="SKU Produk *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
+        # Row 0: Kode Produk (8 Digit) & Barcode
+        tk.Label(card, text="Kode Produk (8 Digit) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=5)
         ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_sku.insert(0, prod.get("sku", ""))
+        ent_sku.insert(0, str(prod.get("code") or prod.get("sku", "")))
         ent_sku.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=5, ipady=3)
 
         tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=2, sticky="w", pady=5)
@@ -993,6 +995,7 @@ class MasterProductView(tk.Frame):
                         return
 
                 payload = {
+                    "code": sku,
                     "sku": sku,
                     "barcode": barcode,
                     "name": name,

@@ -338,6 +338,7 @@ def list_products(
         Unit.name.label("unit_name"),
         Product.supplier_id,
         Supplier.name.label("supplier_name"),
+        Product.code,
         Product.sku,
         Product.barcode,
         Product.name,
@@ -364,6 +365,7 @@ def list_products(
         search_fmt = f"%{q}%"
         query = query.filter(
             or_(
+                Product.code.ilike(search_fmt),
                 Product.barcode.ilike(search_fmt),
                 Product.sku.ilike(search_fmt),
                 Product.name.ilike(search_fmt)
@@ -380,6 +382,7 @@ def list_products(
         Unit.name,
         Product.supplier_id,
         Supplier.name,
+        Product.code,
         Product.sku,
         Product.barcode,
         Product.name,
@@ -410,6 +413,7 @@ def list_products(
         margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
         max_wh = getattr(r, "max_warehouse_stock", 100) or 100
         max_disp = getattr(r, "max_display_stock", 50) or 50
+        p_code = r.code or r.sku or f"{r.id:08d}"
 
         results.append(ProductOut(
             id=r.id,
@@ -419,7 +423,8 @@ def list_products(
             unit_name=r.unit_name or r.unit,
             supplier_id=r.supplier_id,
             supplier_name=r.supplier_name or "-",
-            sku=r.sku,
+            code=p_code,
+            sku=r.sku or p_code,
             barcode=r.barcode,
             name=r.name,
             description=r.description,
@@ -464,6 +469,8 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
     max_wh = p.max_warehouse_stock or 100
     max_disp = p.max_display_stock or 50
 
+    p_code = p.code or p.sku or f"{p.id:08d}"
+
     return ProductOut(
         id=p.id,
         category_id=p.category_id,
@@ -472,7 +479,8 @@ def get_product(product_id: int, store_id: Optional[int] = None, db: Session = D
         unit_name=p.unit_rel.name if p.unit_rel else p.unit,
         supplier_id=p.supplier_id,
         supplier_name=p.supplier.name if p.supplier else "-",
-        sku=p.sku,
+        code=p_code,
+        sku=p.sku or p_code,
         barcode=p.barcode,
         name=p.name,
         description=p.description,
@@ -503,10 +511,20 @@ def create_product(
     if existing:
         raise HTTPException(status_code=400, detail=f"Barcode '{payload.barcode}' sudah digunakan untuk produk '{existing.name}'!")
 
-    if payload.sku:
-        existing_sku = db.query(Product).filter(Product.sku == payload.sku).first()
-        if existing_sku:
-            raise HTTPException(status_code=400, detail=f"SKU '{payload.sku}' sudah digunakan!")
+    # 8-Digit Product Code Validation / Auto-Generation
+    if payload.code and payload.code.strip():
+        req_code = payload.code.strip()
+        existing_code = db.query(Product).filter(Product.code == req_code).first()
+        if existing_code:
+            raise HTTPException(status_code=400, detail=f"Kode Produk '{req_code}' sudah digunakan!")
+        code_val = req_code
+    else:
+        code_val = Product.generate_next_code(db)
+
+    sku_val = payload.sku.strip() if payload.sku and payload.sku.strip() else code_val
+    existing_sku = db.query(Product).filter(Product.sku == sku_val).first()
+    if existing_sku:
+        sku_val = code_val
 
     # Resolve Unit Relation
     unit_id = payload.unit_id
@@ -525,7 +543,8 @@ def create_product(
         category_id=payload.category_id,
         unit_id=unit_id,
         supplier_id=payload.supplier_id if payload.supplier_id and payload.supplier_id > 0 else None,
-        sku=payload.sku,
+        code=code_val,
+        sku=sku_val,
         barcode=payload.barcode,
         name=payload.name,
         description=payload.description,
@@ -620,8 +639,17 @@ def update_product(
         else:
             prod.unit = u_code
 
+    if payload.code is not None and payload.code.strip():
+        c_req = payload.code.strip()
+        dup_c = db.query(Product).filter(Product.code == c_req, Product.id != product_id).first()
+        if dup_c:
+            raise HTTPException(status_code=400, detail=f"Kode Produk '{c_req}' sudah digunakan produk lain!")
+        prod.code = c_req
+
     if payload.sku is not None:
         prod.sku = payload.sku
+    elif payload.code is not None:
+        prod.sku = payload.code
     if payload.barcode is not None:
         dup = db.query(Product).filter(Product.barcode == payload.barcode, Product.id != product_id).first()
         if dup:

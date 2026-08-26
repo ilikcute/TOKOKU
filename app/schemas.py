@@ -166,7 +166,8 @@ class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
     supplier_id: Optional[int] = None
-    sku: str
+    code: Optional[str] = None # Kode Produk 8 Digit Unik (00000001 - 99999999)
+    sku: Optional[str] = None  # SKU / Alias
     barcode: str
     name: str
     description: Optional[str] = None
@@ -186,6 +187,8 @@ class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
     supplier_id: Optional[int] = None
+    code: Optional[str] = None
+    sku: Optional[str] = None
     barcode: Optional[str] = None
     name: Optional[str] = None
     description: Optional[str] = None
@@ -212,6 +215,7 @@ class ProductOut(BaseModel):
     unit_name: Optional[str] = None
     supplier_id: Optional[int] = None
     supplier_name: Optional[str] = None
+    code: Optional[str] = None
     sku: str
     barcode: str
     name: str
