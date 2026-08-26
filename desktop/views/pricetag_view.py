@@ -461,12 +461,12 @@ class PriceTagView(tk.Frame):
 
         sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
         rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
         prod_code = prod.get("code") if prod else None
 
         if prod_code and str(prod_code).strip():
             code_display = str(prod_code).strip()
         else:
-            prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
             try:
                 code_display = f"{int(prod_id):08d}"
             except (ValueError, TypeError):
@@ -909,12 +909,12 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
 
         sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
         rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
         prod_code = prod.get("code") if prod else None
 
         if prod_code and str(prod_code).strip():
             code_display = str(prod_code).strip()
         else:
-            prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
             try:
                 code_display = f"{int(prod_id):08d}"
             except (ValueError, TypeError):
