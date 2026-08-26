@@ -32,6 +32,8 @@ class PriceTagView(tk.Frame):
         self.main_app = main_app
         self.queues = []
         self.products = []
+        self.promotions = []
+        self.customers = []
         self.selected_item = None
 
         self._build_ui()
@@ -234,6 +236,19 @@ class PriceTagView(tk.Frame):
         cfg_inner = tk.Frame(cfg_box, bg=BG_SURFACE_CARD, padx=10, pady=6)
         cfg_inner.pack(fill="x")
 
+        # Tipe Desain Label Price Tag
+        tk.Label(cfg_inner, text="Tipe Desain Label Price Tag:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 1))
+        self.cb_tag_style = ttk.Combobox(
+            cfg_inner, values=[
+                "🌟 Label PROMOSI KUNING (Harga Coret, Member & Periode)",
+                "📋 Label STANDAR PUTIH (Harga Reguler Ritel)"
+            ],
+            state="readonly"
+        )
+        self.cb_tag_style.current(0)
+        self.cb_tag_style.pack(fill="x", pady=(1, 4), ipady=2)
+        self.cb_tag_style.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
+
         # Format Label
         tk.Label(cfg_inner, text="Ukuran & Format Layout Kertas:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_paper_format = ttk.Combobox(
@@ -246,7 +261,7 @@ class PriceTagView(tk.Frame):
             state="readonly"
         )
         self.cb_paper_format.current(0)
-        self.cb_paper_format.pack(fill="x", pady=(2, 4), ipady=2)
+        self.cb_paper_format.pack(fill="x", pady=(1, 4), ipady=2)
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
         # Target Printer
@@ -257,7 +272,7 @@ class PriceTagView(tk.Frame):
             self.cb_target_printer.set(def_printer)
         elif printers:
             self.cb_target_printer.current(0)
-        self.cb_target_printer.pack(fill="x", pady=(2, 4), ipady=2)
+        self.cb_target_printer.pack(fill="x", pady=(1, 4), ipady=2)
 
         # Quantity of Copies
         qty_row = tk.Frame(cfg_inner, bg=BG_SURFACE_CARD)
@@ -282,15 +297,19 @@ class PriceTagView(tk.Frame):
         def _fetch():
             queues = api_client.get_price_tag_queue() or []
             prods = api_client.get_products() or []
-            return queues, prods
+            promos = api_client.get_promotions() or []
+            customers = api_client.get_customers() or []
+            return queues, prods, promos, customers
 
         def _update_ui(res):
             if not self.winfo_exists():
                 return
-            self.queues, self.products = res
+            self.queues, self.products, self.promotions, self.customers = res
             self._render_table()
             if self.queues:
                 self._update_mockup(self.queues[0])
+            else:
+                self._render_paper_preview()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
 
@@ -424,68 +443,230 @@ class PriceTagView(tk.Frame):
             card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=False)
             card.pack(fill="both", expand=True, pady=6)
 
-    def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True):
+    def _get_promo_info_for_item(self, item):
         """
-        Membangun kartu Price Tag ritel (Tanpa Barcode Batang, dengan Font Harga Ekstra Besar):
-        - Baris 1: Nama Produk (Bold Uppercase)
-        - Baris 2: Rp. <ANGKA HARGA RAKSASA / EKSTRA BESAR>
-        - Baris 3: Kode Produk / PLU (Kiri) & Update : <Tanggal> (Kanan)
+        Mengkalkulasi detail promosi & harga member dari database (promotions & customers):
+        - Mencari apakah produk memiliki promo aktif di tabel promotions
+        - Menghitung diskon member dari tabel customers (Customer Tier / Diskon)
+        - Menghitung harga coret (Non-Member) vs harga promo (Member)
+        - Mengembalikan periode aktif promo
         """
         p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
         barcode = str(item.get("barcode", "0000000")).strip()
-        price = item.get("new_price", 0)
-        prod_id = item.get("product_id") or item.get("id") or 1
+        reg_price = float(item.get("new_price") or item.get("old_price") or 0)
+
+        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+        if prod and reg_price <= 0:
+            reg_price = float(prod.get("sell_price", 0))
+
+        sku = prod.get("sku", "-") if prod else "-"
+        rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
+
         try:
             code_display = f"{int(prod_id):07d}"
         except (ValueError, TypeError):
             code_display = barcode or str(prod_id)
 
-        price_val = int(price) if price == int(price) else price
-        price_str = f"{price_val:,}".replace(",", ".")
-
-        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=6, pady=6)
-
-        # 1. Product Name (Top)
-        lbl_name = tk.Label(
-            card, text=p_name,
-            font=(FONT_NAME, 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff",
-            wraplength=120 if is_compact else 340, justify="left", anchor="w"
+        # 1. Cek tabel promotions untuk produk ini
+        active_promo = next(
+            (pr for pr in self.promotions if pr.get("is_active") and (
+                pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id")) or pr.get("product_id") is None
+            )),
+            None
         )
-        lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
-        # 2. Giant Price Row (Rp. + Extra Large Bold Price)
-        p_row = tk.Frame(card, bg="#ffffff")
-        p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
+        if active_promo:
+            disc_amt = float(active_promo.get("discount_amount") or 0)
+            disc_pct = float(active_promo.get("discount_percent") or 0)
+            if disc_amt > 0:
+                member_price = max(0.0, reg_price - disc_amt)
+            elif disc_pct > 0:
+                member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
+            else:
+                member_price = max(0.0, reg_price * 0.85)
 
-        lbl_rp = tk.Label(
-            p_row, text="Rp.", font=(FONT_NAME, 9 if is_compact else 13, "bold"),
-            fg="#000000", bg="#ffffff"
-        )
-        lbl_rp.pack(side="left", anchor="s", pady=(0, 2))
+            start_d = active_promo.get("start_date")
+            end_d = active_promo.get("end_date")
+            if start_d and end_d:
+                try:
+                    s_str = datetime.strptime(str(start_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                    e_str = datetime.strptime(str(end_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                    period_str = f"{s_str} s.d {e_str}"
+                except Exception:
+                    period_str = f"{start_d} s.d {end_d}"
+            else:
+                period_str = f"25-12-25 s.d 31-12-25"
 
-        lbl_val = tk.Label(
-            p_row, text=f"{price_str}",
-            font=("Arial", 16 if is_compact else 26, "bold"), fg="#000000", bg="#ffffff"
-        )
-        lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+            badge_text = "KHUSUS MEMBER"
+        else:
+            # 2. Cek diskon dari customer member table
+            cust_discs = [float(c.get("discount_percent") or 0.0) for c in self.customers if c.get("discount_percent")]
+            member_disc_pct = max(cust_discs) if cust_discs else 15.0
+            if member_disc_pct <= 0:
+                member_disc_pct = 15.0
 
-        # 3. Bottom Row: PLU Code on Left, Update Date on Right
-        f_row = tk.Frame(card, bg="#ffffff")
-        f_row.pack(fill="x", side="bottom", pady=(2, 0))
+            member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
+            # Format periode bulan berjalan e.g. 25-12-25 s.d 31-12-25
+            now_dt = datetime.now()
+            period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
+            badge_text = "KHUSUS MEMBER"
 
-        lbl_code = tk.Label(
-            f_row, text=code_display,
-            font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff"
-        )
-        lbl_code.pack(side="left")
+        now_date_str = datetime.now().strftime("%d-%m-%y")
 
-        lbl_date = tk.Label(
-            f_row, text=f"Update :  {now_date_str}",
-            font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffffff"
-        )
-        lbl_date.pack(side="right")
+        return {
+            "p_name": p_name,
+            "sku": sku,
+            "code_display": code_display,
+            "rack_loc": rack_loc,
+            "reg_price": reg_price,
+            "member_price": member_price,
+            "period_str": period_str,
+            "badge_text": badge_text,
+            "now_date_str": now_date_str
+        }
 
-        return card
+    def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True):
+        """
+        Membangun kartu Price Tag ritel:
+        - Jika mode PROMOSI KUNING: Tampilan Kuning Merah (Harga Coret, Member vs Non-Member, Periode Promo)
+        - Jika mode STANDAR PUTIH: Tampilan Putih Reguler dengan Font Harga Ekstra Besar
+        """
+        style = self.cb_tag_style.get() if hasattr(self, "cb_tag_style") else "PROMO"
+        is_promo = "PROMOSI" in style.upper() or "KUNING" in style.upper()
+
+        if is_promo:
+            info = self._get_promo_info_for_item(item)
+            reg_val = int(info["reg_price"]) if info["reg_price"] == int(info["reg_price"]) else info["reg_price"]
+            reg_str = f"{reg_val:,}".replace(",", ".")
+            mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
+            mbr_str = f"{mbr_val:,}".replace(",", ".")
+
+            card = tk.Frame(parent, bg="#ffeb3b", relief="solid", bd=1)
+
+            # Inner Yellow Content
+            body = tk.Frame(card, bg="#ffeb3b", padx=4 if is_compact else 8, pady=3 if is_compact else 6)
+            body.pack(fill="both", expand=True)
+
+            # 1. Product Name (Top)
+            lbl_name = tk.Label(
+                body, text=info["p_name"],
+                font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffeb3b",
+                wraplength=115 if is_compact else 340, justify="left", anchor="w"
+            )
+            lbl_name.pack(fill="x", anchor="w")
+
+            # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
+            r2 = tk.Frame(body, bg="#ffeb3b")
+            r2.pack(fill="x", pady=(1, 0))
+
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left")
+            r2_right = tk.Frame(r2, bg="#ffeb3b")
+            r2_right.pack(side="right")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+
+            # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
+            r3 = tk.Frame(body, bg="#ffeb3b")
+            r3.pack(fill="x", pady=(1, 1))
+
+            lbl_strike = tk.Label(
+                r3, text=f"Rp.  {reg_str}",
+                font=(FONT_NAME, 7 if is_compact else 9, "bold overstrike"), fg="#1e293b", bg="#ffeb3b"
+            )
+            lbl_strike.pack(side="left")
+
+            tk.Label(
+                r3, text=info["badge_text"],
+                font=(FONT_NAME, 5 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b"
+            ).pack(side="right")
+
+            # 4. Row 4: Non-Member Price Row
+            r4 = tk.Frame(body, bg="#ffeb3b")
+            r4.pack(fill="x", pady=(0, 0))
+            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 7), fg="#000000", bg="#ffeb3b").pack(side="left")
+            tk.Label(r4, text=f"{reg_str}", font=("Arial", 8 if is_compact else 12, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
+            r5 = tk.Frame(body, bg="#ffeb3b")
+            r5.pack(fill="x", pady=(0, 1))
+            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 11 if is_compact else 18, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 6. Row 6: Update Date (left) & Promo Period (right)
+            r6 = tk.Frame(body, bg="#ffeb3b")
+            r6.pack(fill="x", pady=(1, 1))
+            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 7), fg="#000000", bg="#ffeb3b").pack(side="left")
+            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 5 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
+            banner = tk.Frame(card, bg="#dc2626", height=18)
+            banner.pack(fill="x", side="bottom")
+            lbl_promo_txt = tk.Label(
+                banner, text="P R O M O S I",
+                font=(FONT_NAME, 7 if is_compact else 11, "bold"), fg="#ffeb3b", bg="#dc2626", pady=1
+            )
+            lbl_promo_txt.pack(fill="x")
+
+            return card
+
+        else:
+            # Standar Putih
+            p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
+            barcode = str(item.get("barcode", "0000000")).strip()
+            price = item.get("new_price", 0)
+            prod_id = item.get("product_id") or item.get("id") or 1
+            try:
+                code_display = f"{int(prod_id):07d}"
+            except (ValueError, TypeError):
+                code_display = barcode or str(prod_id)
+
+            price_val = int(price) if price == int(price) else price
+            price_str = f"{price_val:,}".replace(",", ".")
+
+            card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=6, pady=6)
+
+            # 1. Product Name (Top)
+            lbl_name = tk.Label(
+                card, text=p_name,
+                font=(FONT_NAME, 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff",
+                wraplength=120 if is_compact else 340, justify="left", anchor="w"
+            )
+            lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
+
+            # 2. Giant Price Row (Rp. + Extra Large Bold Price)
+            p_row = tk.Frame(card, bg="#ffffff")
+            p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
+
+            lbl_rp = tk.Label(
+                p_row, text="Rp.", font=(FONT_NAME, 9 if is_compact else 13, "bold"),
+                fg="#000000", bg="#ffffff"
+            )
+            lbl_rp.pack(side="left", anchor="s", pady=(0, 2))
+
+            lbl_val = tk.Label(
+                p_row, text=f"{price_str}",
+                font=("Arial", 16 if is_compact else 26, "bold"), fg="#000000", bg="#ffffff"
+            )
+            lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+
+            # 3. Bottom Row: PLU Code on Left, Update Date on Right
+            f_row = tk.Frame(card, bg="#ffffff")
+            f_row.pack(fill="x", side="bottom", pady=(2, 0))
+
+            lbl_code = tk.Label(
+                f_row, text=code_display,
+                font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff"
+            )
+            lbl_code.pack(side="left")
+
+            lbl_date = tk.Label(
+                f_row, text=f"Update :  {now_date_str}",
+                font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffffff"
+            )
+            lbl_date.pack(side="right")
+
+            return card
 
     def _select_all(self):
         self.tree.selection_set(self.tree.get_children())
@@ -550,9 +731,12 @@ class PriceTagView(tk.Frame):
             title=f"Hasil Cetak Price Tag ({len(selected_items)} Label)",
             items=selected_items,
             format_name=format_name,
+            tag_style=self.cb_tag_style.get(),
             printer_name=printer_name,
             copies=copies,
             products=self.products,
+            promotions=self.promotions,
+            customers=self.customers,
             on_print=_on_confirm_print
         )
 
@@ -561,25 +745,28 @@ class PriceTagView(tk.Frame):
 # DIALOG PREVIEW CETAK PRICE TAG (VISUAL PAPER LAYOUT & REAL BARCODE)
 # =============================================================================
 class PriceTagPrintPreviewDialog(tk.Toplevel):
-    def __init__(self, parent, title, items, format_name, printer_name, copies, products, on_print):
+    def __init__(self, parent, title, items, format_name, tag_style, printer_name, copies, products, promotions=None, customers=None, on_print=None):
         super().__init__(parent)
         self.title(title)
-        self.geometry("680x640")
-        self.minsize(620, 580)
+        self.geometry("720x660")
+        self.minsize(640, 600)
         self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
 
         self.items = items
         self.format_name = format_name
+        self.tag_style = tag_style or "PROMO"
         self.printer_name = printer_name
         self.copies = copies
         self.products = products
+        self.promotions = promotions or []
+        self.customers = customers or []
         self.on_print = on_print
         self._barcode_photos = []
 
         self._build_ui()
-        center_window(self, 680, 640, parent)
+        center_window(self, 720, 660, parent)
 
     def _build_ui(self):
         # 1. Top Header
@@ -600,7 +787,7 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
             font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
         ).pack(anchor="w")
 
-        info_str = f"Layout: {self.format_name} | Printer: {self.printer_name} | Total: {len(self.items)} Label x {self.copies} Salinan"
+        info_str = f"Layout: {self.format_name} | Gaya: {self.tag_style[:25]}... | Printer: {self.printer_name} | Total: {len(self.items)} Label x {self.copies} Salinan"
         tk.Label(
             title_box, text=info_str,
             font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
@@ -707,63 +894,214 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
         btn_close.pack(side="right")
         self.bind("<Escape>", lambda e: self.destroy())
 
-    def _create_label_card(self, parent, item, store_name, now_date, is_compact=False):
+    def _get_promo_info(self, item):
         p_name = str(item.get("product_name", "PRODUK")).upper()
-        barcode = str(item.get("barcode", "0000000000000")).strip()
-        price = item.get("new_price", 0)
-        prod_id = item.get("product_id") or item.get("id") or 1
+        barcode = str(item.get("barcode", "0000000")).strip()
+        reg_price = float(item.get("new_price") or item.get("old_price") or 0)
+
+        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+        if prod and reg_price <= 0:
+            reg_price = float(prod.get("sell_price", 0))
+
+        sku = prod.get("sku", "-") if prod else "-"
+        rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
+
         try:
             code_display = f"{int(prod_id):07d}"
         except (ValueError, TypeError):
             code_display = barcode or str(prod_id)
 
-        price_val = int(price) if price == int(price) else price
-        price_str = f"{price_val:,}".replace(",", ".")
-        now_date_str = datetime.now().strftime("%d-%b-%Y")
-
-        card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=8, pady=8)
-
-        # 1. Product Name (Top)
-        lbl_name = tk.Label(
-            card, text=p_name,
-            font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg="#000000", bg="#ffffff",
-            wraplength=180 if is_compact else 450, justify="left", anchor="w"
+        active_promo = next(
+            (pr for pr in self.promotions if pr.get("is_active") and (
+                pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id")) or pr.get("product_id") is None
+            )),
+            None
         )
-        lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
-        # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
-        p_row = tk.Frame(card, bg="#ffffff")
-        p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
+        if active_promo:
+            disc_amt = float(active_promo.get("discount_amount") or 0)
+            disc_pct = float(active_promo.get("discount_percent") or 0)
+            if disc_amt > 0:
+                member_price = max(0.0, reg_price - disc_amt)
+            elif disc_pct > 0:
+                member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
+            else:
+                member_price = max(0.0, reg_price * 0.85)
 
-        lbl_rp = tk.Label(
-            p_row, text="Rp.", font=(FONT_NAME, 11 if is_compact else 15, "bold"),
-            fg="#000000", bg="#ffffff"
-        )
-        lbl_rp.pack(side="left", anchor="s", pady=(0, 3))
+            start_d = active_promo.get("start_date")
+            end_d = active_promo.get("end_date")
+            if start_d and end_d:
+                try:
+                    s_str = datetime.strptime(str(start_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                    e_str = datetime.strptime(str(end_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                    period_str = f"{s_str} s.d {e_str}"
+                except Exception:
+                    period_str = f"{start_d} s.d {end_d}"
+            else:
+                period_str = "25-12-25 s.d 31-12-25"
 
-        lbl_val = tk.Label(
-            p_row, text=f"{price_str}",
-            font=("Arial", 20 if is_compact else 30, "bold"), fg="#000000", bg="#ffffff"
-        )
-        lbl_val.pack(side="left", anchor="w", padx=(3, 0))
+            badge_text = "KHUSUS MEMBER"
+        else:
+            cust_discs = [float(c.get("discount_percent") or 0.0) for c in self.customers if c.get("discount_percent")]
+            member_disc_pct = max(cust_discs) if cust_discs else 15.0
+            if member_disc_pct <= 0:
+                member_disc_pct = 15.0
 
-        # 3. Bottom Row: PLU Code on Left, Update Date on Right
-        f_row = tk.Frame(card, bg="#ffffff")
-        f_row.pack(fill="x", side="bottom", pady=(4, 0))
+            member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
+            now_dt = datetime.now()
+            period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
+            badge_text = "KHUSUS MEMBER"
 
-        lbl_code = tk.Label(
-            f_row, text=code_display,
-            font=("Consolas", 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff"
-        )
-        lbl_code.pack(side="left")
+        now_date_str = datetime.now().strftime("%d-%m-%y")
 
-        lbl_date = tk.Label(
-            f_row, text=f"Update :  {now_date_str}",
-            font=(FONT_NAME, 7 if is_compact else 9), fg="#000000", bg="#ffffff"
-        )
-        lbl_date.pack(side="right")
+        return {
+            "p_name": p_name,
+            "sku": sku,
+            "code_display": code_display,
+            "rack_loc": rack_loc,
+            "reg_price": reg_price,
+            "member_price": member_price,
+            "period_str": period_str,
+            "badge_text": badge_text,
+            "now_date_str": now_date_str
+        }
 
-        return card
+    def _create_label_card(self, parent, item, store_name, now_date, is_compact=False):
+        is_promo = "PROMOSI" in self.tag_style.upper() or "KUNING" in self.tag_style.upper()
+
+        if is_promo:
+            info = self._get_promo_info(item)
+            reg_val = int(info["reg_price"]) if info["reg_price"] == int(info["reg_price"]) else info["reg_price"]
+            reg_str = f"{reg_val:,}".replace(",", ".")
+            mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
+            mbr_str = f"{mbr_val:,}".replace(",", ".")
+
+            card = tk.Frame(parent, bg="#ffeb3b", relief="solid", bd=1)
+
+            body = tk.Frame(card, bg="#ffeb3b", padx=6 if is_compact else 10, pady=4 if is_compact else 8)
+            body.pack(fill="both", expand=True)
+
+            # 1. Product Name (Top)
+            lbl_name = tk.Label(
+                body, text=info["p_name"],
+                font=(FONT_NAME, 8 if is_compact else 11, "bold"), fg="#000000", bg="#ffeb3b",
+                wraplength=180 if is_compact else 450, justify="left", anchor="w"
+            )
+            lbl_name.pack(fill="x", anchor="w")
+
+            # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
+            r2 = tk.Frame(body, bg="#ffeb3b")
+            r2.pack(fill="x", pady=(1, 0))
+
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left")
+            r2_right = tk.Frame(r2, bg="#ffeb3b")
+            r2_right.pack(side="right")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+
+            # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
+            r3 = tk.Frame(body, bg="#ffeb3b")
+            r3.pack(fill="x", pady=(2, 2))
+
+            lbl_strike = tk.Label(
+                r3, text=f"Rp.  {reg_str}",
+                font=(FONT_NAME, 8 if is_compact else 11, "bold overstrike"), fg="#1e293b", bg="#ffeb3b"
+            )
+            lbl_strike.pack(side="left")
+
+            tk.Label(
+                r3, text=info["badge_text"],
+                font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b"
+            ).pack(side="right")
+
+            # 4. Row 4: Non-Member Price Row
+            r4 = tk.Frame(body, bg="#ffeb3b")
+            r4.pack(fill="x", pady=(1, 0))
+            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffeb3b").pack(side="left")
+            tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
+            r5 = tk.Frame(body, bg="#ffeb3b")
+            r5.pack(fill="x", pady=(1, 2))
+            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 14 if is_compact else 22, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 6. Row 6: Update Date (left) & Promo Period (right)
+            r6 = tk.Frame(body, bg="#ffeb3b")
+            r6.pack(fill="x", pady=(2, 2))
+            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffeb3b").pack(side="left")
+            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+
+            # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
+            banner = tk.Frame(card, bg="#dc2626", height=22)
+            banner.pack(fill="x", side="bottom")
+            lbl_promo_txt = tk.Label(
+                banner, text="P R O M O S I",
+                font=(FONT_NAME, 8 if is_compact else 12, "bold"), fg="#ffeb3b", bg="#dc2626", pady=2
+            )
+            lbl_promo_txt.pack(fill="x")
+
+            return card
+
+        else:
+            # Standar Putih
+            p_name = str(item.get("product_name", "PRODUK")).upper()
+            barcode = str(item.get("barcode", "0000000000000")).strip()
+            price = item.get("new_price", 0)
+            prod_id = item.get("product_id") or item.get("id") or 1
+            try:
+                code_display = f"{int(prod_id):07d}"
+            except (ValueError, TypeError):
+                code_display = barcode or str(prod_id)
+
+            price_val = int(price) if price == int(price) else price
+            price_str = f"{price_val:,}".replace(",", ".")
+            now_date_str = datetime.now().strftime("%d-%b-%Y")
+
+            card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=8, pady=8)
+
+            # 1. Product Name (Top)
+            lbl_name = tk.Label(
+                card, text=p_name,
+                font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg="#000000", bg="#ffffff",
+                wraplength=180 if is_compact else 450, justify="left", anchor="w"
+            )
+            lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
+
+            # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
+            p_row = tk.Frame(card, bg="#ffffff")
+            p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
+
+            lbl_rp = tk.Label(
+                p_row, text="Rp.", font=(FONT_NAME, 11 if is_compact else 15, "bold"),
+                fg="#000000", bg="#ffffff"
+            )
+            lbl_rp.pack(side="left", anchor="s", pady=(0, 3))
+
+            lbl_val = tk.Label(
+                p_row, text=f"{price_str}",
+                font=("Arial", 20 if is_compact else 30, "bold"), fg="#000000", bg="#ffffff"
+            )
+            lbl_val.pack(side="left", anchor="w", padx=(3, 0))
+
+            # 3. Bottom Row: PLU Code on Left, Update Date on Right
+            f_row = tk.Frame(card, bg="#ffffff")
+            f_row.pack(fill="x", side="bottom", pady=(4, 0))
+
+            lbl_code = tk.Label(
+                f_row, text=code_display,
+                font=("Consolas", 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff"
+            )
+            lbl_code.pack(side="left")
+
+            lbl_date = tk.Label(
+                f_row, text=f"Update :  {now_date_str}",
+                font=(FONT_NAME, 7 if is_compact else 9), fg="#000000", bg="#ffffff"
+            )
+            lbl_date.pack(side="right")
+
+            return card
 
     def _confirm(self):
         self.destroy()
