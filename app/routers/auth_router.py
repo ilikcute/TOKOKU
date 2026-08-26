@@ -63,56 +63,18 @@ def get_me(current_user: User = Depends(get_current_user)):
     }
 
 # -----------------------------------------------------------------------------
-# PERMISSIONS & RBAC ROLES ENDPOINTS
+# PERMISSIONS & RBAC ROLES ENDPOINTS (CENTRALIZED AUTO-DISCOVERY)
 # -----------------------------------------------------------------------------
-ALL_PERMISSIONS = [
-    {"key": "pos_access", "label": "Layar Kasir Penjualan POS [F1]", "group": "Penjualan (POS)"},
-    {"key": "pos_return", "label": "Retur Penjualan Kasir", "group": "Penjualan (POS)"},
-    {"key": "pos_history", "label": "Riwayat Penjualan & Cetak Ulang Struk", "group": "Penjualan (POS)"},
-    
-    {"key": "shift_open", "label": "Buka Sesi Shift Kasir (Open Shift)", "group": "Sesi Shift Kasir"},
-    {"key": "shift_cash_move", "label": "Arus Kas Kasir (Cash Drop / Paid Out)", "group": "Sesi Shift Kasir"},
-    {"key": "shift_close", "label": "Tutup Sesi Shift & X-Report", "group": "Sesi Shift Kasir"},
-    
-    {"key": "master_products", "label": "Master Data Produk & Satuan", "group": "Master Data"},
-    {"key": "master_categories", "label": "Master Data Kategori", "group": "Master Data"},
-    {"key": "master_racks", "label": "Master Data Rak Display & Gudang", "group": "Master Data"},
-    {"key": "master_promos", "label": "Master Promosi & Diskon", "group": "Master Data"},
-    
-    {"key": "purchase_receipt", "label": "Penerimaan Barang Supplier (Purchase)", "group": "Pembelian"},
-    {"key": "purchase_return", "label": "Retur Pembelian ke Supplier", "group": "Pembelian"},
-    
-    {"key": "inventory_opname", "label": "Koreksi Stok (Stock Opname Fisik)", "group": "Inventori & Stok"},
-    {"key": "pricetag_manage", "label": "Antrean Cetak Label Harga (Price Tag)", "group": "Inventori & Stok"},
-    
-    {"key": "report_sales", "label": "Laporan Omset & Penjualan", "group": "Laporan & EOD"},
-    {"key": "report_inventory", "label": "Laporan Saldo & Mutasi Stok Barang", "group": "Laporan & EOD"},
-    {"key": "eod_z_report", "label": "Tutup Hari / End of Day (Z-Report)", "group": "Laporan & EOD"},
-    
-    {"key": "settings_db", "label": "Pengaturan Koneksi Database MySQL", "group": "Pengaturan Sistem"},
-    {"key": "settings_rbac", "label": "Manajemen Pengguna & Hak Akses (RBAC)", "group": "Pengaturan Sistem"},
-    {"key": "settings_profile", "label": "Pengaturan Profil Toko & Station POS", "group": "Pengaturan Sistem"},
-]
-
-DEFAULT_ROLE_PERMS = {
-    "Admin": [p["key"] for p in ALL_PERMISSIONS],
-    "Supervisor": [
-        "pos_access", "pos_return", "pos_history", "shift_open", "shift_cash_move", "shift_close",
-        "master_products", "master_categories", "master_racks", "master_promos",
-        "purchase_receipt", "purchase_return", "inventory_opname", "pricetag_manage",
-        "report_sales", "report_inventory", "eod_z_report"
-    ],
-    "Cashier": [
-        "pos_access", "pos_return", "pos_history", "shift_open", "shift_cash_move", "shift_close"
-    ],
-    "Warehouse": [
-        "purchase_receipt", "purchase_return", "inventory_opname", "pricetag_manage", "report_inventory"
-    ]
-}
+from app.permissions_registry import (
+    APP_MODULE_PERMISSIONS,
+    get_all_registered_permissions,
+    get_default_role_permissions
+)
 
 @router.get("/permissions/list")
 def list_available_permissions(current_user: User = Depends(get_current_user)):
-    return ALL_PERMISSIONS
+    """Menyajikan daftar dinamis seluruh hak akses modul aplikasi."""
+    return get_all_registered_permissions()
 
 @router.get("/roles")
 def list_roles(
@@ -129,7 +91,7 @@ def list_roles(
             ("Warehouse", "Staf Gudang/Inventori dengan hak akses Penerimaan Barang dan Stock Opname")
         ]
         for r_name, r_desc in std_roles:
-            perms_json = json.dumps(DEFAULT_ROLE_PERMS.get(r_name, []))
+            perms_json = json.dumps(get_default_role_permissions(r_name))
             db.add(Role(name=r_name, description=r_desc, permissions=perms_json))
         db.commit()
         roles = db.query(Role).all()
@@ -137,13 +99,15 @@ def list_roles(
     result = []
     for r in roles:
         perms_list = []
-        if r.permissions:
+        if r.name.lower() == "admin":
+            perms_list = [p["key"] for p in APP_MODULE_PERMISSIONS]
+        elif r.permissions:
             try:
                 perms_list = json.loads(r.permissions)
             except Exception:
-                perms_list = DEFAULT_ROLE_PERMS.get(r.name, [])
+                perms_list = get_default_role_permissions(r.name)
         else:
-            perms_list = DEFAULT_ROLE_PERMS.get(r.name, [])
+            perms_list = get_default_role_permissions(r.name)
 
         result.append({
             "id": r.id,

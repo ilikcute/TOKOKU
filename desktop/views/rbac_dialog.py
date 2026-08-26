@@ -10,36 +10,10 @@ from desktop.styles import (
     center_window
 )
 from desktop.api_client import api_client, run_in_background
+from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_permissions
 
-# Master permissions dictionary fallback
-DEFAULT_ALL_PERMS = [
-    {"key": "pos_access", "label": "Layar Kasir Penjualan POS [F1]", "group": "Penjualan (POS)"},
-    {"key": "pos_return", "label": "Retur Penjualan Kasir", "group": "Penjualan (POS)"},
-    {"key": "pos_history", "label": "Riwayat Penjualan & Cetak Ulang Struk", "group": "Penjualan (POS)"},
-    
-    {"key": "shift_open", "label": "Buka Sesi Shift Kasir (Open Shift)", "group": "Sesi Shift Kasir"},
-    {"key": "shift_cash_move", "label": "Arus Kas Kasir (Cash Drop / Paid Out)", "group": "Sesi Shift Kasir"},
-    {"key": "shift_close", "label": "Tutup Sesi Shift & X-Report", "group": "Sesi Shift Kasir"},
-    
-    {"key": "master_products", "label": "Master Data Produk & Satuan", "group": "Master Data"},
-    {"key": "master_categories", "label": "Master Data Kategori", "group": "Master Data"},
-    {"key": "master_racks", "label": "Master Data Rak Display & Gudang", "group": "Master Data"},
-    {"key": "master_promos", "label": "Master Promosi & Diskon", "group": "Master Data"},
-    
-    {"key": "purchase_receipt", "label": "Penerimaan Barang Supplier (Purchase)", "group": "Pembelian"},
-    {"key": "purchase_return", "label": "Retur Pembelian ke Supplier", "group": "Pembelian"},
-    
-    {"key": "inventory_opname", "label": "Koreksi Stok (Stock Opname Fisik)", "group": "Inventori & Stok"},
-    {"key": "pricetag_manage", "label": "Antrean Cetak Label Harga (Price Tag)", "group": "Inventori & Stok"},
-    
-    {"key": "report_sales", "label": "Laporan Omset & Penjualan", "group": "Laporan & EOD"},
-    {"key": "report_inventory", "label": "Laporan Saldo & Mutasi Stok Barang", "group": "Laporan & EOD"},
-    {"key": "eod_z_report", "label": "Tutup Hari / End of Day (Z-Report)", "group": "Laporan & EOD"},
-    
-    {"key": "settings_db", "label": "Pengaturan Koneksi Database MySQL", "group": "Pengaturan Sistem"},
-    {"key": "settings_rbac", "label": "Manajemen Pengguna & Hak Akses (RBAC)", "group": "Pengaturan Sistem"},
-    {"key": "settings_profile", "label": "Pengaturan Profil Toko & Station POS", "group": "Pengaturan Sistem"},
-]
+# Master permissions dictionary fallback directly linked to central registry
+DEFAULT_ALL_PERMS = APP_MODULE_PERMISSIONS
 
 # =============================================================================
 # 1. DIALOG ATUR HAK AKSES ROLE (CUSTOMIZABLE PERMISSION MATRIX)
