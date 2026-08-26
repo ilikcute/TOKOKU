@@ -290,14 +290,14 @@ def save_registry_activation(app_code, install_date, user_name, phone, activatio
 
 
 # =============================================================================
-# 4. FORM AKTIVASI DENGAN TATA LETAK & PETUNJUK SINKRON (BEBAS CLIPPING)
+# 4. FORM AKTIVASI REFATORED & RESPONSIVE (BEBAS CLIPPING / TERPOTONG)
 # =============================================================================
 class ActivationDialog(tk.Toplevel):
     def __init__(self, parent, is_mandatory=False, on_success_callback=None):
         super().__init__(parent)
-        self.title("Aktifasi Aplikasi - Hardware Locked Security")
-        self.geometry("980x570")
-        self.minsize(960, 560)
+        self.title("Aktivasi Lisensi Aplikasi - Hardware Locked Security")
+        self.geometry("1020x630")
+        self.minsize(980, 600)
         self.resizable(False, False)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -310,181 +310,226 @@ class ActivationDialog(tk.Toplevel):
         self._build_ui()
         self._load_saved_data()
 
-        center_window(self, 980, 570, parent)
+        center_window(self, 1020, 630, parent)
 
     def _build_ui(self):
-        # 1. HEADER
-        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
+        # 1. TOP HEADER BAR
+        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_gear = tk.Label(
-            header, text="[*]", font=(FONT_NAME, 14, "bold"),
-            bg="#00b4d8", fg="#004d40", width=3, height=1, relief="solid", bd=1
+            header, text="🛡️", font=(FONT_NAME, 18),
+            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
         )
-        lbl_gear.pack(side="left", padx=(4, 12), pady=2)
+        lbl_gear.pack(side="left", padx=(0, 14))
 
-        lbl_title = tk.Label(
-            header, text="Aktifasi Aplikasi (Hardware Locked)",
-            font=(FONT_NAME, 18, "bold"), fg="#38bdf8", bg="#004d40"
-        )
-        lbl_title.pack(side="left")
+        title_box = tk.Frame(header, bg="#004d40")
+        title_box.pack(side="left", fill="y")
 
-        # 2. MAIN BODY
-        body = tk.Frame(self, bg="#009688", padx=16, pady=14)
+        tk.Label(
+            title_box, text="Aktivasi Lisensi Aplikasi (Hardware Locked)",
+            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Sistem Keamanan & Registrasi Lisensi Terikat Hardware ID Komputer Fisik",
+            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
+        ).pack(anchor="w")
+
+        # 2. MAIN BODY CONTAINER (2 EQUAL-HEIGHT CARDS)
+        body = tk.Frame(self, bg="#009688", padx=16, pady=12)
         body.pack(fill="both", expand=True)
 
-        # --- LEFT FORM COLUMN (WIDTH ~410PX) ---
-        left_col = tk.Frame(body, bg="#009688", width=410)
-        left_col.pack(side="left", fill="both", padx=(0, 16))
+        # --- LEFT CARD: FORM REGISTRASI & SERIAL (WIDTH ~480PX) ---
+        left_card = tk.Frame(body, bg="#ffffff", relief="solid", bd=1, padx=16, pady=14, width=470)
+        left_card.pack(side="left", fill="both", padx=(0, 12))
+        left_card.pack_propagate(False)
 
-        # Row 1: Kode Aplikasi
-        tk.Label(left_col, text="Kode Aplikasi", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_app_code = tk.Entry(left_col, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#000000", width=25, relief="solid", bd=1)
-        self.ent_app_code.grid(row=0, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        tk.Label(
+            left_card, text="🔐 FORM REGISTRASI LISENSI",
+            font=(FONT_NAME, 9, "bold"), fg=BG_SIDEBAR_TEAL, bg="#ffffff"
+        ).pack(anchor="w", pady=(0, 8))
+
+        form_grid = tk.Frame(left_card, bg="#ffffff")
+        form_grid.pack(fill="x", pady=(0, 6))
+        form_grid.columnconfigure(0, weight=0, minsize=140)
+        form_grid.columnconfigure(1, weight=1)
+
+        # Row 0: Kode Aplikasi
+        tk.Label(form_grid, text="Kode Aplikasi", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        self.ent_app_code = tk.Entry(form_grid, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        self.ent_app_code.grid(row=0, column=1, sticky="ew", pady=3, ipady=3)
         self.ent_app_code.insert(0, "MT02")
 
-        # Row 2: Nama Pengguna
-        tk.Label(left_col, text="Nama Pengguna", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_user_name = tk.Entry(left_col, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#000000", width=25, relief="solid", bd=1)
-        self.ent_user_name.grid(row=1, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        # Row 1: Nama Pengguna
+        tk.Label(form_grid, text="Nama Pengguna", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        self.ent_user_name = tk.Entry(form_grid, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        self.ent_user_name.grid(row=1, column=1, sticky="ew", pady=3, ipady=3)
         self.ent_user_name.insert(0, "LIKIN")
 
-        # Row 3: Nomor Telepon
-        tk.Label(left_col, text="Nomor Telepon", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=2, column=0, sticky="w", pady=4)
-        self.ent_phone = tk.Entry(left_col, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#000000", width=25, relief="solid", bd=1)
-        self.ent_phone.grid(row=2, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        # Row 2: Nomor Telepon
+        tk.Label(form_grid, text="Nomor Telepon", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=3)
+        self.ent_phone = tk.Entry(form_grid, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        self.ent_phone.grid(row=2, column=1, sticky="ew", pady=3, ipady=3)
         self.ent_phone.insert(0, "082243311441")
 
-        # Row 4: Hardware ID
-        tk.Label(left_col, text="Hardware ID (HWID)", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=3, column=0, sticky="w", pady=4)
+        # Row 3: Hardware ID
+        tk.Label(form_grid, text="Hardware ID (HWID)", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=3)
         
-        hw_box = tk.Frame(left_col, bg="#009688")
-        hw_box.grid(row=3, column=1, sticky="w", padx=6, pady=4)
+        hw_box = tk.Frame(form_grid, bg="#ffffff")
+        hw_box.grid(row=3, column=1, sticky="ew", pady=3)
+        hw_box.columnconfigure(0, weight=1)
 
-        self.ent_hwid = tk.Entry(hw_box, font=(FONT_NAME, 10, "bold"), bg="#e0f2fe", fg="#0000cc", width=16, relief="solid", bd=1)
-        self.ent_hwid.pack(side="left", ipady=3)
+        self.ent_hwid = tk.Entry(hw_box, font=(FONT_NAME, 9, "bold"), bg="#e0f2fe", fg="#0369a1", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        self.ent_hwid.grid(row=0, column=0, sticky="ew", padx=(0, 6), ipady=3)
         self.ent_hwid.insert(0, self.current_hwid)
         self.ent_hwid.configure(state="readonly")
 
         btn_copy_hw = tk.Button(
-            hw_box, text="Salin", font=(FONT_NAME, 8, "bold"),
-            bg="#ffffff", fg="#004d40", relief="raised", cursor="hand2", command=self._copy_hwid
+            hw_box, text="📋 Salin", font=(FONT_NAME, 8, "bold"),
+            bg="#f1f5f9", fg="#0f766e", activebackground="#e2e8f0", activeforeground="#0f766e",
+            relief="solid", bd=1, cursor="hand2", padx=8, command=self._copy_hwid
         )
-        btn_copy_hw.pack(side="left", padx=(4, 0), ipady=2)
+        btn_copy_hw.grid(row=0, column=1, sticky="e", ipady=2)
 
-        # Row 5: Tanggal Instal
-        tk.Label(left_col, text="Tanggal Instal", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=4, column=0, sticky="w", pady=4)
-        self.ent_install_date = tk.Entry(left_col, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#000000", width=25, relief="solid", bd=1)
-        self.ent_install_date.grid(row=4, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        # Row 4: Tanggal Instal
+        tk.Label(form_grid, text="Tanggal Instal", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=4, column=0, sticky="w", pady=3)
+        self.ent_install_date = tk.Entry(form_grid, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        self.ent_install_date.grid(row=4, column=1, sticky="ew", pady=3, ipady=3)
         self.ent_install_date.insert(0, datetime.now().strftime("%Y-%m-%d"))
 
-        # Row 6: Kode Aktifasi (5 Box Input Terikat Hardware)
-        tk.Label(left_col, text="Kode Aktifasi", font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#009688", anchor="w", width=16).grid(row=5, column=0, sticky="w", pady=4)
+        # Row 5: Kode Aktivasi (5 Kolom Kotak Input)
+        tk.Label(form_grid, text="Kode Aktivasi", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=5, column=0, sticky="w", pady=(6, 3))
         
-        box_frame = tk.Frame(left_col, bg="#009688")
-        box_frame.grid(row=5, column=1, sticky="w", padx=6, pady=4)
+        box_frame = tk.Frame(form_grid, bg="#ffffff")
+        box_frame.grid(row=5, column=1, sticky="ew", pady=(6, 3))
+        for i in range(5):
+            box_frame.columnconfigure(i, weight=1, uniform="keybox")
 
-        self.ent_k1 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#000000", width=5, justify="center", relief="solid", bd=1)
-        self.ent_k1.pack(side="left", padx=(0, 2), ipady=3)
-        self.ent_k2 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#000000", width=5, justify="center", relief="solid", bd=1)
-        self.ent_k2.pack(side="left", padx=2, ipady=3)
-        self.ent_k3 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#000000", width=5, justify="center", relief="solid", bd=1)
-        self.ent_k3.pack(side="left", padx=2, ipady=3)
-        self.ent_k4 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#000000", width=5, justify="center", relief="solid", bd=1)
-        self.ent_k4.pack(side="left", padx=2, ipady=3)
-        self.ent_k5 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#000000", width=5, justify="center", relief="solid", bd=1)
-        self.ent_k5.pack(side="left", padx=(2, 0), ipady=3)
+        self.ent_k1 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", justify="center", relief="solid", bd=1)
+        self.ent_k1.grid(row=0, column=0, sticky="ew", padx=(0, 2), ipady=3)
+        self.ent_k2 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", justify="center", relief="solid", bd=1)
+        self.ent_k2.grid(row=0, column=1, sticky="ew", padx=2, ipady=3)
+        self.ent_k3 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", justify="center", relief="solid", bd=1)
+        self.ent_k3.grid(row=0, column=2, sticky="ew", padx=2, ipady=3)
+        self.ent_k4 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", justify="center", relief="solid", bd=1)
+        self.ent_k4.grid(row=0, column=3, sticky="ew", padx=2, ipady=3)
+        self.ent_k5 = tk.Entry(box_frame, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f172a", justify="center", relief="solid", bd=1)
+        self.ent_k5.grid(row=0, column=4, sticky="ew", padx=(2, 0), ipady=3)
 
-        # Buttons Row: Aktifasi & Keluar
-        btn_box = tk.Frame(left_col, bg="#009688")
-        btn_box.grid(row=6, column=1, sticky="w", padx=6, pady=(10, 6))
+        # Action Buttons Row: Aktifasi & Keluar
+        btn_bar = tk.Frame(left_card, bg="#ffffff")
+        btn_bar.pack(fill="x", pady=(10, 8))
+        btn_bar.columnconfigure(0, weight=1, uniform="act_btn")
+        btn_bar.columnconfigure(1, weight=1, uniform="act_btn")
 
         self.btn_activate = tk.Button(
-            btn_box, text="Aktifasi", font=(FONT_NAME, 10, "bold"),
-            bg="#e0e0e0", fg="#000000", width=11, relief="raised", cursor="hand2", command=self._do_activate
+            btn_bar, text="🛡️ Aktifkan Sekarang", font=(FONT_NAME, 9, "bold"),
+            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", pady=6, command=self._do_activate
         )
-        self.btn_activate.pack(side="left", padx=(0, 8), ipady=3)
+        self.btn_activate.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
         self.btn_cancel = tk.Button(
-            btn_box, text="Keluar", font=(FONT_NAME, 10, "bold"),
-            bg="#e0e0e0", fg="#000000", width=11, relief="raised", cursor="hand2", command=self._on_close_dialog
+            btn_bar, text="✕ Tutup / Keluar", font=(FONT_NAME, 9, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", pady=6, command=self._on_close_dialog
         )
-        self.btn_cancel.pack(side="left", ipady=3)
+        self.btn_cancel.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
-        # Status Serial Box (Bawah Kiri)
-        self.status_card = tk.Frame(left_col, bg="#ffffff", relief="solid", bd=1, padx=10, pady=8)
-        self.status_card.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        # Status Card (Bawah Kiri)
+        self.status_card = tk.Frame(left_card, bg="#f0fdf4", relief="solid", bd=1, padx=10, pady=8)
+        self.status_card.pack(fill="x", side="bottom")
 
         self.lbl_status = tk.Label(
-            self.status_card, text="Status Lisensi Memuat...",
-            font=(FONT_NAME, 9, "bold"), fg="#0000cc", bg="#ffffff", wraplength=370, justify="left"
+            self.status_card, text="Memeriksa Status Lisensi...",
+            font=(FONT_NAME, 8, "bold"), fg="#15803d", bg="#f0fdf4", wraplength=420, justify="left"
         )
         self.lbl_status.pack(anchor="w")
 
-        # --- RIGHT INSTRUCTIONS COLUMN (WHITE BOX) ---
-        right_card = tk.Frame(body, bg="#ffffff", relief="solid", bd=1, padx=18, pady=16)
+        # --- RIGHT CARD: PETUNJUK & FORMAT WHATSAPP (EXPANDED) ---
+        right_card = tk.Frame(body, bg="#ffffff", relief="solid", bd=1, padx=18, pady=14)
         right_card.pack(side="right", fill="both", expand=True)
 
         tk.Label(
-            right_card, text="PETUNJUK CARA MEMINTA KODE AKTIFASI",
-            font=(FONT_NAME, 10, "bold"), fg="#004d40", bg="#ffffff", anchor="w"
-        ).pack(fill="x", pady=(0, 4))
+            right_card, text="📋 PETUNJUK CARA MEMINTA KODE AKTIVASI",
+            font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#ffffff", anchor="w"
+        ).pack(fill="x", pady=(0, 6))
 
-        step_txt = (
-            "Ikuti 3 langkah mudah berikut untuk mengaktifkan aplikasi:\n\n"
-            "[1] Isi Nama Pengguna & Nomor Telepon Anda di kolom sebelah kiri.\n"
-            f"[2] Klik tombol di bawah untuk menyalin format pesan otomatis, lalu kirimkan via WhatsApp ke Developer ({DEVELOPER_PHONE})."
-        )
+        # Steps Guide
+        step1_box = tk.Frame(right_card, bg="#ffffff")
+        step1_box.pack(fill="x", pady=(0, 4))
+        tk.Label(step1_box, text="1️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
         tk.Label(
-            right_card, text=step_txt,
-            font=(FONT_NAME, 8), fg="#000000", bg="#ffffff", wraplength=440, justify="left", anchor="w"
-        ).pack(fill="x", pady=(0, 4))
+            step1_box, text="Lengkapi Nama Pengguna & Nomor Telepon Anda pada form di sebelah kiri.",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", justify="left"
+        ).pack(side="left", fill="x")
+
+        step2_box = tk.Frame(right_card, bg="#ffffff")
+        step2_box.pack(fill="x", pady=(0, 6))
+        tk.Label(step2_box, text="2️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
+        tk.Label(
+            step2_box, text=f"Klik tombol di bawah untuk menyalin pesan otomatis, lalu kirim ke Developer via WhatsApp ({DEVELOPER_PHONE}).",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", wraplength=420, justify="left"
+        ).pack(side="left", fill="x")
 
         # 1-Click Copy WhatsApp Message Button
         btn_copy_all = tk.Button(
-            right_card, text="[ SALIN PESAN WHATSAPP OTOMATIS ]", font=(FONT_NAME, 9, "bold"),
+            right_card, text="📲 [ SALIN FORMAT PESAN WHATSAPP OTOMATIS ]", font=(FONT_NAME, 8, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", command=self._copy_wa_message
+            relief="flat", cursor="hand2", pady=5, command=self._copy_wa_message
         )
-        btn_copy_all.pack(fill="x", padx=2, pady=(2, 6), ipady=3)
+        btn_copy_all.pack(fill="x", pady=(0, 6))
+
+        # Code Format Box
+        code_box = tk.Frame(right_card, bg="#f8fafc", relief="solid", bd=1, padx=10, pady=6)
+        code_box.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            right_card, text="Format Urutan Data Pesan WA/SMS:",
-            font=(FONT_NAME, 8, "bold"), fg="#0f172a", bg="#ffffff", anchor="w"
-        ).pack(fill="x")
+            code_box, text="Format Teks WhatsApp / SMS:",
+            font=(FONT_NAME, 7, "bold"), fg="#64748b", bg="#f8fafc", anchor="w"
+        ).pack(anchor="w")
 
-        fmt_box = tk.Label(
-            right_card, text="kode_aplikasi <spasi> nama_pengguna <spasi> no_telepon <spasi> hardware_id <spasi> tgl_instal",
-            font=(FONT_NAME, 8, "bold"), fg="#cc0000", bg="#ffffff", wraplength=440, justify="left", anchor="w"
+        self.lbl_format_preview = tk.Label(
+            code_box, text=f"Contoh: MT02 LIKIN 082243311441 {self.current_hwid} {datetime.now().strftime('%Y-%m-%d')}",
+            font=(FONT_NAME, 8, "bold"), fg="#0284c7", bg="#f8fafc", anchor="w", wraplength=420, justify="left"
         )
-        fmt_box.pack(fill="x", pady=(0, 2))
+        self.lbl_format_preview.pack(anchor="w", pady=(1, 0))
 
-        ex_msg = f"Contoh: MT02 LIKIN 082243311441 {self.current_hwid} {datetime.now().strftime('%Y-%m-%d')}"
+        step3_box = tk.Frame(right_card, bg="#ffffff")
+        step3_box.pack(fill="x", pady=(0, 6))
+        tk.Label(step3_box, text="3️⃣", font=(FONT_NAME, 10), bg="#ffffff").pack(side="left", padx=(0, 6))
         tk.Label(
-            right_card, text=ex_msg,
-            font=(FONT_NAME, 8, "bold"), fg="#0000cc", bg="#f1f5f9", padx=8, pady=4, relief="solid", bd=1, wraplength=430, justify="left", anchor="w"
-        ).pack(fill="x", pady=(2, 6))
+            step3_box, text="Masukkan 5 blok Kode Serial balasan dari Developer ke kotak Kode Aktivasi, lalu klik 'Aktifkan Sekarang'.",
+            font=(FONT_NAME, 8), fg="#1e293b", bg="#ffffff", wraplength=420, justify="left"
+        ).pack(side="left", fill="x")
 
-        sub_notes = (
-            "[3] Masukkan 5 blok Kode Lisensi balasan dari Developer ke 5 kotak di sebelah kiri, lalu klik 'Aktifasi'.\n\n"
-            "CATATAN KEAMANAN HARDWARE:\n"
-            "• Setiap Kode Lisensi terikat unik pada Hardware ID fisik komputer ini.\n"
-            "• Masa Percobaan (Trial) berlaku 30 Hari sejak tanggal instalasi pertama.\n"
-            f"• Setelah 30 hari, Wajib hubungi Developer ({DEVELOPER_PHONE}) untuk meminta Key Lisensi.\n"
-            "• Jika Windows diinstal ulang, minta Kode Lisensi baru ke Developer (Gratis)."
+        # Hardware Notes Card
+        notes_card = tk.Frame(right_card, bg="#fffbeb", relief="solid", bd=1, padx=10, pady=6)
+        notes_card.pack(fill="x", pady=(2, 6))
+
+        tk.Label(
+            notes_card, text="🛡️ CATATAN KEAMANAN HARDWARE:",
+            font=(FONT_NAME, 7, "bold"), fg="#b45309", bg="#fffbeb", anchor="w"
+        ).pack(anchor="w")
+
+        notes_text = (
+            "• Serial Lisensi terikat unik pada Hardware ID fisik komputer ini.\n"
+            "• Masa Percobaan (Trial) berlaku 30 Hari sejak instalasi pertama.\n"
+            "• Jika Windows diinstal ulang pada PC yang sama, lisensi dapat diaktifkan kembali tanpa biaya."
         )
         tk.Label(
-            right_card, text=sub_notes,
-            font=(FONT_NAME, 8), fg="#000000", bg="#ffffff", wraplength=440, justify="left", anchor="w"
-        ).pack(fill="x", pady=(0, 6))
+            notes_card, text=notes_text,
+            font=(FONT_NAME, 7), fg="#92400e", bg="#fffbeb", justify="left", anchor="w"
+        ).pack(anchor="w", pady=(2, 0))
 
         # Bottom Developer Contact Box
-        contact_frame = tk.Frame(right_card, bg="#f8fafc", relief="solid", bd=1, padx=8, pady=6)
-        contact_frame.pack(side="bottom", fill="x", pady=(4, 0))
+        contact_frame = tk.Frame(right_card, bg="#f1f5f9", relief="solid", bd=1, padx=8, pady=5)
+        contact_frame.pack(side="bottom", fill="x")
 
         tk.Label(
-            contact_frame, text=f"Bantuan Developer : Telp/WA {DEVELOPER_PHONE} | Email: {DEVELOPER_EMAIL}",
-            font=(FONT_NAME, 8, "bold"), fg="#004d40", bg="#f8fafc"
+            contact_frame, text=f"📞 Bantuan Developer : Telp/WA: {DEVELOPER_PHONE} | Email: {DEVELOPER_EMAIL}",
+            font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f1f5f9"
         ).pack(anchor="center")
 
     def _copy_hwid(self):
@@ -532,21 +577,33 @@ class ActivationDialog(tk.Toplevel):
                 self.ent_k4.insert(0, parts[3])
                 self.ent_k5.insert(0, parts[4])
 
-            self.lbl_status.configure(text=f"Aktif - Serial Number : {serial}\n(Terkunci pada {self.current_hwid})", fg="#0000cc")
+            self.status_card.configure(bg="#f0fdf4")
+            self.lbl_status.configure(
+                text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {serial}\n(Terkunci pada {self.current_hwid})",
+                fg="#15803d", bg="#f0fdf4"
+            )
             
             # Kunci Tombol Aktivasi dan Input Field jika sudah teraktivasi permanen
             self.btn_activate.configure(
-                state="disabled", text="Teraktivasi",
+                state="disabled", text="✓ Teraktivasi",
                 bg="#cbd5e1", fg="#64748b", relief="flat", cursor="arrow"
             )
             for ent in (self.ent_app_code, self.ent_user_name, self.ent_phone, self.ent_install_date, self.ent_k1, self.ent_k2, self.ent_k3, self.ent_k4, self.ent_k5):
                 ent.configure(state="readonly")
         elif lic["status"] == "EXPIRED":
-            self.lbl_status.configure(text=f"TRIAL HABIS (0 Hari) - Wajib Hubungi {DEVELOPER_PHONE}", fg="#cc0000")
-            self.btn_activate.configure(state="normal", text="Aktifasi", bg="#e0e0e0", fg="#000000", relief="raised", cursor="hand2")
+            self.status_card.configure(bg="#fee2e2")
+            self.lbl_status.configure(
+                text=f"🔴 STATUS: TRIAL TELAH HABIS (0 Hari)\nWajib Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi",
+                fg="#991b1b", bg="#fee2e2"
+            )
+            self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang", bg="#059669", fg="#ffffff", relief="flat", cursor="hand2")
         else:
-            self.lbl_status.configure(text=f"Versi Trial - Sisa {lic['days_remaining']} Hari Percobaan\n(Hardware ID: {self.current_hwid})", fg="#d97706")
-            self.btn_activate.configure(state="normal", text="Aktifasi", bg="#e0e0e0", fg="#000000", relief="raised", cursor="hand2")
+            self.status_card.configure(bg="#fef3c7")
+            self.lbl_status.configure(
+                text=f"🟡 STATUS: VERSI TRIAL (Sisa {lic['days_remaining']} Hari Percobaan)\n(Hardware ID: {self.current_hwid})",
+                fg="#b45309", bg="#fef3c7"
+            )
+            self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang", bg="#059669", fg="#ffffff", relief="flat", cursor="hand2")
 
     def _do_activate(self):
         app_code = self.ent_app_code.get().strip()
@@ -577,7 +634,11 @@ class ActivationDialog(tk.Toplevel):
                 except Exception as e:
                     print(f"Telegram notification error: {e}")
 
-                self.lbl_status.configure(text=f"Aktif - Serial Number : {entered_key}\n(Terkunci pada {self.current_hwid})", fg="#0000cc")
+                self.status_card.configure(bg="#f0fdf4")
+                self.lbl_status.configure(
+                    text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
+                    fg="#15803d", bg="#f0fdf4"
+                )
                 messagebox.showinfo("Sukses Aktivasi", f"Aplikasi Berhasil Diaktifkan Permanen!\n\nSerial Number:\n{entered_key}\n\nLisensi telah dikunci khusus untuk komputer ini ({self.current_hwid}).", parent=self)
                 if self.on_success:
                     self.on_success(entered_key)
