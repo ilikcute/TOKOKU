@@ -380,16 +380,20 @@ class PriceTagView(tk.Frame):
 
             # Ensure we show 3 sample tags in the top row like user's sample
             tags_to_show = list(display_items)
-            while len(tags_to_show) < 3 and self.queues:
+            # Add remaining items from queue if available up to 3
+            if self.queues:
                 for q in self.queues:
-                    if q not in tags_to_show:
-                        tags_to_show.append(q)
                     if len(tags_to_show) >= 3:
                         break
-            if len(tags_to_show) < 3:
-                # If still less than 3, replicate selected item
+                    if q not in tags_to_show:
+                        tags_to_show.append(q)
+
+            # If still less than 3, replicate first item
+            if tags_to_show:
                 while len(tags_to_show) < 3:
-                    tags_to_show.append(tags_to_show[0] if tags_to_show else display_items[0])
+                    tags_to_show.append(tags_to_show[0])
+            else:
+                tags_to_show = [display_items[0]] * 3
 
             for col_idx, item in enumerate(tags_to_show[:3]):
                 card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=True)
