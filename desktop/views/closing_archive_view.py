@@ -38,7 +38,7 @@ class ClosingArchiveView(tk.Frame):
         self.daily_history = []
         self.shift_history = []
         self.monthly_history = []
-        self.arch_mode = "DAILY"  # "DAILY", "SHIFT", "MONTHLY"
+        self.arch_mode = "SHIFT"  # "SHIFT", "DAILY", "MONTHLY"
 
         self._build_ui()
 
@@ -81,19 +81,19 @@ class ClosingArchiveView(tk.Frame):
 
         tk.Label(f_inner, text="Kategori Arsip:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 10))
 
-        self.arch_mode_var = tk.StringVar(value="DAILY")
+        self.arch_mode_var = tk.StringVar(value="SHIFT")
         
-        rb_daily = tk.Radiobutton(
-            f_inner, text="📊 Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#0284c7", activebackground=BG_SURFACE_CARD, command=self.load_data
-        )
-        rb_daily.pack(side="left", padx=(0, 8))
-
         rb_shift = tk.Radiobutton(
             f_inner, text="⏱️ X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#d97706", activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_shift.pack(side="left", padx=(0, 8))
+
+        rb_daily = tk.Radiobutton(
+            f_inner, text="📊 Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#0284c7", activebackground=BG_SURFACE_CARD, command=self.load_data
+        )
+        rb_daily.pack(side="left", padx=(0, 8))
 
         rb_monthly = tk.Radiobutton(
             f_inner, text="📅 EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
@@ -118,10 +118,10 @@ class ClosingArchiveView(tk.Frame):
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=16, pady=(12, 4))
 
-        self.cols_daily = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")
-        self.tree = ttk.Treeview(table_box, columns=self.cols_daily, show="headings", selectmode="browse", height=15)
+        self.cols_shift = ("no", "shift_no", "register", "cashier", "start_time", "end_time", "grand_total", "discrepancy", "status")
+        self.tree = ttk.Treeview(table_box, columns=self.cols_shift, show="headings", selectmode="browse", height=15)
 
-        self._configure_tree_headings_daily()
+        self._configure_tree_headings_shift()
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
