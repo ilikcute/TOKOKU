@@ -33,6 +33,7 @@ class BarcodePrintView(tk.Frame):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.products = []
+        self.filtered_products = []
         self.categories = []
         self.suppliers = []
         
@@ -378,7 +379,11 @@ class BarcodePrintView(tk.Frame):
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        page_items, start_idx = self.paginator.get_slice(self.filtered_products)
+        prods_to_show = getattr(self, "filtered_products", None)
+        if prods_to_show is None:
+            prods_to_show = getattr(self, "products", [])
+
+        page_items, start_idx = self.paginator.get_slice(prods_to_show)
 
         for idx, p in enumerate(page_items):
             p_id = p["id"]
@@ -483,7 +488,10 @@ class BarcodePrintView(tk.Frame):
         center_window(dlg, 360, 180, self.winfo_toplevel())
 
     def _select_all_visible(self):
-        for p in self.filtered_products:
+        prods = getattr(self, "filtered_products", None)
+        if prods is None:
+            prods = getattr(self, "products", [])
+        for p in prods:
             p_id = p["id"]
             if p_id in self.queue_data:
                 self.queue_data[p_id]["selected"] = True
@@ -492,7 +500,10 @@ class BarcodePrintView(tk.Frame):
         self._render_live_mockup()
 
     def _deselect_all_visible(self):
-        for p in self.filtered_products:
+        prods = getattr(self, "filtered_products", None)
+        if prods is None:
+            prods = getattr(self, "products", [])
+        for p in prods:
             p_id = p["id"]
             if p_id in self.queue_data:
                 self.queue_data[p_id]["selected"] = False
