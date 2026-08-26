@@ -317,10 +317,33 @@ class MainWindow(tk.Tk):
         self.body_frame = tk.Frame(self, bg=BG_MAIN_CANVAS)
         self.body_frame.pack(fill="both", expand=True)
 
-        # --- LEFT SIDEBAR (TEAL LEBAR 225PX) ---
-        self.sidebar = tk.Frame(self.body_frame, bg=BG_SIDEBAR_TEAL, width=225)
+        # --- LEFT SIDEBAR (TEAL LEBAR 225PX / COLLAPSIBLE) ---
+        self.is_sidebar_collapsed = client_config.get("sidebar_collapsed", False)
+        self.sidebar_width_expanded = 225
+        self.sidebar_width_collapsed = 54
+
+        self.sidebar = tk.Frame(self.body_frame, bg=BG_SIDEBAR_TEAL, width=self.sidebar_width_expanded)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
+
+        # Sidebar Top Collapse/Expand Toggle Header
+        self.sidebar_header = tk.Frame(self.sidebar, bg="#004d40", height=36)
+        self.sidebar_header.pack(fill="x", side="top")
+        self.sidebar_header.pack_propagate(False)
+
+        self.lbl_sidebar_title = tk.Label(
+            self.sidebar_header, text="📌 MENU UTAMA", font=(FONT_NAME, 8, "bold"),
+            bg="#004d40", fg="#38bdf8", padx=8
+        )
+        self.lbl_sidebar_title.pack(side="left", fill="y")
+
+        self.btn_toggle_sidebar = tk.Button(
+            self.sidebar_header, text="◀◀", font=(FONT_NAME, 8, "bold"),
+            bg="#00382f", fg="#ffffff", activebackground="#002b24", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=6, pady=2,
+            command=self.toggle_sidebar
+        )
+        self.btn_toggle_sidebar.pack(side="right", padx=4, pady=4)
 
         # Menu Buttons Container
         self.btn_container = tk.Frame(self.sidebar, bg=BG_SIDEBAR_TEAL)
@@ -378,11 +401,19 @@ class MainWindow(tk.Tk):
         self.content_topbar = tk.Frame(self.content_container, bg="#aee6e0", height=38)
         self.content_topbar.pack(fill="x", side="top")
 
+        # Topbar Sidebar Toggle Button
+        self.btn_topbar_sidebar_toggle = tk.Button(
+            self.content_topbar, text="☰ Menu", font=(FONT_NAME, 8, "bold"),
+            bg=BG_SIDEBAR_TEAL, fg="#ffffff", activebackground=BG_SIDEBAR_ACTIVE, activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=8, pady=3, command=self.toggle_sidebar
+        )
+        self.btn_topbar_sidebar_toggle.pack(side="left", padx=(8, 4), pady=5)
+
         self.btn_back_home = tk.Button(
             self.content_topbar, text="⬅️ Kembali ke Layar Utama", font=(FONT_NAME, 9, "bold"),
             bg=BG_SIDEBAR_TEAL, fg="#ffffff", relief="flat", cursor="hand2", command=self.close_active_view
         )
-        self.btn_back_home.pack(side="left", padx=12, pady=5)
+        self.btn_back_home.pack(side="left", padx=6, pady=5)
 
         self.lbl_current_view_title = tk.Label(
             self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"), fg=BG_SIDEBAR_ACTIVE, bg="#aee6e0"
@@ -399,6 +430,11 @@ class MainWindow(tk.Tk):
         self.home_canvas = tk.Frame(self.view_stack, bg=BG_MAIN_CANVAS)
         self.home_canvas.grid(row=0, column=0, sticky="nsew")
         self._build_lock_screen()
+
+        # Apply saved sidebar state if collapsed
+        if self.is_sidebar_collapsed:
+            self.is_sidebar_collapsed = False
+            self.toggle_sidebar()
 
         # Initialize Sub-Views
         self.views = {
@@ -691,11 +727,56 @@ class MainWindow(tk.Tk):
         )
 
     # =========================================================================
-    # 7. SHORTCUTS & AUTHENTICATION
+    # 7. SIDEBAR COLLAPSE / EXPAND CONTROLLER
+    # =========================================================================
+    def toggle_sidebar(self):
+        """
+        Beralih antara mode Sidebar Penuh (225px) dan Mode Kompak / Minimize (54px).
+        Canvas utama (home_canvas) dan view_stack secara otomatis menyesuaikan lebar (auto-adjust).
+        """
+        self.is_sidebar_collapsed = not getattr(self, "is_sidebar_collapsed", False)
+        client_config["sidebar_collapsed"] = self.is_sidebar_collapsed
+        save_client_config(client_config)
+
+        if self.is_sidebar_collapsed:
+            # Mode Minimize (Lebar 54px - Icon Only Center)
+            self.sidebar.configure(width=self.sidebar_width_collapsed)
+            if hasattr(self, "lbl_sidebar_title"):
+                self.lbl_sidebar_title.pack_forget()
+            if hasattr(self, "btn_toggle_sidebar"):
+                self.btn_toggle_sidebar.configure(text="▶")
+            if hasattr(self, "btn_topbar_sidebar_toggle"):
+                self.btn_topbar_sidebar_toggle.configure(text="▶ Menu")
+            if hasattr(self, "btn_container"):
+                self.btn_container.configure(padx=3)
+
+            for key, (frame, icon_lbl, lbl_txt) in self.nav_buttons.items():
+                lbl_txt.pack_forget()
+                icon_lbl.pack_configure(padx=(3, 3))
+        else:
+            # Mode Maximize (Lebar 225px - Full Icon & Text)
+            self.sidebar.configure(width=self.sidebar_width_expanded)
+            if hasattr(self, "lbl_sidebar_title"):
+                self.lbl_sidebar_title.pack(side="left", fill="y")
+            if hasattr(self, "btn_toggle_sidebar"):
+                self.btn_toggle_sidebar.configure(text="◀◀")
+            if hasattr(self, "btn_topbar_sidebar_toggle"):
+                self.btn_topbar_sidebar_toggle.configure(text="☰ Menu")
+            if hasattr(self, "btn_container"):
+                self.btn_container.configure(padx=8)
+
+            for key, (frame, icon_lbl, lbl_txt) in self.nav_buttons.items():
+                icon_lbl.pack_configure(padx=(6, 8))
+                lbl_txt.pack(side="left", fill="both", expand=True, padx=(0, 4))
+
+    # =========================================================================
+    # 8. SHORTCUTS & AUTHENTICATION
     # =========================================================================
     def _bind_global_shortcuts(self):
         self.bind("<F1>", lambda e: self.switch_to_tab("pos"))
         self.bind("<F2>", lambda e: self._shortcut_scanner())
+        self.bind("<F3>", lambda e: self.toggle_sidebar())
+        self.bind("<Control-b>", lambda e: self.toggle_sidebar())
         self.bind("<F4>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
