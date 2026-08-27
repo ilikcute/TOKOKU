@@ -99,7 +99,7 @@ class ReceiptFormatter:
             template = client_config.get("active_receipt_template") or {}
 
         if width is None:
-            width = template.get("col_width") or (48 if template.get("paper_size") == "80mm" else 32)
+            width = template.get("col_width") or (42 if template.get("paper_size") == "80mm" else 32)
 
         lines = []
         sep_line = "=" * width
@@ -107,15 +107,8 @@ class ReceiptFormatter:
 
         # 1. Header Toko
         store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
-        if template.get("large_header", False):
-            spaced_name = " ".join(list(store_name.strip()))
-            if len(spaced_name) <= width:
-                lines.append(spaced_name.center(width))
-            else:
-                lines.append(store_name.center(width))
-        else:
-            for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
-                lines.append(chunk.center(width))
+        for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
+            lines.append(chunk.center(width))
 
         addr = template.get("header_address") or receipt_data.get("store_address")
         if addr:
@@ -228,12 +221,16 @@ class ReceiptFormatter:
         # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas)
         left_margin = template.get("left_margin")
         if left_margin is None:
-            left_margin = 6 if (template.get("paper_size") == "80mm" and width < 48) else 0
+            left_margin = 2 if template.get("paper_size") == "80mm" else 0
         else:
             try:
                 left_margin = int(left_margin)
             except Exception:
                 left_margin = 0
+
+        # Batasi agar total lebar baris tidak melebihi batas cetak printer (44 kolom)
+        if width <= 42 and (left_margin + width) > 44:
+            left_margin = max(0, 44 - width)
 
         if left_margin > 0:
             pad = " " * left_margin

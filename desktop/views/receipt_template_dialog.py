@@ -27,7 +27,6 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "show_datetime": True,
         "show_cashier": True,
         "show_customer": True,
-        "large_header": False,
         "show_item_code": False,
         "show_item_discount": True,
         "footer_1": "Terima Kasih Atas Kunjungan Anda",
@@ -38,28 +37,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "left_margin": 0
     },
     "80mm": {
-        "name": "Template Standar 80mm (Lebar Penuh)",
-        "paper_size": "80mm",
-        "col_width": 48,
-        "store_name": "EMS SOFT",
-        "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
-        "header_phone": "Customer Care / WA: 0822-4331-1441",
-        "show_trx_no": True,
-        "show_datetime": True,
-        "show_cashier": True,
-        "show_customer": True,
-        "large_header": True,
-        "show_item_code": True,
-        "show_item_discount": True,
-        "footer_1": "TERIMA KASIH ATAS KUNJUNGAN ANDA",
-        "footer_2": "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan",
-        "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
-        "show_barcode": True,
-        "auto_cut": True,
-        "left_margin": 0
-    },
-    "80mm_compact": {
-        "name": "Template 80mm (Kompak Center)",
+        "name": "Template Standar 80mm",
         "paper_size": "80mm",
         "col_width": 42,
         "store_name": "EMS SOFT",
@@ -69,7 +47,6 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "show_datetime": True,
         "show_cashier": True,
         "show_customer": True,
-        "large_header": False,
         "show_item_code": True,
         "show_item_discount": True,
         "footer_1": "TERIMA KASIH ATAS KUNJUNGAN ANDA",
@@ -77,7 +54,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
-        "left_margin": 6
+        "left_margin": 2
     }
 }
 
@@ -204,40 +181,39 @@ class ReceiptTemplateDialog(tk.Toplevel):
             grp_paper, state="readonly", font=(FONT_NAME, 9)
         )
         self.cb_paper_size["values"] = [
-            "80mm (Lebar Penuh 48 Kolom - Rekomendasi EPSON TM-T82)",
-            "80mm (Kompak 42 Kolom - Presisi Tengah)",
+            "80mm (Standar 42 Kolom - Thermal POS Kasir)",
             "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
         ]
         self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=8, pady=4, ipady=2)
         self.cb_paper_size.bind("<<ComboboxSelected>>", self._on_paper_size_changed)
 
-        # Margin Kiri (Spasi) & Tombol Quick Alignment
+        # Margin Kiri (Spasi)
         tk.Label(grp_paper, text="Spasi Margin Kiri:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=4)
         margin_box = tk.Frame(grp_paper, bg="#ffffff")
         margin_box.grid(row=1, column=1, sticky="w", padx=8, pady=4)
 
-        self.var_left_margin = tk.IntVar(value=0)
+        self.var_left_margin = tk.IntVar(value=2)
         self.spn_left_margin = ttk.Spinbox(
-            margin_box, from_=0, to=20, width=4, textvariable=self.var_left_margin, command=self._update_preview
+            margin_box, from_=0, to=3, width=3, textvariable=self.var_left_margin, command=self._update_preview
         )
         self.spn_left_margin.pack(side="left", padx=(0, 6))
         self.spn_left_margin.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(margin_box, text="spasi", font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff").pack(side="left", padx=(0, 10))
+        tk.Label(margin_box, text="spasi (0 s/d 2 spasi agar rapi tanpa wrap)", font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff").pack(side="left", padx=(0, 10))
 
         btn_center = tk.Button(
-            margin_box, text="🎯 Presisi Tengah", font=(FONT_NAME, 8, "bold"),
+            margin_box, text="🎯 Rata Tengah (2 Spasi)", font=(FONT_NAME, 8, "bold"),
             bg="#f1f5f9", fg="#0369a1", activebackground="#e0f2fe", relief="solid", bd=1,
-            padx=8, pady=1, cursor="hand2", command=self._auto_center_margin
+            padx=8, pady=1, cursor="hand2", command=lambda: [self.var_left_margin.set(2), self._update_preview()]
         )
         btn_center.pack(side="left", padx=(0, 6))
 
-        btn_full = tk.Button(
-            margin_box, text="↔️ Lebar Penuh 80mm", font=(FONT_NAME, 8, "bold"),
-            bg="#f1f5f9", fg="#059669", activebackground="#d1fae5", relief="solid", bd=1,
-            padx=8, pady=1, cursor="hand2", command=self._set_full_width_80mm
+        btn_zero = tk.Button(
+            margin_box, text="Rata Kiri (0 Spasi)", font=(FONT_NAME, 8),
+            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0", relief="solid", bd=1,
+            padx=8, pady=1, cursor="hand2", command=lambda: [self.var_left_margin.set(0), self._update_preview()]
         )
-        btn_full.pack(side="left")
+        btn_zero.pack(side="left")
 
         # Section 1: Header Nota
         grp_header = tk.LabelFrame(
@@ -267,16 +243,14 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.var_datetime = tk.BooleanVar(value=True)
         self.var_cashier = tk.BooleanVar(value=True)
         self.var_customer = tk.BooleanVar(value=True)
-        self.var_large_header = tk.BooleanVar(value=True)
 
         chk_f = tk.Frame(grp_header, bg="#ffffff")
         chk_f.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-        tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 6))
-        tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 6))
-        tk.Checkbutton(chk_f, text="Nama Kasir", variable=self.var_cashier, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 6))
-        tk.Checkbutton(chk_f, text="Nama Pelanggan", variable=self.var_customer, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 6))
-        tk.Checkbutton(chk_f, text="Nama Toko Diperbesar (Spaced)", variable=self.var_large_header, font=(FONT_NAME, 8, "bold"), fg="#004d40", bg="#ffffff", command=self._update_preview).pack(side="left")
+        tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
+        tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
+        tk.Checkbutton(chk_f, text="Nama Kasir", variable=self.var_cashier, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
+        tk.Checkbutton(chk_f, text="Nama Pelanggan", variable=self.var_customer, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left")
 
         # Section 2: Format Item Belanja
         grp_item = tk.LabelFrame(
@@ -363,27 +337,9 @@ class ReceiptTemplateDialog(tk.Toplevel):
         sel = self.cb_paper_size.get()
         if "42 Kolom" in sel:
             self.var_left_margin.set(6)
-        elif "48 Kolom" in sel:
-            self.var_left_margin.set(0)
-        else:
-            self.var_left_margin.set(0)
-        self._update_preview()
-
-    def _set_full_width_80mm(self):
-        self.cb_paper_size.current(0)
-        self.var_left_margin.set(0)
-        self._on_paper_size_changed(None)
-
     def _load_template_into_form(self, t):
         is_80mm = t.get("paper_size") == "80mm"
-        col_w = t.get("col_width", 48 if is_80mm else 32)
-        if is_80mm:
-            if col_w >= 48:
-                self.cb_paper_size.current(0)
-            else:
-                self.cb_paper_size.current(1)
-        else:
-            self.cb_paper_size.current(2)
+        self.cb_paper_size.current(0 if is_80mm else 1)
 
         self.ent_store_name.delete(0, "end")
         self.ent_store_name.insert(0, t.get("store_name", client_config.get("store_name", "EMS SOFT")))
@@ -398,7 +354,6 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.var_datetime.set(t.get("show_datetime", True))
         self.var_cashier.set(t.get("show_cashier", True))
         self.var_customer.set(t.get("show_customer", True))
-        self.var_large_header.set(t.get("large_header", True if is_80mm else False))
 
         self.var_item_code.set(t.get("show_item_code", True if is_80mm else False))
         self.var_item_discount.set(t.get("show_item_discount", True))
@@ -414,20 +369,14 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
-        self.var_left_margin.set(t.get("left_margin", 0 if (is_80mm and col_w >= 48) else (6 if is_80mm else 0)))
+        self.var_left_margin.set(t.get("left_margin", 2 if is_80mm else 0))
 
         self._update_preview()
 
     def _on_paper_size_changed(self, event):
-        sel = self.cb_paper_size.get()
-        if "48 Kolom" in sel:
-            target_key = "80mm"
-        elif "42 Kolom" in sel:
-            target_key = "80mm_compact"
-        else:
-            target_key = "58mm"
-
-        preset = self.saved_templates.get(target_key, DEFAULT_RECEIPT_TEMPLATES.get(target_key, DEFAULT_RECEIPT_TEMPLATES["80mm"]))
+        is_80mm = "80mm" in self.cb_paper_size.get()
+        target_key = "80mm" if is_80mm else "58mm"
+        preset = self.saved_templates.get(target_key, DEFAULT_RECEIPT_TEMPLATES[target_key])
         self._load_template_into_form(preset)
 
     def _generate_receipt_text_from_form(self):
@@ -436,21 +385,19 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "store_name": form_data.get("store_name"),
             "store_address": form_data.get("header_address"),
             "store_phone": form_data.get("header_phone"),
-            "sale_number": "TRX-20260823-0012",
+            "sale_number": "TRX-TEST-001",
             "created_at": get_now_wib().strftime("%d/%m/%Y %H:%M WIB"),
-            "cashier_name": "Siti Rahma (POS-01)",
-            "customer_name": "Bpk. Hendra (Umum)",
+            "cashier_name": "Kasir",
+            "customer_name": "Umum",
             "items": [
-                {"name": "Minyak Goreng Bimoli 2L", "barcode": "8991002101", "qty": 1, "sell_price": 38500, "discount_amount": 0, "subtotal": 38500},
-                {"name": "Beras Rojolele Super 5kg", "barcode": "8992003205", "qty": 1, "sell_price": 72000, "discount_amount": 2000, "subtotal": 70000},
-                {"name": "Gula Pasir Gulaku 1kg", "barcode": "8993004301", "qty": 2, "sell_price": 16500, "discount_amount": 0, "subtotal": 33000},
+                {"name": "Minyak Goreng Bimoli 2L", "barcode": "8991002101", "qty": 1, "sell_price": 28950, "discount_amount": 0, "subtotal": 28950}
             ],
-            "subtotal": 143500,
-            "total_discount": 2000,
-            "grand_total": 141500,
-            "pay_amount": 150000,
-            "change_amount": 8500,
-            "payment_method": "TUNAI (CASH)"
+            "subtotal": 28950,
+            "total_discount": 0,
+            "grand_total": 28950,
+            "pay_amount": 28950,
+            "change_amount": 0,
+            "payment_method": "CASH"
         }
         from desktop.receipt_formatter import ReceiptFormatter
         return ReceiptFormatter.format_sale_receipt(sample_receipt, template=form_data)
@@ -474,7 +421,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
         if self.var_barcode.get():
             try:
                 barcode_pil = Code128Generator.generate_image(
-                    "TRX-20260823-0012",
+                    "TRX-TEST-001",
                     module_width=1,
                     height=42,
                     show_text=True,
@@ -486,7 +433,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
                 self.txt_preview.image_create("end", image=self._barcode_photo)
                 self.txt_preview.insert("end", "\n", "center")
             except Exception as e:
-                self.txt_preview.insert("end", f"\n*TRX-20260823-0012*\n", "center")
+                self.txt_preview.insert("end", f"\n*TRX-TEST-001*\n", "center")
 
         # Auto-cut simulation
         if self.var_autocut.get():
@@ -495,24 +442,21 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.txt_preview.configure(state="disabled")
 
     def _get_current_form_data(self):
-        sel = self.cb_paper_size.get()
-        if "48 Kolom" in sel:
-            size_key = "80mm"
-            col_w = 48
-        elif "42 Kolom" in sel:
-            size_key = "80mm"
-            col_w = 42
-        else:
-            size_key = "58mm"
-            col_w = 32
+        is_80mm = "80mm" in self.cb_paper_size.get()
+        size_key = "80mm" if is_80mm else "58mm"
+        col_w = 42 if is_80mm else 32
 
         try:
             val_margin = int(self.var_left_margin.get())
         except Exception:
-            val_margin = 0 if col_w >= 48 else (6 if size_key == "80mm" else 0)
+            val_margin = 2 if is_80mm else 0
+
+        # Batasi agar total lebar tidak melebihi 44 kolom (menghindari auto-wrap printer)
+        if col_w + val_margin > 44:
+            val_margin = max(0, 44 - col_w)
 
         return {
-            "name": f"Template {size_key} ({col_w} Kolom)",
+            "name": f"Template {size_key}",
             "paper_size": size_key,
             "col_width": col_w,
             "store_name": self.ent_store_name.get().strip(),
@@ -522,7 +466,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "show_datetime": self.var_datetime.get(),
             "show_cashier": self.var_cashier.get(),
             "show_customer": self.var_customer.get(),
-            "large_header": self.var_large_header.get(),
+            "large_header": False,
             "show_item_code": self.var_item_code.get(),
             "show_item_discount": self.var_item_discount.get(),
             "footer_1": self.ent_footer_1.get().strip(),
@@ -536,13 +480,11 @@ class ReceiptTemplateDialog(tk.Toplevel):
     def _do_save(self):
         form_data = self._get_current_form_data()
         size_key = form_data["paper_size"]
-        col_w = form_data["col_width"]
-        preset_key = "80mm" if (size_key == "80mm" and col_w >= 48) else ("80mm_compact" if size_key == "80mm" else "58mm")
 
         if not hasattr(self, "saved_templates") or not isinstance(self.saved_templates, dict):
             self.saved_templates = DEFAULT_RECEIPT_TEMPLATES.copy()
 
-        self.saved_templates[preset_key] = form_data
+        self.saved_templates[size_key] = form_data
 
         # Update client_config
         client_config["receipt_paper_size"] = size_key
@@ -553,9 +495,8 @@ class ReceiptTemplateDialog(tk.Toplevel):
         messagebox.showinfo(
             "Template Tersimpan",
             f"Pengaturan tampilan nota [{size_key}] berhasil disimpan!\n\n"
-            f"• Format Kertas: {size_key} ({col_w} Kolom Karakter)\n"
+            f"• Format Kertas: {size_key} ({form_data['col_width']} Kolom Karakter)\n"
             f"• Spasi Margin Kiri: {form_data['left_margin']} Spasi\n"
-            f"• Nama Toko Menonjol: {'Aktif (Spaced/Besar)' if form_data.get('large_header') else 'Standar'}\n"
             f"• Barcode Transaksi: {'Code-128 Standar (Scannable)' if form_data['show_barcode'] else 'Nonaktif'}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
