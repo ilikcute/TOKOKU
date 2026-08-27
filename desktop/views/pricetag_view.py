@@ -705,6 +705,112 @@ class PriceTagView(tk.Frame):
             messagebox.showinfo("Sukses", "Item terpilih berhasil dihapus dari antrean.", parent=self)
             self.load_data()
 
+    def _print_pricetags_to_thermal(self, items, printer_name, copies=1, tag_style="PROMO"):
+        """Mencetak label harga rak langsung ke printer thermal POS dengan ESC/POS & Barcode fisik."""
+        try:
+            from desktop.thermal_printer import send_raw_to_printer, ESC_INIT, ESC_EMPHASIZE_ON, ESC_EMPHASIZE_OFF, GS_CUT_FULL, get_default_windows_printer
+            from desktop.utils.barcode_generator import Code128Generator
+            from desktop.config import client_config
+
+            store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
+            is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
+
+            payload = bytearray()
+            payload.extend(ESC_INIT)
+
+            for item in items:
+                p_name = str(item.get("product_name", "PRODUK")).upper()
+                barcode = str(item.get("barcode", "0000000")).strip()
+                reg_price = float(item.get("new_price") or item.get("old_price") or 0)
+
+                prod = next((p for p in (self.products or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+                if prod and reg_price <= 0:
+                    reg_price = float(prod.get("sell_price", 0))
+
+                sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
+                rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+                prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
+                prod_code = prod.get("code") if prod else None
+                code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (f"{int(prod_id):07d}" if str(prod_id).isdigit() else str(prod_id))
+
+                now_date_str = datetime.now().strftime("%d-%b-%Y")
+
+                active_promo = next(
+                    (pr for pr in (self.promotions or []) if pr.get("is_active") and (
+                        pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id")) or pr.get("product_id") is None
+                    )),
+                    None
+                )
+                if active_promo:
+                    disc_amt = float(active_promo.get("discount_amount") or 0)
+                    disc_pct = float(active_promo.get("discount_percent") or 0)
+                    if disc_amt > 0:
+                        member_price = max(0.0, reg_price - disc_amt)
+                    elif disc_pct > 0:
+                        member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
+                    else:
+                        member_price = max(0.0, reg_price * 0.85)
+                    start_d = active_promo.get("start_date")
+                    end_d = active_promo.get("end_date")
+                    period_str = f"{str(start_d)[:10]} s.d {str(end_d)[:10]}" if start_d and end_d else "PROMO TERBATAS"
+                else:
+                    cust_discs = [float(c.get("discount_percent") or 0.0) for c in (self.customers or []) if c.get("discount_percent")]
+                    member_disc_pct = max(cust_discs) if cust_discs else 15.0
+                    member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
+                    period_str = f"BULAN {datetime.now().strftime('%b %Y').upper()}"
+
+                for _ in range(copies):
+                    payload.extend(b"\x1b\x61\x01")  # Center
+                    payload.extend(ESC_EMPHASIZE_ON)
+                    payload.extend(f"  {store_name}  \r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_OFF)
+                    payload.extend(b"==========================================\r\n")
+
+                    payload.extend(ESC_EMPHASIZE_ON)
+                    payload.extend(f"{p_name}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_OFF)
+
+                    payload.extend(b"\x1b\x61\x00")  # Left align
+                    payload.extend(f"SKU: {sku:<15} PLU: {code_display}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"Lokasi Rak: {rack_loc}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(b"------------------------------------------\r\n")
+
+                    if is_promo:
+                        reg_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
+                        mbr_fmt = f"Rp {int(member_price):,}".replace(",", ".")
+                        payload.extend(f"HARGA NON-MEMBER : {reg_fmt}\r\n".encode("ascii", errors="replace"))
+                        payload.extend(ESC_EMPHASIZE_ON)
+                        payload.extend(f"HARGA MEMBER     : {mbr_fmt}\r\n".encode("ascii", errors="replace"))
+                        payload.extend(ESC_EMPHASIZE_OFF)
+                        payload.extend(f"Periode Promo    : {period_str}\r\n".encode("ascii", errors="replace"))
+                    else:
+                        price_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
+                        payload.extend(b"HARGA : ")
+                        payload.extend(ESC_EMPHASIZE_ON)
+                        payload.extend(f"{price_fmt}\r\n".encode("ascii", errors="replace"))
+                        payload.extend(ESC_EMPHASIZE_OFF)
+
+                    payload.extend(b"------------------------------------------\r\n")
+                    payload.extend(b"\x1b\x61\x01")  # Center
+                    if barcode and barcode != "0000000":
+                        try:
+                            bc_bytes = Code128Generator.generate_escpos_bytes(barcode, height=40)
+                            payload.extend(bc_bytes)
+                            payload.extend(b"\r\n")
+                            payload.extend(f"*{barcode}*\r\n".encode("ascii", errors="replace"))
+                        except Exception:
+                            payload.extend(f"*{barcode}*\r\n".encode("ascii", errors="replace"))
+
+                    payload.extend(f"Update: {now_date_str}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(b"==========================================\r\n\r\n\r\n\r\n\r\n")
+                    payload.extend(GS_CUT_FULL)
+
+            target = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
+            if target:
+                send_raw_to_printer(target, bytes(payload), doc_name="Label Rak Tokoku")
+        except Exception as e:
+            print(f"[PriceTag] Gagal direct thermal print: {e}")
+
     def _do_print_selected(self):
         sel = self.tree.selection()
         if not sel:
@@ -724,6 +830,13 @@ class PriceTagView(tk.Frame):
 
         def _on_confirm_print():
             try:
+                # Jika format Thermal Roll atau printer thermal dipilih, kirim cetakan langsung
+                if "Thermal" in format_name or "Receipt" in (printer_name or "") or "POS" in (printer_name or ""):
+                    self._print_pricetags_to_thermal(
+                        selected_items, printer_name, copies=copies,
+                        tag_style=self.cb_tag_style.get()
+                    )
+
                 api_client.mark_price_tags_printed(selected_ids)
                 messagebox.showinfo("Cetak Berhasil", f"{len(selected_ids)} label harga rak berhasil dikirim ke printer '{printer_name}'!", parent=self)
                 self.load_data()

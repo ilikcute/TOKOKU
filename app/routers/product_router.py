@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, func
-from typing import List, Optional
+from typing import List, Optional, Any, Union, Dict
 from datetime import datetime
 
 from app.database import get_db
@@ -187,8 +187,14 @@ def add_to_price_tag_queue(payload: dict, db: Session = Depends(get_db)):
     return {"message": f"Produk '{prod.name}' berhasil ditambahkan ke antrean cetak label rak", "id": queue_item.id}
 
 @router.post("/price-tags/mark-printed")
-def mark_price_tags_printed(payload: dict, db: Session = Depends(get_db)):
-    ids = payload.get("ids", [])
+def mark_price_tags_printed(payload: Any = Body(...), db: Session = Depends(get_db)):
+    if isinstance(payload, list):
+        ids = payload
+    elif isinstance(payload, dict):
+        ids = payload.get("ids", [])
+    else:
+        ids = []
+        
     if ids:
         db.query(PriceTagQueue).filter(PriceTagQueue.id.in_(ids)).update(
             {PriceTagQueue.status: PriceTagStatusEnum.PRINTED},

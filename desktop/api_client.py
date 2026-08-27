@@ -345,7 +345,11 @@ class APIClient:
         })
 
     def mark_price_tags_printed(self, ids):
-        return self.request("POST", "/api/products/price-tags/mark-printed", data={"ids": ids})
+        if isinstance(ids, dict):
+            payload = ids
+        else:
+            payload = {"ids": list(ids)}
+        return self.request("POST", "/api/products/price-tags/mark-printed", data=payload)
 
     def delete_price_tag_queue(self, queue_id):
         return self.request("DELETE", f"/api/products/price-tags/queue/{queue_id}")
@@ -526,13 +530,6 @@ class APIClient:
         if start_date:
             params["start_date"] = str(start_date)
         return self.request("POST", "/api/inventory/recalculate", params=params)
-
-    # --- PRICE TAG QUEUE ---
-    def get_price_tag_queue(self, status="PENDING"):
-        return self.request("GET", "/api/products/price-tags/queue", params={"status": status})
-
-    def mark_price_tags_printed(self, queue_ids):
-        return self.request("POST", "/api/products/price-tags/mark-printed", data=queue_ids)
 
     # --- EOD & Z-REPORT ---
     def close_the_day(self, store_id, closing_date, notes=""):
