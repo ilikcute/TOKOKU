@@ -345,119 +345,29 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self._load_template_into_form(preset)
 
     def _generate_receipt_text_from_form(self):
-        is_80mm = "80mm" in self.cb_paper_size.get()
-        col_w = 42 if is_80mm else 32
-
-        sep_line = "=" * col_w
-        dash_line = "-" * col_w
-
-        lines = []
-        lines.append(sep_line)
-
-        # Store Header (Centered)
-        s_name = self.ent_store_name.get().strip() or "TOKOKU RETAIL"
-        for chunk in [s_name[i:i+col_w] for i in range(0, len(s_name), col_w)]:
-            lines.append(chunk.center(col_w))
-
-        addr = self.ent_address.get().strip()
-        if addr:
-            for chunk in [addr[i:i+col_w] for i in range(0, len(addr), col_w)]:
-                lines.append(chunk.center(col_w))
-
-        phone = self.ent_phone.get().strip()
-        if phone:
-            lines.append(phone.center(col_w))
-
-        lines.append(sep_line)
-
-        # Meta Info
-        if self.var_trx_no.get():
-            lines.append("No. Nota  : TRX-20260823-0012")
-        if self.var_datetime.get():
-            now_str = get_now_wib().strftime("%d/%m/%Y %H:%M WIB")
-            lines.append(f"Waktu     : {now_str}")
-        if self.var_cashier.get():
-            lines.append("Kasir     : Siti Rahma (POS-01)")
-        if self.var_customer.get():
-            lines.append("Pelanggan : Bpk. Hendra (Umum)")
-
-        lines.append(dash_line)
-
-        # Items List Sample
-        sample_items = [
-            ("Minyak Goreng Bimoli 2L", "8991002101", 1, 38500, 38500, 0),
-            ("Beras Rojolele Super 5kg", "8992003205", 1, 72000, 72000, 2000),
-            ("Gula Pasir Gulaku 1kg", "8993004301", 2, 16500, 33000, 0),
-        ]
-
-        subtotal = 0
-        total_discount = 0
-
-        for name, code, qty, price, stotal, disc in sample_items:
-            subtotal += stotal
-            total_discount += disc
-
-            # Item Name
-            if self.var_item_code.get():
-                lines.append(f"[{code}] {name[:col_w-15]}")
-            else:
-                lines.append(name[:col_w])
-
-            # Qty x Price = Subtotal
-            qty_str = f"  {qty} x {price:,.0f}".replace(",", ".")
-            tot_str = f"{stotal:,.0f}".replace(",", ".")
-            space_cnt = max(1, col_w - len(qty_str) - len(tot_str))
-            lines.append(f"{qty_str}{' ' * space_cnt}{tot_str}")
-
-            # Discount
-            if self.var_item_discount.get() and disc > 0:
-                disc_str = f"  (Diskon: -Rp {disc:,.0f})".replace(",", ".")
-                lines.append(disc_str)
-
-        lines.append(dash_line)
-
-        # Totals
-        grand_total = subtotal - total_discount
-        pay_amount = 150000
-        change_amount = pay_amount - grand_total
-
-        def _format_row(label, val_int, is_minus=False):
-            sign = "-Rp " if is_minus else "Rp "
-            val_txt = f"{sign}{val_int:,.0f}".replace(",", ".")
-            sp = max(1, col_w - len(label) - len(val_txt))
-            return f"{label}{' ' * sp}{val_txt}"
-
-        lines.append(_format_row("Subtotal", subtotal))
-        if total_discount > 0:
-            lines.append(_format_row("Total Diskon", total_discount, is_minus=True))
-        lines.append(sep_line)
-        lines.append(_format_row("TOTAL AKHIR", grand_total))
-        lines.append(sep_line)
-
-        # Payments
-        lines.append("Pembayaran : TUNAI (CASH)")
-        lines.append(_format_row("Bayar Tunai", pay_amount))
-        lines.append(_format_row("Kembalian", change_amount))
-
-        lines.append(dash_line)
-
-        # Footers
-        f1 = self.ent_footer_1.get().strip()
-        if f1:
-            for chunk in [f1[i:i+col_w] for i in range(0, len(f1), col_w)]:
-                lines.append(chunk.center(col_w))
-
-        f2 = self.ent_footer_2.get().strip()
-        if f2:
-            for chunk in [f2[i:i+col_w] for i in range(0, len(f2), col_w)]:
-                lines.append(chunk.center(col_w))
-
-        f3 = self.ent_footer_3.get().strip()
-        if f3:
-            for chunk in [f3[i:i+col_w] for i in range(0, len(f3), col_w)]:
-                lines.append(chunk.center(col_w))
-
-        return "\n".join(lines)
+        form_data = self._get_current_form_data()
+        sample_receipt = {
+            "store_name": form_data.get("store_name"),
+            "store_address": form_data.get("header_address"),
+            "store_phone": form_data.get("header_phone"),
+            "sale_number": "TRX-20260823-0012",
+            "created_at": get_now_wib().strftime("%d/%m/%Y %H:%M WIB"),
+            "cashier_name": "Siti Rahma (POS-01)",
+            "customer_name": "Bpk. Hendra (Umum)",
+            "items": [
+                {"name": "Minyak Goreng Bimoli 2L", "barcode": "8991002101", "qty": 1, "sell_price": 38500, "discount_amount": 0, "subtotal": 38500},
+                {"name": "Beras Rojolele Super 5kg", "barcode": "8992003205", "qty": 1, "sell_price": 72000, "discount_amount": 2000, "subtotal": 70000},
+                {"name": "Gula Pasir Gulaku 1kg", "barcode": "8993004301", "qty": 2, "sell_price": 16500, "discount_amount": 0, "subtotal": 33000},
+            ],
+            "subtotal": 143500,
+            "total_discount": 2000,
+            "grand_total": 141500,
+            "pay_amount": 150000,
+            "change_amount": 8500,
+            "payment_method": "TUNAI (CASH)"
+        }
+        from desktop.receipt_formatter import ReceiptFormatter
+        return ReceiptFormatter.format_sale_receipt(sample_receipt, template=form_data)
 
     def _update_preview(self):
         is_80mm = "80mm" in self.cb_paper_size.get()
@@ -552,14 +462,29 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
     def _do_test_print(self):
         form_data = self._get_current_form_data()
-        barcode_status = "Code-128 Hardware Barcode Aktif (Scannable)" if form_data['show_barcode'] else "Nonaktif"
-        cut_status = "Aktif (ESC/POS Auto-Cut GS V)" if form_data['auto_cut'] else "Nonaktif"
+        receipt_text = self._generate_receipt_text_from_form()
+        from desktop.thermal_printer import print_receipt_silent
 
-        messagebox.showinfo(
-            "Simulasi Cetak Printer Thermal",
-            f"Perintah cetak struk {form_data['paper_size']} ({form_data['col_width']} Kolom) telah dikirim ke printer kasir aktif!\n\n"
-            f"• Barcode Nomor Transaksi: {barcode_status}\n"
-            f"• Pemotong Kertas Otomatis: {cut_status}\n\n"
-            f"Hasil cetak fisik printer thermal Anda mencetak barcode batang resmi yang dapat langsung discan saat retur penjualan.",
-            parent=self
+        target_p = client_config.get("printer_name")
+        success, msg = print_receipt_silent(
+            receipt_text,
+            printer_name=target_p,
+            open_drawer=True,
+            auto_cut=form_data.get("auto_cut", True)
         )
+        if success:
+            messagebox.showinfo(
+                "Tes Cetak Berhasil",
+                f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
+                f"• Status: {msg}\n"
+                f"• Ukuran Kertas: {form_data['paper_size']} ({form_data['col_width']} Kolom)\n"
+                f"• Printer Tujuan: {target_p or 'Default Windows Printer'}\n\n"
+                "Silakan periksa kertas struk yang keluar dari printer fisik kasir Anda.",
+                parent=self
+            )
+        else:
+            messagebox.showerror(
+                "Gagal Tes Cetak",
+                f"Gagal mengirim data cetak ke printer:\n{msg}",
+                parent=self
+            )

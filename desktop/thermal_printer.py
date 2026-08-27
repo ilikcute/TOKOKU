@@ -142,32 +142,34 @@ def print_receipt_silent(
     installed = get_installed_windows_printers()
     default_p = get_default_windows_printer()
 
-    if target_printer and target_printer not in installed:
-        # Jika nama printer konfigurasi tidak cocok dengan printer Windows yang ada,
-        # gunakan default printer Windows yang aktif
+    if not target_printer or target_printer not in installed or target_printer == "POS-58/80 Thermal USB":
         if default_p:
             target_printer = default_p
         elif installed:
-            target_printer = installed[0]
+            # Utamakan printer USB jika ada
+            usb_printers = [p for p in installed if "SA4" in p or "USB" in p]
+            target_printer = usb_printers[0] if usb_printers else installed[0]
 
     if not target_printer:
         target_printer = default_p
 
-    # 3. Susun data ESC/POS bytes
+    # 3. Susun data ESC/POS bytes dengan normalisasi CRLF
+    normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
+
     payload = bytearray()
     payload.extend(ESC_INIT)
 
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)
 
-    # Encode teks ke ASCII / CP437
+    # Encode teks ke CP437 / ASCII
     try:
-        text_bytes = receipt_text.encode("cp437", errors="replace")
+        text_bytes = normalized_text.encode("cp437", errors="replace")
     except Exception:
-        text_bytes = receipt_text.encode("ascii", errors="replace")
+        text_bytes = normalized_text.encode("ascii", errors="replace")
 
     payload.extend(text_bytes)
-    payload.extend(LINE_FEEDS)
+    payload.extend(b"\r\n\r\n\r\n\r\n")
 
     if auto_cut:
         payload.extend(GS_CUT_FULL)

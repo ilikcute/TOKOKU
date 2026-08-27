@@ -89,27 +89,38 @@ def center_line(text: str, width: int, fill: str = " ") -> str:
 
 class ReceiptFormatter:
     @staticmethod
-    def format_sale_receipt(receipt_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
+    def format_sale_receipt(receipt_data: Dict[str, Any], width: Optional[int] = None, template: Optional[Dict[str, Any]] = None) -> str:
         """
-        Memformat data struk penjualan menjadi format teks monospaced presisi.
-        Mendukung profile lebar 32 kolom (58mm) dan 48 kolom (80mm).
+        Memformat data struk penjualan menjadi format teks monospaced presisi
+        yang 100% konsisten dengan template dan tampilan live preview nota.
         """
+        if template is None:
+            from desktop.config import client_config
+            template = client_config.get("active_receipt_template") or {}
+
+        if width is None:
+            width = template.get("col_width") or (42 if template.get("paper_size") == "80mm" else 32)
+
         lines = []
-        div_single = "-" * width
-        div_double = "=" * width
+        sep_line = "=" * width
+        dash_line = "-" * width
 
         # 1. Header Toko
-        store_name = receipt_data.get("store_name", "TOKOKU RETAIL")
-        store_address = receipt_data.get("store_address", "Jl. Toko Ku No. 123")
-        store_phone = receipt_data.get("store_phone", "Telp: 0812-3456-7890")
+        store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
+        for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
+            lines.append(chunk.center(width))
 
-        lines.append(center_line(store_name.upper(), width))
-        for addr_l in wrap_text(store_address, width):
-            lines.append(center_line(addr_l, width))
-        if store_phone:
-            lines.append(center_line(store_phone, width))
+        addr = template.get("header_address") or receipt_data.get("store_address")
+        if addr:
+            for chunk in [addr[i:i+width] for i in range(0, len(addr), width)]:
+                lines.append(chunk.center(width))
 
-        lines.append(div_double)
+        phone = template.get("header_phone") or receipt_data.get("store_phone")
+        if phone:
+            for chunk in [phone[i:i+width] for i in range(0, len(phone), width)]:
+                lines.append(chunk.center(width))
+
+        lines.append(sep_line)
 
         # 2. Metadata Transaksi
         trx_no = receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-")
@@ -117,44 +128,46 @@ class ReceiptFormatter:
         if isinstance(created_at, str) and "T" in created_at:
             created_at = created_at.replace("T", " ").split(".")[0]
         elif not created_at:
-            created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            created_at = datetime.now().strftime("%d/%m/%Y %H:%M WIB")
 
         cashier = receipt_data.get("cashier_name", "Kasir")
         customer = receipt_data.get("customer_name", "Umum")
 
-        lines.append(align_line("No. Trx :", trx_no, width))
-        lines.append(align_line("Waktu   :", str(created_at), width))
-        lines.append(align_line("Kasir   :", str(cashier), width))
-        lines.append(align_line("Pelanggan:", str(customer), width))
-        lines.append(div_single)
+        if template.get("show_trx_no", True):
+            lines.append(align_line("No. Nota  :", trx_no, width))
+        if template.get("show_datetime", True):
+            lines.append(align_line("Waktu     :", str(created_at), width))
+        if template.get("show_cashier", True):
+            lines.append(align_line("Kasir     :", str(cashier), width))
+        if template.get("show_customer", True):
+            lines.append(align_line("Pelanggan :", str(customer), width))
+        lines.append(dash_line)
 
         # 3. Item List
         items = receipt_data.get("items", [])
         for it in items:
             name = it.get("product_name") or it.get("name", "Item")
+            code = it.get("barcode") or it.get("product_code") or ""
             qty = Decimal(str(it.get("qty", 1)))
             sell_price = Decimal(str(it.get("sell_price", 0)))
             discount = Decimal(str(it.get("discount_amount", 0)))
             subtotal = Decimal(str(it.get("subtotal", (qty * sell_price) - discount)))
 
-            # Baris Nama Produk (Wrap jika panjang)
-            name_lines = wrap_text(name, width)
-            for nl in name_lines:
-                lines.append(nl)
-
-            # Baris Qty x Harga = Subtotal
-            qty_str = f"{qty:g}" if qty == qty.to_integral() else str(qty)
-            price_str = format_rupiah_decimal(sell_price).replace("Rp ", "")
-            subtotal_str = format_rupiah_decimal(subtotal)
-            qty_calc = f"  {qty_str} x {price_str}"
-
-            if discount > 0:
-                disc_str = f" (Disc -{format_rupiah_decimal(discount).replace('Rp ', '')})"
-                lines.append(align_line(qty_calc + disc_str, subtotal_str, width))
+            if template.get("show_item_code", False) and code:
+                lines.append(f"[{code}] {name[:width-15]}")
             else:
-                lines.append(align_line(qty_calc, subtotal_str, width))
+                lines.append(name[:width])
 
-        lines.append(div_single)
+            qty_str = f"  {qty:g} x {sell_price:,.0f}".replace(",", ".")
+            tot_str = f"{subtotal:,.0f}".replace(",", ".")
+            space_cnt = max(1, width - len(qty_str) - len(tot_str))
+            lines.append(f"{qty_str}{' ' * space_cnt}{tot_str}")
+
+            if template.get("show_item_discount", True) and discount > 0:
+                disc_str = f"  (Diskon: -Rp {discount:,.0f})".replace(",", ".")
+                lines.append(disc_str)
+
+        lines.append(dash_line)
 
         # 4. Totals & Payment Breakdown
         subtotal_val = Decimal(str(receipt_data.get("subtotal", 0)))
@@ -165,24 +178,45 @@ class ReceiptFormatter:
         change_amount = Decimal(str(receipt_data.get("change_amount", 0)))
         payment_method = receipt_data.get("payment_method", "CASH")
 
-        lines.append(align_line("Subtotal", format_rupiah_decimal(subtotal_val), width))
+        def _format_row(label, val_dec, is_minus=False):
+            sign = "-Rp " if is_minus else "Rp "
+            val_txt = f"{sign}{val_dec:,.0f}".replace(",", ".")
+            sp = max(1, width - len(label) - len(val_txt))
+            return f"{label}{' ' * sp}{val_txt}"
+
+        lines.append(_format_row("Subtotal", subtotal_val))
         if total_discount > 0:
-            lines.append(align_line("Diskon Promo", f"-{format_rupiah_decimal(total_discount)}", width))
+            lines.append(_format_row("Total Diskon", total_discount, is_minus=True))
         if tax_val > 0:
-            lines.append(align_line("PPN / Pajak", format_rupiah_decimal(tax_val), width))
+            lines.append(_format_row("PPN / Pajak", tax_val))
+        lines.append(sep_line)
+        lines.append(_format_row("TOTAL AKHIR", grand_total))
+        lines.append(sep_line)
 
-        lines.append(div_double)
-        lines.append(align_line("TOTAL TAGIHAN", format_rupiah_decimal(grand_total), width))
-        lines.append(align_line(f"Bayar ({payment_method})", format_rupiah_decimal(pay_amount), width))
-        lines.append(align_line("Kembalian", format_rupiah_decimal(change_amount), width))
-        lines.append(div_single)
+        # Payments
+        lines.append(f"Pembayaran : {payment_method}")
+        pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+        lines.append(_format_row(pay_label, pay_amount))
+        lines.append(_format_row("Kembalian", change_amount))
+        lines.append(dash_line)
 
-        # 5. Footer & Barcode Representation
-        lines.append(center_line("TERIMA KASIH ATAS KUNJUNGAN ANDA", width))
-        lines.append(center_line("Barang yang sudah dibeli", width))
-        lines.append(center_line("tidak dapat ditukar/dikembalikan", width))
-        lines.append("")
-        lines.append(center_line(f"*{trx_no}*", width))
+        # 5. Footers
+        f1 = template.get("footer_1")
+        if f1:
+            for chunk in [f1[i:i+width] for i in range(0, len(f1), width)]:
+                lines.append(chunk.center(width))
+        f2 = template.get("footer_2")
+        if f2:
+            for chunk in [f2[i:i+width] for i in range(0, len(f2), width)]:
+                lines.append(chunk.center(width))
+        f3 = template.get("footer_3")
+        if f3:
+            for chunk in [f3[i:i+width] for i in range(0, len(f3), width)]:
+                lines.append(chunk.center(width))
+
+        if template.get("show_barcode", True):
+            lines.append("")
+            lines.append(center_line(f"*{trx_no}*", width))
 
         return "\n".join(lines)
 

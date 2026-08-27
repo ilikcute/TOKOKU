@@ -150,3 +150,81 @@ def test_change_return_modal_large_bold_black_font():
 
     root.destroy()
 
+
+def test_receipt_preview_matches_formatter_and_real_print():
+    from desktop.receipt_formatter import ReceiptFormatter
+    from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
+    from desktop.views.receipt_dialog import ReceiptDialog
+
+    root = get_tk_root()
+
+    tmpl = {
+        "paper_size": "80mm",
+        "col_width": 42,
+        "store_name": "EMS SOFT",
+        "header_address": "Griya Beringin Asri Block E No 29 Semarang",
+        "header_phone": "0822-4331-1441",
+        "show_trx_no": True,
+        "show_datetime": True,
+        "show_cashier": True,
+        "show_customer": True,
+        "show_item_code": True,
+        "show_item_discount": True,
+        "footer_1": "TERIMA KASIH ATAS KUNJUNGAN ANDA",
+        "footer_2": "Barang sudah dibeli tdk dpt ditukar",
+        "footer_3": "WA: 0822-4331-1441",
+        "show_barcode": True,
+        "auto_cut": True
+    }
+
+    sample_receipt = {
+        "store_name": "EMS SOFT",
+        "sale_number": "TRX-2026-TEST-999",
+        "cashier_name": "Rahmad",
+        "customer_name": "Umum",
+        "items": [
+            {"name": "Beras Premium 5kg", "barcode": "89912345", "qty": 1, "sell_price": 72500, "discount_amount": 0, "subtotal": 72500}
+        ],
+        "subtotal": 72500,
+        "total_discount": 0,
+        "grand_total": 72500,
+        "pay_amount": 100000,
+        "change_amount": 27500,
+        "payment_method": "CASH"
+    }
+
+    # 1. Verify format matches template
+    txt = ReceiptFormatter.format_sale_receipt(sample_receipt, template=tmpl)
+    assert "EMS SOFT" in txt
+    assert "Griya Beringin Asri" in txt
+    assert "0822-4331-1441" in txt
+    assert "TRX-2026-TEST-999" in txt
+    assert "Beras Premium 5kg" in txt
+    assert "TOTAL AKHIR" in txt
+    assert "TERIMA KASIH ATAS KUNJUNGAN ANDA" in txt
+    assert "*TRX-2026-TEST-999*" in txt
+
+    # 2. Test ReceiptTemplateDialog _do_test_print calls print_receipt_silent
+    with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
+         patch("tkinter.messagebox.showinfo") as mock_info:
+        mock_print.return_value = (True, "Printed to EPSON TM-T82")
+
+        dlg = ReceiptTemplateDialog(root)
+        dlg._do_test_print()
+        assert mock_print.called
+        assert mock_info.called
+        dlg.destroy()
+
+    # 3. Test ReceiptDialog _do_print calls print_receipt_silent
+    with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
+         patch("tkinter.messagebox.showinfo") as mock_info:
+        mock_print.return_value = (True, "Printed to EPSON TM-T82")
+
+        r_dlg = ReceiptDialog(root, "Struk Penjualan", txt)
+        r_dlg._do_print()
+        assert mock_print.called
+        assert mock_info.called
+
+    root.destroy()
+
+

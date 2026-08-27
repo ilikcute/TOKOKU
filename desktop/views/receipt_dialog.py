@@ -26,6 +26,7 @@ class ReceiptDialog(tk.Toplevel):
             pass
 
         self._barcode_photo = None
+        self.text_content = text_content
         self._build_ui(title, text_content)
         center_window(self, width, height, parent)
 
@@ -111,13 +112,29 @@ class ReceiptDialog(tk.Toplevel):
         self.bind("<Escape>", lambda e: self.destroy())
 
     def _do_print(self):
-        paper_size = client_config.get("receipt_paper_size", "58mm")
-        messagebox.showinfo(
-            "Cetak Berhasil",
-            f"Perintah cetak struk [{paper_size}] telah dikirim ke printer kasir aktif!",
-            parent=self
+        from desktop.thermal_printer import print_receipt_silent
+        target_p = client_config.get("printer_name")
+        success, msg = print_receipt_silent(
+            self.text_content,
+            printer_name=target_p,
+            open_drawer=True,
+            auto_cut=True
         )
-        self.destroy()
+        if success:
+            messagebox.showinfo(
+                "Cetak Berhasil",
+                f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
+                f"• Status: {msg}\n"
+                f"• Printer Tujuan: {target_p or 'Default Windows Printer'}",
+                parent=self
+            )
+            self.destroy()
+        else:
+            messagebox.showerror(
+                "Gagal Cetak",
+                f"Gagal mencetak struk ke printer:\n{msg}",
+                parent=self
+            )
 
 
 def _get_active_template():
@@ -151,7 +168,7 @@ from desktop.receipt_formatter import ReceiptFormatter, ReceiptWidth
 def format_receipt_text(r):
     tmpl = _get_active_template()
     col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
-    return ReceiptFormatter.format_sale_receipt(r, width=col_w)
+    return ReceiptFormatter.format_sale_receipt(r, width=col_w, template=tmpl)
 
 def format_x_report_text(x):
     tmpl = _get_active_template()
