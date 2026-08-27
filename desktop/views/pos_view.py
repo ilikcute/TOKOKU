@@ -248,6 +248,133 @@ class ProductSearchModal(tk.Toplevel):
         self.parent_pos.focus_scanner()
 
 
+class ChangeReturnModal(tk.Toplevel):
+    """
+    Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal Hitam).
+    Mempermudah kasir dalam mengambil uang di laci kasir agar perhitungan
+    tidak terjadi selisih dan transaksi selesai dengan cepat.
+    """
+    def __init__(self, parent, change_amount, grand_total=0.0, cash_paid=0.0, on_close=None):
+        super().__init__(parent)
+        self.parent = parent
+        self.change_amount = float(change_amount)
+        self.grand_total = float(grand_total)
+        self.cash_paid = float(cash_paid)
+        self.on_close = on_close
+
+        self.title("💵 UANG KEMBALIAN KASIR - TOKOKU POS")
+        self.geometry("640x480")
+        self.configure(bg="#ffffff")
+        self.transient(parent)
+        try:
+            self.grab_set()
+        except Exception:
+            pass
+        self.resizable(False, False)
+
+        center_window(self, 640, 480, parent=parent)
+
+        self._build_ui()
+        self._bind_keys()
+
+    def _build_ui(self):
+        # 1. Header Bar (Deep Slate)
+        header = tk.Frame(self, bg="#0f172a", height=50)
+        header.pack(fill="x", side="top")
+        tk.Label(
+            header, text="💵 INFORMASI UANG KEMBALIAN PELANGGAN",
+            font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#0f172a"
+        ).pack(side="left", padx=16, pady=12)
+
+        # 2. Ringkasan Finansial Transaksi
+        info_frame = tk.Frame(self, bg="#ffffff", padx=24, pady=10)
+        info_frame.pack(fill="x")
+
+        r1 = tk.Frame(info_frame, bg="#ffffff")
+        r1.pack(fill="x", pady=2)
+        tk.Label(r1, text="Total Tagihan Belanja:", font=(FONT_NAME, 12), fg="#475569", bg="#ffffff").pack(side="left")
+        tk.Label(r1, text=format_rupiah(self.grand_total), font=(FONT_NAME, 13, "bold"), fg="#0f172a", bg="#ffffff").pack(side="right")
+
+        r2 = tk.Frame(info_frame, bg="#ffffff")
+        r2.pack(fill="x", pady=2)
+        tk.Label(r2, text="Uang Tunai Diterima:", font=(FONT_NAME, 12), fg="#475569", bg="#ffffff").pack(side="left")
+        tk.Label(r2, text=format_rupiah(self.cash_paid), font=(FONT_NAME, 13, "bold"), fg="#0f172a", bg="#ffffff").pack(side="right")
+
+        sep = tk.Frame(self, height=2, bg="#cbd5e1")
+        sep.pack(fill="x", padx=24, pady=6)
+
+        # 3. KOTAK KEMBALIAN UTAMA (FONT BESAR & TEBAL HITAM)
+        box_center = tk.Frame(self, bg="#f8fafc", bd=2, relief="solid", highlightbackground="#0f172a")
+        box_center.pack(fill="both", expand=True, padx=24, pady=(6, 10))
+
+        tk.Label(
+            box_center, text="UANG KEMBALIAN YANG HARUS DIAMBIL DARI LACI:",
+            font=(FONT_NAME, 11, "bold"), fg="#334155", bg="#f8fafc"
+        ).pack(pady=(16, 4))
+
+        # Angka Kembalian Besar & Tebal Hitam (#000000)
+        change_str = format_rupiah(self.change_amount) if self.change_amount > 0 else "Rp 0 (UANG PAS)"
+        self.lbl_big_change = tk.Label(
+            box_center, text=change_str,
+            font=(FONT_NAME, 46, "bold"), fg="#000000", bg="#f8fafc"
+        )
+        self.lbl_big_change.pack(pady=(4, 8))
+
+        # Saran Pecahan Uang di Laci
+        breakdown_text = self._get_cash_breakdown(int(self.change_amount))
+        if breakdown_text:
+            saran_box = tk.Frame(box_center, bg="#e2e8f0", padx=12, pady=6, relief="flat")
+            saran_box.pack(fill="x", padx=16, pady=(0, 12))
+            tk.Label(
+                saran_box, text=f"💡 Saran Lembar di Laci: {breakdown_text}",
+                font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#e2e8f0"
+            ).pack()
+
+        # 4. Tombol Aksi Bawah
+        bottom_bar = tk.Frame(self, bg="#ffffff", padx=24, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_finish = create_btn_success(
+            bottom_bar, text="[ENTER / SPASI] SELESAI & LANJUT TRANSAKSI BERIKUTNYA [ESC]",
+            command=self._close_modal
+        )
+        btn_finish.pack(fill="x", ipady=6)
+
+    def _get_cash_breakdown(self, amount: int) -> str:
+        if amount <= 0:
+            return "Uang pas, tidak ada kembalian."
+        denominations = [
+            (100000, "100rb"), (50000, "50rb"), (20000, "20rb"),
+            (10000, "10rb"), (5000, "5rb"), (2000, "2rb"),
+            (1000, "1rb"), (500, "500"), (200, "200"), (100, "100")
+        ]
+        parts = []
+        rem = amount
+        for d_val, d_name in denominations:
+            if rem >= d_val:
+                cnt = rem // d_val
+                rem = rem % d_val
+                parts.append(f"{cnt}x {d_name}")
+            if len(parts) >= 4:
+                break
+        return " • ".join(parts) if parts else ""
+
+    def _bind_keys(self):
+        self.bind("<Return>", lambda e: self._close_modal())
+        self.bind("<KP_Enter>", lambda e: self._close_modal())
+        self.bind("<space>", lambda e: self._close_modal())
+        self.bind("<Escape>", lambda e: self._close_modal())
+        self.focus_set()
+
+    def _close_modal(self):
+        self.destroy()
+        if self.on_close:
+            try:
+                self.on_close()
+            except Exception:
+                pass
+
+
 class POSView(tk.Frame):
     """
     Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret):
@@ -629,14 +756,19 @@ class POSView(tk.Frame):
         attach_focus_lifecycle(self.ent_ref_code)
 
         # C. KEMBALIAN
-        box_change = tk.Frame(card_settle, bg=BG_INPUT_FIELD, bd=1, relief="solid")
+        box_change = tk.Frame(card_settle, bg=BG_INPUT_FIELD, bd=1, relief="solid", cursor="hand2")
         box_change.pack(fill="x", padx=10, pady=(0, 8))
 
         r_chg = tk.Frame(box_change, bg=BG_INPUT_FIELD)
         r_chg.pack(fill="x", padx=10, pady=6)
-        tk.Label(r_chg, text="KEMBALIAN:", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD).pack(side="left")
-        self.lbl_change = tk.Label(r_chg, text="Rp 0", font=(FONT_NAME, 16, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_FIELD)
+        lbl_kemb_title = tk.Label(r_chg, text="KEMBALIAN 🔍:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD, cursor="hand2")
+        lbl_kemb_title.pack(side="left")
+        self.lbl_change = tk.Label(r_chg, text="Rp 0", font=(FONT_NAME, 16, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_FIELD, cursor="hand2")
         self.lbl_change.pack(side="right")
+
+        box_change.bind("<Button-1>", lambda e: self.show_change_modal())
+        lbl_kemb_title.bind("<Button-1>", lambda e: self.show_change_modal())
+        self.lbl_change.bind("<Button-1>", lambda e: self.show_change_modal())
 
         # 5. TOMBOL EKSEKUSI BAYAR & BATAL
         self.btn_execute_pay = create_btn_success(
@@ -676,6 +808,24 @@ class POSView(tk.Frame):
                 self.lbl_catalog_status.configure(text="✓ Struk terakhir berhasil dicetak ulang ke printer.")
         except Exception as e:
             messagebox.showerror("Gagal Cetak", str(e), parent=self)
+
+    def show_change_modal(self):
+        """Membuka Modal Baru Kembalian (Font Besar dan Tebal Hitam)."""
+        val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
+        try:
+            paid = float(val_str) if val_str else 0.0
+        except ValueError:
+            paid = 0.0
+
+        grand_total = self._get_grand_total()
+        change = max(0.0, paid - grand_total)
+        ChangeReturnModal(
+            self,
+            change_amount=change,
+            grand_total=grand_total,
+            cash_paid=paid,
+            on_close=self.focus_scanner
+        )
 
     def open_product_search_modal(self, initial_query=""):
         """Membuka Modal Dialog Baru yang Luas & Lebar untuk Pencarian Produk [F1]."""
@@ -1239,7 +1389,21 @@ class POSView(tk.Frame):
             except Exception as tg_err:
                 print(f"Telegram sale notify error: {tg_err}")
 
-            self.focus_scanner()
+            # Khusus Transaksi Tunai: Buka Modal Kembalian Font Besar & Tebal Hitam
+            change_amt = float(receipt_data.get("change_amount", 0.0))
+            grand_total = float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0.0))
+            paid_val = float(receipt_data.get("pay_amount", pay_amount))
+
+            if payment_method == "CASH":
+                ChangeReturnModal(
+                    self,
+                    change_amount=change_amt,
+                    grand_total=grand_total,
+                    cash_paid=paid_val,
+                    on_close=self.focus_scanner
+                )
+            else:
+                self.focus_scanner()
         except Exception as e:
             messagebox.showerror("Transaksi Gagal", str(e), parent=self)
 

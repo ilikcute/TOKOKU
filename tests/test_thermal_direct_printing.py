@@ -106,3 +106,47 @@ def test_pos_checkout_direct_thermal_print_without_dialog():
 
         pos.destroy()
         root.destroy()
+
+
+def test_change_return_modal_large_bold_black_font():
+    from desktop.views.pos_view import ChangeReturnModal
+    root = get_tk_root()
+
+    callback_called = []
+    def on_modal_close():
+        callback_called.append(True)
+
+    modal = ChangeReturnModal(
+        root,
+        change_amount=27500,
+        grand_total=72500,
+        cash_paid=100000,
+        on_close=on_modal_close
+    )
+
+    # 1. Verify window exists
+    assert modal.winfo_exists()
+
+    # 2. Verify large and bold black font (#000000)
+    lbl = modal.lbl_big_change
+    assert "27.500" in lbl.cget("text")
+    assert lbl.cget("fg") == "#000000"  # Tebal Hitam!
+    font_conf = lbl.cget("font")
+    # Font format can be tuple or string containing '46' and 'bold'
+    font_str = str(font_conf)
+    assert "46" in font_str
+    assert "bold" in font_str
+
+    # 3. Verify denomination breakdown recommendations
+    breakdown = modal._get_cash_breakdown(27500)
+    assert "20rb" in breakdown
+    assert "5rb" in breakdown
+    assert "2rb" in breakdown
+    assert "500" in breakdown
+
+    # 4. Verify modal closes on Enter and triggers on_close callback
+    modal._close_modal()
+    assert len(callback_called) == 1
+
+    root.destroy()
+
