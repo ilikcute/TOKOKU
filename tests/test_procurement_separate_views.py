@@ -687,6 +687,125 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
     root.destroy()
 
 
+def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
+    from desktop.views.procurement_return_view import ProcurementReturnView
+
+    root = get_safe_tk_root()
+    mock_app = MagicMock()
+    mock_app.winfo_toplevel.return_value = root
+
+    ret_view = ProcurementReturnView(root, mock_app)
+
+    # 1. Test when no BPB exists -> warning shown and stops
+    ret_view.gr_list = []
+    warn_calls = []
+    monkeypatch.setattr("desktop.views.procurement_return_view.messagebox.showwarning", lambda t, m, parent=None: warn_calls.append((t, m)))
+    ret_view.open_add_ret_dialog()
+    assert len(warn_calls) == 1
+    assert "Tidak Ada BPB" in warn_calls[0][0]
+
+    # 2. Test when BPB exists
+    ret_view.gr_list = [
+        {
+            "id": 55,
+            "receipt_no": "BPB-20260827-0055",
+            "po_id": 12,
+            "supplier_id": 3,
+            "supplier_name": "PT Unilever Indonesia Tbk",
+            "delivery_note_no": "SJ-ULV-1122",
+            "receipt_date": "2026-08-27",
+            "items": [
+                {
+                    "product_id": 50,
+                    "barcode": "899222333444",
+                    "product_name": "Beras Premium 5kg",
+                    "unit": "SAK",
+                    "received_qty": 20,
+                    "buy_price": 50000.0,
+                    "subtotal": 1000000.0
+                }
+            ]
+        }
+    ]
+
+    ret_view.open_add_ret_dialog()
+
+    dialogs = [w for w in ret_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dialogs:
+        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert len(dialogs) >= 1
+    dlg = dialogs[-1]
+
+    # Find widgets
+    combos = []
+    entries = []
+    trees = []
+    def _find_w(w):
+        if isinstance(w, ttk.Combobox):
+            combos.append(w)
+        elif isinstance(w, tk.Entry):
+            entries.append(w)
+        elif isinstance(w, ttk.Treeview):
+            trees.append(w)
+        for child in w.winfo_children():
+            _find_w(child)
+    _find_w(dlg)
+
+    # A. Verify BPB combobox exists and contains BPB number
+    gr_cb = combos[0]
+    assert "BPB-20260827-0055" in gr_cb["values"][0]
+
+    # B. Verify Supplier is readonly and contains BPB supplier
+    supp_entry = next((e for e in entries if e.cget("state") == "readonly" and "Unilever" in e.get()), None)
+    assert supp_entry is not None, "Supplier entry must be readonly and contain BPB supplier!"
+
+    # C. Verify No manual product selector combobox
+    # Comboboxes present: 1 for BPB reference, 1 for Alasan Utama Retur
+    assert len(combos) == 2, "Only BPB combobox and Alasan Utama combobox must exist; manual product combobox must be removed!"
+
+    # D. Verify Treeview is auto-populated with BPB items
+    assert len(trees) >= 1
+    tree_items = trees[0]
+    assert len(tree_items.get_children()) == 1
+    item_val = tree_items.item(tree_items.get_children()[0])["values"]
+    assert str(item_val[1]) == "899222333444"
+    assert item_val[2] == "Beras Premium 5kg"
+    assert "20 SAK" in str(item_val[3])  # Qty BPB
+    assert "20 SAK" in str(item_val[4])  # Qty Diretur default
+
+    # E. Verify submit sends BPB receipt_id and items
+    submitted_payloads = []
+    monkeypatch.setattr(
+        "desktop.views.procurement_return_view.api_client.create_purchase_return",
+        lambda payload: submitted_payloads.append(payload) or {"message": "Sukses", "id": 1, "return_no": "RET-001"}
+    )
+    # Find Proses Retur button
+    btns = []
+    def _find_btns(w):
+        if isinstance(w, tk.Button):
+            btns.append(w)
+        for child in w.winfo_children():
+            _find_btns(child)
+    _find_btns(dlg)
+
+    btn_save = next(b for b in btns if "Proses Retur" in b.cget("text"))
+    btn_save.invoke()
+
+    assert len(submitted_payloads) == 1
+    sp = submitted_payloads[0]
+    assert sp["receipt_id"] == 55
+    assert sp["po_id"] == 12
+    assert sp["supplier_id"] == 3
+    assert len(sp["items"]) == 1
+    assert sp["items"][0]["product_id"] == 50
+    assert sp["items"][0]["return_qty"] == 20
+    assert sp["items"][0]["rack_shelf_id"] is None
+
+    dlg.destroy()
+    root.destroy()
+
+
+
 
 
 

@@ -843,8 +843,19 @@ def create_purchase_return(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
+    if not payload.receipt_id:
+        raise HTTPException(status_code=400, detail="Retur pembelian wajib merujuk ke dokumen Bukti Penerimaan Barang (BPB) resmi!")
+
+    gr = db.query(GoodsReceipt).filter(GoodsReceipt.id == payload.receipt_id).first()
+    if not gr:
+        raise HTTPException(status_code=404, detail=f"Dokumen BPB ID #{payload.receipt_id} tidak ditemukan!")
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diretur tidak boleh kosong!")
+
+    # Sinkronkan supplier & PO dari dokumen BPB terkait
+    supplier_id = gr.supplier_id
+    po_id = gr.po_id
 
     today_str = datetime.now().strftime("%Y%m%d")
     count_today = db.query(PurchaseReturn).filter(PurchaseReturn.return_no.like(f"RET-{today_str}-%")).count() + 1
@@ -855,9 +866,9 @@ def create_purchase_return(
     new_ret = PurchaseReturn(
         return_no=return_no,
         receipt_id=payload.receipt_id,
-        po_id=payload.po_id,
+        po_id=po_id,
         store_id=payload.store_id,
-        supplier_id=payload.supplier_id,
+        supplier_id=supplier_id,
         user_id=current_user.id,
         return_date=date.today(),
         total_amount=total_amt,

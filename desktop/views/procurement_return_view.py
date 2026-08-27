@@ -229,20 +229,30 @@ class ProcurementReturnView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_ret_dialog(self):
+        if not self.gr_list:
+            messagebox.showwarning(
+                "Tidak Ada BPB",
+                "Tidak ada data Bukti Penerimaan Barang (BPB) yang tersedia untuk diretur!\n\n"
+                "Retur pembelian wajib merujuk ke dokumen BPB resmi dari supplier.\n"
+                "Silakan catat penerimaan barang (BPB) terlebih dahulu di menu Penerimaan Barang.",
+                parent=self
+            )
+            return
+
         dlg = tk.Toplevel(self)
         dlg.title("Retur Pembelian Barang ke Supplier")
-        dlg.geometry("940x670")
-        dlg.minsize(860, 560)
+        dlg.geometry("980x680")
+        dlg.minsize(900, 600)
         dlg.resizable(True, True)
         dlg.configure(bg="#004d40")
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 940, 670, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
@@ -260,225 +270,115 @@ class ProcurementReturnView(tk.Frame):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Pengembalian Barang Rusak/Expired & Pengurangan Stok Gudang",
+            title_box, text="Pengembalian Barang Rusak / Expired ke Supplier Berdasarkan Dokumen BPB Resmi",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM FIRST)
+        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        bottom_bar.pack(fill="x", side="bottom")
 
-        # Row 1: Supplier & Alasan
-        r1 = tk.Frame(card, bg="#ffffff")
+        btn_cancel = tk.Button(
+            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
+            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=16, pady=6, command=dlg.destroy
+        )
+        btn_cancel.pack(side="right")
+
+        btn_save_ret = tk.Button(
+            bottom_bar, text="Proses Retur Pembelian", font=(FONT_NAME, 10, "bold"),
+            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=18, pady=6
+        )
+        btn_save_ret.pack(side="right", padx=(0, 10))
+
+        # 3. MAIN CARD CONTAINER
+        card = tk.Frame(dlg, bg="#ffffff", padx=18, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        # Info Frame: Rujukan BPB & Supplier
+        info_frame = tk.Frame(card, bg="#f8fafc", padx=14, pady=10, relief="solid", bd=1)
+        info_frame.pack(fill="x", pady=(0, 10))
+
+        # Row 1: Rujukan BPB & Supplier (Terkunci)
+        r1 = tk.Frame(info_frame, bg="#f8fafc")
         r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(r1, text="Pilih Supplier *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
-        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=28)
-        if s_vals: cb_supp.current(0)
-        cb_supp.pack(side="left", padx=(6, 15), ipady=2)
+        tk.Label(r1, text="Rujukan BPB *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=14, anchor="w").pack(side="left")
+        gr_vals = [f"{g['id']} - {g['receipt_no']} ({g.get('supplier_name', '-')})" for g in self.gr_list]
+        cb_gr_ref = ttk.Combobox(r1, values=gr_vals, state="readonly", width=36)
+        cb_gr_ref.current(0)
+        cb_gr_ref.pack(side="left", padx=(0, 16), ipady=2)
 
-        def _refresh_ret_product_list():
-            selected_supp_id = None
-            if cb_supp.get():
-                selected_supp_id = int(cb_supp.get().split()[0])
+        tk.Label(r1, text="Supplier (Terkunci):", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=16, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1, font=(FONT_NAME, 10, "bold"), bg="#f1f5f9", fg="#0f172a", relief="solid", bd=1, state="readonly", width=36)
+        ent_supp.pack(side="left", ipady=3)
 
-            if selected_supp_id:
-                filtered_prods = [p for p in self.products if p.get("supplier_id") == selected_supp_id]
-            else:
-                filtered_prods = self.products
+        # Row 2: No Surat Jalan, Tgl BPB, & Alasan Utama Retur
+        r2 = tk.Frame(info_frame, bg="#f8fafc")
+        r2.pack(fill="x", pady=(0, 2))
 
-            if filtered_prods:
-                p_vals = [f"{p['id']} - {p['name']}" for p in filtered_prods]
-                cb_prod.configure(values=p_vals, state="readonly")
-                cb_prod.current(0)
-                btn_add_line.configure(state="normal")
-                _on_ret_prod_change()
-            else:
-                cb_prod.configure(values=["(Tidak ada produk untuk supplier ini)"], state="disabled")
-                cb_prod.set("(Tidak ada produk untuk supplier ini)")
-                lbl_ret_prod_supp.configure(text="Pemasok: Tidak ditemukan")
-                btn_add_line.configure(state="disabled")
+        tk.Label(r2, text="No. Surat Jalan:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=14, anchor="w").pack(side="left")
+        ent_sj = tk.Entry(r2, font=(FONT_NAME, 9), bg="#f1f5f9", fg="#334155", relief="solid", bd=1, state="readonly", width=18)
+        ent_sj.pack(side="left", padx=(0, 16), ipady=3)
 
-        def _on_supp_change(e=None):
-            if 'cb_prod' in locals():
-                _refresh_ret_product_list()
-        cb_supp.bind("<<ComboboxSelected>>", _on_supp_change)
+        tk.Label(r2, text="Tgl BPB:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=8, anchor="w").pack(side="left")
+        ent_gr_date = tk.Entry(r2, font=(FONT_NAME, 9), bg="#f1f5f9", fg="#334155", relief="solid", bd=1, state="readonly", width=12)
+        ent_gr_date.pack(side="left", padx=(0, 16), ipady=3)
 
-        tk.Label(r1, text="Alasan Retur *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        cb_reason = ttk.Combobox(r1, values=["Barang Rusak / Cacat Pabrik", "Barang Kadaluarsa / Expired", "Barang Tidak Sesuai Pesanan", "Kemasan Bocor / Pecah"], state="readonly", width=25)
-        cb_supp.pack(side="left", padx=(6, 0), ipady=2)
-
-        # Row 2: Alasan Retur Umum
-        r2 = tk.Frame(card, bg="#ffffff")
-        r2.pack(fill="x", pady=(0, 6))
-
-        tk.Label(r2, text="Alasan Utama *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        reasons = ["Barang Rusak / Cacat Pabrik", "Kemasan Pecah / Bocor", "Mendekati / Lewat Tanggal Kadaluarsa (Expired)", "Barang Tidak Sesuai Pesanan", "Lain-lain"]
-        cb_reason = ttk.Combobox(r2, values=reasons, state="readonly", width=38)
+        tk.Label(r2, text="Alasan Utama Retur *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", width=18, anchor="w").pack(side="left")
+        reasons = [
+            "Barang Rusak / Cacat Pabrik",
+            "Kemasan Pecah / Bocor / Rusak",
+            "Mendekati / Lewat Kadaluarsa (Expired)",
+            "Barang Tidak Sesuai Pesanan",
+            "Kelebihan Kirim dari Supplier",
+            "Lain-lain"
+        ]
+        cb_reason = ttk.Combobox(r2, values=reasons, state="readonly", width=30)
         cb_reason.current(0)
-        cb_reason.pack(side="left", padx=(6, 0), ipady=2)
+        cb_reason.pack(side="left", ipady=2)
 
-        # Row 3: Product Selector Frame
-        prod_box = tk.Frame(card, bg="#f8fafc", padx=12, pady=8, relief="solid", bd=1)
-        prod_box.pack(fill="x", pady=(0, 6))
+        # Notice Card
+        notice_box = tk.Frame(card, bg="#fef2f2", padx=12, pady=6, relief="solid", bd=1)
+        notice_box.pack(fill="x", pady=(0, 6))
 
-        pr_r1 = tk.Frame(prod_box, bg="#f8fafc")
-        pr_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(pr_r1, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        p_vals = [f"{p['id']} - {p['name']}" for p in self.products]
-        cb_prod = ttk.Combobox(pr_r1, values=p_vals, state="readonly", width=36)
-        if p_vals: cb_prod.current(0)
-        cb_prod.pack(side="left", padx=(6, 10), ipady=2)
-
-        lbl_unit = tk.Label(pr_r1, text="PCS", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc")
-        lbl_unit.pack(side="left")
-
-        pr_r2 = tk.Frame(prod_box, bg="#f8fafc")
-        pr_r2.pack(fill="x")
-
-        tk.Label(pr_r2, text="Qty Retur *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        ent_qty = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=8)
-        ent_qty.insert(0, "5")
-        ent_qty.pack(side="left", padx=(6, 10), ipady=3)
-
-        tk.Label(pr_r2, text="Harga Beli (Rp) *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        ent_price = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
-        ent_price.insert(0, "0")
-        ent_price.pack(side="left", padx=(6, 10), ipady=3)
-
-        tk.Label(pr_r2, text="Ket. Barang:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        ent_item_reason = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=18)
-        ent_item_reason.insert(0, "Kemasan Rusak")
-        ent_item_reason.pack(side="left", padx=(6, 10), ipady=3)
-
-        def _on_prod_select(e=None):
-            if cb_prod.get() and not cb_prod.get().startswith("("):
-                p_id = int(cb_prod.get().split()[0])
-                prod = next((p for p in self.products if p["id"] == p_id), None)
-                if prod:
-                    ent_price.delete(0, "end")
-                    ent_price.insert(0, str(int(prod.get("buy_price", 0))))
-                    lbl_unit.configure(text=prod.get("unit", "PCS"))
-
-        cb_prod.bind("<<ComboboxSelected>>", _on_prod_select)
-        if p_vals: _on_prod_select()
-
-        ret_items_data = []
-
-        def _on_gr_selected(e=None):
-            if cb_gr_ref.current() > 0:
-                gr_id = int(cb_gr_ref.get().split()[0])
-                gr = next((g for g in self.gr_list if g["id"] == gr_id), None)
-                if gr:
-                    for idx_s, s in enumerate(self.suppliers):
-                        if s["id"] == gr.get("supplier_id"):
-                            cb_supp.current(idx_s)
-                            break
-                    ret_items_data.clear()
-                    for it in gr.get("items", []):
-                        ret_items_data.append({
-                            "product_id": it["product_id"],
-                            "name": it["product_name"],
-                            "unit": it["unit"],
-                            "qty": 1,
-                            "buy_price": it["buy_price"],
-                            "subtotal": 1 * it["buy_price"],
-                            "reason": cb_reason.get()
-                        })
-                    _refresh_ret_table()
-
-        cb_gr_ref.bind("<<ComboboxSelected>>", _on_gr_selected)
-
-        def _add_ret_item():
-            if not cb_prod.get() or cb_prod.get().startswith("("): return
-            p_id = int(cb_prod.get().split()[0])
-            prod = next((p for p in self.products if p["id"] == p_id), None)
-            if not prod: return
-            try:
-                q = int(ent_qty.get().strip())
-                prc = float(ent_price.get().strip())
-                if q <= 0 or prc < 0: raise Exception()
-            except Exception:
-                messagebox.showerror("Error", "Qty harus > 0 dan Harga Beli valid!", parent=dlg)
-                return
-
-            sub = q * prc
-            reason = ent_item_reason.get().strip() or cb_reason.get()
-            existing = next((it for it in ret_items_data if it["product_id"] == p_id), None)
-            if existing:
-                existing["qty"] += q
-                existing["buy_price"] = prc
-                existing["subtotal"] = existing["qty"] * prc
-                existing["reason"] = reason
-            else:
-                ret_items_data.append({
-                    "product_id": p_id,
-                    "name": prod["name"],
-                    "unit": prod.get("unit", "PCS"),
-                    "qty": q,
-                    "buy_price": prc,
-                    "subtotal": sub,
-                    "reason": reason
-                })
-            _refresh_ret_table()
-
-        btn_add_itm = tk.Button(
-            pr_r2, text="+ Tambahkan ke Retur", font=(FONT_NAME, 9, "bold"),
-            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=3, command=_add_ret_item
-        )
-        btn_add_itm.pack(side="right")
+        tk.Label(
+            notice_box,
+            text="📦 DAFTAR BARANG DARI BPB: Klik ganda baris atau tombol '✏️ Ubah Qty Retur' untuk menyesuaikan barang yang dikembalikan. Hapus baris barang yang TIDAK diretur.",
+            font=(FONT_NAME, 9), fg="#991b1b", bg="#fef2f2"
+        ).pack(anchor="w")
 
         # Table of Retur items with Scrollbar
         tbl_frame = tk.Frame(card, bg="#ffffff")
-        tbl_frame.pack(fill="both", expand=True, pady=(2, 4))
+        tbl_frame.pack(fill="both", expand=True, pady=(0, 4))
 
-        cols = ("no", "name", "qty", "buy_price", "subtotal", "reason")
-        tree_ret_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
+        cols = ("no", "barcode", "name", "received_qty", "return_qty", "buy_price", "subtotal", "reason")
+        tree_ret_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=8)
         tree_ret_items.heading("no", text="No.")
+        tree_ret_items.heading("barcode", text="Barcode")
         tree_ret_items.heading("name", text="Nama Produk")
-        tree_ret_items.heading("qty", text="Qty Retur")
-        tree_ret_items.heading("buy_price", text="Harga Satuan")
+        tree_ret_items.heading("received_qty", text="Qty BPB")
+        tree_ret_items.heading("return_qty", text="Qty Retur")
+        tree_ret_items.heading("buy_price", text="Harga Satuan (Rp)")
         tree_ret_items.heading("subtotal", text="Total Nilai (Rp)")
-        tree_ret_items.heading("reason", text="Alasan / Kerusakan")
+        tree_ret_items.heading("reason", text="Alasan Item")
 
         tree_ret_items.column("no", width=35, minwidth=35, anchor="center")
+        tree_ret_items.column("barcode", width=120, minwidth=100, anchor="center")
         tree_ret_items.column("name", width=220, minwidth=160, anchor="w")
-        tree_ret_items.column("qty", width=90, minwidth=75, anchor="center")
-        tree_ret_items.column("buy_price", width=110, minwidth=90, anchor="e")
+        tree_ret_items.column("received_qty", width=90, minwidth=75, anchor="center")
+        tree_ret_items.column("return_qty", width=95, minwidth=80, anchor="center")
+        tree_ret_items.column("buy_price", width=115, minwidth=90, anchor="e")
         tree_ret_items.column("subtotal", width=130, minwidth=100, anchor="e")
-        tree_ret_items.column("reason", width=160, minwidth=120, anchor="w")
+        tree_ret_items.column("reason", width=170, minwidth=120, anchor="w")
 
         sb_ret_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_ret_items.yview)
         tree_ret_items.configure(yscrollcommand=sb_ret_y.set)
         tree_ret_items.pack(side="left", fill="both", expand=True)
         sb_ret_y.pack(side="right", fill="y")
 
-        def _remove_ret_item():
-            sel = tree_ret_items.selection()
-            if sel:
-                idx = int(sel[0])
-                if 0 <= idx < len(ret_items_data):
-                    del ret_items_data[idx]
-                    _refresh_ret_table()
-
-        tbl_ctrl = tk.Frame(card, bg="#ffffff")
-        tbl_ctrl.pack(fill="x", pady=(2, 2))
-
-        btn_del_item = tk.Button(
-            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", font=(FONT_NAME, 8),
-            bg="#f1f5f9", fg="#dc2626", relief="flat", cursor="hand2",
-            command=_remove_ret_item
-        )
-        btn_del_item.pack(side="left")
-
-        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.pack(side="left", padx=10)
-
-        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai Retur: Rp 0", font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#ffffff")
-        lbl_total.pack(side="right")
+        ret_items_data = []
 
         def _refresh_ret_table():
             for r in tree_ret_items.get_children():
@@ -486,37 +386,247 @@ class ProcurementReturnView(tk.Frame):
             tot = 0.0
             for idx, it in enumerate(ret_items_data):
                 tot += it["subtotal"]
+                rec_str = f"{it['received_qty']} {it['unit']}"
+                ret_str = f"{it['return_qty']} {it['unit']}"
                 tree_ret_items.insert("", "end", iid=str(idx), values=(
-                    idx + 1, it["name"], f"{it['qty']} {it['unit']}",
-                    format_rupiah(it["buy_price"]), format_rupiah(it["subtotal"]),
+                    idx + 1,
+                    it.get("barcode", "-"),
+                    it["name"],
+                    rec_str,
+                    ret_str,
+                    format_rupiah(it["buy_price"]),
+                    format_rupiah(it["subtotal"]),
                     it["reason"]
                 ))
             lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
 
+        def _on_gr_selected(e=None):
+            if not cb_gr_ref.get(): return
+            gr_id = int(cb_gr_ref.get().split()[0])
+            gr = next((g for g in self.gr_list if g["id"] == gr_id), None)
+            if not gr: return
+
+            # Lock supplier name
+            ent_supp.configure(state="normal")
+            ent_supp.delete(0, "end")
+            ent_supp.insert(0, gr.get("supplier_name", "-"))
+            ent_supp.configure(state="readonly")
+
+            # Update SJ and GR date
+            ent_sj.configure(state="normal")
+            ent_sj.delete(0, "end")
+            ent_sj.insert(0, gr.get("delivery_note_no", "-"))
+            ent_sj.configure(state="readonly")
+
+            ent_gr_date.configure(state="normal")
+            ent_gr_date.delete(0, "end")
+            ent_gr_date.insert(0, gr.get("receipt_date", "-"))
+            ent_gr_date.configure(state="readonly")
+
+            # Populate items from selected BPB
+            ret_items_data.clear()
+            default_reason = cb_reason.get()
+            for it in gr.get("items", []):
+                recv_q = int(it.get("received_qty", 0) or 0)
+                b_price = float(it.get("buy_price", 0.0) or 0.0)
+                ret_items_data.append({
+                    "product_id": it["product_id"],
+                    "barcode": it.get("barcode", "-"),
+                    "name": it.get("product_name", "-"),
+                    "unit": it.get("unit", "PCS"),
+                    "received_qty": recv_q,
+                    "return_qty": recv_q,
+                    "buy_price": b_price,
+                    "subtotal": recv_q * b_price,
+                    "reason": default_reason
+                })
+            _refresh_ret_table()
+
+        cb_gr_ref.bind("<<ComboboxSelected>>", _on_gr_selected)
+
+        # Dialog Ubah Qty & Alasan Retur Item
+        def _edit_selected_qty():
+            sel = tree_ret_items.selection()
+            if not sel:
+                messagebox.showinfo("Pilih Item", "Pilih baris produk yang ingin diubah kuantitas atau alasan returnya!", parent=dlg)
+                return
+            idx = int(sel[0])
+            if idx < 0 or idx >= len(ret_items_data):
+                return
+            it = ret_items_data[idx]
+
+            eq_dlg = tk.Toplevel(dlg)
+            eq_dlg.title("Ubah Qty & Alasan Retur")
+            eq_dlg.geometry("400x320")
+            eq_dlg.resizable(False, False)
+            eq_dlg.configure(bg="#ffffff")
+            try:
+                eq_dlg.grab_set()
+            except Exception:
+                pass
+            center_window(eq_dlg, 400, 320, dlg)
+
+            tk.Label(
+                eq_dlg, text="✏️ Ubah Kuantitas & Alasan Retur",
+                font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#ffffff"
+            ).pack(pady=(16, 4))
+
+            tk.Label(
+                eq_dlg, text=it['name'],
+                font=(FONT_NAME, 10, "bold"), fg="#0284c7", bg="#ffffff", wraplength=360
+            ).pack(pady=(0, 10))
+
+            f_inf = tk.Frame(eq_dlg, bg="#f8fafc", padx=12, pady=8, relief="solid", bd=1)
+            f_inf.pack(fill="x", padx=20, pady=(0, 12))
+
+            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg="#475569", bg="#f8fafc").pack(anchor="w")
+            tk.Label(f_inf, text=f"Qty Diterima di BPB: {it['received_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f8fafc").pack(anchor="w")
+            tk.Label(f_inf, text=f"Harga Beli Satuan: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg="#475569", bg="#f8fafc").pack(anchor="w")
+
+            f_in = tk.Frame(eq_dlg, bg="#ffffff")
+            f_in.pack(padx=20, pady=(0, 10), fill="x")
+
+            tk.Label(f_in, text=f"Qty Diretur ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff", width=16, anchor="w").grid(row=0, column=0, pady=4, sticky="w")
+            ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 10, "bold"), width=12, relief="solid", bd=1, justify="center")
+            ent_new_q.insert(0, str(it['return_qty']))
+            ent_new_q.grid(row=0, column=1, pady=4, sticky="w")
+            ent_new_q.focus_set()
+            ent_new_q.select_range(0, "end")
+
+            tk.Label(f_in, text="Keterangan / Alasan:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff", width=16, anchor="w").grid(row=1, column=0, pady=4, sticky="w")
+            ent_item_reason = tk.Entry(f_in, font=(FONT_NAME, 9), width=22, relief="solid", bd=1)
+            ent_item_reason.insert(0, it.get("reason") or cb_reason.get())
+            ent_item_reason.grid(row=1, column=1, pady=4, sticky="w")
+
+            def _save_qty():
+                val = ent_new_q.get().strip()
+                if not val.isdigit():
+                    messagebox.showerror("Error", "Kuantitas retur harus berupa angka bulat positif!", parent=eq_dlg)
+                    return
+                nq = int(val)
+                if nq <= 0:
+                    messagebox.showerror("Error", "Kuantitas retur minimal 1!", parent=eq_dlg)
+                    return
+                if nq > it['received_qty']:
+                    messagebox.showerror(
+                        "Error",
+                        f"Kuantitas retur ({nq} {it['unit']}) tidak boleh melebihi kuantitas yang diterima di BPB ({it['received_qty']} {it['unit']})!",
+                        parent=eq_dlg
+                    )
+                    return
+
+                it['return_qty'] = nq
+                it['subtotal'] = nq * it['buy_price']
+                it['reason'] = ent_item_reason.get().strip() or cb_reason.get()
+                _refresh_ret_table()
+                eq_dlg.destroy()
+
+            f_btn = tk.Frame(eq_dlg, bg="#ffffff")
+            f_btn.pack(pady=(4, 0))
+
+            tk.Button(
+                f_btn, text="Simpan", font=(FONT_NAME, 9, "bold"),
+                bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+                relief="flat", cursor="hand2", padx=14, pady=4, command=_save_qty
+            ).pack(side="left", padx=4)
+
+            tk.Button(
+                f_btn, text="Batal", font=(FONT_NAME, 9),
+                bg="#94a3b8", fg="#ffffff", activebackground="#64748b", activeforeground="#ffffff",
+                relief="flat", cursor="hand2", padx=14, pady=4, command=eq_dlg.destroy
+            ).pack(side="left", padx=4)
+
+            eq_dlg.bind("<Return>", lambda e: _save_qty())
+            eq_dlg.bind("<Escape>", lambda e: eq_dlg.destroy())
+
+        tree_ret_items.bind("<Double-1>", lambda e: _edit_selected_qty())
+
+        def _remove_ret_item():
+            sel = tree_ret_items.selection()
+            if not sel:
+                messagebox.showinfo("Pilih Baris", "Pilih baris produk yang TIDAK ingin diretur!", parent=dlg)
+                return
+            idx = int(sel[0])
+            if 0 <= idx < len(ret_items_data):
+                item_name = ret_items_data[idx]['name']
+                if messagebox.askyesno(
+                    "Konfirmasi Hapus",
+                    f"Keluarkan '{item_name}' dari daftar retur?\n"
+                    "(Barang ini tidak akan diproses retur dan tetap berada di stok toko).",
+                    parent=dlg
+                ):
+                    del ret_items_data[idx]
+                    _refresh_ret_table()
+
+        tbl_ctrl = tk.Frame(card, bg="#ffffff")
+        tbl_ctrl.pack(fill="x", pady=(2, 2))
+
+        btn_edit_item = tk.Button(
+            tbl_ctrl, text="✏️ Ubah Qty Retur", font=(FONT_NAME, 9, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_edit_selected_qty
+        )
+        btn_edit_item.pack(side="left", padx=(0, 6))
+
+        btn_del_item = tk.Button(
+            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Diretur)", font=(FONT_NAME, 9),
+            bg="#f1f5f9", fg="#b91c1c", activebackground="#fee2e2", activeforeground="#b91c1c",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_remove_ret_item
+        )
+        btn_del_item.pack(side="left", padx=(0, 6))
+
+        btn_reset_item = tk.Button(
+            tbl_ctrl, text="🔄 Muat Ulang Sesuai BPB", font=(FONT_NAME, 9),
+            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0", activeforeground="#0f172a",
+            relief="flat", cursor="hand2", padx=10, pady=4, command=_on_gr_selected
+        )
+        btn_reset_item.pack(side="left")
+
+        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading.pack(side="left", padx=10)
+
+        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai Retur: Rp 0", font=(FONT_NAME, 11, "bold"), fg="#b91c1c", bg="#ffffff")
+        lbl_total.pack(side="right")
+
+        # Initial loading from first BPB
+        _on_gr_selected()
+
         def _submit_ret():
+            if not cb_gr_ref.get():
+                messagebox.showerror("Error", "Pilih rujukan dokumen Bukti Penerimaan Barang (BPB)!", parent=dlg)
+                return
+
+            gr_id = int(cb_gr_ref.get().split()[0])
+            gr = next((g for g in self.gr_list if g["id"] == gr_id), None)
+            if not gr:
+                messagebox.showerror("Error", "Data BPB tidak ditemukan!", parent=dlg)
+                return
+
             if not ret_items_data:
-                messagebox.showwarning("Peringatan", "Daftar barang yang diretur masih kosong!", parent=dlg)
-                return
-            if not cb_supp.get():
-                messagebox.showerror("Error", "Pilih Supplier!", parent=dlg)
+                messagebox.showwarning("Peringatan", "Daftar barang yang diretur tidak boleh kosong!\nKlik 'Muat Ulang Sesuai BPB' jika daftar kosong.", parent=dlg)
                 return
 
-            supp_id = int(cb_supp.get().split()[0])
-            gr_id = int(cb_gr_ref.get().split()[0]) if cb_gr_ref.current() > 0 else None
+            active_items = [it for it in ret_items_data if it["return_qty"] > 0]
+            if not active_items:
+                messagebox.showwarning("Peringatan", "Minimal ada 1 barang yang memiliki Kuantitas Diretur > 0!", parent=dlg)
+                return
 
+            main_reason = cb_reason.get()
             payload = {
                 "store_id": client_config.get("store_id", 1),
-                "supplier_id": supp_id,
-                "receipt_id": gr_id,
-                "reason": cb_reason.get(),
-                "notes": f"Retur Pembelian: {cb_reason.get()}",
+                "supplier_id": gr.get("supplier_id"),
+                "receipt_id": gr["id"],
+                "po_id": gr.get("po_id"),
+                "reason": main_reason,
+                "notes": f"Retur dari BPB #{gr.get('receipt_no', '-')} ({main_reason})",
                 "items": [
                     {
                         "product_id": it["product_id"],
-                        "return_qty": it["qty"],
+                        "rack_shelf_id": None,  # Stok Umum Gudang
+                        "return_qty": it["return_qty"],
                         "buy_price": it["buy_price"],
-                        "reason": it["reason"]
-                    } for it in ret_items_data
+                        "reason": it.get("reason") or main_reason
+                    } for it in active_items
                 ]
             }
 
@@ -540,7 +650,7 @@ class ProcurementReturnView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_ret.configure(command=_submit_ret)
-        center_window(dlg, 940, 670, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
     def print_selected_ret(self, target_ret=None):
         if target_ret:
