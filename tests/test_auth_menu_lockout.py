@@ -123,3 +123,47 @@ def test_center_window_positions_on_home_canvas(tk_root):
     assert dlg.winfo_x() >= 0
     assert dlg.winfo_y() >= 0
     dlg.destroy()
+
+
+def test_login_automatically_opens_pos_kiosk_fullscreen(tk_root):
+    app = tk_root
+    app.update_idletasks()
+
+    fake_user = {
+        "id": 1,
+        "username": "kasir1",
+        "full_name": "Kasir Satu",
+        "role": "Cashier"
+    }
+
+    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+        app._on_login_success(fake_user)
+
+    # 1. Menu Penjualan (POS) must be active immediately after login
+    assert app.active_view_key == "pos"
+
+    # 2. Sidebar must be automatically collapsed for maximum cashier width
+    assert getattr(app, "is_sidebar_collapsed", False) is True
+
+    # 3. Kiosk Fullscreen mode must be active
+    assert bool(app.attributes("-fullscreen")) is True
+
+    # 4. In POS mode, back button should be hidden because POS is the primary home screen
+    assert str(app.btn_back_home.winfo_manager()) == ""
+
+    # 5. Toggle Kiosk Fullscreen
+    app.toggle_kiosk_fullscreen()
+    assert bool(app.attributes("-fullscreen")) is False
+
+    app.toggle_kiosk_fullscreen()
+    assert bool(app.attributes("-fullscreen")) is True
+
+    # 6. Closing another view (e.g. Master Products) returns directly to POS
+    with patch.object(app.views["master_products"], "load_data"), \
+         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+        app.switch_to_tab("master_products")
+        assert app.active_view_key == "master_products"
+        app.close_active_view()
+        assert app.active_view_key == "pos"
+

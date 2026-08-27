@@ -141,9 +141,48 @@ class MainWindow(tk.Tk):
 
     def _ensure_maximized(self):
         try:
+            self.attributes("-fullscreen", True)
+        except Exception:
+            try:
+                self.state("zoomed")
+            except Exception:
+                pass
+
+    def enter_kiosk_mode(self):
+        """Aktifkan mode Kiosk Fullscreen (layar penuh tanpa titlebar/taskbar OS khusus kasir)."""
+        try:
+            self.attributes("-fullscreen", True)
+        except Exception:
+            try:
+                self.state("zoomed")
+            except Exception:
+                pass
+        if hasattr(self, "btn_kiosk_toggle"):
+            self.btn_kiosk_toggle.configure(text="🗗 Keluar Kiosk [F11]")
+
+    def exit_kiosk_mode(self):
+        """Keluar dari mode Kiosk Fullscreen kembali ke jendela maximized biasa."""
+        try:
+            self.attributes("-fullscreen", False)
             self.state("zoomed")
         except Exception:
             pass
+        if hasattr(self, "btn_kiosk_toggle"):
+            self.btn_kiosk_toggle.configure(text="🗖 Kiosk [F11]")
+
+    def toggle_kiosk_fullscreen(self, event=None):
+        """Beralih (toggle) antara mode Kiosk Fullscreen dan mode Jendela Biasa."""
+        try:
+            is_full = bool(self.attributes("-fullscreen"))
+            if is_full:
+                self.exit_kiosk_mode()
+            else:
+                self.enter_kiosk_mode()
+        except Exception:
+            try:
+                self.state("zoomed")
+            except Exception:
+                pass
 
     # =========================================================================
     # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
@@ -437,7 +476,7 @@ class MainWindow(tk.Tk):
         self.btn_topbar_sidebar_toggle.pack(side="left", padx=(8, 4), pady=5)
 
         self.btn_back_home = tk.Button(
-            self.content_topbar, text="⬅️ Kembali ke Layar Utama", font=(FONT_NAME, 9, "bold"),
+            self.content_topbar, text="⬅️ Menu Penjualan (POS)", font=(FONT_NAME, 9, "bold"),
             bg=BG_SIDEBAR_TEAL, fg="#ffffff", relief="flat", cursor="hand2", command=self.close_active_view
         )
         self.btn_back_home.pack(side="left", padx=6, pady=5)
@@ -446,6 +485,14 @@ class MainWindow(tk.Tk):
             self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"), fg=BG_SIDEBAR_ACTIVE, bg="#aee6e0"
         )
         self.lbl_current_view_title.pack(side="left", padx=5, pady=5)
+
+        # Tombol Toggle Kiosk Fullscreen di Kanan Topbar
+        self.btn_kiosk_toggle = tk.Button(
+            self.content_topbar, text="🗖 Kiosk [F11]", font=(FONT_NAME, 8, "bold"),
+            bg=BG_SIDEBAR_TEAL, fg="#ffffff", activebackground=BG_SIDEBAR_ACTIVE, activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=10, pady=3, command=self.toggle_kiosk_fullscreen
+        )
+        self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
 
         # View Stack Container
         self.view_stack = tk.Frame(self.content_container, bg=BG_MAIN_CANVAS)
@@ -707,18 +754,22 @@ class MainWindow(tk.Tk):
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
-        # Tombol kembali hanya ditampilkan di sub-menu (bukan di dashboard)
-        if tab_name == "dashboard":
+        # Tombol kembali hanya ditampilkan di sub-menu (bukan di Menu Penjualan POS atau dashboard)
+        if tab_name in ("pos", "dashboard"):
             self.btn_back_home.pack_forget()
         else:
             self.btn_back_home.pack(side="left", padx=12, pady=5)
 
         # Trigger async data loader (Only loads what is opened!)
-        if tab_name == "dashboard":
-            self.views["dashboard"].load_data()
-        elif tab_name == "pos":
+        if tab_name == "pos":
+            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & lipat sidebar agar area kasir full-width maksimal & fokus
+            self.enter_kiosk_mode()
+            if not getattr(self, "is_sidebar_collapsed", False):
+                self.toggle_sidebar()
             self.views["pos"].load_catalog()
             self.views["pos"].focus_scanner()
+        elif tab_name == "dashboard":
+            self.views["dashboard"].load_data()
         elif tab_name == "inventory":
             self.views["inventory"].load_data()
         elif tab_name in ("master_products", "master_data"):
@@ -760,7 +811,7 @@ class MainWindow(tk.Tk):
 
     def close_active_view(self):
         if self.current_user:
-            self.switch_to_tab("dashboard")
+            self.switch_to_tab("pos")
         else:
             self.active_view_key = None
             self.home_canvas.tkraise()
@@ -844,6 +895,7 @@ class MainWindow(tk.Tk):
         self.bind("<Control-b>", lambda e: self.toggle_sidebar())
         self.bind("<F4>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
+        self.bind("<F11>", lambda e: self.toggle_kiosk_fullscreen())
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
 
     def _shortcut_scanner(self):
@@ -911,8 +963,15 @@ class MainWindow(tk.Tk):
         self._load_stores()
         self.refresh_active_shift()
 
-        # Langsung tampilkan Dashboard di Main Content Tengah!
-        self.switch_to_tab("dashboard")
+        # Otomatis aktifkan Kiosk Fullscreen
+        self.enter_kiosk_mode()
+
+        # Otomatis lipat sidebar agar area kasir full-screen maksimal & fokus
+        if not getattr(self, "is_sidebar_collapsed", False):
+            self.toggle_sidebar()
+
+        # Langsung buka Menu Penjualan (POS) sebagai Main Menu utama!
+        self.switch_to_tab("pos")
 
     def _do_logout(self):
         self.current_user = None
