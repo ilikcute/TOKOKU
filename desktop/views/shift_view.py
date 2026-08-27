@@ -307,6 +307,23 @@ class ShiftView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
+                # Kirim Notifikasi Telegram Buka Shift
+                try:
+                    from desktop.telegram_notifier import send_shift_open_notification
+                    store_name = client_config.get("store_name", "TOKOKU POS")
+                    cashier_name = "-"
+                    if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                        cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+                    send_shift_open_notification(
+                        store_name=store_name,
+                        shift_number=sh_num,
+                        register_no=reg_no,
+                        cashier_name=cashier_name,
+                        initial_float=val_float
+                    )
+                except Exception as tg_err:
+                    print(f"[Telegram Shift Open Error]: {tg_err}")
+
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
                 dlg.destroy()
                 self.main_app.refresh_active_shift()
@@ -574,6 +591,34 @@ class ShiftView(tk.Frame):
 
                 x_data = res.get("x_report", {})
                 x_txt = format_x_report_text(x_data)
+
+                # Kirim Notifikasi Telegram Tutup Shift (X-Report)
+                try:
+                    from desktop.telegram_notifier import send_shift_close_notification
+                    store_name = client_config.get("store_name", "TOKOKU POS")
+                    cashier_name = shift.get("user_name") or "-"
+                    if cashier_name == "-" and hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                        cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+                    
+                    send_shift_close_notification(
+                        store_name=store_name,
+                        shift_number=str(shift.get("shift_number", "1")),
+                        register_no=str(shift.get("register_no", "POS-01")),
+                        cashier_name=cashier_name,
+                        start_time=str(shift.get("start_time", "-")),
+                        end_time=x_data.get("closing_time") or format_datetime_id(),
+                        total_trx=x_data.get("total_transactions", 0),
+                        total_sales=float(x_data.get("grand_total_sales") or shift.get("total_sales", 0.0)),
+                        actual_cash=act,
+                        expected_cash=float(shift.get("expected_cash_drawer", 0.0)),
+                        cash_difference=act - float(shift.get("expected_cash_drawer", 0.0)),
+                        cash_sales=float(x_data.get("total_cash_sales") or shift.get("total_cash_sales", 0.0)),
+                        qris_sales=float(x_data.get("total_qris_sales") or shift.get("total_qris_sales", 0.0)),
+                        edc_sales=float(x_data.get("total_debit_sales", 0.0)) + float(x_data.get("total_credit_sales", 0.0))
+                    )
+                except Exception as tg_err:
+                    print(f"[Telegram Shift Close Error]: {tg_err}")
+
                 ReceiptDialog(self, f"X-Report Shift #{shift['shift_number']}", x_txt)
 
             def _on_err(err):

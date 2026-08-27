@@ -23,7 +23,13 @@ DEFAULT_RECIPIENTS = [
         "is_developer": True,
         "notify_activation": True,
         "notify_sales": True,
+        "notify_shift_open": True,
+        "notify_shift_close": True,
         "notify_eod": True,
+        "notify_eom": True,
+        "notify_goods_receipt": True,
+        "notify_sales_return": True,
+        "notify_purchase_return": True,
         "notify_low_stock": True,
         "is_active": True
     }
@@ -128,6 +134,7 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
         for r in recipients:
             if not r.get("is_active", True):
                 continue
+            # Jika user mencentang kategori ini atau dia adalah developer
             if r.get(filter_category, True) or r.get("is_developer"):
                 target_chat = r.get("chat_id")
                 if target_chat:
@@ -139,11 +146,27 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()
 
+def _format_item_summary_lines(items: list, max_items: int = 6) -> str:
+    """Format daftar item ringkasan yang rapi dan aman untuk Telegram HTML."""
+    if not items:
+        return "<i>(Tidak ada rincian item)</i>"
+    lines = []
+    for it in items[:max_items]:
+        name = it.get("name") or it.get("product_name") or "-"
+        qty = it.get("qty") or it.get("return_qty") or it.get("received_qty") or 0
+        unit = it.get("unit") or "PCS"
+        subtotal = it.get("subtotal") or 0
+        sub_str = f" ({format_rupiah(subtotal)})" if subtotal else ""
+        lines.append(f"• {name}: <b>{qty} {unit}</b>{sub_str}")
+    if len(items) > max_items:
+        lines.append(f"<i>... dan {len(items) - max_items} item lainnya</i>")
+    return "\n".join(lines)
+
 # -----------------------------------------------------------------------------
 # SPECIFIC EVENT NOTIFICATION HELPERS
 # -----------------------------------------------------------------------------
 def send_activation_notification(store_name: str, hardware_id: str, hostname: str, license_key: str):
-    """Notifikasi instan saat aplikasi berhasil diaktivasi."""
+    """1. Notifikasi instan saat aplikasi berhasil diaktivasi."""
     time_str = format_datetime_id()
     msg = (
         "🔐 <b>NOTIFIKASI AKTIVASI APLIKASI POS (TOKOKU)</b>\n"
@@ -159,7 +182,7 @@ def send_activation_notification(store_name: str, hardware_id: str, hostname: st
     send_telegram_broadcast(msg, filter_category="notify_activation")
 
 def send_sale_notification(store_name: str, trx_no: str, cashier_name: str, total_amount: float, payment_method: str):
-    """Notifikasi saat terjadi transaksi penjualan kasir."""
+    """2. Notifikasi saat terjadi transaksi penjualan kasir."""
     time_str = format_datetime_id()
     total_str = format_rupiah(total_amount)
     msg = (
@@ -167,7 +190,7 @@ def send_sale_notification(store_name: str, trx_no: str, cashier_name: str, tota
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🏢 <b>Cabang</b>    : {store_name}\n"
         f"🧾 <b>No. Nota</b>  : <code>{trx_no}</code>\n"
-        f"👤 <b>Kasir</b>     : {cashier_name}\n"
+        f"👤 <b>Kasir</b>     : <b>{cashier_name}</b>\n"
         f"💰 <b>Total</b>     : <b>{total_str}</b>\n"
         f"💳 <b>Metode</b>    : {payment_method}\n"
         f"⏱️ <b>Waktu</b>     : {time_str}\n"
@@ -175,26 +198,204 @@ def send_sale_notification(store_name: str, trx_no: str, cashier_name: str, tota
     )
     send_telegram_broadcast(msg, filter_category="notify_sales")
 
-def send_eod_notification(store_name: str, closing_no: str, total_sales: float, total_trx: int, closing_date: str):
-    """Notifikasi saat toko melakukan Tutup Hari (End of Day / Z-Report)."""
+def send_shift_open_notification(store_name: str, shift_number: str, register_no: str, cashier_name: str, initial_float: float):
+    """3. Notifikasi saat membuka sesi shift kasir baru."""
+    time_str = format_datetime_id()
+    float_str = format_rupiah(initial_float)
+    msg = (
+        "⏰ <b>BUKA SESI SHIFT KASIR BARU</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>     : {store_name}\n"
+        f"🆔 <b>No. Shift</b>  : <code>{shift_number}</code> ({register_no})\n"
+        f"👤 <b>Kasir Aktif</b>: <b>{cashier_name}</b>\n"
+        f"💵 <b>Modal Awal</b> : <b>{float_str}</b>\n"
+        f"⏱️ <b>Waktu Buka</b> : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "🟢 <i>Sesi kasir aktif dan siap melayani transaksi pelanggan.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_shift_open")
+
+def send_shift_close_notification(
+    store_name: str, shift_number: str, register_no: str, cashier_name: str,
+    start_time: str, end_time: str, total_trx: int, total_sales: float,
+    actual_cash: float, expected_cash: float, cash_difference: float,
+    cash_sales: float = 0, qris_sales: float = 0, edc_sales: float = 0
+):
+    """4. Notifikasi saat menutup sesi shift kasir (X-Report)."""
+    sales_str = format_rupiah(total_sales)
+    act_str = format_rupiah(actual_cash)
+    exp_str = format_rupiah(expected_cash)
+
+    if cash_difference == 0:
+        diff_str = "Sesuai (Rp 0)"
+    elif cash_difference > 0:
+        diff_str = f"Lebih (+{format_rupiah(cash_difference)})"
+    else:
+        diff_str = f"Kurang (-{format_rupiah(abs(cash_difference))})"
+
+    detail_sales_str = f"Tunai {format_rupiah(cash_sales)} | QRIS {format_rupiah(qris_sales)} | EDC {format_rupiah(edc_sales)}"
+
+    msg = (
+        "🔒 <b>TUTUP SESI SHIFT KASIR (X-REPORT)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"🆔 <b>No. Shift</b>    : <code>{shift_number}</code> ({register_no})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
+        f"⏱️ <b>Durasi Sesi</b>  : {start_time} s/d {end_time}\n"
+        f"🧾 <b>Total Trx</b>    : {total_trx} Transaksi\n"
+        f"💰 <b>Total Omset</b>  : <b>{sales_str}</b>\n"
+        f"💵 <b>Fisik Kasir</b>  : {act_str} (Ekspektasi: {exp_str})\n"
+        f"⚖️ <b>Selisih Kas</b>  : <b>{diff_str}</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📋 <i>Rincian: {detail_sales_str}</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_shift_close")
+
+def send_eod_notification(
+    store_name: str, closing_no: str, closing_date: str, processed_by: str,
+    total_sales: float, total_trx: int, total_shifts: int = 1,
+    cash_sales: float = 0, non_cash_sales: float = 0
+):
+    """5. Notifikasi saat toko melakukan Tutup Hari (End of Day / Z-Report)."""
     sales_str = format_rupiah(total_sales)
     time_str = format_datetime_id()
+    cash_str = format_rupiah(cash_sales)
+    non_cash_str = format_rupiah(non_cash_sales)
+
     msg = (
         "📊 <b>LAPORAN TUTUP HARI / EOD (Z-REPORT)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>     : {store_name}\n"
-        f"📑 <b>Closing No</b> : <code>{closing_no}</code>\n"
-        f"📅 <b>Tanggal</b>    : {closing_date}\n"
-        f"🧾 <b>Total Trx</b>  : {total_trx} Transaksi\n"
-        f"💵 <b>Total Omset</b>: <b>{sales_str}</b>\n"
-        f"⏱️ <b>Diproses</b>   : {time_str}\n"
+        f"🏢 <b>Cabang</b>        : {store_name}\n"
+        f"📑 <b>No. Closing</b>   : <code>{closing_no}</code>\n"
+        f"📅 <b>Tanggal Buku</b>  : {closing_date}\n"
+        f"👤 <b>Diproses Oleh</b> : <b>{processed_by}</b>\n"
+        f"🧾 <b>Aktivitas</b>     : {total_trx} Transaksi ({total_shifts} Shift)\n"
+        f"💰 <b>Total Omset</b>   : <b>{sales_str}</b>\n"
+        f"💵 <b>Kas Masuk</b>     : {cash_str} (Non-Tunai: {non_cash_str})\n"
+        f"⏱️ <b>Waktu Tutup</b>   : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "🔒 <i>Laporan kas hari ini telah dikunci (LOCKED).</i>"
+        "🔒 <i>Laporan transaksi hari ini telah dikunci (LOCKED).</i>"
     )
     send_telegram_broadcast(msg, filter_category="notify_eod")
 
+def send_eom_notification(
+    store_name: str, closing_no: str, period: str, processed_by: str,
+    grand_total_sales: float, total_transactions: int, total_inventory_cost: float,
+    total_days: int = 0, total_shifts: int = 0
+):
+    """6. Notifikasi saat toko melakukan Tutup Buku Bulanan (End of Month)."""
+    sales_str = format_rupiah(grand_total_sales)
+    inv_str = format_rupiah(total_inventory_cost)
+    time_str = format_datetime_id()
+
+    msg = (
+        "📅 <b>LAPORAN TUTUP BUKU BULANAN (EOM)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>        : {store_name}\n"
+        f"📑 <b>No. Closing EOM</b>: <code>{closing_no}</code>\n"
+        f"🗓️ <b>Periode Bulan</b> : <b>{period}</b> ({total_days} Hari Aktif, {total_shifts} Shift)\n"
+        f"👤 <b>Diproses Oleh</b> : <b>{processed_by}</b>\n"
+        f"🧾 <b>Total Trx</b>     : {total_transactions:,} Transaksi\n"
+        f"💰 <b>Grand Omset</b>   : <b>{sales_str}</b>\n"
+        f"📦 <b>Nilai Persediaan</b>: <b>{inv_str}</b>\n"
+        f"⏱️ <b>Waktu Proses</b>  : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔒 <i>Laporan keuangan dan saldo persediaan bulan {period} telah diarsipkan & dikunci.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_eom")
+
+def send_goods_receipt_notification(
+    store_name: str, receipt_no: str, po_no: str, delivery_note: str,
+    supplier_name: str, received_by: str, items_summary: list, total_amount: float = 0.0
+):
+    """7. Notifikasi saat penerimaan barang dari supplier (BPB / LPB)."""
+    time_str = format_datetime_id()
+    tot_str = format_rupiah(total_amount)
+    total_qty = sum(it.get("qty") or it.get("received_qty") or 0 for it in items_summary)
+    items_txt = _format_item_summary_lines(items_summary, max_items=6)
+
+    msg = (
+        "🚚 <b>PENERIMAAN BARANG SUPPLIER (BPB / LPB)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"📄 <b>No. BPB</b>      : <code>{receipt_no}</code>\n"
+        f"📑 <b>Ref / PO</b>     : {po_no} (Surat Jalan: {delivery_note})\n"
+        f"🏭 <b>Supplier</b>     : <b>{supplier_name}</b>\n"
+        f"👤 <b>Penerima</b>     : <b>{received_by}</b>\n"
+        f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
+        f"💰 <b>Total Nilai</b>  : <b>{tot_str}</b>\n"
+        f"⏱️ <b>Waktu Terima</b> : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "📋 <b>Ringkasan Barang Masuk:</b>\n"
+        f"{items_txt}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "✅ <i>Stok gudang telah diperbarui otomatis ke database.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_goods_receipt")
+
+def send_purchase_return_notification(
+    store_name: str, return_no: str, receipt_ref: str,
+    supplier_name: str, processed_by: str, reason: str,
+    items_summary: list, total_amount: float = 0.0
+):
+    """8. Notifikasi saat retur pembelian barang ke supplier."""
+    time_str = format_datetime_id()
+    tot_str = format_rupiah(total_amount)
+    total_qty = sum(it.get("qty") or it.get("return_qty") or 0 for it in items_summary)
+    items_txt = _format_item_summary_lines(items_summary, max_items=6)
+
+    msg = (
+        "📦 <b>RETUR PEMBELIAN KE SUPPLIER</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"📄 <b>No. Retur</b>    : <code>{return_no}</code>\n"
+        f"📑 <b>Rujukan BPB</b>  : {receipt_ref}\n"
+        f"🏭 <b>Supplier</b>     : <b>{supplier_name}</b>\n"
+        f"👤 <b>Petugas</b>      : <b>{processed_by}</b>\n"
+        f"⚠️ <b>Alasan Retur</b> : {reason}\n"
+        f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
+        f"💰 <b>Total Retur</b>  : <b>{tot_str}</b>\n"
+        f"⏱️ <b>Waktu Retur</b>  : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "📋 <b>Ringkasan Barang Diretur:</b>\n"
+        f"{items_txt}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "🔄 <i>Saldo stok gudang telah dipotong sesuai kuantitas retur.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_purchase_return")
+
+def send_sales_return_notification(
+    store_name: str, return_no: str, trx_ref: str,
+    customer_name: str, cashier_name: str, reason: str,
+    items_summary: list, total_refund: float = 0.0
+):
+    """9. Notifikasi saat retur penjualan konsumen (Kasir Refund)."""
+    time_str = format_datetime_id()
+    refund_str = format_rupiah(total_refund)
+    total_qty = sum(it.get("qty") or it.get("return_qty") or 0 for it in items_summary)
+    items_txt = _format_item_summary_lines(items_summary, max_items=6)
+
+    msg = (
+        "↩️ <b>RETUR PENJUALAN KONSUMEN (REFUND)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"🧾 <b>No. Retur</b>    : <code>{return_no}</code> (Nota: {trx_ref})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
+        f"👤 <b>Pelanggan</b>    : {customer_name}\n"
+        f"⚠️ <b>Alasan Retur</b> : {reason}\n"
+        f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
+        f"💵 <b>Total Refund</b> : <b>{refund_str}</b>\n"
+        f"⏱️ <b>Waktu Retur</b>  : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "📋 <b>Ringkasan Barang Dikembalikan:</b>\n"
+        f"{items_txt}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "🔄 <i>Pengembalian dana dicatat dan stok toko telah disesuaikan.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_sales_return")
+
 def send_low_stock_notification(store_name: str, item_name: str, current_stock: int, min_stock: int):
-    """Notifikasi peringatan stok barang menipis."""
+    """10. Notifikasi peringatan stok barang menipis."""
     msg = (
         "⚠️ <b>ALERT: STOK PRODUK MENIPIS!</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"

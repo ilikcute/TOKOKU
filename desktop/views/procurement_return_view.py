@@ -637,7 +637,38 @@ class ProcurementReturnView(tk.Frame):
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                messagebox.showinfo("Sukses", res["message"], parent=dlg)
+
+                # Kirim Notifikasi Telegram Retur Pembelian ke Supplier
+                try:
+                    from desktop.telegram_notifier import send_purchase_return_notification
+                    store_name = client_config.get("store_name", "TOKOKU POS")
+                    proc_by = "-"
+                    if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                        proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Staff Gudang / Admin")
+                    
+                    ret_info = res.get("purchase_return", {}) if isinstance(res, dict) else {}
+                    ret_no = ret_info.get("return_no") or res.get("return_no", "RET-Baru")
+                    tot_val = sum(float(it.get("return_qty", 0)) * float(it.get("buy_price", 0)) for it in active_items)
+
+                    send_purchase_return_notification(
+                        store_name=store_name,
+                        return_no=str(ret_no),
+                        receipt_ref=str(gr.get("receipt_no", "-")),
+                        supplier_name=str(gr.get("supplier_name", "-")),
+                        processed_by=proc_by,
+                        reason=str(main_reason),
+                        items_summary=[{
+                            "name": it.get("product_name") or f"Produk #{it['product_id']}",
+                            "qty": it.get("return_qty", 0),
+                            "unit": it.get("unit", "PCS"),
+                            "subtotal": float(it.get("return_qty", 0)) * float(it.get("buy_price", 0))
+                        } for it in active_items],
+                        total_amount=tot_val
+                    )
+                except Exception as tg_err:
+                    print(f"[Telegram Purchase Return Error]: {tg_err}")
+
+                messagebox.showinfo("Sukses", res.get("message", "Retur pembelian berhasil diproses!"), parent=dlg)
                 dlg.destroy()
                 self.load_data()
 

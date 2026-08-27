@@ -1381,9 +1381,9 @@ class POSView(tk.Frame):
                 from desktop.telegram_notifier import send_sale_notification
                 send_sale_notification(
                     store_name=receipt_data.get("store_name", "TOKOKU"),
-                    trx_no=receipt_data.get("sale_number", "-"),
+                    trx_no=receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-"),
                     cashier_name=receipt_data.get("cashier_name", "Kasir"),
-                    total_amount=receipt_data.get("final_amount", 0),
+                    total_amount=float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0)),
                     payment_method=payment_method
                 )
             except Exception as tg_err:

@@ -247,8 +247,28 @@ class EODView(tk.Frame):
             self.main_app.refresh_active_shift()
             self.load_data()
 
-            z_data = res.get("z_report", {})
-            z_txt = format_z_report_text(z_data)
+            # Kirim Notifikasi Telegram Tutup Hari (EOD Z-Report)
+            try:
+                from desktop.telegram_notifier import send_eod_notification
+                store_name = client_config.get("store_name", "TOKOKU POS")
+                proc_by = "-"
+                if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                    proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Admin / Petugas")
+                
+                send_eod_notification(
+                    store_name=store_name,
+                    closing_no=str(z_data.get("closing_no", "-")),
+                    closing_date=str(target_date),
+                    processed_by=proc_by,
+                    total_sales=float(z_data.get("grand_total_sales") or z_data.get("total_sales", 0.0)),
+                    total_trx=int(z_data.get("total_transactions", 0)),
+                    total_shifts=int(z_data.get("total_shifts", 1)),
+                    cash_sales=float(z_data.get("total_cash_sales", 0.0)),
+                    non_cash_sales=float(z_data.get("total_qris_sales", 0.0)) + float(z_data.get("total_debit_sales", 0.0)) + float(z_data.get("total_credit_sales", 0.0))
+                )
+            except Exception as tg_err:
+                print(f"[Telegram EOD Error]: {tg_err}")
+
             ReceiptDialog(self, "Laporan Resmi Z-Report (Tutup Hari)", z_txt)
 
         def _on_err(err):

@@ -265,6 +265,29 @@ class EOMView(tk.Frame):
 
             eom_data = res.get("eom_report", {})
             eom_txt = format_eom_report_text(eom_data)
+
+            # Kirim Notifikasi Telegram Tutup Buku Bulanan (EOM)
+            try:
+                from desktop.telegram_notifier import send_eom_notification
+                store_name = client_config.get("store_name", "TOKOKU POS")
+                proc_by = "-"
+                if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                    proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Admin / Petugas")
+                
+                send_eom_notification(
+                    store_name=store_name,
+                    closing_no=str(eom_data.get("closing_no", "-")),
+                    period=f"{yr}-{mo:02d}",
+                    processed_by=proc_by,
+                    grand_total_sales=float(eom_data.get("grand_total_sales", 0.0)),
+                    total_transactions=int(eom_data.get("total_transactions", 0)),
+                    total_inventory_cost=float(eom_data.get("total_inventory_cost_value", 0.0)),
+                    total_days=int(eom_data.get("total_days_operated", 0)),
+                    total_shifts=int(eom_data.get("total_shifts", 0))
+                )
+            except Exception as tg_err:
+                print(f"[Telegram EOM Error]: {tg_err}")
+
             ReceiptDialog(self, f"Laporan Resmi EOM ({yr}-{mo:02d})", eom_txt)
 
         def _on_err(err):

@@ -634,7 +634,38 @@ class ProcurementGRView(tk.Frame):
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                messagebox.showinfo("Sukses", res["message"], parent=dlg)
+
+                # Kirim Notifikasi Telegram Penerimaan Barang (BPB)
+                try:
+                    from desktop.telegram_notifier import send_goods_receipt_notification
+                    store_name = client_config.get("store_name", "TOKOKU POS")
+                    rcv_by = "-"
+                    if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                        rcv_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Staff Gudang")
+                    
+                    gr_info = res.get("goods_receipt", {}) if isinstance(res, dict) else {}
+                    rcpt_no = gr_info.get("receipt_no") or res.get("receipt_no", "BPB-Baru")
+                    tot_val = sum(float(it.get("received_qty", 0)) * float(it.get("buy_price", 0)) for it in active_items)
+
+                    send_goods_receipt_notification(
+                        store_name=store_name,
+                        receipt_no=str(rcpt_no),
+                        po_no=str(po.get("po_no", "-")),
+                        delivery_note=str(ent_sj.get().strip()),
+                        supplier_name=str(po.get("supplier_name", "-")),
+                        received_by=rcv_by,
+                        items_summary=[{
+                            "name": it.get("product_name") or f"Produk #{it['product_id']}",
+                            "qty": it.get("received_qty", 0),
+                            "unit": it.get("unit", "PCS"),
+                            "subtotal": float(it.get("received_qty", 0)) * float(it.get("buy_price", 0))
+                        } for it in active_items],
+                        total_amount=tot_val
+                    )
+                except Exception as tg_err:
+                    print(f"[Telegram BPB Error]: {tg_err}")
+
+                messagebox.showinfo("Sukses", res.get("message", "Penerimaan BPB berhasil disimpan!"), parent=dlg)
                 dlg.destroy()
                 self.load_data()
 
