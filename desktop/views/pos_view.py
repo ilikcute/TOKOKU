@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+from datetime import datetime
+
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -19,6 +21,13 @@ from desktop.views.button_helper import (
 )
 
 class POSView(tk.Frame):
+    """
+    Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret):
+    - Layar Utama (Kiri/Tengah): Daftar Transaksi Keranjang Belanjaan (Hero) + Mekanisme Promo Aktif
+    - Layar Bawah: Transaksi Penjualan (Input Barcode [F2] & Qty + Shortcut Aksi)
+    - Layar Kanan: Identitas Transaksi (Pelanggan/Member [F9]) + Modal/Jenis Alat Bayar (Tunai [F4], QRIS [F8], Kartu [F7])
+                   dengan Rincian Finansial, Uang Diterima, Kembalian, dan Tombol Eksekusi Bayar [F12 / ENTER]
+    """
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -28,11 +37,23 @@ class POSView(tk.Frame):
         self.active_promotions = []
         self.customers = []
         self.selected_customer = None
+        self.selected_payment_method = "CASH"
+        self.pending_sales = []
         self._search_timer = None
 
         self._build_ui()
         self.load_catalog()
         self.load_active_promotions()
+        self._bind_pos_shortcuts()
+        self._update_clock()
+
+    def _update_clock(self):
+        if not self.winfo_exists():
+            return
+        now_str = datetime.now().strftime("%d-%m-%Y   %H:%M:%S")
+        if hasattr(self, "lbl_clock"):
+            self.lbl_clock.configure(text=now_str)
+        self.after(1000, self._update_clock)
 
     def load_active_promotions(self):
         def _fetch():
@@ -44,183 +65,399 @@ class POSView(tk.Frame):
             if not self.winfo_exists():
                 return
             self.active_promotions, self.customers = res
+            self._populate_promo_panel()
             self._recalculate_promos()
             self.render_cart()
 
         run_in_background(_fetch, on_done=_done, root=self)
 
+    def _populate_promo_panel(self):
+        if not hasattr(self, "promo_listbox"):
+            return
+        self.promo_listbox.delete(0, "end")
+        if not self.active_promotions:
+            self.promo_listbox.insert("end", " • Tidak ada promo aktif")
+            self.promo_listbox.insert("end", " • Diskon Member tetap berlaku")
+            return
+
+        for p in self.active_promotions:
+            if not p.get("is_active", True):
+                continue
+            name = p.get("name", "Promo")
+            ptype = p.get("promo_type", "DIRECT_DISCOUNT")
+            disc_p = p.get("discount_percent")
+            disc_a = p.get("discount_amount")
+
+            if ptype == "BUY_X_GET_Y":
+                self.promo_listbox.insert("end", f"🎁 {name}")
+                self.promo_listbox.insert("end", f"   Beli {p.get('min_purchase_qty', 1)} Gratis {p.get('reward_qty', 1)}")
+            elif disc_p and float(disc_p) > 0:
+                self.promo_listbox.insert("end", f"🏷️ {name} (-{disc_p:.0f}%)")
+            elif disc_a and float(disc_a) > 0:
+                self.promo_listbox.insert("end", f"🏷️ {name} (-{format_rupiah(disc_a)})")
+            else:
+                self.promo_listbox.insert("end", f"⭐ {name}")
+        self.promo_listbox.insert("end", "━━━━━━━━━━━━━━━━━━━━━━")
+        self.promo_listbox.insert("end", "⭐ Silver -2% | Gold -3.5%")
+        self.promo_listbox.insert("end", "⭐ Platinum -5.0%")
+
     def _build_ui(self):
-        # 2-Column Split: Left = Scanner & Catalog, Right = Cart & Checkout
+        # 1. TOP HEADER BANNER: INFORMASI KASIR & DIGITAL CLOCK
+        header_frame = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        header_frame.pack(fill="x", padx=10, pady=(10, 6))
+
+        h_left = tk.Frame(header_frame, bg=BG_SURFACE_CARD)
+        h_left.pack(side="left", padx=12, pady=6)
+        tk.Label(h_left, text="🏪 INFORMASI KASIR - TOKOKU POS.NET", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w")
+        
+        reg_info = "Terminal Kasir 01"
+        if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+            sh = self.main_app.active_shift
+            cashier_name = self.main_app.current_user.get("full_name", "Kasir") if self.main_app.current_user else "Kasir"
+            reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', 'REG-01')}"
+        
+        self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        self.lbl_shift_info.pack(anchor="w")
+
+        h_right = tk.Frame(header_frame, bg=BG_SURFACE_CARD)
+        h_right.pack(side="right", padx=12, pady=6)
+        self.lbl_clock = tk.Label(h_right, text="--:--:--", font=(FONT_NAME, 13, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        self.lbl_clock.pack(anchor="e")
+        tk.Label(h_right, text="Pastikan nominal bayar dan barang belanjaan sesuai", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="e")
+
+        # 2. MAIN 2-COLUMN PANED: LEFT (CART + PROMO + INPUT) vs RIGHT (IDENTITY + SETTLEMENT)
         paned = tk.PanedWindow(self, orient="horizontal", bg=BG_MAIN, bd=0, sashwidth=6)
-        paned.pack(fill="both", expand=True, padx=12, pady=12)
+        paned.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
-        # --- LEFT PANEL: SCANNER & CATALOG ---
+        # =========================================================================
+        # --- LEFT PANEL: HERO KERANJANG BELANJA, PROMOSI, & TRANSAKSI PENJUALAN ---
+        # =========================================================================
         left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        paned.add(left_frame, minsize=520, stretch="always")
+        paned.add(left_frame, minsize=620, stretch="always")
 
-        # Single Unified Scan / Search Bar Card (Menggabungkan Scanner Barcode & Pencarian Nama Barang)
-        scan_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
-        scan_frame.pack(fill="x", padx=12, pady=(12, 8))
+        # TOP SUB-SPLIT: PROMOSI (Kiri) & DAFTAR TRANSAKSI (Tengah/Kanan)
+        cart_promo_paned = tk.PanedWindow(left_frame, orient="horizontal", bg=BG_SURFACE_CARD, bd=0, sashwidth=4)
+        cart_promo_paned.pack(fill="both", expand=True, padx=10, pady=(10, 6))
 
-        top_row = tk.Frame(scan_frame, bg=BG_SURFACE_CARD)
-        top_row.pack(fill="x", pady=(0, 4))
+        # A. PANEL PROMOSI
+        self.frame_promo = tk.Frame(cart_promo_paned, bg=BG_INPUT_FIELD, bd=1, relief="solid")
+        cart_promo_paned.add(self.frame_promo, minsize=190, width=210, stretch="never")
 
-        tk.Label(
-            top_row, text="🔍 SCAN BARCODE / CARI PRODUK [F2]:",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        self.lbl_catalog_status = tk.Label(
-            top_row, text="", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        p_header = tk.Frame(self.frame_promo, bg=BG_SURFACE)
+        p_header.pack(fill="x")
+        tk.Label(p_header, text="🎁 MEKANISME PROMO", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left", padx=8, pady=4)
+        
+        self.promo_listbox = tk.Listbox(
+            self.frame_promo, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            font=(FONT_NAME, 9), bd=0, highlightthickness=0, selectbackground=BG_SURFACE
         )
-        self.lbl_catalog_status.pack(side="right")
+        promo_scroll = ttk.Scrollbar(self.frame_promo, orient="vertical", command=self.promo_listbox.yview)
+        self.promo_listbox.configure(yscrollcommand=promo_scroll.set)
+        self.promo_listbox.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
+        promo_scroll.pack(side="right", fill="y", pady=4)
 
-        input_row = tk.Frame(scan_frame, bg=BG_SURFACE_CARD)
-        input_row.pack(fill="x")
+        # B. PANEL DAFTAR TRANSAKSI (HERO KERANJANG)
+        frame_cart_main = tk.Frame(cart_promo_paned, bg=BG_SURFACE_CARD)
+        cart_promo_paned.add(frame_cart_main, minsize=400, stretch="always")
 
+        cart_title_bar = tk.Frame(frame_cart_main, bg=BG_SURFACE_CARD)
+        cart_title_bar.pack(fill="x", pady=(0, 4))
+        tk.Label(cart_title_bar, text="🛒 DAFTAR TRANSAKSI (KERANJANG BELANJA)", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
+
+        cart_box = tk.Frame(frame_cart_main, bg=BG_SURFACE_CARD)
+        cart_box.pack(fill="both", expand=True)
+
+        cart_cols = ("no", "barcode", "name", "qty", "unit", "price", "discount", "subtotal")
+        self.cart_tree = ttk.Treeview(cart_box, columns=cart_cols, show="headings", selectmode="browse")
+        self.cart_tree.heading("no", text="#")
+        self.cart_tree.heading("barcode", text="PLU / Barcode")
+        self.cart_tree.heading("name", text="Deskripsi Barang")
+        self.cart_tree.heading("qty", text="Qty")
+        self.cart_tree.heading("unit", text="Satuan")
+        self.cart_tree.heading("price", text="Harga Satuan")
+        self.cart_tree.heading("discount", text="Diskon")
+        self.cart_tree.heading("subtotal", text="Total Nilai")
+
+        self.cart_tree.column("no", width=32, anchor="center")
+        self.cart_tree.column("barcode", width=115, anchor="center")
+        self.cart_tree.column("name", width=210, anchor="w")
+        self.cart_tree.column("qty", width=45, anchor="center")
+        self.cart_tree.column("unit", width=50, anchor="center")
+        self.cart_tree.column("price", width=85, anchor="e")
+        self.cart_tree.column("discount", width=75, anchor="e")
+        self.cart_tree.column("subtotal", width=95, anchor="e")
+
+        scroll_cart = ttk.Scrollbar(cart_box, orient="vertical", command=self.cart_tree.yview)
+        self.cart_tree.configure(yscrollcommand=scroll_cart.set)
+        self.cart_tree.pack(side="left", fill="both", expand=True)
+        scroll_cart.pack(side="right", fill="y")
+
+        # C. PANEL BAWAH: TRANSAKSI PENJUALAN (BARANG, QTY, & SHORTCUT)
+        scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        scan_box.pack(fill="x", padx=10, pady=(4, 6))
+
+        row_input = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
+        row_input.pack(fill="x", padx=8, pady=(8, 4))
+
+        tk.Label(row_input, text="Barang [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
         self.ent_scan = ctk.CTkEntry(
-            input_row, placeholder_text="Scan barcode di sini atau ketik nama produk lalu tekan ENTER...",
+            row_input, placeholder_text="Scan barcode di sini atau ketik nama/PLU barang lalu tekan ENTER...",
             font=(FONT_NAME, 12, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=38
+            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=36
         )
-        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(6, 8))
         self.ent_scan.bind("<Return>", lambda e: self._on_enter_pressed())
         self.ent_scan.bind("<KeyRelease>", self._on_scan_keyrelease)
         self.ent_scan.bind("<Down>", lambda e: self._focus_catalog_tree())
         attach_focus_lifecycle(self.ent_scan)
 
-        # Legacy alias for backward compatibility
+        # Alias for backward compatibility
         self.ent_search = self.ent_scan
 
-        self.btn_refresh = create_btn_secondary(
-            input_row, text="🔄 Reset", command=self._reset_search
+        tk.Label(row_input, text="Qty:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        self.ent_qty = ctk.CTkEntry(
+            row_input, font=(FONT_NAME, 12, "bold"), width=55, height=36,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
-        self.btn_refresh.pack(side="right")
+        self.ent_qty.pack(side="left", padx=(4, 8))
+        self.ent_qty.insert(0, "1")
+        attach_focus_lifecycle(self.ent_qty)
 
-        # Product Table / Catalog
-        catalog_box = tk.Frame(left_frame, bg=BG_SURFACE_CARD)
-        catalog_box.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        btn_add = create_btn_primary(row_input, text="➕ Tambah", command=self._on_enter_pressed, size="sm")
+        btn_add.pack(side="left")
 
-        cols = ("barcode", "name", "price", "stock")
-        self.catalog_tree = ttk.Treeview(catalog_box, columns=cols, show="headings", selectmode="browse")
+        # Row 2: Action Buttons (F1 Cari Barang, F3 Pending, Del Hapus, +, -)
+        row_actions = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
+        row_actions.pack(fill="x", padx=8, pady=(0, 6))
+
+        btn_f1 = create_btn_outline(row_actions, text="🔍 [F1] Cari Produk", size="sm", command=self._toggle_catalog_drawer)
+        btn_f1.pack(side="left", padx=2)
+
+        btn_plus = create_btn_outline(row_actions, text="➕ Qty (+)", size="sm", command=lambda: self._change_cart_qty(1))
+        btn_plus.pack(side="left", padx=2)
+
+        btn_minus = create_btn_outline(row_actions, text="➖ Qty (-)", size="sm", command=lambda: self._change_cart_qty(-1))
+        btn_minus.pack(side="left", padx=2)
+
+        btn_del = create_btn_danger(row_actions, text="🗑️ Hapus [Del]", size="sm", command=self._remove_selected_cart)
+        btn_del.pack(side="left", padx=2)
+
+        self.btn_pending = create_btn_outline(row_actions, text="📦 [F3] Pending", size="sm", command=self._toggle_pending_sales)
+        self.btn_pending.pack(side="left", padx=2)
+
+        btn_clr = create_btn_outline(row_actions, text="[F5] Kosongkan", size="sm", command=self._clear_cart)
+        btn_clr.pack(side="left", padx=2)
+
+        self.lbl_catalog_status = tk.Label(row_actions, text="Siap scan barcode...", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_catalog_status.pack(side="right", padx=6)
+
+        # D. DRAWER KATALOG PRODUK (Expanded on F1 or on-demand search)
+        self.frame_catalog_drawer = tk.Frame(left_frame, bg=BG_SURFACE_CARD)
+        self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
+
+        cat_cols = ("barcode", "name", "price", "stock")
+        self.catalog_tree = ttk.Treeview(self.frame_catalog_drawer, columns=cat_cols, show="headings", selectmode="browse", height=4)
         self.catalog_tree.heading("barcode", text="Barcode")
         self.catalog_tree.heading("name", text="Nama Produk")
         self.catalog_tree.heading("price", text="Harga Jual")
-        self.catalog_tree.heading("stock", text="Stok Toko")
+        self.catalog_tree.heading("stock", text="Stok")
 
         self.catalog_tree.column("barcode", width=120, anchor="w")
-        self.catalog_tree.column("name", width=220, anchor="w")
-        self.catalog_tree.column("price", width=110, anchor="e")
-        self.catalog_tree.column("stock", width=100, anchor="center")
+        self.catalog_tree.column("name", width=240, anchor="w")
+        self.catalog_tree.column("price", width=100, anchor="e")
+        self.catalog_tree.column("stock", width=90, anchor="center")
 
-        scroll_cat = ttk.Scrollbar(catalog_box, orient="vertical", command=self.catalog_tree.yview)
+        scroll_cat = ttk.Scrollbar(self.frame_catalog_drawer, orient="vertical", command=self.catalog_tree.yview)
         self.catalog_tree.configure(yscrollcommand=scroll_cat.set)
-
-        self.catalog_tree.pack(side="left", fill="both", expand=True)
+        self.catalog_tree.pack(side="left", fill="x", expand=True)
         scroll_cat.pack(side="right", fill="y")
 
         self.catalog_tree.bind("<Double-1>", lambda e: self._add_selected_from_catalog())
         self.catalog_tree.bind("<Return>", lambda e: self._add_selected_from_catalog())
 
-        tk.Label(left_frame, text="* Klik ganda atau tekan Enter pada produk untuk memasukkan ke keranjang", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(0, 10))
-
-        # --- RIGHT PANEL: CART & TOTALS ---
+        # =========================================================================
+        # --- RIGHT PANEL: IDENTITAS TRANSAKSI & MODAL ALAT PEMBAYARAN ---
+        # =========================================================================
         right_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        paned.add(right_frame, minsize=480, stretch="never")
+        paned.add(right_frame, minsize=380, width=420, stretch="never")
 
-        # Cart Header
-        cart_header = ctk.CTkFrame(right_frame, fg_color="transparent")
-        cart_header.pack(fill="x", padx=12, pady=(12, 8))
-        tk.Label(cart_header, text="🛒 KERANJANG BELANJA", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        right_scroll_container = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
+        right_scroll_container.pack(fill="both", expand=True, padx=12, pady=10)
 
+        # 1. IDENTITAS PELANGGAN [F9]
+        card_cust = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_cust.pack(fill="x", pady=(0, 8))
+
+        c_head = tk.Frame(card_cust, bg=BG_INPUT_MUTED)
+        c_head.pack(fill="x", padx=10, pady=(6, 2))
+        tk.Label(c_head, text="👤 IDENTITAS PELANGGAN [F9]", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
+        self.lbl_cust_badge = tk.Label(c_head, text="Pelanggan Umum", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_cust_badge.pack(side="right")
+
+        c_input_row = tk.Frame(card_cust, bg=BG_INPUT_MUTED)
+        c_input_row.pack(fill="x", padx=10, pady=(2, 8))
         self.ent_customer = ctk.CTkEntry(
-            cart_header, placeholder_text="Nama pelanggan...", font=(FONT_NAME, 10),
+            c_input_row, placeholder_text="No. HP / Kode Member / Umum...", font=(FONT_NAME, 11),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=130
+            border_color=BORDER_DEFAULT, corner_radius=6, height=32
         )
-        self.ent_customer.pack(side="right")
+        self.ent_customer.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.ent_customer.insert(0, "Umum")
-        self.ent_customer.bind("<KeyRelease>", lambda e: (self._recalculate_promos(), self.render_cart()))
+        self.ent_customer.bind("<KeyRelease>", lambda e: self._on_customer_change())
         attach_focus_lifecycle(self.ent_customer)
-        tk.Label(cart_header, text="Pelanggan:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, 6))
 
-        # Cart Treeview Table
-        cart_box = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
-        cart_box.pack(fill="both", expand=True, padx=12)
+        btn_pick_cust = create_btn_secondary(c_input_row, text="🔍 Pilih", command=self._show_customer_picker, size="sm")
+        btn_pick_cust.pack(side="right")
 
-        cart_cols = ("no", "name", "qty", "price", "discount", "subtotal")
-        self.cart_tree = ttk.Treeview(cart_box, columns=cart_cols, show="headings", selectmode="browse")
-        self.cart_tree.heading("no", text="#")
-        self.cart_tree.heading("name", text="Produk")
-        self.cart_tree.heading("qty", text="Qty")
-        self.cart_tree.heading("price", text="Harga")
-        self.cart_tree.heading("discount", text="Diskon")
-        self.cart_tree.heading("subtotal", text="Subtotal")
+        # 2. PILIH ALAT BAYAR (TUNAI, QRIS, DEBIT, TRANSFER)
+        card_method = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_method.pack(fill="x", pady=(0, 8))
 
-        self.cart_tree.column("no", width=30, anchor="center")
-        self.cart_tree.column("name", width=160, anchor="w")
-        self.cart_tree.column("qty", width=45, anchor="center")
-        self.cart_tree.column("price", width=75, anchor="e")
-        self.cart_tree.column("discount", width=60, anchor="e")
-        self.cart_tree.column("subtotal", width=90, anchor="e")
+        m_head = tk.Frame(card_method, bg=BG_INPUT_MUTED)
+        m_head.pack(fill="x", padx=10, pady=(6, 4))
+        tk.Label(m_head, text="💳 PILIH JENIS ALAT BAYAR", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
 
-        scroll_cart = ttk.Scrollbar(cart_box, orient="vertical", command=self.cart_tree.yview)
-        self.cart_tree.configure(yscrollcommand=scroll_cart.set)
+        btn_grid = tk.Frame(card_method, bg=BG_INPUT_MUTED)
+        btn_grid.pack(fill="x", padx=10, pady=(0, 8))
 
-        self.cart_tree.pack(side="left", fill="both", expand=True)
-        scroll_cart.pack(side="right", fill="y")
+        self.btn_pay_methods = {}
+        methods = [
+            ("CASH", "💵 TUNAI [F4]"),
+            ("QRIS", "📱 QRIS [F8]"),
+            ("DEBIT", "💳 KARTU [F7]"),
+            ("TRANSFER", "🏦 TRANSFER")
+        ]
+        for idx, (m_code, m_lbl) in enumerate(methods):
+            col = idx % 2
+            rw = idx // 2
+            b = ctk.CTkButton(
+                btn_grid, text=m_lbl, font=(FONT_NAME, 10, "bold"), height=32,
+                fg_color=BG_SURFACE if m_code == "CASH" else BG_INPUT_FIELD,
+                text_color=TEXT_PRIMARY, border_color=COLOR_CYAN if m_code == "CASH" else BORDER_DEFAULT,
+                border_width=2 if m_code == "CASH" else 1, corner_radius=6,
+                command=lambda m=m_code: self.set_payment_method(m)
+            )
+            b.grid(row=rw, column=col, sticky="ew", padx=3, pady=3)
+            btn_grid.columnconfigure(col, weight=1)
+            self.btn_pay_methods[m_code] = b
 
-        # Cart Quick Actions
-        action_row = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
-        action_row.pack(fill="x", padx=12, pady=8)
+        # 3. RINCIAN FINANSIAL & TOTAL TAGIHAN
+        card_totals = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_FIELD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_totals.pack(fill="x", pady=(0, 8))
 
-        btn_plus = create_btn_outline(
-            action_row, text="➕ Qty (+)", size="sm", command=lambda: self._change_cart_qty(1)
-        )
-        btn_plus.pack(side="left", padx=2)
+        t_head = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        t_head.pack(fill="x", padx=12, pady=(6, 2))
+        tk.Label(t_head, text="📊 RINCIAN TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_FIELD).pack(side="left")
 
-        btn_minus = create_btn_outline(
-            action_row, text="➖ Qty (-)", size="sm", command=lambda: self._change_cart_qty(-1)
-        )
-        btn_minus.pack(side="left", padx=2)
-
-        btn_del = create_btn_danger(
-            action_row, text="🗑️ Hapus [Del]", size="sm", command=self._remove_selected_cart
-        )
-        btn_del.pack(side="left", padx=4)
-
-        btn_clr = create_btn_outline(
-            action_row, text="Kosongkan", size="sm", command=self._clear_cart
-        )
-        btn_clr.pack(side="right")
-
-        # Totals Card Panel
-        totals_card = ctk.CTkFrame(right_frame, fg_color=BG_INPUT_MUTED, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        totals_card.pack(fill="x", padx=12, pady=(4, 10))
-
-        sub_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
-        sub_row.pack(fill="x", padx=15, pady=(10, 2))
-        tk.Label(sub_row, text="Subtotal Keranjang:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        self.lbl_subtotal = tk.Label(sub_row, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        r_sub = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        r_sub.pack(fill="x", padx=12, pady=2)
+        tk.Label(r_sub, text="Subtotal Belanja:", font=(FONT_NAME, 10), fg=TEXT_SECONDARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_subtotal = tk.Label(r_sub, text="Rp 0", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD)
         self.lbl_subtotal.pack(side="right")
 
-        disc_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
-        disc_row.pack(fill="x", padx=15, pady=2)
-        tk.Label(disc_row, text="Potongan Diskon Promo:", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        self.lbl_discount = tk.Label(disc_row, text="-Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED)
+        r_disc = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        r_disc.pack(fill="x", padx=12, pady=2)
+        tk.Label(r_disc, text="Potongan Diskon:", font=(FONT_NAME, 10), fg=TEXT_SECONDARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_discount = tk.Label(r_disc, text="-Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_RED, bg=BG_INPUT_FIELD)
         self.lbl_discount.pack(side="right")
 
-        total_row = tk.Frame(totals_card, bg=BG_INPUT_MUTED)
-        total_row.pack(fill="x", padx=15, pady=(6, 10))
-        tk.Label(total_row, text="TOTAL TAGIHAN:", font=(FONT_NAME, 12, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
-        self.lbl_grand_total = tk.Label(total_row, text="Rp 0", font=(FONT_NAME, 20, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED)
+        sep = tk.Frame(card_totals, height=1, bg=BORDER_DEFAULT)
+        sep.pack(fill="x", padx=12, pady=4)
+
+        r_grand = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        r_grand.pack(fill="x", padx=12, pady=(2, 8))
+        tk.Label(r_grand, text="TOTAL TAGIHAN:", font=(FONT_NAME, 12, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_grand_total = tk.Label(r_grand, text="Rp 0", font=(FONT_NAME, 20, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_FIELD)
         self.lbl_grand_total.pack(side="right")
 
-        # Checkout Button
-        btn_pay = create_btn_success(
-            right_frame, text="💰 BAYAR SEKARANG [F4 / F12] ➔", size="xl", command=self.open_checkout
+        # 4. FORM PEMBAYARAN TERPADU (IN-PLACE SETTLEMENT)
+        card_settle = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_settle.pack(fill="x", pady=(0, 10))
+
+        s_head = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
+        s_head.pack(fill="x", padx=10, pady=(6, 4))
+        self.lbl_settle_title = tk.Label(s_head, text="💵 PEMBAYARAN TUNAI", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
+        self.lbl_settle_title.pack(side="left")
+
+        # A. INPUT TUNAI
+        self.frame_cash_input = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
+        self.frame_cash_input.pack(fill="x", padx=10, pady=(0, 6))
+
+        tk.Label(self.frame_cash_input, text="Uang Diterima (Rp):", font=(FONT_NAME, 10), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        self.ent_cash_paid = ctk.CTkEntry(
+            self.frame_cash_input, placeholder_text="0", font=(FONT_NAME, 14, "bold"),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=36
         )
-        btn_pay.pack(fill="x", padx=12, pady=(0, 12))
+        self.ent_cash_paid.pack(fill="x", pady=(2, 6))
+        self.ent_cash_paid.bind("<KeyRelease>", lambda e: self._on_cash_paid_change())
+        self.ent_cash_paid.bind("<Return>", lambda e: self._do_execute_checkout())
+        attach_focus_lifecycle(self.ent_cash_paid)
+
+        quick_row = tk.Frame(self.frame_cash_input, bg=BG_INPUT_MUTED)
+        quick_row.pack(fill="x", pady=(0, 6))
+        for text_lbl, val_type in [("Pas", "EXACT"), ("50rb", 50000), ("100rb", 100000), ("200rb", 200000)]:
+            btn_q = ctk.CTkButton(
+                quick_row, text=text_lbl, font=(FONT_NAME, 9, "bold"), height=26,
+                fg_color=BG_SURFACE, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4,
+                command=lambda v=val_type: self._apply_quick_cash(v)
+            )
+            btn_q.pack(side="left", expand=True, fill="x", padx=1)
+
+        # B. INPUT NON-TUNAI
+        self.frame_noncash_input = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
+        
+        self.lbl_noncash_info = tk.Label(self.frame_noncash_input, text="Tagihan pas lunas", font=FONT_SMALL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
+        self.lbl_noncash_info.pack(anchor="w", pady=(0, 4))
+
+        tk.Label(self.frame_noncash_input, text="Mesin EDC / Bank / Ref:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        self.ent_ref_code = ctk.CTkEntry(
+            self.frame_noncash_input, placeholder_text="Kode Approval / Ref / No. Kartu...", font=(FONT_NAME, 11),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=32
+        )
+        self.ent_ref_code.pack(fill="x", pady=(2, 6))
+        attach_focus_lifecycle(self.ent_ref_code)
+
+        # C. KEMBALIAN
+        box_change = tk.Frame(card_settle, bg=BG_INPUT_FIELD, bd=1, relief="solid")
+        box_change.pack(fill="x", padx=10, pady=(0, 8))
+
+        r_chg = tk.Frame(box_change, bg=BG_INPUT_FIELD)
+        r_chg.pack(fill="x", padx=10, pady=6)
+        tk.Label(r_chg, text="KEMBALIAN:", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_change = tk.Label(r_chg, text="Rp 0", font=(FONT_NAME, 16, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_FIELD)
+        self.lbl_change.pack(side="right")
+
+        # 5. TOMBOL EKSEKUSI BAYAR & BATAL
+        self.btn_execute_pay = create_btn_success(
+            right_scroll_container, text="[F12 / ENTER] PROSES BAYAR & CETAK STRUK",
+            command=self._do_execute_checkout
+        )
+        self.btn_execute_pay.pack(fill="x", pady=(0, 6))
+
+        btn_cancel_trx = create_btn_outline(
+            right_scroll_container, text="[ESC] BATAL / RESET", command=self._clear_cart, size="sm"
+        )
+        btn_cancel_trx.pack(fill="x")
+
+    def _bind_pos_shortcuts(self):
+        # Keyboard bindings focused on POS workflow
+        self.bind_all("<F1>", lambda e: self._toggle_catalog_drawer())
+        self.bind_all("<F2>", lambda e: self.focus_scanner())
+        self.bind_all("<F3>", lambda e: self._toggle_pending_sales())
+        self.bind_all("<F4>", lambda e: self.set_payment_method("CASH"))
+        self.bind_all("<F5>", lambda e: self._clear_cart())
+        self.bind_all("<F7>", lambda e: self.set_payment_method("DEBIT"))
+        self.bind_all("<F8>", lambda e: self.set_payment_method("QRIS"))
+        self.bind_all("<F9>", lambda e: self.ent_customer.focus_set())
+        self.bind_all("<F12>", lambda e: self._do_execute_checkout())
+        self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
+
+    def _toggle_catalog_drawer(self):
+        if self.frame_catalog_drawer.winfo_ismapped():
+            self.frame_catalog_drawer.pack_forget()
+        else:
+            self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
+            self._focus_catalog_tree()
 
     # --- UNIFIED SCANNER & SEARCH LOGIC ---
     def focus_scanner(self):
@@ -232,6 +469,8 @@ class POSView(tk.Frame):
             pass
 
     def _focus_catalog_tree(self):
+        if not self.frame_catalog_drawer.winfo_ismapped():
+            self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
         children = self.catalog_tree.get_children()
         if children:
             self.catalog_tree.focus(children[0])
@@ -263,34 +502,47 @@ class POSView(tk.Frame):
     def _on_enter_pressed(self, event=None):
         val = self.ent_scan.get().strip()
         if not val:
+            # Jika scan kosong dan ada keranjang, fokus ke pembayaran
+            if self.cart:
+                if self.selected_payment_method == "CASH":
+                    self.ent_cash_paid.focus_set()
+                    self.ent_cash_paid.select_range(0, "end")
+                else:
+                    self._do_execute_checkout()
             return
 
         store_id = client_config.get("store_id", 1)
+        qty_val = 1
+        try:
+            raw_q = self.ent_qty.get().strip()
+            qty_val = int(raw_q) if int(raw_q) > 0 else 1
+        except Exception:
+            qty_val = 1
 
         # 1. Coba scan langsung sebagai barcode / SKU / kode produk eksak
         try:
             item = api_client.scan_product(val, store_id)
             if item and item.get("id"):
-                self.add_to_cart(item)
+                self.add_to_cart(item, qty=qty_val)
                 self.ent_scan.delete(0, "end")
-                if hasattr(self, "lbl_catalog_status"):
-                    self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {item.get('name', '')[:28]}")
+                self.ent_qty.delete(0, "end")
+                self.ent_qty.insert(0, "1")
+                self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
                 self.focus_scanner()
                 return
         except Exception:
             pass
 
         # 2. Jika bukan barcode eksak, cari ke katalog produk
-        self._search_and_handle_results(val)
+        self._search_and_handle_results(val, qty_val)
 
     def _do_scan(self):
         """Routing legacy scanner ke handler terpadu."""
         self._on_enter_pressed()
 
-    def _search_and_handle_results(self, keyword):
+    def _search_and_handle_results(self, keyword, qty=1):
         store_id = client_config.get("store_id", 1)
-        if hasattr(self, "lbl_catalog_status"):
-            self.lbl_catalog_status.configure(text="🔍 Mencari produk...")
+        self.lbl_catalog_status.configure(text="🔍 Mencari produk...")
 
         def _fetch():
             return api_client.get_products(store_id=store_id, query=keyword, limit=50)
@@ -307,25 +559,26 @@ class POSView(tk.Frame):
                 try:
                     p_code = prod.get("barcode") or prod.get("code") or prod.get("sku") or str(prod["id"])
                     item = api_client.scan_product(p_code, store_id)
-                    self.add_to_cart(item)
+                    self.add_to_cart(item, qty=qty)
                     self.ent_scan.delete(0, "end")
-                    if hasattr(self, "lbl_catalog_status"):
-                        self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {prod['name'][:28]}")
+                    self.ent_qty.delete(0, "end")
+                    self.ent_qty.insert(0, "1")
+                    self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty}x): {prod['name'][:25]}")
                     self.focus_scanner()
                     return
                 except Exception:
                     pass
 
             if len(products) > 0:
-                if hasattr(self, "lbl_catalog_status"):
-                    self.lbl_catalog_status.configure(text=f"Ditemukan {len(products)} produk. Tekan [↓] lalu [Enter] untuk memilih.")
+                self.lbl_catalog_status.configure(text=f"Ditemukan {len(products)} produk. Tekan [↓] lalu [Enter] untuk memilih.")
+                if not self.frame_catalog_drawer.winfo_ismapped():
+                    self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
                 children = self.catalog_tree.get_children()
                 if children:
                     self.catalog_tree.selection_set(children[0])
                     self.catalog_tree.focus(children[0])
             else:
-                if hasattr(self, "lbl_catalog_status"):
-                    self.lbl_catalog_status.configure(text=f"Produk '{keyword}' tidak ditemukan.")
+                self.lbl_catalog_status.configure(text=f"Produk '{keyword}' tidak ditemukan.")
 
         run_in_background(_fetch, on_done=_on_done, root=self)
 
@@ -337,17 +590,25 @@ class POSView(tk.Frame):
         code = str(item_vals[0]) if str(item_vals[0]) != "-" else selected[0]
         store_id = client_config.get("store_id", 1)
 
+        qty_val = 1
+        try:
+            raw_q = self.ent_qty.get().strip()
+            qty_val = int(raw_q) if int(raw_q) > 0 else 1
+        except Exception:
+            qty_val = 1
+
         try:
             item = api_client.scan_product(code, store_id)
-            self.add_to_cart(item)
-            if hasattr(self, "lbl_catalog_status"):
-                self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {item.get('name', '')[:28]}")
+            self.add_to_cart(item, qty=qty_val)
+            self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang ({qty_val}x): {item.get('name', '')[:25]}")
             self.ent_scan.delete(0, "end")
+            self.ent_qty.delete(0, "end")
+            self.ent_qty.insert(0, "1")
             self.focus_scanner()
         except Exception as e:
             messagebox.showerror("Error", str(e), parent=self)
 
-    def add_to_cart(self, product):
+    def add_to_cart(self, product, qty=1):
         if not self.main_app.active_shift:
             messagebox.showwarning(
                 "Shift Belum Dibuka",
@@ -357,17 +618,19 @@ class POSView(tk.Frame):
             self.main_app.switch_to_tab("shift")
             return
 
+        add_q = int(qty) if int(qty) > 0 else 1
         existing = next((i for i in self.cart if i["product_id"] == product["id"]), None)
         if existing:
-            existing["qty"] += 1
+            existing["qty"] += add_q
         else:
             self.cart.append({
                 "product_id": product["id"],
-                "barcode": product["barcode"],
+                "barcode": product.get("barcode") or product.get("code") or "-",
                 "name": product["name"],
+                "unit": product.get("unit", "PCS"),
                 "sell_price": float(product["sell_price"]),
                 "rack_shelf_id": product.get("rack_shelf_id"),
-                "qty": 1,
+                "qty": add_q,
                 "discount_amount": 0.0
             })
 
@@ -399,23 +662,192 @@ class POSView(tk.Frame):
     def _clear_cart(self):
         if self.cart and messagebox.askyesno("Kosongkan Keranjang", "Hapus seluruh barang dari keranjang belanja?", parent=self):
             self.cart.clear()
+            self._recalculate_promos()
             self.render_cart()
+            self.ent_cash_paid.delete(0, "end")
+            self.lbl_change.configure(text="Rp 0", fg=COLOR_GREEN)
+            self.focus_scanner()
+
+    def _toggle_pending_sales(self):
+        if self.cart:
+            cust = self.ent_customer.get().strip() or "Umum"
+            self.pending_sales.append({
+                "cart": list(self.cart),
+                "customer": cust
+            })
+            self.cart.clear()
+            self.ent_customer.delete(0, "end")
+            self.ent_customer.insert(0, "Umum")
+            self._recalculate_promos()
+            self.render_cart()
+            count = len(self.pending_sales)
+            self.btn_pending.configure(text=f"📦 Recall Pending ({count})")
+            self.lbl_catalog_status.configure(text=f"Transaksi dipending. Antrean tersimpan: {count}")
+            self.focus_scanner()
+        elif self.pending_sales:
+            stashed = self.pending_sales.pop()
+            self.cart = stashed["cart"]
+            self.ent_customer.delete(0, "end")
+            self.ent_customer.insert(0, stashed["customer"])
+            self._recalculate_promos()
+            self.render_cart()
+            count = len(self.pending_sales)
+            self.btn_pending.configure(text=f"📦 Recall ({count})" if count else "📦 [F3] Pending")
+            self.lbl_catalog_status.configure(text="Transaksi dipulihkan dari antrean pending.")
+            self.focus_scanner()
+        else:
+            messagebox.showinfo("Pending Sales", "Keranjang kosong dan tidak ada transaksi antrean pending.", parent=self)
+
+    # --- CUSTOMER LOOKUP & MEMBERSHIP ---
+    def _on_customer_change(self):
+        cust_query = self.ent_customer.get().strip()
+        self._lookup_customer(cust_query)
+
+    def _lookup_customer(self, query):
+        if not query or query.lower() in ("umum", "-", ""):
+            self.selected_customer = None
+            self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
+            self._recalculate_promos()
+            self.render_cart()
+            return
+
+        found = None
+        for c in self.customers:
+            if query.lower() in c.get("name", "").lower() or query == c.get("phone") or query == c.get("code"):
+                found = c
+                break
+
+        if found:
+            self.selected_customer = found
+            tier = found.get("tier", "REGULAR")
+            disc = found.get("discount_percent", 0)
+            self.lbl_cust_badge.configure(
+                text=f"⭐ {found['name']} ({tier} -{disc:.1f}%)",
+                fg=COLOR_CYAN
+            )
+        else:
+            self.selected_customer = None
+            self.lbl_cust_badge.configure(text=f"Pelanggan: {query}", fg=TEXT_SECONDARY)
+
+        self._recalculate_promos()
+        self.render_cart()
+
+    def _show_customer_picker(self):
+        # Dialog cepat pemilihan member
+        if not self.customers:
+            messagebox.showinfo("Member", "Tidak ada data member tersimpan.", parent=self)
+            return
+
+        dlg = tk.Toplevel(self)
+        dlg.title("Pilih Pelanggan / Member")
+        dlg.geometry("450x380")
+        dlg.configure(bg=BG_MAIN)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=8, anchor="w")
+
+        tree_f = tk.Frame(dlg, bg=BG_MAIN)
+        tree_f.pack(fill="both", expand=True, padx=12, pady=4)
+
+        tree = ttk.Treeview(tree_f, columns=("name", "phone", "tier"), show="headings", selectmode="browse")
+        tree.heading("name", text="Nama")
+        tree.heading("phone", text="No. HP")
+        tree.heading("tier", text="Tier")
+        tree.column("name", width=180)
+        tree.column("phone", width=130)
+        tree.column("tier", width=90, anchor="center")
+
+        scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scr.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scr.pack(side="right", fill="y")
+
+        for c in self.customers:
+            tree.insert("", "end", iid=str(c.get("id")), values=(c.get("name"), c.get("phone", "-"), c.get("tier", "REGULAR")))
+
+        def _select():
+            sel = tree.selection()
+            if sel:
+                cid = int(sel[0])
+                c = next((x for x in self.customers if x.get("id") == cid), None)
+                if c:
+                    self.ent_customer.delete(0, "end")
+                    self.ent_customer.insert(0, c.get("phone") or c.get("name"))
+                    self._lookup_customer(c.get("phone") or c.get("name"))
+            dlg.destroy()
+
+        tree.bind("<Double-1>", lambda e: _select())
+        tree.bind("<Return>", lambda e: _select())
+
+        btn_box = tk.Frame(dlg, bg=BG_MAIN)
+        btn_box.pack(fill="x", padx=12, pady=10)
+        create_btn_primary(btn_box, text="Pilih Member", command=_select).pack(side="left", padx=4)
+        create_btn_secondary(btn_box, text="Tutup", command=dlg.destroy).pack(side="right", padx=4)
+
+    # --- PAYMENT METHOD & SETTLEMENT LOGIC ---
+    def set_payment_method(self, method):
+        self.selected_payment_method = method
+        for m, btn in self.btn_pay_methods.items():
+            if m == method:
+                btn.configure(border_color=COLOR_CYAN, border_width=2, fg_color=BG_SURFACE)
+            else:
+                btn.configure(border_color=BORDER_DEFAULT, border_width=1, fg_color=BG_INPUT_FIELD)
+
+        if method == "CASH":
+            self.lbl_settle_title.configure(text="💵 PEMBAYARAN TUNAI")
+            self.frame_cash_input.pack(fill="x", padx=10, pady=(0, 6))
+            self.frame_noncash_input.pack_forget()
+            self.ent_cash_paid.focus_set()
+            self._on_cash_paid_change()
+        else:
+            self.frame_cash_input.pack_forget()
+            self.frame_noncash_input.pack(fill="x", padx=10, pady=(0, 6))
+            lbl_titles = {"QRIS": "📱 PEMBAYARAN QRIS", "DEBIT": "💳 PEMBAYARAN KARTU DEBIT/KREDIT", "TRANSFER": "🏦 TRANSFER BANK"}
+            self.lbl_settle_title.configure(text=lbl_titles.get(method, "💳 PEMBAYARAN NON-TUNAI"))
+            grand_total = self._get_grand_total()
+            self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}")
+            self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=COLOR_GREEN)
+
+    def _apply_quick_cash(self, val):
+        grand_total = self._get_grand_total()
+        if val == "EXACT":
+            cash_val = int(grand_total)
+        else:
+            cash_val = int(val)
+
+        self.ent_cash_paid.delete(0, "end")
+        self.ent_cash_paid.insert(0, str(cash_val))
+        self._on_cash_paid_change()
+
+    def _on_cash_paid_change(self):
+        if self.selected_payment_method != "CASH":
+            return
+        val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
+        try:
+            paid = float(val_str) if val_str else 0.0
+        except ValueError:
+            paid = 0.0
+
+        grand_total = self._get_grand_total()
+        change = paid - grand_total
+        if paid >= grand_total:
+            self.lbl_change.configure(text=format_rupiah(change), fg=COLOR_GREEN)
+        else:
+            kurang = grand_total - paid
+            self.lbl_change.configure(text=f"-{format_rupiah(kurang)} (Kurang)", fg=COLOR_RED)
+
+    def _get_grand_total(self):
+        return sum((i["qty"] * i["sell_price"]) - i["discount_amount"] for i in self.cart)
 
     def _recalculate_promos(self):
-        # 1. Customer Member Tier Lookup
         cust_query = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
-        cust_rec = None
-        if cust_query and cust_query.lower() not in ("umum", "-", ""):
-            for c in self.customers:
-                if c.get("name", "").lower() == cust_query.lower() or c.get("phone") == cust_query or c.get("code") == cust_query:
-                    cust_rec = c
-                    break
+        cust_rec = self.selected_customer
 
         tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 3.5, "PLATINUM": 5.0}
         cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
         member_disc_pct = float(cust_rec.get("discount_percent", 0)) if (cust_rec and cust_rec.get("discount_percent")) else tier_map.get(cust_tier, 0.0)
 
-        # 2. Line Item Promos & Stacking Policy
         for item in self.cart:
             pid = item["product_id"]
             qty = item["qty"]
@@ -489,8 +921,10 @@ class POSView(tk.Frame):
 
             self.cart_tree.insert("", "end", values=(
                 i,
+                item.get("barcode") or item.get("code") or "-",
                 display_name,
                 item["qty"],
+                item.get("unit", "PCS"),
                 f"{item['sell_price']:,.0f}".replace(",", "."),
                 f"{item['discount_amount']:,.0f}".replace(",", "."),
                 f"{item_subtotal:,.0f}".replace(",", ".")
@@ -500,9 +934,10 @@ class POSView(tk.Frame):
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
+        self._on_cash_paid_change()
 
     def load_catalog(self, query=None, limit=None):
-        """Memuat katalog produk secara terbatas (lazy-loading) untuk mencegah lag jika ada ribuan item."""
+        """Memuat katalog produk secara terbatas (lazy-loading) untuk performa instan."""
         store_id = client_config.get("store_id", 1)
         q = query if query is not None else self.ent_scan.get().strip()
         effective_limit = limit if limit is not None else (50 if q else 25)
@@ -518,7 +953,7 @@ class POSView(tk.Frame):
             if hasattr(self, "lbl_catalog_status"):
                 if not q:
                     self.lbl_catalog_status.configure(
-                        text=f"Menampilkan {len(products)} produk terkini. Ketik/scan untuk mencari."
+                        text=f"Menampilkan {len(products)} produk awal. Ketik/scan untuk mencari."
                     )
                 else:
                     self.lbl_catalog_status.configure(
@@ -542,18 +977,51 @@ class POSView(tk.Frame):
 
     # --- CHECKOUT FLOW ---
     def open_checkout(self):
+        """Metode kompatibilitas lama yang mengarahkan kasir langsung ke panel pembayaran."""
+        if not self.cart:
+            messagebox.showinfo("Keranjang Kosong", "Masukkan barang ke keranjang belanja terlebih dahulu!", parent=self)
+            self.focus_scanner()
+            return
+
+        if self.selected_payment_method == "CASH":
+            self.ent_cash_paid.focus_set()
+            self.ent_cash_paid.select_range(0, "end")
+        else:
+            self._do_execute_checkout()
+
+    def _do_execute_checkout(self):
         if not self.cart:
             messagebox.showinfo("Keranjang Kosong", "Masukkan barang ke keranjang belanja terlebih dahulu!", parent=self)
             self.focus_scanner()
             return
 
         if not self.main_app.active_shift:
-            messagebox.showwarning("Shift Tidak Aktif", "Buka sesi shift terlebih dahulu!", parent=self)
+            messagebox.showwarning("Shift Tidak Aktif", "Buka sesi shift kasir terlebih dahulu sebelum transaksi!", parent=self)
+            self.main_app.switch_to_tab("shift")
             return
 
-        grand_total = sum((i["qty"] * i["sell_price"]) - i["discount_amount"] for i in self.cart)
+        grand_total = self._get_grand_total()
+        method = self.selected_payment_method
 
-        PaymentDialog(self, grand_total, on_checkout_callback=self._process_checkout)
+        if method == "CASH":
+            val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
+            try:
+                pay_amount = float(val_str) if val_str else 0.0
+            except ValueError:
+                pay_amount = 0.0
+
+            if pay_amount < grand_total:
+                messagebox.showwarning(
+                    "Pembayaran Kurang",
+                    f"Uang yang diterima ({format_rupiah(pay_amount)}) kurang dari total tagihan ({format_rupiah(grand_total)})!",
+                    parent=self
+                )
+                self.ent_cash_paid.focus_set()
+                return
+        else:
+            pay_amount = grand_total
+
+        self._process_checkout(method, pay_amount)
 
     def _process_checkout(self, payment_method, pay_amount):
         cust_name = self.ent_customer.get().strip() or "Umum"
@@ -562,7 +1030,7 @@ class POSView(tk.Frame):
 
         items_payload = [{
             "product_id": i["product_id"],
-            "rack_shelf_id": i["rack_shelf_id"],
+            "rack_shelf_id": i.get("rack_shelf_id"),
             "qty": i["qty"],
             "sell_price": i["sell_price"],
             "discount_amount": i["discount_amount"]
@@ -578,9 +1046,12 @@ class POSView(tk.Frame):
                 items=items_payload
             )
 
-            # Success
+            # Transaksi Berhasil
             self.cart.clear()
             self.render_cart()
+            self.ent_cash_paid.delete(0, "end")
+            self.lbl_change.configure(text="Rp 0", fg=COLOR_GREEN)
+            self.lbl_catalog_status.configure(text="✓ Transaksi berhasil selesai & struk dicetak.")
             self.load_catalog()
             self.main_app.refresh_active_shift()
 
