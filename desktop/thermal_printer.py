@@ -27,6 +27,11 @@ class DOC_INFO_1(ctypes.Structure):
 # ESC/POS Constants
 ESC_INIT = b"\x1b\x40"                 # Initialize printer
 ESC_DRAWER_KICK = b"\x1b\x70\x00\x19\xfa" # Buka laci kasir (Cash Drawer Kick Pin 2)
+ESC_EMPHASIZE_ON = b"\x1b\x45\x01"     # Tebal / Bold (Emphasized Mode ON)
+ESC_EMPHASIZE_OFF = b"\x1b\x45\x00"    # Normal (Emphasized Mode OFF)
+ESC_DOUBLE_STRIKE_ON = b"\x1b\x47\x01" # Double-strike mode ON (Lebih Gelap & Berisi)
+ESC_DOUBLE_STRIKE_OFF = b"\x1b\x47\x00"# Double-strike mode OFF
+ESC_DENSITY_HIGH = b"\x1d\x28\x4b\x02\x00\x30\x05" # GS ( K fn 48 m=5 -> 130% Heating Density (Lebih Pekat)
 GS_CUT_FULL = b"\x1d\x56\x00"          # Potong kertas penuh (Full Cut)
 GS_CUT_PARTIAL = b"\x1d\x56\x01"       # Potong kertas sebagian (Partial Cut)
 LINE_FEEDS = b"\n\n\n\n"               # Spasi feed sebelum potong
@@ -120,15 +125,19 @@ def print_receipt_silent(
     printer_name: Optional[str] = None,
     open_drawer: bool = True,
     auto_cut: bool = True,
-    print_barcode: bool = True
+    print_barcode: bool = True,
+    dark_mode: Optional[bool] = None
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
     Otomatis memilih printer yang dikonfigurasi atau default printer Windows,
-    serta menyimpan salinan struk ke direktori 'receipts/' untuk audit.
+    serta mengaktifkan mode pemanasan High-Density (Emphasized & Double-strike) agar hasil cetak gelap dan berisi.
     """
     if not receipt_text:
         return False, "Teks struk kosong"
+
+    if dark_mode is None:
+        dark_mode = client_config.get("active_receipt_template", {}).get("dark_mode", True)
 
     # 1. Simpan salinan struk lokal untuk riwayat / cetak ulang
     try:
@@ -175,6 +184,15 @@ def print_receipt_silent(
 
     payload = bytearray()
     payload.extend(ESC_INIT)
+
+    # Mode Gelap, Tebal, dan Berisi (High Density Thermal Heating)
+    if dark_mode:
+        payload.extend(ESC_DENSITY_HIGH)
+        payload.extend(ESC_EMPHASIZE_ON)
+        payload.extend(ESC_DOUBLE_STRIKE_ON)
+    else:
+        payload.extend(ESC_EMPHASIZE_OFF)
+        payload.extend(ESC_DOUBLE_STRIKE_OFF)
 
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)

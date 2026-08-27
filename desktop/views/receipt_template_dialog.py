@@ -33,7 +33,8 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_2": "Barang dibeli tdk dpt ditukar/kembali",
         "footer_3": "Kritik & Saran WA: 0822-4331-1441",
         "show_barcode": True,
-        "auto_cut": True
+        "auto_cut": True,
+        "dark_mode": True
     },
     "80mm": {
         "name": "Template Standar 80mm",
@@ -52,7 +53,8 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_2": "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan",
         "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
         "show_barcode": True,
-        "auto_cut": True
+        "auto_cut": True,
+        "dark_mode": True
     }
 }
 
@@ -258,15 +260,17 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.ent_footer_3.grid(row=2, column=1, sticky="ew", padx=6, pady=3, ipady=3)
         self.ent_footer_3.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        # Checkboxes Footer
+        # Checkboxes Footer & Print Density
         self.var_barcode = tk.BooleanVar(value=True)
         self.var_autocut = tk.BooleanVar(value=True)
+        self.var_dark_mode = tk.BooleanVar(value=True)
 
         chk_ft = tk.Frame(grp_footer, bg="#ffffff")
         chk_ft.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-        tk.Checkbutton(chk_ft, text="Cetak Barcode Transaksi", variable=self.var_barcode, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 10))
-        tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left")
+        tk.Checkbutton(chk_ft, text="Cetak Barcode", variable=self.var_barcode, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
+        tk.Checkbutton(chk_ft, text="Auto-Cut", variable=self.var_autocut, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
+        tk.Checkbutton(chk_ft, text="Cetak Gelap & Berisi (High Density / Bold)", variable=self.var_dark_mode, font=(FONT_NAME, 8, "bold"), fg="#0f172a", bg="#ffffff", command=self._update_preview).pack(side="left")
 
         # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW ---
         right_container = tk.Frame(body, bg="#004d40", width=420, relief="solid", bd=1)
@@ -335,6 +339,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
+        self.var_dark_mode.set(t.get("dark_mode", True))
 
         self._update_preview()
 
@@ -377,7 +382,9 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
         receipt_text = self._generate_receipt_text_from_form()
 
-        self.txt_preview.configure(state="normal")
+        # Update tampilan pratinjau dengan ketebalan teks (Normal vs Tebal Pekat)
+        font_weight = "bold" if self.var_dark_mode.get() else "normal"
+        self.txt_preview.configure(state="normal", font=(FONT_MONO_NAME, 9, font_weight))
         self.txt_preview.delete("1.0", "end")
         self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
@@ -428,7 +435,8 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "footer_2": self.ent_footer_2.get().strip(),
             "footer_3": self.ent_footer_3.get().strip(),
             "show_barcode": self.var_barcode.get(),
-            "auto_cut": self.var_autocut.get()
+            "auto_cut": self.var_autocut.get(),
+            "dark_mode": self.var_dark_mode.get()
         }
 
     def _do_save(self):
@@ -450,6 +458,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "Template Tersimpan",
             f"Pengaturan tampilan nota [{size_key}] berhasil disimpan!\n\n"
             f"• Ukuran Kertas: {size_key} ({form_data['col_width']} Kolom Karakter)\n"
+            f"• Kepekatan Cetak: {'Tebal & Berisi (High Density)' if form_data.get('dark_mode', True) else 'Normal'}\n"
             f"• Barcode Transaksi: {'Code-128 Standar (Scannable)' if form_data['show_barcode'] else 'Nonaktif'}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
@@ -471,7 +480,8 @@ class ReceiptTemplateDialog(tk.Toplevel):
             printer_name=target_p,
             open_drawer=True,
             auto_cut=form_data.get("auto_cut", True),
-            print_barcode=form_data.get("show_barcode", True)
+            print_barcode=form_data.get("show_barcode", True),
+            dark_mode=form_data.get("dark_mode", True)
         )
         if success:
             messagebox.showinfo(

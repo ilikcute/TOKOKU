@@ -7,11 +7,15 @@ from desktop.thermal_printer import (
 )
 
 
+_shared_tk_root = None
+
 def get_tk_root():
+    global _shared_tk_root
     try:
-        root = tk.Tk()
-        root.withdraw()
-        return root
+        if _shared_tk_root is None or not _shared_tk_root.winfo_exists():
+            _shared_tk_root = tk.Tk()
+            _shared_tk_root.withdraw()
+        return _shared_tk_root
     except Exception:
         pytest.skip("Tkinter display not available")
 
@@ -41,6 +45,9 @@ def test_thermal_printer_silent_direct_print_bytes():
         assert b"EMS SOFT" in raw_bytes
         assert b"\x1d\x6b\x49" in raw_bytes  # Hardware Barcode Code-128
         assert b"*TRX-123*" in raw_bytes    # Nomor TRX di ekor struk
+        assert b"\x1b\x45\x01" in raw_bytes  # Emphasized / Bold Dark Mode
+        assert b"\x1b\x47\x01" in raw_bytes  # Double-strike Mode (Berisi & Pekat)
+        assert b"\x1d\x28\x4b\x02\x00\x30\x05" in raw_bytes  # High Density Thermal Heating (130%)
         assert b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n" in raw_bytes  # Margin feed aman sebelum cutter
 
 
@@ -108,7 +115,6 @@ def test_pos_checkout_direct_thermal_print_without_dialog():
             assert mock_direct_print.called
 
         pos.destroy()
-        root.destroy()
 
 
 def test_change_return_modal_large_bold_black_font():
@@ -151,7 +157,6 @@ def test_change_return_modal_large_bold_black_font():
     modal._close_modal()
     assert len(callback_called) == 1
 
-    root.destroy()
 
 
 def test_receipt_preview_matches_formatter_and_real_print():
