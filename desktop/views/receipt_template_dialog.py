@@ -54,7 +54,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
-        "left_margin": 2
+        "left_margin": 3
     }
 }
 
@@ -192,21 +192,28 @@ class ReceiptTemplateDialog(tk.Toplevel):
         margin_box = tk.Frame(grp_paper, bg="#ffffff")
         margin_box.grid(row=1, column=1, sticky="w", padx=8, pady=4)
 
-        self.var_left_margin = tk.IntVar(value=2)
+        self.var_left_margin = tk.IntVar(value=3)
         self.spn_left_margin = ttk.Spinbox(
-            margin_box, from_=0, to=3, width=3, textvariable=self.var_left_margin, command=self._update_preview
+            margin_box, from_=0, to=4, width=3, textvariable=self.var_left_margin, command=self._update_preview
         )
         self.spn_left_margin.pack(side="left", padx=(0, 6))
         self.spn_left_margin.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(margin_box, text="spasi (0 s/d 2 spasi agar rapi tanpa wrap)", font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff").pack(side="left", padx=(0, 10))
+        tk.Label(margin_box, text="spasi (80mm: 3 spasi untuk center simetris)", font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff").pack(side="left", padx=(0, 8))
 
-        btn_center = tk.Button(
-            margin_box, text="🎯 Rata Tengah (2 Spasi)", font=(FONT_NAME, 8, "bold"),
+        btn_center_3 = tk.Button(
+            margin_box, text="🎯 Rata Tengah (3 Spasi)", font=(FONT_NAME, 8, "bold"),
             bg="#f1f5f9", fg="#0369a1", activebackground="#e0f2fe", relief="solid", bd=1,
+            padx=8, pady=1, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
+        )
+        btn_center_3.pack(side="left", padx=(0, 5))
+
+        btn_center_2 = tk.Button(
+            margin_box, text="Sedang (2 Spasi)", font=(FONT_NAME, 8),
+            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0", relief="solid", bd=1,
             padx=8, pady=1, cursor="hand2", command=lambda: [self.var_left_margin.set(2), self._update_preview()]
         )
-        btn_center.pack(side="left", padx=(0, 6))
+        btn_center_2.pack(side="left", padx=(0, 5))
 
         btn_zero = tk.Button(
             margin_box, text="Rata Kiri (0 Spasi)", font=(FONT_NAME, 8),
@@ -369,7 +376,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
-        self.var_left_margin.set(t.get("left_margin", 2 if is_80mm else 0))
+        self.var_left_margin.set(t.get("left_margin", 3 if is_80mm else 0))
 
         self._update_preview()
 
@@ -449,11 +456,11 @@ class ReceiptTemplateDialog(tk.Toplevel):
         try:
             val_margin = int(self.var_left_margin.get())
         except Exception:
-            val_margin = 2 if is_80mm else 0
+            val_margin = 3 if is_80mm else 0
 
-        # Batasi agar total lebar tidak melebihi 44 kolom (menghindari auto-wrap printer)
-        if col_w + val_margin > 44:
-            val_margin = max(0, 44 - col_w)
+        # Batasi agar total lebar tidak melebihi 46 kolom (menghindari auto-wrap printer)
+        if col_w + val_margin > 46:
+            val_margin = max(0, 46 - col_w)
 
         return {
             "name": f"Template {size_key}",

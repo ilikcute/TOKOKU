@@ -1,4 +1,5 @@
 import re
+import textwrap
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional
 from datetime import datetime
@@ -107,17 +108,17 @@ class ReceiptFormatter:
 
         # 1. Header Toko
         store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
-        for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
+        for chunk in textwrap.wrap(store_name, width=width):
             lines.append(chunk.center(width))
 
         addr = template.get("header_address") or receipt_data.get("store_address")
         if addr:
-            for chunk in [addr[i:i+width] for i in range(0, len(addr), width)]:
+            for chunk in textwrap.wrap(addr, width=width):
                 lines.append(chunk.center(width))
 
         phone = template.get("header_phone") or receipt_data.get("store_phone")
         if phone:
-            for chunk in [phone[i:i+width] for i in range(0, len(phone), width)]:
+            for chunk in textwrap.wrap(phone, width=width):
                 lines.append(chunk.center(width))
 
         lines.append(sep_line)
@@ -145,18 +146,28 @@ class ReceiptFormatter:
 
         # 3. Item List
         items = receipt_data.get("items", [])
+        show_item_code = template.get("show_item_code", False)
+
         for it in items:
-            name = it.get("product_name") or it.get("name", "Item")
-            code = it.get("barcode") or it.get("product_code") or ""
+            name = (it.get("product_name") or it.get("name", "Item")).strip()
+            code = (it.get("barcode") or it.get("product_code") or "").strip()
             qty = Decimal(str(it.get("qty", 1)))
             sell_price = Decimal(str(it.get("sell_price", 0)))
             discount = Decimal(str(it.get("discount_amount", 0)))
             subtotal = Decimal(str(it.get("subtotal", (qty * sell_price) - discount)))
 
-            if template.get("show_item_code", False) and code:
-                lines.append(f"[{code}] {name[:width-15]}")
+            if show_item_code and code:
+                full_header = f"[{code}] {name}"
+                if len(full_header) <= width:
+                    lines.append(full_header)
+                else:
+                    # Di kertas 57mm / nama panjang: cetak kode di baris tersendiri dan wrap nama utuh
+                    lines.append(f"[{code}]")
+                    for w_line in (textwrap.wrap(name, width=width) or [name[:width]]):
+                        lines.append(w_line)
             else:
-                lines.append(name[:width])
+                for w_line in (textwrap.wrap(name, width=width) or [name[:width]]):
+                    lines.append(w_line)
 
             qty_str = f"  {qty:g} x {sell_price:,.0f}".replace(",", ".")
             tot_str = f"{subtotal:,.0f}".replace(",", ".")
@@ -201,18 +212,11 @@ class ReceiptFormatter:
         lines.append(dash_line)
 
         # 5. Footers
-        f1 = template.get("footer_1")
-        if f1:
-            for chunk in [f1[i:i+width] for i in range(0, len(f1), width)]:
-                lines.append(chunk.center(width))
-        f2 = template.get("footer_2")
-        if f2:
-            for chunk in [f2[i:i+width] for i in range(0, len(f2), width)]:
-                lines.append(chunk.center(width))
-        f3 = template.get("footer_3")
-        if f3:
-            for chunk in [f3[i:i+width] for i in range(0, len(f3), width)]:
-                lines.append(chunk.center(width))
+        for fk in ("footer_1", "footer_2", "footer_3"):
+            f_text = template.get(fk)
+            if f_text:
+                for chunk in (textwrap.wrap(f_text, width=width) or [f_text[:width]]):
+                    lines.append(chunk.center(width))
 
         if template.get("show_barcode", True):
             lines.append("")
@@ -221,16 +225,16 @@ class ReceiptFormatter:
         # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas)
         left_margin = template.get("left_margin")
         if left_margin is None:
-            left_margin = 2 if template.get("paper_size") == "80mm" else 0
+            left_margin = 3 if template.get("paper_size") == "80mm" else 0
         else:
             try:
                 left_margin = int(left_margin)
             except Exception:
                 left_margin = 0
 
-        # Batasi agar total lebar baris tidak melebihi batas cetak printer (44 kolom)
-        if width <= 42 and (left_margin + width) > 44:
-            left_margin = max(0, 44 - width)
+        # Batasi agar total lebar baris tidak melebihi batas cetak buffer printer (46 kolom)
+        if width <= 42 and (left_margin + width) > 46:
+            left_margin = max(0, 46 - width)
 
         if left_margin > 0:
             pad = " " * left_margin

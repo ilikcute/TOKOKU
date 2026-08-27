@@ -205,16 +205,45 @@ def print_receipt_silent(
     if print_barcode and trx_no:
         try:
             from desktop.utils.barcode_generator import Code128Generator
+
+            # Deteksi lebar layout nota (32 atau 42 kolom) dan margin kiri teks
+            detected_width = 32
+            detected_margin = 0
+            for line in cleaned_text.splitlines():
+                sline = line.strip()
+                if sline.startswith("==") or sline.startswith("--"):
+                    detected_width = len(sline)
+                    detected_margin = len(line) - len(line.lstrip())
+                    break
+
+            # Sinkronisasi area cetak dan margin kiri (GS L & GS W)
+            # agar barcode selalu center presisi tepat di bawah kolom teks nota
+            margin_dots = detected_margin * 12
+            width_dots = detected_width * 12
+
+            if margin_dots > 0:
+                payload.extend(b"\x1d\x4c" + bytes([margin_dots & 0xFF, (margin_dots >> 8) & 0xFF]))
+            if width_dots > 0:
+                payload.extend(b"\x1d\x57" + bytes([width_dots & 0xFF, (width_dots >> 8) & 0xFF]))
+
             # Ratakan tengah (ESC a 1)
             payload.extend(b"\x1b\x61\x01")
-            # Barcode ESC/POS Code-128
-            bc_bytes = Code128Generator.generate_escpos_bytes(trx_no, height=50)
+
+            # Tinggi barcode proporsional: 38 dots untuk 58mm (tidak menonjol), 46 dots untuk 80mm
+            bc_height = 38 if detected_width <= 34 else 46
+            bc_bytes = Code128Generator.generate_escpos_bytes(trx_no, height=bc_height)
             payload.extend(bc_bytes)
             payload.extend(b"\r\n")
+
             # Nomor TRX di bawah barcode agar jelas terbaca kasir & konsumen
             payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
-            # Kembalikan ke rata kiri (ESC a 0)
+
+            # Kembalikan ke rata kiri dan reset margin/width printer ke default
             payload.extend(b"\x1b\x61\x00")
+            if margin_dots > 0:
+                payload.extend(b"\x1d\x4c\x00\x00")
+            if width_dots > 0:
+                payload.extend(b"\x1d\x57\x40\x02")  # default 576 dots
         except Exception as bc_err:
             print(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
             payload.extend(b"\x1b\x61\x01")

@@ -168,7 +168,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
     tmpl = {
         "paper_size": "80mm",
         "col_width": 42,
-        "left_margin": 2,
+        "left_margin": 3,
         "store_name": "EMS SOFT",
         "header_address": "Griya Beringin Asri Block E No 29 Semarang",
         "header_phone": "0822-4331-1441",
@@ -201,7 +201,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
         "payment_method": "CASH"
     }
 
-    # 1. Verify format matches template (42 columns + 2 left margin = 44 total columns, safe from printer wrap)
+    # 1. Verify format matches template (42 columns + 3 left margin = 45 total columns, safe from printer wrap)
     txt = ReceiptFormatter.format_sale_receipt(sample_receipt, template=tmpl)
     assert "EMS SOFT" in txt
     assert "Griya Beringin Asri" in txt
@@ -211,12 +211,31 @@ def test_receipt_preview_matches_formatter_and_real_print():
     assert "TOTAL AKHIR" in txt
     assert "TERIMA KASIH ATAS KUNJUNGAN ANDA" in txt
     assert "*TRX-2026-TEST-999*" in txt
-    assert "  ==========================================" in txt  # 2-spasi aman presisi tengah tanpa wrap
+    assert "   ==========================================" in txt  # 3-spasi simetris presisi tengah tanpa wrap
 
-    # Verify line width guard: if margin is too large, it is capped so total does not exceed 44 columns
+    # Verify line width guard: if margin is too large, it is capped so total does not exceed 46 columns
     tmpl_overflow = dict(tmpl, col_width=42, left_margin=8)
     txt_overflow = ReceiptFormatter.format_sale_receipt(sample_receipt, template=tmpl_overflow)
-    assert "  ==========================================" in txt_overflow  # Capped at 2 spaces to prevent wrap
+    assert "    ==========================================" in txt_overflow  # Capped at 4 spaces to prevent wrap
+
+    # 1b. Test 58mm item wrapping: description is NEVER truncated
+    tmpl_58 = {
+        "paper_size": "58mm",
+        "col_width": 32,
+        "left_margin": 0,
+        "show_item_code": True,
+        "show_trx_no": True
+    }
+    sample_58 = {
+        "sale_number": "TRX-58-001",
+        "items": [
+            {"name": "Minyak Goreng Bimoli 2L", "barcode": "8991002101", "qty": 1, "sell_price": 28950, "subtotal": 28950}
+        ],
+        "subtotal": 28950, "grand_total": 28950, "pay_amount": 28950, "change_amount": 0
+    }
+    txt_58 = ReceiptFormatter.format_sale_receipt(sample_58, template=tmpl_58)
+    assert "[8991002101]" in txt_58
+    assert "Minyak Goreng Bimoli 2L" in txt_58  # Must not be cut to "Minyak Goreng Bim"
 
     # 2. Test ReceiptTemplateDialog _do_test_print calls print_receipt_silent
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
