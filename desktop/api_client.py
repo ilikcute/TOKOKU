@@ -304,11 +304,13 @@ class APIClient:
     def delete_unit(self, unit_id):
         return self.request("DELETE", f"/api/products/units/{unit_id}")
 
-    def get_products(self, store_id=None, query=None, category_id=None):
+    def get_products(self, store_id=None, query=None, category_id=None, limit=None, offset=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
         if category_id: params["category_id"] = category_id
+        if limit is not None: params["limit"] = limit
+        if offset is not None: params["offset"] = offset
         return self.request("GET", "/api/products", params=params)
 
     def create_product(self, data):

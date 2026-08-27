@@ -28,6 +28,7 @@ class POSView(tk.Frame):
         self.active_promotions = []
         self.customers = []
         self.selected_customer = None
+        self._search_timer = None
 
         self._build_ui()
         self.load_catalog()
@@ -57,36 +58,42 @@ class POSView(tk.Frame):
         left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paned.add(left_frame, minsize=520, stretch="always")
 
-        # Scan Bar Card
+        # Single Unified Scan / Search Bar Card (Menggabungkan Scanner Barcode & Pencarian Nama Barang)
         scan_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
-        scan_frame.pack(fill="x", padx=12, pady=(12, 6))
+        scan_frame.pack(fill="x", padx=12, pady=(12, 8))
 
-        tk.Label(scan_frame, text="🔍 SCANNER BARCODE [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w")
+        top_row = tk.Frame(scan_frame, bg=BG_SURFACE_CARD)
+        top_row.pack(fill="x", pady=(0, 4))
+
+        tk.Label(
+            top_row, text="🔍 SCAN BARCODE / CARI PRODUK [F2]:",
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        self.lbl_catalog_status = tk.Label(
+            top_row, text="", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        )
+        self.lbl_catalog_status.pack(side="right")
+
+        input_row = tk.Frame(scan_frame, bg=BG_SURFACE_CARD)
+        input_row.pack(fill="x")
+
         self.ent_scan = ctk.CTkEntry(
-            scan_frame, placeholder_text="Scan barcode di sini lalu tekan ENTER...",
-            font=(FONT_NAME, 13, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            input_row, placeholder_text="Scan barcode di sini atau ketik nama produk lalu tekan ENTER...",
+            font=(FONT_NAME, 12, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=38
         )
-        self.ent_scan.pack(fill="x", pady=(4, 0))
-        self.ent_scan.bind("<Return>", lambda e: self._do_scan())
+        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.ent_scan.bind("<Return>", lambda e: self._on_enter_pressed())
+        self.ent_scan.bind("<KeyRelease>", self._on_scan_keyrelease)
+        self.ent_scan.bind("<Down>", lambda e: self._focus_catalog_tree())
         attach_focus_lifecycle(self.ent_scan)
 
-        # Category Filter & Search
-        filter_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
-        filter_frame.pack(fill="x", padx=12, pady=(0, 8))
-
-        tk.Label(filter_frame, text="Cari:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = ctk.CTkEntry(
-            filter_frame, placeholder_text="Ketik nama/barcode...", font=(FONT_NAME, 11),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=32
-        )
-        self.ent_search.pack(side="left", fill="x", expand=True, padx=(6, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self.load_catalog())
-        attach_focus_lifecycle(self.ent_search)
+        # Legacy alias for backward compatibility
+        self.ent_search = self.ent_scan
 
         self.btn_refresh = create_btn_secondary(
-            filter_frame, text="🔄 Refresh", command=self.load_catalog
+            input_row, text="🔄 Reset", command=self._reset_search
         )
         self.btn_refresh.pack(side="right")
 
@@ -215,38 +222,127 @@ class POSView(tk.Frame):
         )
         btn_pay.pack(fill="x", padx=12, pady=(0, 12))
 
-    # --- SCANNER & CART LOGIC ---
+    # --- UNIFIED SCANNER & SEARCH LOGIC ---
     def focus_scanner(self):
         try:
             if self.winfo_exists() and hasattr(self, "ent_scan"):
                 self.ent_scan.focus_set()
+                self.ent_scan.select_range(0, "end")
         except Exception:
             pass
 
-    def _do_scan(self):
-        code = self.ent_scan.get().strip()
-        if not code:
+    def _focus_catalog_tree(self):
+        children = self.catalog_tree.get_children()
+        if children:
+            self.catalog_tree.focus(children[0])
+            self.catalog_tree.selection_set(children[0])
+            self.catalog_tree.focus_set()
+
+    def _reset_search(self):
+        self.ent_scan.delete(0, "end")
+        self.load_catalog(query="")
+        self.focus_scanner()
+
+    def _on_scan_keyrelease(self, event=None):
+        if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
+            return
+
+        if getattr(self, "_search_timer", None):
+            try:
+                self.after_cancel(self._search_timer)
+            except Exception:
+                pass
+            self._search_timer = None
+
+        q = self.ent_scan.get().strip()
+        if not q:
+            self._search_timer = self.after(250, lambda: self.load_catalog(query=""))
+        elif len(q) >= 2:
+            self._search_timer = self.after(300, lambda: self.load_catalog(query=q))
+
+    def _on_enter_pressed(self, event=None):
+        val = self.ent_scan.get().strip()
+        if not val:
             return
 
         store_id = client_config.get("store_id", 1)
+
+        # 1. Coba scan langsung sebagai barcode / SKU / kode produk eksak
         try:
-            item = api_client.scan_product(code, store_id)
-            self.add_to_cart(item)
-            self.ent_scan.delete(0, "end")
-        except Exception as e:
-            messagebox.showerror("Produk Tidak Ditemukan", str(e), parent=self)
+            item = api_client.scan_product(val, store_id)
+            if item and item.get("id"):
+                self.add_to_cart(item)
+                self.ent_scan.delete(0, "end")
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {item.get('name', '')[:28]}")
+                self.focus_scanner()
+                return
+        except Exception:
+            pass
+
+        # 2. Jika bukan barcode eksak, cari ke katalog produk
+        self._search_and_handle_results(val)
+
+    def _do_scan(self):
+        """Routing legacy scanner ke handler terpadu."""
+        self._on_enter_pressed()
+
+    def _search_and_handle_results(self, keyword):
+        store_id = client_config.get("store_id", 1)
+        if hasattr(self, "lbl_catalog_status"):
+            self.lbl_catalog_status.configure(text="🔍 Mencari produk...")
+
+        def _fetch():
+            return api_client.get_products(store_id=store_id, query=keyword, limit=50)
+
+        def _on_done(products):
+            if not self.winfo_exists():
+                return
+            products = products or []
+            self._populate_catalog_tree(products)
+
+            if len(products) == 1:
+                # Tepat 1 produk cocok -> langsung masukkan ke keranjang
+                prod = products[0]
+                try:
+                    p_code = prod.get("barcode") or prod.get("code") or prod.get("sku") or str(prod["id"])
+                    item = api_client.scan_product(p_code, store_id)
+                    self.add_to_cart(item)
+                    self.ent_scan.delete(0, "end")
+                    if hasattr(self, "lbl_catalog_status"):
+                        self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {prod['name'][:28]}")
+                    self.focus_scanner()
+                    return
+                except Exception:
+                    pass
+
+            if len(products) > 0:
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text=f"Ditemukan {len(products)} produk. Tekan [↓] lalu [Enter] untuk memilih.")
+                children = self.catalog_tree.get_children()
+                if children:
+                    self.catalog_tree.selection_set(children[0])
+                    self.catalog_tree.focus(children[0])
+            else:
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text=f"Produk '{keyword}' tidak ditemukan.")
+
+        run_in_background(_fetch, on_done=_on_done, root=self)
 
     def _add_selected_from_catalog(self):
         selected = self.catalog_tree.selection()
         if not selected:
             return
         item_vals = self.catalog_tree.item(selected[0])["values"]
-        barcode = str(item_vals[0])
+        code = str(item_vals[0]) if str(item_vals[0]) != "-" else selected[0]
         store_id = client_config.get("store_id", 1)
 
         try:
-            item = api_client.scan_product(barcode, store_id)
+            item = api_client.scan_product(code, store_id)
             self.add_to_cart(item)
+            if hasattr(self, "lbl_catalog_status"):
+                self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang: {item.get('name', '')[:28]}")
+            self.ent_scan.delete(0, "end")
             self.focus_scanner()
         except Exception as e:
             messagebox.showerror("Error", str(e), parent=self)
@@ -405,28 +501,44 @@ class POSView(tk.Frame):
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
 
-    def load_catalog(self):
+    def load_catalog(self, query=None, limit=None):
+        """Memuat katalog produk secara terbatas (lazy-loading) untuk mencegah lag jika ada ribuan item."""
         store_id = client_config.get("store_id", 1)
-        q = self.ent_search.get().strip()
+        q = query if query is not None else self.ent_scan.get().strip()
+        effective_limit = limit if limit is not None else (50 if q else 25)
 
         def _fetch():
-            return api_client.get_products(store_id=store_id, query=q)
+            return api_client.get_products(store_id=store_id, query=q if q else None, limit=effective_limit)
 
         def _update_ui(products):
-            if not products or not self.winfo_exists():
+            if not self.winfo_exists():
                 return
-            for row in self.catalog_tree.get_children():
-                self.catalog_tree.delete(row)
-
-            for p in products:
-                self.catalog_tree.insert("", "end", values=(
-                    p["barcode"],
-                    p["name"],
-                    f"{p['sell_price']:,.0f}".replace(",", "."),
-                    f"{p.get('total_stock', 0)} {p['unit']}"
-                ))
+            products = products or []
+            self._populate_catalog_tree(products)
+            if hasattr(self, "lbl_catalog_status"):
+                if not q:
+                    self.lbl_catalog_status.configure(
+                        text=f"Menampilkan {len(products)} produk terkini. Ketik/scan untuk mencari."
+                    )
+                else:
+                    self.lbl_catalog_status.configure(
+                        text=f"Ditemukan {len(products)} produk untuk '{q}'"
+                    )
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
+
+    def _populate_catalog_tree(self, products):
+        for row in self.catalog_tree.get_children():
+            self.catalog_tree.delete(row)
+
+        for p in products:
+            p_code = p.get("barcode") or p.get("sku") or p.get("code") or f"{p['id']:08d}"
+            self.catalog_tree.insert("", "end", iid=str(p["id"]), values=(
+                p_code,
+                p["name"],
+                f"{p['sell_price']:,.0f}".replace(",", "."),
+                f"{p.get('total_stock', 0)} {p.get('unit', 'PCS')}"
+            ))
 
     # --- CHECKOUT FLOW ---
     def open_checkout(self):
