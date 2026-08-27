@@ -660,8 +660,22 @@ class POSView(tk.Frame):
         self.bind_all("<F7>", lambda e: self.set_payment_method("DEBIT"))
         self.bind_all("<F8>", lambda e: self.set_payment_method("QRIS"))
         self.bind_all("<F9>", lambda e: self.ent_customer.focus_set())
+        self.bind_all("<F10>", lambda e: self.reprint_last_receipt())
         self.bind_all("<F12>", lambda e: self._do_execute_checkout())
         self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
+
+    def reprint_last_receipt(self):
+        """Mencetak ulang struk transaksi terakhir secara langsung ke printer thermal."""
+        if not getattr(self, "last_receipt_text", None):
+            messagebox.showinfo("Cetak Ulang", "Belum ada transaksi terakhir untuk dicetak ulang.", parent=self)
+            return
+        try:
+            from desktop.thermal_printer import print_receipt_silent
+            print_receipt_silent(self.last_receipt_text, printer_name=client_config.get("printer_name"))
+            if hasattr(self, "lbl_catalog_status"):
+                self.lbl_catalog_status.configure(text="✓ Struk terakhir berhasil dicetak ulang ke printer.")
+        except Exception as e:
+            messagebox.showerror("Gagal Cetak", str(e), parent=self)
 
     def open_product_search_modal(self, initial_query=""):
         """Membuka Modal Dialog Baru yang Luas & Lebar untuk Pencarian Produk [F1]."""
@@ -1193,7 +1207,24 @@ class POSView(tk.Frame):
 
             receipt_data = res.get("receipt", {})
             receipt_txt = format_receipt_text(receipt_data)
-            ReceiptDialog(self, "Struk Transaksi Penjualan", receipt_txt)
+            self.last_receipt_text = receipt_txt
+
+            # Langsung cetak ke Printer Thermal secara otomatis (Silent Direct Print, Tanpa Form Pop-up)
+            try:
+                from desktop.thermal_printer import print_receipt_silent
+                print_receipt_silent(
+                    receipt_txt,
+                    printer_name=client_config.get("printer_name"),
+                    open_drawer=(payment_method == "CASH"),
+                    auto_cut=True
+                )
+            except Exception as print_err:
+                print(f"[POSView Direct Print Error]: {print_err}")
+
+            trx_no = receipt_data.get("sale_number", "-")
+            self.lbl_catalog_status.configure(
+                text=f"✓ Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
+            )
 
             # Kirim Notifikasi Telegram Otomatis ke Owner / Kasir
             try:
