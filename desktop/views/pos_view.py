@@ -9,7 +9,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_LARGE_TOTAL, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, attach_focus_lifecycle, set_entry_state
+    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -20,11 +20,240 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline
 )
 
+class ProductSearchModal(tk.Toplevel):
+    """
+    Modal Dialog Pencarian Produk & Katalog Luas & Lebar (Tombol Cepat [F1]).
+    Membuka jendela Toplevel terpisah berukuran 980x620 pixel agar kasir leluasa
+    mencari ribuan produk berdasarkan nama, barcode, atau kategori.
+    """
+    def __init__(self, parent_pos, initial_query=""):
+        super().__init__(parent_pos)
+        self.parent_pos = parent_pos
+        self.title("🔍 Pencarian Produk & Katalog Barang - TOKOKU POS [F1]")
+        self.geometry("980x620")
+        self.configure(bg=BG_MAIN)
+        self.transient(parent_pos)
+        self.grab_set()
+
+        center_window(self, 980, 620, parent=parent_pos)
+
+        self._search_timer = None
+        self.products_data = []
+
+        self._build_ui(initial_query)
+        self._load_products(initial_query)
+
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def _build_ui(self, initial_query):
+        # 1. Header Card
+        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header.pack(fill="x", padx=14, pady=(12, 8))
+
+        top_info = tk.Frame(header, bg=BG_SURFACE_CARD)
+        top_info.pack(fill="x", padx=12, pady=(10, 4))
+        tk.Label(
+            top_info, text="🔍 PENCARIAN PRODUK / KATALOG BARANG [F1]",
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+        tk.Label(
+            top_info, text="Ketik kata kunci lalu tekan [ENTER] atau klik ganda produk untuk memasukkan ke keranjang",
+            font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(side="right")
+
+        search_row = tk.Frame(header, bg=BG_SURFACE_CARD)
+        search_row.pack(fill="x", padx=12, pady=(4, 10))
+
+        tk.Label(search_row, text="Cari Produk:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_search = ctk.CTkEntry(
+            search_row, placeholder_text="Ketik nama barang, kode barcode, atau kategori...",
+            font=(FONT_NAME, 13, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=38
+        )
+        self.ent_search.pack(side="left", fill="x", expand=True, padx=(8, 10))
+        if initial_query:
+            self.ent_search.insert(0, initial_query)
+        self.ent_search.bind("<KeyRelease>", self._on_search_keyrelease)
+        self.ent_search.bind("<Return>", lambda e: self._on_enter_pressed())
+        self.ent_search.bind("<Down>", lambda e: self._focus_table())
+        attach_focus_lifecycle(self.ent_search)
+
+        tk.Label(search_row, text="Qty:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+
+        init_qty = "1"
+        if hasattr(self.parent_pos, "ent_qty"):
+            init_qty = self.parent_pos.ent_qty.get().strip() or "1"
+
+        self.ent_qty = ctk.CTkEntry(
+            search_row, font=(FONT_NAME, 12, "bold"), width=55, height=38,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
+        )
+        self.ent_qty.pack(side="left", padx=(4, 10))
+        self.ent_qty.insert(0, init_qty)
+
+        btn_reset = create_btn_secondary(search_row, text="🔄 Reset", command=self._reset_search, size="sm")
+        btn_reset.pack(side="left", padx=(0, 6))
+
+        # 2. Main Table Card
+        table_frame = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        table_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        cols = ("barcode", "name", "category", "price", "stock", "unit")
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("barcode", text="PLU / Barcode")
+        self.tree.heading("name", text="Deskripsi Nama Produk")
+        self.tree.heading("category", text="Kategori")
+        self.tree.heading("price", text="Harga Jual (Rp)")
+        self.tree.heading("stock", text="Stok Toko")
+        self.tree.heading("unit", text="Satuan")
+
+        self.tree.column("barcode", width=140, anchor="center")
+        self.tree.column("name", width=340, anchor="w")
+        self.tree.column("category", width=140, anchor="w")
+        self.tree.column("price", width=120, anchor="e")
+        self.tree.column("stock", width=90, anchor="center")
+        self.tree.column("unit", width=70, anchor="center")
+
+        scr_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        scr_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scr_y.set, xscrollcommand=scr_x.set)
+
+        self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        scr_y.pack(side="right", fill="y", pady=8, padx=(0, 8))
+
+        self.tree.bind("<Double-1>", lambda e: self._choose_selected())
+        self.tree.bind("<Return>", lambda e: self._choose_selected())
+
+        # 3. Bottom Action Bar
+        bottom_bar = tk.Frame(self, bg=BG_MAIN)
+        bottom_bar.pack(fill="x", padx=14, pady=(0, 12))
+
+        self.lbl_status = tk.Label(bottom_bar, text="Memuat produk...", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_MAIN)
+        self.lbl_status.pack(side="left")
+
+        btn_cancel = create_btn_secondary(bottom_bar, text="[ESC] Tutup / Batal", command=self.destroy, size="sm")
+        btn_cancel.pack(side="right", padx=(6, 0))
+
+        btn_select = create_btn_primary(bottom_bar, text="[ENTER] Masukkan ke Keranjang", command=self._choose_selected, size="sm")
+        btn_select.pack(side="right")
+
+        self.after(50, lambda: self.ent_search.focus_set())
+
+    def _focus_table(self):
+        children = self.tree.get_children()
+        if children:
+            self.tree.focus(children[0])
+            self.tree.selection_set(children[0])
+            self.tree.focus_set()
+
+    def _reset_search(self):
+        self.ent_search.delete(0, "end")
+        self._load_products("")
+        self.ent_search.focus_set()
+
+    def _on_search_keyrelease(self, event=None):
+        if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab"):
+            return
+        if self._search_timer:
+            try:
+                self.after_cancel(self._search_timer)
+            except Exception:
+                pass
+            self._search_timer = None
+
+        q = self.ent_search.get().strip()
+        self._search_timer = self.after(250, lambda: self._load_products(q))
+
+    def _on_enter_pressed(self):
+        children = self.tree.get_children()
+        if not children:
+            q = self.ent_search.get().strip()
+            self._load_products(q)
+            return
+        selected = self.tree.selection()
+        if not selected:
+            self.tree.selection_set(children[0])
+            self.tree.focus(children[0])
+        self._choose_selected()
+
+    def _load_products(self, query=""):
+        store_id = client_config.get("store_id", 1)
+        q = query.strip()
+        limit = 50 if q else 35
+
+        def _fetch():
+            return api_client.get_products(store_id=store_id, query=q if q else None, limit=limit)
+
+        def _on_done(products):
+            if not self.winfo_exists():
+                return
+            self.products_data = products or []
+            for r in self.tree.get_children():
+                self.tree.delete(r)
+
+            for p in self.products_data:
+                p_code = p.get("barcode") or p.get("sku") or p.get("code") or f"{p['id']:08d}"
+                cat_name = p.get("category_name") or (p.get("category", {}).get("name") if isinstance(p.get("category"), dict) else "-")
+                self.tree.insert("", "end", iid=str(p["id"]), values=(
+                    p_code,
+                    p.get("name", "-"),
+                    cat_name,
+                    f"{p.get('sell_price', 0):,.0f}".replace(",", "."),
+                    f"{p.get('total_stock', 0)}",
+                    p.get("unit", "PCS")
+                ))
+
+            total_found = len(self.products_data)
+            if not q:
+                self.lbl_status.configure(text=f"Menampilkan {total_found} produk teratas. Ketik nama untuk mencari.")
+            else:
+                self.lbl_status.configure(text=f"Ditemukan {total_found} produk untuk '{q}'.")
+
+            children = self.tree.get_children()
+            if children:
+                self.tree.selection_set(children[0])
+                self.tree.focus(children[0])
+
+        run_in_background(_fetch, on_done=_on_done, root=self)
+
+    def _choose_selected(self):
+        selected = self.tree.selection()
+        if not selected:
+            children = self.tree.get_children()
+            if children:
+                selected = [children[0]]
+            else:
+                messagebox.showinfo("Pilih Produk", "Pilih salah satu produk dalam tabel terlebih dahulu.", parent=self)
+                return
+
+        prod_id = int(selected[0])
+        prod = next((p for p in self.products_data if p["id"] == prod_id), None)
+        if not prod:
+            return
+
+        qty_val = 1
+        try:
+            raw_q = self.ent_qty.get().strip()
+            qty_val = int(raw_q) if int(raw_q) > 0 else 1
+        except Exception:
+            qty_val = 1
+
+        self.parent_pos.add_to_cart(prod, qty=qty_val)
+        if hasattr(self.parent_pos, "lbl_catalog_status"):
+            self.parent_pos.lbl_catalog_status.configure(
+                text=f"✓ Masuk keranjang ({qty_val}x): {prod.get('name', '')[:25]}"
+            )
+
+        self.destroy()
+        self.parent_pos.focus_scanner()
+
+
 class POSView(tk.Frame):
     """
     Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret):
     - Layar Utama (Kiri/Tengah): Daftar Transaksi Keranjang Belanjaan (Hero) + Mekanisme Promo Aktif
     - Layar Bawah: Transaksi Penjualan (Input Barcode [F2] & Qty + Shortcut Aksi)
+    - Tombol Cepat [F1]: Membuka Modal Pencarian Produk Luas & Lebar (ProductSearchModal)
     - Layar Kanan: Identitas Transaksi (Pelanggan/Member [F9]) + Modal/Jenis Alat Bayar (Tunai [F4], QRIS [F8], Kartu [F7])
                    dengan Rincian Finansial, Uang Diterima, Kembalian, dan Tombol Eksekusi Bayar [F12 / ENTER]
     """
@@ -109,13 +338,13 @@ class POSView(tk.Frame):
         h_left = tk.Frame(header_frame, bg=BG_SURFACE_CARD)
         h_left.pack(side="left", padx=12, pady=6)
         tk.Label(h_left, text="🏪 INFORMASI KASIR - TOKOKU POS.NET", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w")
-        
+
         reg_info = "Terminal Kasir 01"
         if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
             sh = self.main_app.active_shift
             cashier_name = self.main_app.current_user.get("full_name", "Kasir") if self.main_app.current_user else "Kasir"
             reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', 'REG-01')}"
-        
+
         self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_shift_info.pack(anchor="w")
 
@@ -136,6 +365,7 @@ class POSView(tk.Frame):
         paned.add(left_frame, minsize=620, stretch="always")
 
         # TOP SUB-SPLIT: PROMOSI (Kiri) & DAFTAR TRANSAKSI (Tengah/Kanan)
+        # Mengambil porsi vertikal penuh agar tabel keranjang belanja leluasa & luas
         cart_promo_paned = tk.PanedWindow(left_frame, orient="horizontal", bg=BG_SURFACE_CARD, bd=0, sashwidth=4)
         cart_promo_paned.pack(fill="both", expand=True, padx=10, pady=(10, 6))
 
@@ -146,7 +376,7 @@ class POSView(tk.Frame):
         p_header = tk.Frame(self.frame_promo, bg=BG_SURFACE)
         p_header.pack(fill="x")
         tk.Label(p_header, text="🎁 MEKANISME PROMO", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left", padx=8, pady=4)
-        
+
         self.promo_listbox = tk.Listbox(
             self.frame_promo, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             font=(FONT_NAME, 9), bd=0, highlightthickness=0, selectbackground=BG_SURFACE
@@ -156,7 +386,7 @@ class POSView(tk.Frame):
         self.promo_listbox.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
         promo_scroll.pack(side="right", fill="y", pady=4)
 
-        # B. PANEL DAFTAR TRANSAKSI (HERO KERANJANG)
+        # B. PANEL DAFTAR TRANSAKSI (HERO KERANJANG BELANJAAN)
         frame_cart_main = tk.Frame(cart_promo_paned, bg=BG_SURFACE_CARD)
         cart_promo_paned.add(frame_cart_main, minsize=400, stretch="always")
 
@@ -194,7 +424,7 @@ class POSView(tk.Frame):
 
         # C. PANEL BAWAH: TRANSAKSI PENJUALAN (BARANG, QTY, & SHORTCUT)
         scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        scan_box.pack(fill="x", padx=10, pady=(4, 6))
+        scan_box.pack(fill="x", padx=10, pady=(4, 8))
 
         row_input = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
         row_input.pack(fill="x", padx=8, pady=(8, 4))
@@ -208,7 +438,6 @@ class POSView(tk.Frame):
         self.ent_scan.pack(side="left", fill="x", expand=True, padx=(6, 8))
         self.ent_scan.bind("<Return>", lambda e: self._on_enter_pressed())
         self.ent_scan.bind("<KeyRelease>", self._on_scan_keyrelease)
-        self.ent_scan.bind("<Down>", lambda e: self._focus_catalog_tree())
         attach_focus_lifecycle(self.ent_scan)
 
         # Alias for backward compatibility
@@ -226,11 +455,12 @@ class POSView(tk.Frame):
         btn_add = create_btn_primary(row_input, text="➕ Tambah", command=self._on_enter_pressed, size="sm")
         btn_add.pack(side="left")
 
-        # Row 2: Action Buttons (F1 Cari Barang, F3 Pending, Del Hapus, +, -)
+        # Row 2: Action Buttons (F1 Cari Produk Luas [Modal], F3 Pending, Del Hapus, +, -)
         row_actions = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
         row_actions.pack(fill="x", padx=8, pady=(0, 6))
 
-        btn_f1 = create_btn_outline(row_actions, text="🔍 [F1] Cari Produk", size="sm", command=self._toggle_catalog_drawer)
+        # Tombol F1 kini membuka Modal Dialog Baru yang Luas & Lebar (Sesuai Permintaan Pengguna)
+        btn_f1 = create_btn_primary(row_actions, text="🔍 [F1] Cari Produk (Modal Luas)", size="sm", command=self.open_product_search_modal)
         btn_f1.pack(side="left", padx=2)
 
         btn_plus = create_btn_outline(row_actions, text="➕ Qty (+)", size="sm", command=lambda: self._change_cart_qty(1))
@@ -251,29 +481,10 @@ class POSView(tk.Frame):
         self.lbl_catalog_status = tk.Label(row_actions, text="Siap scan barcode...", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_catalog_status.pack(side="right", padx=6)
 
-        # D. DRAWER KATALOG PRODUK (Expanded on F1 or on-demand search)
-        self.frame_catalog_drawer = tk.Frame(left_frame, bg=BG_SURFACE_CARD)
-        self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
-
+        # Background Treeview Widget untuk kompatibilitas unit test dan caching background
+        self._hidden_container = tk.Frame(self)
         cat_cols = ("barcode", "name", "price", "stock")
-        self.catalog_tree = ttk.Treeview(self.frame_catalog_drawer, columns=cat_cols, show="headings", selectmode="browse", height=4)
-        self.catalog_tree.heading("barcode", text="Barcode")
-        self.catalog_tree.heading("name", text="Nama Produk")
-        self.catalog_tree.heading("price", text="Harga Jual")
-        self.catalog_tree.heading("stock", text="Stok")
-
-        self.catalog_tree.column("barcode", width=120, anchor="w")
-        self.catalog_tree.column("name", width=240, anchor="w")
-        self.catalog_tree.column("price", width=100, anchor="e")
-        self.catalog_tree.column("stock", width=90, anchor="center")
-
-        scroll_cat = ttk.Scrollbar(self.frame_catalog_drawer, orient="vertical", command=self.catalog_tree.yview)
-        self.catalog_tree.configure(yscrollcommand=scroll_cat.set)
-        self.catalog_tree.pack(side="left", fill="x", expand=True)
-        scroll_cat.pack(side="right", fill="y")
-
-        self.catalog_tree.bind("<Double-1>", lambda e: self._add_selected_from_catalog())
-        self.catalog_tree.bind("<Return>", lambda e: self._add_selected_from_catalog())
+        self.catalog_tree = ttk.Treeview(self._hidden_container, columns=cat_cols, show="headings", selectmode="browse")
 
         # =========================================================================
         # --- RIGHT PANEL: IDENTITAS TRANSAKSI & MODAL ALAT PEMBAYARAN ---
@@ -405,7 +616,7 @@ class POSView(tk.Frame):
 
         # B. INPUT NON-TUNAI
         self.frame_noncash_input = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
-        
+
         self.lbl_noncash_info = tk.Label(self.frame_noncash_input, text="Tagihan pas lunas", font=FONT_SMALL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
         self.lbl_noncash_info.pack(anchor="w", pady=(0, 4))
 
@@ -441,7 +652,7 @@ class POSView(tk.Frame):
 
     def _bind_pos_shortcuts(self):
         # Keyboard bindings focused on POS workflow
-        self.bind_all("<F1>", lambda e: self._toggle_catalog_drawer())
+        self.bind_all("<F1>", lambda e: self.open_product_search_modal())
         self.bind_all("<F2>", lambda e: self.focus_scanner())
         self.bind_all("<F3>", lambda e: self._toggle_pending_sales())
         self.bind_all("<F4>", lambda e: self.set_payment_method("CASH"))
@@ -452,12 +663,13 @@ class POSView(tk.Frame):
         self.bind_all("<F12>", lambda e: self._do_execute_checkout())
         self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
 
+    def open_product_search_modal(self, initial_query=""):
+        """Membuka Modal Dialog Baru yang Luas & Lebar untuk Pencarian Produk [F1]."""
+        ProductSearchModal(self, initial_query=initial_query)
+
     def _toggle_catalog_drawer(self):
-        if self.frame_catalog_drawer.winfo_ismapped():
-            self.frame_catalog_drawer.pack_forget()
-        else:
-            self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
-            self._focus_catalog_tree()
+        """Routing pemanggilan pencarian katalog ke modal dialog baru."""
+        self.open_product_search_modal()
 
     # --- UNIFIED SCANNER & SEARCH LOGIC ---
     def focus_scanner(self):
@@ -467,15 +679,6 @@ class POSView(tk.Frame):
                 self.ent_scan.select_range(0, "end")
         except Exception:
             pass
-
-    def _focus_catalog_tree(self):
-        if not self.frame_catalog_drawer.winfo_ismapped():
-            self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
-        children = self.catalog_tree.get_children()
-        if children:
-            self.catalog_tree.focus(children[0])
-            self.catalog_tree.selection_set(children[0])
-            self.catalog_tree.focus_set()
 
     def _reset_search(self):
         self.ent_scan.delete(0, "end")
@@ -533,80 +736,12 @@ class POSView(tk.Frame):
         except Exception:
             pass
 
-        # 2. Jika bukan barcode eksak, cari ke katalog produk
-        self._search_and_handle_results(val, qty_val)
+        # 2. Jika bukan barcode eksak, buka Modal Pencarian Produk Luas & Lebar dengan query tersebut
+        self.open_product_search_modal(initial_query=val)
 
     def _do_scan(self):
         """Routing legacy scanner ke handler terpadu."""
         self._on_enter_pressed()
-
-    def _search_and_handle_results(self, keyword, qty=1):
-        store_id = client_config.get("store_id", 1)
-        self.lbl_catalog_status.configure(text="🔍 Mencari produk...")
-
-        def _fetch():
-            return api_client.get_products(store_id=store_id, query=keyword, limit=50)
-
-        def _on_done(products):
-            if not self.winfo_exists():
-                return
-            products = products or []
-            self._populate_catalog_tree(products)
-
-            if len(products) == 1:
-                # Tepat 1 produk cocok -> langsung masukkan ke keranjang
-                prod = products[0]
-                try:
-                    p_code = prod.get("barcode") or prod.get("code") or prod.get("sku") or str(prod["id"])
-                    item = api_client.scan_product(p_code, store_id)
-                    self.add_to_cart(item, qty=qty)
-                    self.ent_scan.delete(0, "end")
-                    self.ent_qty.delete(0, "end")
-                    self.ent_qty.insert(0, "1")
-                    self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty}x): {prod['name'][:25]}")
-                    self.focus_scanner()
-                    return
-                except Exception:
-                    pass
-
-            if len(products) > 0:
-                self.lbl_catalog_status.configure(text=f"Ditemukan {len(products)} produk. Tekan [↓] lalu [Enter] untuk memilih.")
-                if not self.frame_catalog_drawer.winfo_ismapped():
-                    self.frame_catalog_drawer.pack(fill="x", padx=10, pady=(0, 8))
-                children = self.catalog_tree.get_children()
-                if children:
-                    self.catalog_tree.selection_set(children[0])
-                    self.catalog_tree.focus(children[0])
-            else:
-                self.lbl_catalog_status.configure(text=f"Produk '{keyword}' tidak ditemukan.")
-
-        run_in_background(_fetch, on_done=_on_done, root=self)
-
-    def _add_selected_from_catalog(self):
-        selected = self.catalog_tree.selection()
-        if not selected:
-            return
-        item_vals = self.catalog_tree.item(selected[0])["values"]
-        code = str(item_vals[0]) if str(item_vals[0]) != "-" else selected[0]
-        store_id = client_config.get("store_id", 1)
-
-        qty_val = 1
-        try:
-            raw_q = self.ent_qty.get().strip()
-            qty_val = int(raw_q) if int(raw_q) > 0 else 1
-        except Exception:
-            qty_val = 1
-
-        try:
-            item = api_client.scan_product(code, store_id)
-            self.add_to_cart(item, qty=qty_val)
-            self.lbl_catalog_status.configure(text=f"✓ Masuk keranjang ({qty_val}x): {item.get('name', '')[:25]}")
-            self.ent_scan.delete(0, "end")
-            self.ent_qty.delete(0, "end")
-            self.ent_qty.insert(0, "1")
-            self.focus_scanner()
-        except Exception as e:
-            messagebox.showerror("Error", str(e), parent=self)
 
     def add_to_cart(self, product, qty=1):
         if not self.main_app.active_shift:
@@ -733,7 +868,6 @@ class POSView(tk.Frame):
         self.render_cart()
 
     def _show_customer_picker(self):
-        # Dialog cepat pemilihan member
         if not self.customers:
             messagebox.showinfo("Member", "Tidak ada data member tersimpan.", parent=self)
             return
@@ -744,6 +878,7 @@ class POSView(tk.Frame):
         dlg.configure(bg=BG_MAIN)
         dlg.transient(self)
         dlg.grab_set()
+        center_window(dlg, 450, 380, parent=self)
 
         tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=8, anchor="w")
 
@@ -949,11 +1084,12 @@ class POSView(tk.Frame):
             if not self.winfo_exists():
                 return
             products = products or []
+            self.products = products
             self._populate_catalog_tree(products)
             if hasattr(self, "lbl_catalog_status"):
                 if not q:
                     self.lbl_catalog_status.configure(
-                        text=f"Menampilkan {len(products)} produk awal. Ketik/scan untuk mencari."
+                        text=f"Siap scan barcode (Katalog: {len(products)} item terindeks)."
                     )
                 else:
                     self.lbl_catalog_status.configure(

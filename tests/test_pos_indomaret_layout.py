@@ -119,3 +119,53 @@ def test_pos_indomaret_layout_and_settlement():
 
         pos.destroy()
         root.destroy()
+
+
+def test_product_search_modal_on_f1():
+    from desktop.views.pos_view import ProductSearchModal
+    root = get_tk_root()
+    mock_app = MagicMock()
+    mock_app.active_shift = {"id": 1, "status": "OPEN"}
+
+    with patch("desktop.views.pos_view.api_client.get_promotions", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_products") as mock_get_products:
+
+        mock_get_products.return_value = [
+            {"id": 101, "barcode": "899888777", "name": "Biskuit Cokelat Renyah", "category_name": "Snack", "sell_price": 8500, "total_stock": 40, "unit": "BKS"}
+        ]
+
+        pos = POSView(root, mock_app)
+
+        # 1. Buka Modal Pencarian via F1
+        modal = ProductSearchModal(pos, initial_query="biskuit")
+        assert modal.winfo_exists()
+        assert modal.ent_search.get() == "biskuit"
+
+        # 2. Verifikasi kolom tabel modal yang luas dan lebar
+        tree_cols = modal.tree["columns"]
+        assert "barcode" in tree_cols
+        assert "name" in tree_cols
+        assert "category" in tree_cols
+        assert "price" in tree_cols
+        assert "stock" in tree_cols
+
+        # 3. Masukkan item via Enter dari Modal
+        modal.products_data = [
+            {"id": 101, "barcode": "899888777", "name": "Biskuit Cokelat Renyah", "category_name": "Snack", "sell_price": 8500, "total_stock": 40, "unit": "BKS"}
+        ]
+        modal.tree.insert("", "end", iid="101", values=("899888777", "Biskuit Cokelat Renyah", "Snack", "8.500", "40", "BKS"))
+        modal.tree.selection_set("101")
+        modal.ent_qty.delete(0, "end")
+        modal.ent_qty.insert(0, "2")
+
+        modal._choose_selected()
+
+        # Item harus masuk ke keranjang belanja utama POS
+        assert len(pos.cart) == 1
+        assert pos.cart[0]["product_id"] == 101
+        assert pos.cart[0]["qty"] == 2
+
+        pos.destroy()
+        root.destroy()
+
