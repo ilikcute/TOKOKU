@@ -20,16 +20,24 @@ class TelegramConfigDialog(tk.Toplevel):
     """
     Dialog CRUD Konfigurasi API Telegram & Penerima Notifikasi
     HTTP API Token & ID Developer Terkunci Permanen (Read-Only)
-    Desain Lega, Rapi, Bebas Elemen Tumpang Tindih
+    Desain Lega, Rapi, Responsive, Bebas Elemen Terpotong
     """
     def __init__(self, parent, on_saved=None):
         super().__init__(parent)
         self.on_saved = on_saved
 
         self.title("Pengaturan Bot & API Notifikasi Telegram")
-        self.geometry("1180x730")
-        self.minsize(1080, 660)
-        self.resizable(False, False)
+
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+
+        # Dynamic generous sizing based on monitor resolution
+        width = min(1280, max(1120, screen_w - 60))
+        height = min(780, max(660, screen_h - 60))
+
+        self.geometry(f"{width}x{height}")
+        self.minsize(1060, 620)
+        self.resizable(True, True)
         self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
@@ -45,7 +53,7 @@ class TelegramConfigDialog(tk.Toplevel):
         if self.recipients_list:
             self._fill_form(self.recipients_list[0])
 
-        center_window(self, 1180, 730, parent)
+        center_window(self, width, height, parent)
 
     def _build_ui(self):
         # =====================================================================
@@ -76,11 +84,11 @@ class TelegramConfigDialog(tk.Toplevel):
         # =====================================================================
         # 2. BOTTOM ACTION TOOLBAR (BOTTOM PINNED)
         # =====================================================================
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=12)
+        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
+            bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
             bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
             relief="flat", cursor="hand2", padx=20, pady=6, command=self.destroy
         )
@@ -93,15 +101,20 @@ class TelegramConfigDialog(tk.Toplevel):
         )
         btn_save_all.pack(side="right", padx=(0, 12))
 
+        self.bind("<Escape>", lambda e: self.destroy())
+
         # =====================================================================
-        # 3. MAIN SPLIT BODY (LEFT: FORM & BOT TOKEN, RIGHT: RECIPIENTS TABLE)
+        # 3. MAIN SPLIT BODY (GRID: 40% LEFT FORM, 60% RIGHT TABLE)
         # =====================================================================
         body = tk.Frame(self, bg="#009688", padx=16, pady=8)
         body.pack(fill="both", expand=True, pady=(0, 4))
+        body.rowconfigure(0, weight=1)
+        body.columnconfigure(0, weight=4, minsize=440)  # Left: Bot + Recipient Form
+        body.columnconfigure(1, weight=6, minsize=620)  # Right: Recipients Table
 
         # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM ---
-        left_panel = tk.Frame(body, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1, width=540)
-        left_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        left_panel = tk.Frame(body, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
         # 1. Bot API Token Section (READ-ONLY / HARDCODED)
         bot_box = tk.LabelFrame(
@@ -109,6 +122,7 @@ class TelegramConfigDialog(tk.Toplevel):
             font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#f8fafc", padx=12, pady=10
         )
         bot_box.pack(fill="x", pady=(0, 8))
+        bot_box.columnconfigure(0, weight=0, minsize=115)
         bot_box.columnconfigure(1, weight=1)
 
         tk.Label(bot_box, text="HTTP API Token:", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#f8fafc").grid(row=0, column=0, sticky="w", pady=3)
@@ -154,7 +168,7 @@ class TelegramConfigDialog(tk.Toplevel):
             font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#ffffff", padx=12, pady=10
         )
         form_box.pack(fill="both", expand=True)
-        form_box.columnconfigure(0, weight=0, minsize=145)
+        form_box.columnconfigure(0, weight=0, minsize=140)
         form_box.columnconfigure(1, weight=1)
 
         # Badge Status Penerima
@@ -210,17 +224,17 @@ class TelegramConfigDialog(tk.Toplevel):
 
         # Action Buttons inside Form
         btn_form_f = tk.Frame(form_box, bg="#ffffff")
-        btn_form_f.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        btn_form_f.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         self.btn_save_rec = tk.Button(
-            btn_form_f, text="💾 Simpan Data Penerima", font=(FONT_NAME, 9, "bold"),
+            btn_form_f, text="💾 Simpan Penerima", font=(FONT_NAME, 9, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
             relief="flat", cursor="hand2", padx=12, pady=4, command=self._do_save_recipient
         )
         self.btn_save_rec.pack(side="left", padx=(0, 8))
 
         self.btn_send_test = tk.Button(
-            btn_form_f, text="📨 Tes Kirim Pesan ke ID Ini", font=(FONT_NAME, 9, "bold"),
+            btn_form_f, text="📨 Tes Kirim Pesan", font=(FONT_NAME, 9, "bold"),
             bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
             relief="flat", cursor="hand2", padx=12, pady=4, command=self._send_test_message_to_current
         )
@@ -228,7 +242,7 @@ class TelegramConfigDialog(tk.Toplevel):
 
         # --- RIGHT PANEL: RECIPIENTS LIST TABLE ---
         right_panel = tk.Frame(body, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
-        right_panel.pack(side="right", fill="both", expand=True, padx=(8, 0))
+        right_panel.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         # Top Bar Table with proper spacing
         tb_top = tk.Frame(right_panel, bg="#ffffff")
@@ -243,22 +257,25 @@ class TelegramConfigDialog(tk.Toplevel):
         btn_box_top.pack(side="right")
 
         btn_new = tk.Button(
-            btn_box_top, text="+ Penerima Baru", font=(FONT_NAME, 8, "bold"),
+            btn_box_top, text="➕ Tambah Penerima", font=(FONT_NAME, 8, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=4, command=self._reset_to_new_recipient
+            relief="flat", cursor="hand2", padx=10, pady=3, command=self._reset_to_new_recipient
         )
-        btn_new.pack(side="left", padx=(0, 8))
+        btn_new.pack(side="left", padx=(0, 6))
 
         btn_del = tk.Button(
-            btn_box_top, text="🗑️ Hapus Penerima", font=(FONT_NAME, 8, "bold"),
+            btn_box_top, text="🗑️ Hapus", font=(FONT_NAME, 8, "bold"),
             bg="#ef4444", fg="#ffffff", activebackground="#dc2626", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=4, command=self._do_delete_recipient
+            relief="flat", cursor="hand2", padx=10, pady=3, command=self._do_delete_recipient
         )
         btn_del.pack(side="left")
 
-        # Treeview Table with Spacious Columns
+        # Table Frame with Vertical & Horizontal Scrollbars
+        table_container = tk.Frame(right_panel, bg="#ffffff")
+        table_container.pack(fill="both", expand=True)
+
         cols = ("id", "chat_id", "name", "username", "role", "status")
-        self.tree = ttk.Treeview(right_panel, columns=cols, show="headings", height=15)
+        self.tree = ttk.Treeview(table_container, columns=cols, show="headings", height=14)
 
         self.tree.heading("id", text="No")
         self.tree.heading("chat_id", text="Telegram ID")
@@ -267,18 +284,20 @@ class TelegramConfigDialog(tk.Toplevel):
         self.tree.heading("role", text="Peran / Hak Akses")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("id", width=35, anchor="center")
-        self.tree.column("chat_id", width=100, anchor="center")
-        self.tree.column("name", width=155, anchor="w")
-        self.tree.column("username", width=120, anchor="w")
-        self.tree.column("role", width=150, anchor="w")
-        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("id", width=45, minwidth=40, anchor="center")
+        self.tree.column("chat_id", width=120, minwidth=110, anchor="center")
+        self.tree.column("name", width=200, minwidth=160, anchor="w")
+        self.tree.column("username", width=130, minwidth=110, anchor="w")
+        self.tree.column("role", width=180, minwidth=150, anchor="w")
+        self.tree.column("status", width=95, minwidth=85, anchor="center")
 
-        tree_scroll_y = ttk.Scrollbar(right_panel, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=tree_scroll_y.set)
+        tree_scroll_y = ttk.Scrollbar(table_container, orient="vertical", command=self.tree.yview)
+        tree_scroll_x = ttk.Scrollbar(table_container, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=tree_scroll_y.set, xscrollcommand=tree_scroll_x.set)
 
-        self.tree.pack(side="top", fill="both", expand=True)
-        tree_scroll_y.pack(side="right", fill="y", before=self.tree)
+        tree_scroll_y.pack(side="right", fill="y")
+        tree_scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
