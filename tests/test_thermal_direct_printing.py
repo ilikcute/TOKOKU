@@ -39,6 +39,9 @@ def test_thermal_printer_silent_direct_print_bytes():
         assert ESC_DRAWER_KICK in raw_bytes
         assert GS_CUT_FULL in raw_bytes
         assert b"EMS SOFT" in raw_bytes
+        assert b"\x1d\x6b\x49" in raw_bytes  # Hardware Barcode Code-128
+        assert b"*TRX-123*" in raw_bytes    # Nomor TRX di ekor struk
+        assert b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n" in raw_bytes  # Margin feed aman sebelum cutter
 
 
 def test_pos_checkout_direct_thermal_print_without_dialog():

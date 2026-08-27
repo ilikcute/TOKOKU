@@ -470,7 +470,8 @@ class ReceiptTemplateDialog(tk.Toplevel):
             receipt_text,
             printer_name=target_p,
             open_drawer=True,
-            auto_cut=form_data.get("auto_cut", True)
+            auto_cut=form_data.get("auto_cut", True),
+            print_barcode=form_data.get("show_barcode", True)
         )
         if success:
             messagebox.showinfo(

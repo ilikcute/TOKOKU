@@ -13,6 +13,7 @@ import ctypes
 from ctypes import wintypes
 from typing import Optional, List, Tuple
 from datetime import datetime
+import re
 
 from desktop.config import client_config
 
@@ -118,7 +119,8 @@ def print_receipt_silent(
     receipt_text: str,
     printer_name: Optional[str] = None,
     open_drawer: bool = True,
-    auto_cut: bool = True
+    auto_cut: bool = True,
+    print_barcode: bool = True
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
@@ -156,20 +158,60 @@ def print_receipt_silent(
     # 3. Susun data ESC/POS bytes dengan normalisasi CRLF
     normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
 
+    # Ekstrak nomor transaksi untuk pencetakan Barcode fisik Code-128 di ekor struk
+    trx_no = None
+    m_trx = re.search(r'\*([A-Za-z0-9\-_]+)\*', normalized_text)
+    if not m_trx:
+        m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', normalized_text)
+    if m_trx:
+        trx_no = m_trx.group(1).strip()
+
+    # Bersihkan baris teks akhir *TRX-...* agar tidak tercetak dobel dengan barcode
+    if trx_no:
+        pattern = re.compile(rf"\r\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
+        cleaned_text = pattern.sub("", normalized_text).rstrip()
+    else:
+        cleaned_text = normalized_text.rstrip()
+
     payload = bytearray()
     payload.extend(ESC_INIT)
 
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)
 
-    # Encode teks ke CP437 / ASCII
+    # Encode teks utama ke CP437 / ASCII
     try:
-        text_bytes = normalized_text.encode("cp437", errors="replace")
+        text_bytes = cleaned_text.encode("cp437", errors="replace")
     except Exception:
-        text_bytes = normalized_text.encode("ascii", errors="replace")
+        text_bytes = cleaned_text.encode("ascii", errors="replace")
 
     payload.extend(text_bytes)
-    payload.extend(b"\r\n\r\n\r\n\r\n")
+    payload.extend(b"\r\n\r\n")
+
+    # Cetak Barcode Hardware Asli Code-128 & Nomor TRX di Ekor Struk
+    if print_barcode and trx_no:
+        try:
+            from desktop.utils.barcode_generator import Code128Generator
+            # Ratakan tengah (ESC a 1)
+            payload.extend(b"\x1b\x61\x01")
+            # Barcode ESC/POS Code-128
+            bc_bytes = Code128Generator.generate_escpos_bytes(trx_no, height=50)
+            payload.extend(bc_bytes)
+            payload.extend(b"\r\n")
+            # Nomor TRX di bawah barcode agar jelas terbaca kasir & konsumen
+            payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+            # Kembalikan ke rata kiri (ESC a 0)
+            payload.extend(b"\x1b\x61\x00")
+        except Exception as bc_err:
+            print(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
+            payload.extend(b"\x1b\x61\x01")
+            payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+            payload.extend(b"\x1b\x61\x00")
+
+    # FEED MARGIN AGAR NOMOR TRX & BARCODE LEWAT DARI PISAU PEMOTONG (CUTTER)
+    # Jarak print head ke cutter fisik adalah ~30mm (6-8 baris).
+    # Tanpa feed yang cukup, barcode dan nomor TRX di ekor akan terpotong oleh pisau cutter!
+    payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
 
     if auto_cut:
         payload.extend(GS_CUT_FULL)

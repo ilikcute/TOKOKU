@@ -131,31 +131,34 @@ class Code128Generator:
         return img
 
     @classmethod
-    def generate_escpos_bytes(cls, text: str, height: int = 60, width: int = 2) -> bytes:
+    def generate_escpos_bytes(cls, text: str, height: int = 50, width: Optional[int] = None) -> bytes:
         """
         Menghasilkan byte sequence ESC/POS hardware untuk dikirim ke printer thermal fisik.
         Menggunakan perintah GS k (Code 128).
+        Otomatis menyesuaikan lebar module agar muat pada kertas 58mm maupun 80mm tanpa terpotong margin.
         """
         clean_text = text.strip()
         data_bytes = clean_text.encode("ascii", errors="replace")
-        
-        # ESC/POS Barcode Commands:
-        # GS h n -> Set barcode height (1 - 255 dots)
-        # GS w n -> Set barcode module width (2 = standard)
-        # GS H n -> Set HRI character printing (2 = below barcode)
-        # GS f n -> Set HRI font (0 = Font A)
-        # GS k m n d1...dk -> Print Code 128 (Format B, m = 73 / 0x49)
-        
+
+        # Hitung module: 11 module per karakter + ~35 module overhead
+        if width is None:
+            total_modules = (len(clean_text) * 11) + 35
+            # Kertas 58mm memiliki 384 dots, kertas 80mm memiliki 576 dots
+            if total_modules * 2 > 380:
+                width = 1
+            else:
+                width = 2
+
         cmds = bytearray()
-        cmds.extend(b"\x1d\x68" + bytes([max(20, min(255, height))]))  # Barcode Height
-        cmds.extend(b"\x1d\x77" + bytes([max(1, min(6, width))]))       # Barcode Module Width
-        cmds.extend(b"\x1d\x48\x02")                                    # HRI Text Below
+        cmds.extend(b"\x1d\x68" + bytes([max(20, min(255, height))]))  # Barcode Height (dots)
+        cmds.extend(b"\x1d\x77" + bytes([max(1, min(6, width))]))       # Barcode Module Width (1 atau 2)
+        cmds.extend(b"\x1d\x48\x00")                                    # HRI: 0 (Cetak teks terpisah di bawah agar presisi)
         cmds.extend(b"\x1d\x66\x00")                                    # HRI Font A
-        
-        # Code 128 ESC/POS prefix: {B for Subset B
+
+        # Code 128 ESC/POS prefix: {B for Subset B (Alphanumeric standar)
         code128_payload = b"{B" + data_bytes
         cmds.extend(b"\x1d\x6b\x49" + bytes([len(code128_payload)]) + code128_payload)
-        
+
         return bytes(cmds)
 
 # Global helper function
