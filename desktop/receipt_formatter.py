@@ -99,7 +99,7 @@ class ReceiptFormatter:
             template = client_config.get("active_receipt_template") or {}
 
         if width is None:
-            width = template.get("col_width") or (42 if template.get("paper_size") == "80mm" else 32)
+            width = template.get("col_width") or (48 if template.get("paper_size") == "80mm" else 32)
 
         lines = []
         sep_line = "=" * width
@@ -107,8 +107,15 @@ class ReceiptFormatter:
 
         # 1. Header Toko
         store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
-        for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
-            lines.append(chunk.center(width))
+        if template.get("large_header", False):
+            spaced_name = " ".join(list(store_name.strip()))
+            if len(spaced_name) <= width:
+                lines.append(spaced_name.center(width))
+            else:
+                lines.append(store_name.center(width))
+        else:
+            for chunk in [store_name[i:i+width] for i in range(0, len(store_name), width)]:
+                lines.append(chunk.center(width))
 
         addr = template.get("header_address") or receipt_data.get("store_address")
         if addr:
@@ -218,10 +225,10 @@ class ReceiptFormatter:
             lines.append("")
             lines.append(center_line(f"*{trx_no}*", width))
 
-        # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas 80mm)
+        # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas)
         left_margin = template.get("left_margin")
         if left_margin is None:
-            left_margin = 3 if template.get("paper_size") == "80mm" else 0
+            left_margin = 6 if (template.get("paper_size") == "80mm" and width < 48) else 0
         else:
             try:
                 left_margin = int(left_margin)
