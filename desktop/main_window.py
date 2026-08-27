@@ -966,12 +966,8 @@ class MainWindow(tk.Tk):
         # Otomatis aktifkan Kiosk Fullscreen
         self.enter_kiosk_mode()
 
-        # Otomatis lipat sidebar agar area kasir full-screen maksimal & fokus
-        if not getattr(self, "is_sidebar_collapsed", False):
-            self.toggle_sidebar()
-
-        # Langsung buka Menu Penjualan (POS) sebagai Main Menu utama!
-        self.switch_to_tab("pos")
+        # Buka Halaman Utama / Dashboard setelah login berhasil
+        self.switch_to_tab("dashboard")
 
     def _do_logout(self):
         self.current_user = None

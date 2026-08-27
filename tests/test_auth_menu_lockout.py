@@ -125,7 +125,7 @@ def test_center_window_positions_on_home_canvas(tk_root):
     dlg.destroy()
 
 
-def test_login_automatically_opens_pos_kiosk_fullscreen(tk_root):
+def test_login_automatically_opens_dashboard_kiosk_fullscreen(tk_root):
     app = tk_root
     app.update_idletasks()
 
@@ -137,33 +137,28 @@ def test_login_automatically_opens_pos_kiosk_fullscreen(tk_root):
     }
 
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
-         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+         patch.object(app.views["dashboard"], "load_data"):
         app._on_login_success(fake_user)
 
-    # 1. Menu Penjualan (POS) must be active immediately after login
-    assert app.active_view_key == "pos"
+    # 1. Halaman Utama / Dashboard must be active immediately after login
+    assert app.active_view_key == "dashboard"
 
-    # 2. Sidebar must be automatically collapsed for maximum cashier width
-    assert getattr(app, "is_sidebar_collapsed", False) is True
-
-    # 3. Kiosk Fullscreen mode must be active
+    # 2. Kiosk Fullscreen mode must be active
     assert bool(app.attributes("-fullscreen")) is True
 
-    # 4. In POS mode, back button should be hidden because POS is the primary home screen
+    # 3. In Dashboard mode, back button should be hidden
     assert str(app.btn_back_home.winfo_manager()) == ""
 
-    # 5. Toggle Kiosk Fullscreen
+    # 4. Toggle Kiosk Fullscreen
     app.toggle_kiosk_fullscreen()
     assert bool(app.attributes("-fullscreen")) is False
 
     app.toggle_kiosk_fullscreen()
     assert bool(app.attributes("-fullscreen")) is True
 
-    # 6. Closing another view (e.g. Master Products) returns directly to POS
-    with patch.object(app.views["master_products"], "load_data"), \
-         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
-        app.switch_to_tab("master_products")
-        assert app.active_view_key == "master_products"
-        app.close_active_view()
+    # 5. Switching to POS works and automatically collapses sidebar for cashier focus
+    with patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+        app.switch_to_tab("pos")
         assert app.active_view_key == "pos"
+        assert getattr(app, "is_sidebar_collapsed", False) is True
 
