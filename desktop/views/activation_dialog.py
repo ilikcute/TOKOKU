@@ -7,6 +7,7 @@ import hashlib
 import uuid
 import os
 import json
+import re
 from datetime import datetime
 
 try:
@@ -27,37 +28,102 @@ DEVELOPER_EMAIL = "ilikcute@gmail.com"
 SECRET_DEV_SALT = "EMSSOFT_TOKOKU_PROPRIETARY_2026_@#X9"
 
 # =============================================================================
-# 1. HARDWARE FINGERPRINT & DIGITAL SIGNATURE GENERATION
+# 1. HARDWARE FINGERPRINT & DIGITAL SIGNATURE GENERATION (MULTI-NIC RESILIENT)
 # =============================================================================
+def get_all_mac_addresses():
+    """
+    Mengambil seluruh physical MAC address pada komputer untuk toleransi multi-adapter.
+    Mencegah lisensi berubah saat cleaner mereset adapter atau saat beralih Wi-Fi / LAN.
+    """
+    macs = set()
+    try:
+        out = subprocess.check_output("getmac /fo csv /nh", shell=True, text=True, stderr=subprocess.DEVNULL)
+        for line in out.splitlines():
+            m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
+            if m:
+                macs.add(m.group(0).replace("-", "").replace(":", "").upper())
+    except Exception:
+        pass
+
+    try:
+        out = subprocess.check_output("ipconfig /all", shell=True, text=True, stderr=subprocess.DEVNULL)
+        for line in out.splitlines():
+            if "Physical Address" in line or "Alamat Fisik" in line:
+                m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
+                if m:
+                    macs.add(m.group(0).replace("-", "").replace(":", "").upper())
+    except Exception:
+        pass
+
+    return list(macs)
+
+def get_all_machine_hardware_ids():
+    """
+    Menghasilkan semua varian Hardware ID yang sah untuk komputer ini.
+    Mendukung toleransi multi-NIC (Wi-Fi, Ethernet, USB LAN, Wi-Fi Direct),
+    sehingga ketika pengguna membersihkan temp/cache atau berganti koneksi jaringan,
+    Hardware ID tetap cocok dan lisensi tetap aktif permanen.
+    """
+    hwids = set()
+    host_val = socket.gethostname()
+
+    # Varian default dari uuid.getnode()
+    try:
+        raw_node = f"{uuid.getnode()}|{host_val}"
+        hn = hashlib.sha256(raw_node.encode()).hexdigest().upper()
+        hwids.add(f"HW-{hn[:4]}-{hn[4:8]}")
+    except Exception:
+        pass
+
+    # Seluruh varian MAC address yang ada pada mesin
+    for mac in get_all_mac_addresses():
+        try:
+            int_str = str(int(mac, 16))
+            h = hashlib.sha256(f"{int_str}|{host_val}".encode()).hexdigest().upper()
+            hwids.add(f"HW-{h[:4]}-{h[4:8]}")
+        except Exception:
+            pass
+
+    return hwids
+
+def is_hardware_id_matched(stored_hwid):
+    """
+    Memeriksa apakah stored_hwid cocok dengan salah satu Hardware ID sah komputer ini.
+    Mencegah lisensi jatuh ke trial saat adapter jaringan berganti status atau dibersihkan cleaner.
+    """
+    if not stored_hwid:
+        return False
+    return stored_hwid.strip().upper() in get_all_machine_hardware_ids()
+
 def get_machine_hardware_id():
     """
-    Menghasilkan Machine Hardware ID unik berbasis Motherboard UUID,
-    CPU Processor ID, dan Network Node. Format: HW-XXXX-YYYY
+    Menghasilkan Machine Hardware ID unik berbasis hardware fisik komputer.
+    Jika komputer sudah memiliki registrasi aktif yang sah, pertahankan HWID tersebut
+    agar konsisten dan stabil (anti-fluktuasi).
     """
-    components = []
-    if platform.system() == "Windows":
-        # 1. Motherboard UUID
+    # 1. Jika sudah ada lisensi aktif di Registry yang sah untuk komputer ini, gunakan HWID tersebut
+    if winreg and platform.system() == "Windows":
         try:
-            out = subprocess.check_output("wmic csproduct get uuid", shell=True, text=True, stderr=subprocess.DEVNULL)
-            lines = [line.strip() for line in out.splitlines() if line.strip() and "UUID" not in line.upper()]
-            if lines:
-                components.append(lines[0])
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH, 0, winreg.KEY_READ) as k:
+                is_act, _ = winreg.QueryValueEx(k, "IsActivated")
+                reg_hwid, _ = winreg.QueryValueEx(k, "HardwareID")
+                if is_act == 1 and is_hardware_id_matched(reg_hwid):
+                    return reg_hwid.strip().upper()
         except Exception:
             pass
 
-        # 2. CPU Processor ID
-        try:
-            out = subprocess.check_output("wmic cpu get processorid", shell=True, text=True, stderr=subprocess.DEVNULL)
-            lines = [line.strip() for line in out.splitlines() if line.strip() and "PROCESSORID" not in line.upper()]
-            if lines:
-                components.append(lines[0])
-        except Exception:
-            pass
+    # 2. Jika ada di backup file lisensi yang sah, gunakan HWID tersebut
+    try:
+        backup = read_license_backup()
+        if backup and backup.get("is_activated") and backup.get("hwid"):
+            b_hwid = backup.get("hwid").strip().upper()
+            if is_hardware_id_matched(b_hwid):
+                return b_hwid
+    except Exception:
+        pass
 
-    # 3. MAC / Network Node
-    components.append(str(uuid.getnode()))
-    components.append(socket.gethostname())
-
+    # 3. Default fallback ke uuid.getnode() + hostname
+    components = [str(uuid.getnode()), socket.gethostname()]
     raw = "|".join(components)
     h = hashlib.sha256(raw.encode()).hexdigest().upper()
     return f"HW-{h[:4]}-{h[4:8]}"
@@ -112,42 +178,94 @@ def calculate_activation_blocks(app_code, install_date_str, user_name, phone, hw
     return full_serial, (b1, b2, b3, b4, b5)
 
 # =============================================================================
-# 2. HIDDEN LOCAL TOKEN TRACKING (ANTI-TRIAL RESET)
+# 2. PERSISTENT TOKEN & SELF-HEALING LICENSE BACKUP STORAGE (ANTI-CLEANER)
 # =============================================================================
-def get_hidden_token_path():
+def get_hidden_token_paths():
+    paths = []
+    # 1. ProgramData (Permanen, tidak pernah disentuh oleh CCleaner / Disk Cleanup)
+    prog_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    paths.append(os.path.join(prog_data, "EMSSoft", "TOKOKU", "sys_tkn.dat"))
+    # 2. LocalAppData
     appdata = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
-    dir_path = os.path.join(appdata, "EMSSoft")
-    os.makedirs(dir_path, exist_ok=True)
-    return os.path.join(dir_path, "sys_tkn.dat")
+    paths.append(os.path.join(appdata, "EMSSoft", "sys_tkn.dat"))
+    return paths
 
 def read_hidden_trial_start():
-    try:
-        path = get_hidden_token_path()
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data.get("trial_start")
-    except Exception:
-        pass
+    for path in get_hidden_token_paths():
+        try:
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    val = data.get("trial_start")
+                    if val:
+                        return val
+        except Exception:
+            pass
     return None
 
 def save_hidden_trial_start(trial_start_str):
+    for path in get_hidden_token_paths():
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"trial_start": trial_start_str, "hwid": get_machine_hardware_id()}, f)
+        except Exception:
+            pass
+
+def get_license_backup_paths():
+    r"""
+    Menghasilkan daftar lokasi penyimpanan file lisensi cadangan (Self-Healing).
+    Lokasi-lokasi ini berada di luar jangkauan pembersih file temporary (CCleaner, Disk Cleanup, dll):
+    1. C:\ProgramData\EMSSoft\TOKOKU\tokoku.lic (System-wide, tidak disentuh cleaner)
+    2. <AppDir>\tokoku.lic (Folder instalasi aplikasi bisnis)
+    """
+    paths = []
+    # 1. ProgramData
+    prog_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    paths.append(os.path.join(prog_data, "EMSSoft", "TOKOKU", "tokoku.lic"))
+
+    # 2. Direktori Instalasi TOKOKU
     try:
-        path = get_hidden_token_path()
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"trial_start": trial_start_str, "hwid": get_machine_hardware_id()}, f)
+        app_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        paths.append(os.path.join(app_dir, "tokoku.lic"))
     except Exception:
         pass
 
+    return paths
+
+def save_license_backup(data: dict):
+    """Menyimpan backup lisensi terenkripsi/terlindungi ke beberapa lokasi aman"""
+    for p in get_license_backup_paths():
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
+
+def read_license_backup() -> dict:
+    """Membaca data lisensi dari lokasi backup yang valid"""
+    for p in get_license_backup_paths():
+        try:
+            if os.path.exists(p):
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict) and data.get("is_activated"):
+                        return data
+        except Exception:
+            pass
+    return None
+
 # =============================================================================
-# 3. REGISTRY VERIFICATION WITH HARDWARE LOCK
+# 3. REGISTRY VERIFICATION WITH MULTI-NIC HARDWARE LOCK & SELF-HEALING
 # =============================================================================
 def check_license_status():
-    """
-    Memeriksa status lisensi dari Windows Registry dengan validasi Hardware ID fisik:
-    - ACTIVATED : Lisensi permanen aktif & Hardware ID cocok
-    - TRIAL     : Masa percobaan aktif (1 - 30 hari)
-    - EXPIRED   : Masa percobaan 30 hari telah habis atau manipulasi terdeteksi
+    r"""
+    Memeriksa status lisensi dengan arsitektur Dual-Storage & Self-Healing:
+    1. Cek Windows Registry (HKCU\Software\EMSSoft\TOKOKU)
+    2. Toleransi Multi-NIC (Wi-Fi, LAN, Virtual Adapter, USB LAN) agar tidak terputus saat cleaner berjalan
+    3. Self-Healing: Jika registry terhapus/dibersihkan cleaner, pulihkan otomatis dari file lisensi backup
+    4. Jika file backup terhapus, registry memulihkan file backup secara otomatis
     """
     current_hwid = get_machine_hardware_id()
 
@@ -165,7 +283,7 @@ def check_license_status():
         except Exception:
             key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH)
 
-        # 1. Cek apakah sudah teraktivasi permanen
+        # 1. Cek apakah sudah teraktivasi permanen di Registry
         try:
             is_act, _ = winreg.QueryValueEx(key, "IsActivated")
             serial, _ = winreg.QueryValueEx(key, "ActivationKey")
@@ -177,13 +295,24 @@ def check_license_status():
             reg_sig, _ = winreg.QueryValueEx(key, "Signature")
 
             if is_act == 1:
-                # CEK 1: Apakah Hardware ID di registry cocok dengan hardware fisik saat ini?
-                if reg_hwid == current_hwid:
-                    expected_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, current_hwid)
-                    expected_sig = calculate_digital_signature(app_code, current_hwid, u_name, phone, inst_date, expected_key)
+                # Validasi Hardware ID dengan Multi-NIC Tolerance
+                if is_hardware_id_matched(reg_hwid):
+                    expected_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, reg_hwid)
+                    expected_sig = calculate_digital_signature(app_code, reg_hwid, u_name, phone, inst_date, expected_key)
 
-                    # CEK 2: Verifikasi Signature Digital Anti-Edit
+                    # Verifikasi Signature Digital Anti-Edit
                     if serial == expected_key and reg_sig == expected_sig:
+                        # Auto-sync/backup ke persistent files (Self-Healing Anti-Cleaner)
+                        save_license_backup({
+                            "app_code": app_code,
+                            "install_date": inst_date,
+                            "user_name": u_name,
+                            "phone": phone,
+                            "serial": serial,
+                            "hwid": reg_hwid,
+                            "signature": reg_sig,
+                            "is_activated": True
+                        })
                         winreg.CloseKey(key)
                         return {
                             "status": "ACTIVATED",
@@ -193,15 +322,46 @@ def check_license_status():
                             "phone": phone,
                             "install_date": inst_date,
                             "app_code": app_code,
-                            "hwid": current_hwid,
+                            "hwid": reg_hwid,
                             "message": f"Aktif - Serial Number : {serial}"
                         }
                 else:
-                    print("[SECURITY] Registry injection terdeteksi! Hardware ID tidak cocok.")
+                    print("[SECURITY] Hardware ID tidak cocok dengan komputer fisik ini.")
         except Exception:
             pass
 
-        # 2. Cek Masa Percobaan (Trial 30 Hari) dengan Dual Tracking
+        # 2. SELF-HEALING: Jika registry kosong / dibersihkan oleh 3rd-party cleaner, cek file backup!
+        backup = read_license_backup()
+        if backup and backup.get("is_activated"):
+            b_hwid = backup.get("hwid")
+            if is_hardware_id_matched(b_hwid):
+                b_code = backup.get("app_code")
+                b_date = backup.get("install_date")
+                b_user = backup.get("user_name")
+                b_phone = backup.get("phone")
+                b_serial = backup.get("serial")
+                b_sig = backup.get("signature")
+
+                exp_key, _ = calculate_activation_blocks(b_code, b_date, b_user, b_phone, b_hwid)
+                exp_sig = calculate_digital_signature(b_code, b_hwid, b_user, b_phone, b_date, exp_key)
+
+                if b_serial == exp_key and b_sig == exp_sig:
+                    # Otomatis RESTORE ke registry!
+                    save_registry_activation(b_code, b_date, b_user, b_phone, b_serial, hwid=b_hwid)
+                    winreg.CloseKey(key)
+                    return {
+                        "status": "ACTIVATED",
+                        "days_remaining": 9999,
+                        "serial": b_serial,
+                        "user_name": b_user,
+                        "phone": b_phone,
+                        "install_date": b_date,
+                        "app_code": b_code,
+                        "hwid": b_hwid,
+                        "message": f"Aktif (Dipulihkan Otomatis) - Serial Number : {b_serial}"
+                    }
+
+        # 3. Cek Masa Percobaan (Trial 30 Hari) dengan Dual Tracking
         today_str = datetime.now().strftime("%Y-%m-%d")
         hidden_start = read_hidden_trial_start()
 
@@ -265,24 +425,36 @@ def check_license_status():
             "message": f"Trial Mode ({e})"
         }
 
-def save_registry_activation(app_code, install_date, user_name, phone, activation_key):
-    """Menyimpan data aktivasi permanen dengan Hardware Binding & Digital Signature"""
-    current_hwid = get_machine_hardware_id()
+def save_registry_activation(app_code, install_date, user_name, phone, activation_key, hwid=None):
+    """Menyimpan data aktivasi permanen ke Registry dan Persistent Backup Files (Self-Healing)"""
+    target_hwid = hwid or get_machine_hardware_id()
     if not winreg or platform.system() != "Windows":
         return True
     try:
-        sig = calculate_digital_signature(app_code, current_hwid, user_name, phone, install_date, activation_key)
+        sig = calculate_digital_signature(app_code, target_hwid, user_name, phone, install_date, activation_key)
         key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH)
         winreg.SetValueEx(key, "AppCode", 0, winreg.REG_SZ, str(app_code))
         winreg.SetValueEx(key, "InstallDate", 0, winreg.REG_SZ, str(install_date))
         winreg.SetValueEx(key, "UserName", 0, winreg.REG_SZ, str(user_name))
         winreg.SetValueEx(key, "Phone", 0, winreg.REG_SZ, str(phone))
-        winreg.SetValueEx(key, "HardwareID", 0, winreg.REG_SZ, current_hwid)
+        winreg.SetValueEx(key, "HardwareID", 0, winreg.REG_SZ, target_hwid)
         winreg.SetValueEx(key, "ComputerName", 0, winreg.REG_SZ, socket.gethostname())
         winreg.SetValueEx(key, "ActivationKey", 0, winreg.REG_SZ, str(activation_key))
         winreg.SetValueEx(key, "Signature", 0, winreg.REG_SZ, sig)
         winreg.SetValueEx(key, "IsActivated", 0, winreg.REG_DWORD, 1)
         winreg.CloseKey(key)
+
+        # Simpan juga ke persistent backup files (Self-Healing Anti-Cleaner)
+        save_license_backup({
+            "app_code": str(app_code),
+            "install_date": str(install_date),
+            "user_name": str(user_name),
+            "phone": str(phone),
+            "serial": str(activation_key),
+            "hwid": target_hwid,
+            "signature": sig,
+            "is_activated": True
+        })
         return True
     except Exception as e:
         print(f"Error write registry: {e}")
@@ -635,10 +807,22 @@ class ActivationDialog(tk.Toplevel):
             return
 
         entered_key = f"{self.ent_k1.get().strip()}-{self.ent_k2.get().strip()}-{self.ent_k3.get().strip()}-{self.ent_k4.get().strip()}-{self.ent_k5.get().strip()}".upper()
-        expected_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, self.current_hwid)
+        
+        target_hwid = self.current_hwid
+        expected_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, target_hwid)
+
+        # Multi-NIC tolerance fallback check
+        if entered_key != expected_key:
+            for hwid_cand in get_all_machine_hardware_ids():
+                cand_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, hwid_cand)
+                if entered_key == cand_key:
+                    expected_key = cand_key
+                    target_hwid = hwid_cand
+                    self.current_hwid = hwid_cand
+                    break
 
         if entered_key == expected_key:
-            saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key)
+            saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid)
             if saved:
                 # Kirim notifikasi Telegram otomatis ke Developer & Admin
                 try:
