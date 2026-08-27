@@ -153,7 +153,7 @@ def test_pr_supplier_product_dynamic_filter():
     assert "Minyak Goreng 2L" in sumber_vals[0]
     assert "Gula Pasir 1kg" in sumber_vals[1]
 
-    # Verify DatePicker button and Maximize button exist in PR dialog
+    # Verify DatePicker button exists and dialog is resizable (using OS native maximize, no redundant in-form button)
     buttons = []
     def _find_btns(widget):
         if isinstance(widget, tk.Button):
@@ -165,8 +165,9 @@ def test_pr_supplier_product_dynamic_filter():
     btn_cal = next((b for b in buttons if "📅" in b.cget("text")), None)
     assert btn_cal is not None, "Calendar DatePicker button '📅' must exist in PR dialog!"
 
+    assert dlg.resizable() == (True, True), "Dialog must be natively resizable!"
     btn_max = next((b for b in buttons if "Maximize" in b.cget("text")), None)
-    assert btn_max is not None, "Maximize button must exist in PR dialog header!"
+    assert btn_max is None, "In-form Maximize button should not exist as OS native controls are used!"
 
     dlg.destroy()
     root.destroy()
@@ -395,9 +396,10 @@ def test_po_dialog_auto_populate_from_approved_pr(monkeypatch):
             _find_btns(child)
     _find_btns(dlg)
 
-    # Verify Maximize button exists
+    # Verify dialog is resizable and no redundant in-form Maximize button exists
+    assert dlg.resizable() == (True, True), "Dialog must be natively resizable!"
     btn_max = next((b for b in buttons if "Maximize" in b.cget("text")), None)
-    assert btn_max is not None, "Maximize button must exist in header!"
+    assert btn_max is None, "In-form Maximize button should not exist as OS native controls are used!"
 
     # Verify Calendar DatePicker button exists
     btn_cal = next((b for b in buttons if "📅" in b.cget("text")), None)
@@ -530,8 +532,9 @@ def test_view_selected_po_details_gui_dialog_and_print(monkeypatch):
             _find_w(child)
     _find_w(detail_dlg)
 
+    assert detail_dlg.resizable() == (True, True), "Detail dialog must be natively resizable!"
     btn_max = next((b for b in btns if "Maximize" in b.cget("text")), None)
-    assert btn_max is not None, "Maximize button must exist in Detail PO header!"
+    assert btn_max is None, "In-form Maximize button should not exist as OS native controls are used!"
 
     btn_print_in = next((b for b in btns if "Cetak Lembar PO" in b.cget("text")), None)
     assert btn_print_in is not None, "Print button 'Cetak Lembar PO' must exist inside Detail PO!"

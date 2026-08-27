@@ -81,6 +81,10 @@ def setup_bpb_test_data():
         )
         db.add(gr_det)
         db.commit()
+    else:
+        gr.receipt_date = date.today()
+        db.commit()
+        db.refresh(gr)
 
     yield {
         "supplier": supp,

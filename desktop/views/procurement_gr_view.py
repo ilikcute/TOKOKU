@@ -284,34 +284,6 @@ class ProcurementGRView(tk.Frame):
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
 
-        def _toggle_maximize():
-            try:
-                if dlg.state() == "zoomed":
-                    dlg.state("normal")
-                    btn_max.configure(text="🗖 Maximize")
-                else:
-                    dlg.state("zoomed")
-                    btn_max.configure(text="🗗 Restore")
-            except Exception:
-                pass
-
-        btn_max = tk.Button(
-            header, text="🗖 Maximize", font=(FONT_NAME, 9, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=_toggle_maximize
-        )
-        btn_max.pack(side="right", padx=(10, 0))
-
-        def _on_dlg_configure(event=None):
-            try:
-                if dlg.state() == "zoomed":
-                    btn_max.configure(text="🗗 Restore")
-                else:
-                    btn_max.configure(text="🗖 Maximize")
-            except Exception:
-                pass
-        dlg.bind("<Configure>", _on_dlg_configure)
-
         # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM)
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
@@ -753,34 +725,6 @@ class ProcurementGRView(tk.Frame):
             title_box, text="Rincian Dokumen Penerimaan Barang (BPB / LPB) Masuk Gudang",
             font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
         ).pack(anchor="w")
-
-        def _toggle_maximize():
-            try:
-                if dlg.state() == "zoomed":
-                    dlg.state("normal")
-                    btn_max.configure(text="🗖 Maximize")
-                else:
-                    dlg.state("zoomed")
-                    btn_max.configure(text="🗗 Restore")
-            except Exception:
-                pass
-
-        btn_max = tk.Button(
-            header, text="🗖 Maximize", font=(FONT_NAME, 9, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=_toggle_maximize
-        )
-        btn_max.pack(side="right", padx=(10, 0))
-
-        def _on_dlg_configure(event=None):
-            try:
-                if dlg.state() == "zoomed":
-                    btn_max.configure(text="🗗 Restore")
-                else:
-                    btn_max.configure(text="🗖 Maximize")
-            except Exception:
-                pass
-        dlg.bind("<Configure>", _on_dlg_configure)
 
         # 2. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
