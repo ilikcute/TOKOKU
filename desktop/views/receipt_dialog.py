@@ -12,11 +12,21 @@ from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
 
 class ReceiptDialog(tk.Toplevel):
-    def __init__(self, parent, title, text_content, width=540, height=680):
+    def __init__(self, parent, title, text_content, width=None, height=None):
         super().__init__(parent)
         self.title(title)
+
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+
+        # Optimal generous size to fit entire receipt without scrolling
+        if width is None or width == 540:
+            width = min(620, max(560, screen_w - 80))
+        if height is None or height == 680:
+            height = min(880, max(740, screen_h - 70))
+
         self.geometry(f"{width}x{height}")
-        self.minsize(460, 540)
+        self.minsize(480, 560)
         self.resizable(True, True)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -32,7 +42,7 @@ class ReceiptDialog(tk.Toplevel):
 
     def _build_ui(self, title, text_content):
         # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg="#004d40", height=60, padx=20, pady=8)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
@@ -55,16 +65,21 @@ class ReceiptDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        paper_card = tk.Frame(self, bg="#ffffff", padx=12, pady=12, relief="solid", bd=1)
-        paper_card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        paper_card = tk.Frame(self, bg="#ffffff", padx=12, pady=10, relief="solid", bd=1)
+        paper_card.pack(fill="both", expand=True, padx=14, pady=(8, 6))
 
         text_widget = tk.Text(
             paper_card, font=(FONT_MONO_NAME, 9), bg="#f8fafc", fg="#0f172a",
-            wrap="none", relief="solid", bd=1, padx=12, pady=12
+            wrap="none", relief="solid", bd=1, padx=12, pady=10
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
         scroll_x = tk.Scrollbar(paper_card, orient="horizontal", command=text_widget.xview)
         text_widget.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        # Mousewheel scroll support
+        def _on_mousewheel(event):
+            text_widget.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        text_widget.bind("<MouseWheel>", _on_mousewheel)
 
         scroll_x.pack(side="bottom", fill="x")
         text_widget.pack(side="left", fill="both", expand=True)
@@ -92,20 +107,20 @@ class ReceiptDialog(tk.Toplevel):
         text_widget.configure(state="disabled")
 
         # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = tk.Button(
             bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
             bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=self.destroy
+            relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
         )
         btn_close.pack(side="left")
 
         btn_print = tk.Button(
             bottom_bar, text="🖨️ Cetak ke Printer", font=(FONT_NAME, 10, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=self._do_print
+            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_print
         )
         btn_print.pack(side="right")
 

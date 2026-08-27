@@ -68,9 +68,15 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.on_saved = on_saved
 
         self.title("Pengaturan & Template Tampilan Nota Kasir")
-        self.geometry("1020x680")
-        self.minsize(960, 620)
-        self.resizable(False, False)
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+
+        # Generous default window size to fit entire template settings & live preview without scrolling
+        dlg_w = min(1180, max(1020, screen_w - 60))
+        dlg_h = min(880, max(720, screen_h - 70))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(980, 650)
+        self.resizable(True, True)
         self.configure(bg="#009688")
         self.transient(parent)
         self.grab_set()
@@ -83,13 +89,13 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self._build_ui()
         self._load_template_into_form(self.current_template)
 
-        center_window(self, 1020, 680, parent)
+        center_window(self, dlg_w, dlg_h, parent)
 
     def _build_ui(self):
         # =====================================================================
         # 1. HEADER (TOP PINNED)
         # =====================================================================
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg="#004d40", height=60, padx=20, pady=8)
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
@@ -114,38 +120,38 @@ class ReceiptTemplateDialog(tk.Toplevel):
         # =====================================================================
         # 2. BOTTOM ACTION TOOLBAR (BOTTOM PINNED BEFORE BODY)
         # =====================================================================
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=12)
+        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = tk.Button(
             bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
             bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=self.destroy
+            relief="flat", cursor="hand2", padx=18, pady=5, command=self.destroy
         )
         btn_cancel.pack(side="right")
 
         btn_save = tk.Button(
             bottom_bar, text="💾 Simpan Pengaturan Nota", font=(FONT_NAME, 10, "bold"),
             bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=self._do_save
+            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_save
         )
         btn_save.pack(side="right", padx=(0, 10))
 
         btn_test_print = tk.Button(
             bottom_bar, text="🖨️ Tes Cetak ke Printer", font=(FONT_NAME, 10, "bold"),
             bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=self._do_test_print
+            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_test_print
         )
         btn_test_print.pack(side="right", padx=(0, 10))
 
         # =====================================================================
         # 3. MAIN SPLIT BODY (FILLS REMAINING SPACE)
         # =====================================================================
-        body = tk.Frame(self, bg="#009688", padx=16, pady=8)
-        body.pack(fill="both", expand=True, pady=(0, 4))
+        body = tk.Frame(self, bg="#009688", padx=14, pady=6)
+        body.pack(fill="both", expand=True, pady=(0, 2))
 
         # --- LEFT SIDE: CONFIGURATION CARD ---
-        left_card = tk.Frame(body, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        left_card = tk.Frame(body, bg="#ffffff", padx=14, pady=8, relief="solid", bd=1)
         left_card.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
         # Canvas & Scrollbar for left form
@@ -165,18 +171,25 @@ class ReceiptTemplateDialog(tk.Toplevel):
         form_canvas.bind("<Configure>", _on_c_config)
         form_canvas.configure(yscrollcommand=form_scrollbar.set)
 
+        # Smooth mousewheel scroll support
+        def _on_mousewheel(event):
+            form_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        form_canvas.bind("<Enter>", lambda e: form_canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        form_canvas.bind("<Leave>", lambda e: form_canvas.unbind_all("<MouseWheel>"))
+
         form_canvas.pack(side="left", fill="both", expand=True)
         form_scrollbar.pack(side="right", fill="y")
 
         # Top Control: Ukuran Kertas & Format Kolom
         grp_paper = tk.LabelFrame(
             form_content, text=" 🖨️ Pilihan Format Kertas & Tata Letak ", font=(FONT_NAME, 9, "bold"),
-            fg="#004d40", bg="#ffffff", padx=12, pady=10
+            fg="#004d40", bg="#ffffff", padx=10, pady=6
         )
-        grp_paper.pack(fill="x", pady=(0, 10))
+        grp_paper.pack(fill="x", pady=(0, 6))
         grp_paper.columnconfigure(1, weight=1)
 
-        tk.Label(grp_paper, text="Format Kertas:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=4)
+        tk.Label(grp_paper, text="Format Kertas:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=3)
         self.cb_paper_size = ttk.Combobox(
             grp_paper, state="readonly", font=(FONT_NAME, 9)
         )
@@ -184,13 +197,13 @@ class ReceiptTemplateDialog(tk.Toplevel):
             "80mm (Standar 42 Kolom - Thermal POS Kasir)",
             "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
         ]
-        self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=8, pady=4, ipady=2)
+        self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=8, pady=3, ipady=2)
         self.cb_paper_size.bind("<<ComboboxSelected>>", self._on_paper_size_changed)
 
         # Margin Kiri (Spasi)
-        tk.Label(grp_paper, text="Spasi Margin Kiri:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=4)
+        tk.Label(grp_paper, text="Spasi Margin Kiri:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=3)
         margin_box = tk.Frame(grp_paper, bg="#ffffff")
-        margin_box.grid(row=1, column=1, sticky="w", padx=8, pady=4)
+        margin_box.grid(row=1, column=1, sticky="w", padx=8, pady=3)
 
         self.var_left_margin = tk.IntVar(value=3)
         self.spn_left_margin = ttk.Spinbox(
@@ -225,24 +238,24 @@ class ReceiptTemplateDialog(tk.Toplevel):
         # Section 1: Header Nota
         grp_header = tk.LabelFrame(
             form_content, text=" 🏢 Header & Identitas Toko ", font=(FONT_NAME, 9, "bold"),
-            fg="#004d40", bg="#ffffff", padx=12, pady=10
+            fg="#004d40", bg="#ffffff", padx=10, pady=6
         )
-        grp_header.pack(fill="x", pady=6)
+        grp_header.pack(fill="x", pady=4)
         grp_header.columnconfigure(1, weight=1)
 
-        tk.Label(grp_header, text="Nama Toko (Baris 1):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(grp_header, text="Nama Toko (Baris 1):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=2)
         self.ent_store_name = tk.Entry(grp_header, font=(FONT_NAME, 9, "bold"), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_store_name.grid(row=0, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_store_name.grid(row=0, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_store_name.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(grp_header, text="Alamat (Baris 2):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(grp_header, text="Alamat (Baris 2):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=2)
         self.ent_address = tk.Entry(grp_header, font=(FONT_NAME, 9), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_address.grid(row=1, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_address.grid(row=1, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_address.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(grp_header, text="No. Telp/WA (Baris 3):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(grp_header, text="No. Telp/WA (Baris 3):", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=2)
         self.ent_phone = tk.Entry(grp_header, font=(FONT_NAME, 9), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_phone.grid(row=2, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_phone.grid(row=2, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_phone.bind("<KeyRelease>", lambda e: self._update_preview())
 
         # Checkboxes Header
@@ -252,7 +265,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.var_customer = tk.BooleanVar(value=True)
 
         chk_f = tk.Frame(grp_header, bg="#ffffff")
-        chk_f.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        chk_f.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
         tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 8))
@@ -262,37 +275,37 @@ class ReceiptTemplateDialog(tk.Toplevel):
         # Section 2: Format Item Belanja
         grp_item = tk.LabelFrame(
             form_content, text=" 🛒 Format Detail Item Belanja ", font=(FONT_NAME, 9, "bold"),
-            fg="#004d40", bg="#ffffff", padx=12, pady=10
+            fg="#004d40", bg="#ffffff", padx=10, pady=6
         )
-        grp_item.pack(fill="x", pady=6)
+        grp_item.pack(fill="x", pady=4)
 
         self.var_item_code = tk.BooleanVar(value=False)
         self.var_item_discount = tk.BooleanVar(value=True)
 
-        tk.Checkbutton(grp_item, text="Tampilkan Barcode / Kode PLU Barang", variable=self.var_item_code, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(anchor="w", pady=2)
-        tk.Checkbutton(grp_item, text="Tampilkan Rincian Diskon Promosi per Item", variable=self.var_item_discount, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(anchor="w", pady=2)
+        tk.Checkbutton(grp_item, text="Tampilkan Barcode / Kode PLU Barang", variable=self.var_item_code, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(anchor="w", pady=1)
+        tk.Checkbutton(grp_item, text="Tampilkan Rincian Diskon Promosi per Item", variable=self.var_item_discount, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(anchor="w", pady=1)
 
         # Section 3: Footer & Pesan Struk
         grp_footer = tk.LabelFrame(
             form_content, text=" 🧾 Footer & Pesan Penutup Struk ", font=(FONT_NAME, 9, "bold"),
-            fg="#004d40", bg="#ffffff", padx=12, pady=10
+            fg="#004d40", bg="#ffffff", padx=10, pady=6
         )
-        grp_footer.pack(fill="x", pady=6)
+        grp_footer.pack(fill="x", pady=4)
         grp_footer.columnconfigure(1, weight=1)
 
-        tk.Label(grp_footer, text="Pesan Baris 1:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(grp_footer, text="Pesan Baris 1:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=0, column=0, sticky="w", pady=2)
         self.ent_footer_1 = tk.Entry(grp_footer, font=(FONT_NAME, 9), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_footer_1.grid(row=0, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_footer_1.grid(row=0, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_footer_1.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(grp_footer, text="Pesan Baris 2:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(grp_footer, text="Pesan Baris 2:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=1, column=0, sticky="w", pady=2)
         self.ent_footer_2 = tk.Entry(grp_footer, font=(FONT_NAME, 9), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_footer_2.grid(row=1, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_footer_2.grid(row=1, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_footer_2.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        tk.Label(grp_footer, text="Pesan Baris 3:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(grp_footer, text="Pesan Baris 3:", font=(FONT_NAME, 9), fg="#334155", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=2)
         self.ent_footer_3 = tk.Entry(grp_footer, font=(FONT_NAME, 9), bg="#f8fafc", relief="solid", bd=1)
-        self.ent_footer_3.grid(row=2, column=1, sticky="ew", padx=6, pady=3, ipady=3)
+        self.ent_footer_3.grid(row=2, column=1, sticky="ew", padx=6, pady=2, ipady=2)
         self.ent_footer_3.bind("<KeyRelease>", lambda e: self._update_preview())
 
         # Checkboxes Footer
@@ -300,16 +313,16 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self.var_autocut = tk.BooleanVar(value=True)
 
         chk_ft = tk.Frame(grp_footer, bg="#ffffff")
-        chk_ft.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        chk_ft.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         tk.Checkbutton(chk_ft, text="Cetak Barcode Transaksi (Code-128)", variable=self.var_barcode, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left", padx=(0, 12))
         tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left")
 
         # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW ---
-        right_container = tk.Frame(body, bg="#004d40", width=420, relief="solid", bd=1)
+        right_container = tk.Frame(body, bg="#004d40", width=460, relief="solid", bd=1)
         right_container.pack(side="right", fill="both", expand=False, padx=(8, 0))
 
-        preview_header = tk.Frame(right_container, bg="#00382f", padx=12, pady=8)
+        preview_header = tk.Frame(right_container, bg="#00382f", padx=12, pady=6)
         preview_header.pack(fill="x")
 
         tk.Label(
