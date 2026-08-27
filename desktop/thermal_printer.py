@@ -185,14 +185,9 @@ def print_receipt_silent(
     payload = bytearray()
     payload.extend(ESC_INIT)
 
-    # Mode Gelap, Tebal, dan Berisi (High Density Thermal Heating)
-    if dark_mode:
-        payload.extend(ESC_DENSITY_HIGH)
-        payload.extend(ESC_EMPHASIZE_ON)
-        payload.extend(ESC_DOUBLE_STRIKE_ON)
-    else:
-        payload.extend(ESC_EMPHASIZE_OFF)
-        payload.extend(ESC_DOUBLE_STRIKE_OFF)
+    # Pastikan mode cetak kembali normal jernih, tajam, dan mudah dibaca (tanpa efek bold berlebih)
+    payload.extend(ESC_EMPHASIZE_OFF)
+    payload.extend(ESC_DOUBLE_STRIKE_OFF)
 
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)

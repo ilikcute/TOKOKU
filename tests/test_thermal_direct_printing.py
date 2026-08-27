@@ -45,9 +45,8 @@ def test_thermal_printer_silent_direct_print_bytes():
         assert b"EMS SOFT" in raw_bytes
         assert b"\x1d\x6b\x49" in raw_bytes  # Hardware Barcode Code-128
         assert b"*TRX-123*" in raw_bytes    # Nomor TRX di ekor struk
-        assert b"\x1b\x45\x01" in raw_bytes  # Emphasized / Bold Dark Mode
-        assert b"\x1b\x47\x01" in raw_bytes  # Double-strike Mode (Berisi & Pekat)
-        assert b"\x1d\x28\x4b\x02\x00\x30\x05" in raw_bytes  # High Density Thermal Heating (130%)
+        assert b"\x1b\x45\x00" in raw_bytes  # Normal Clear Font (Emphasize Off)
+        assert b"\x1b\x47\x00" in raw_bytes  # Normal Clear Font (Double-strike Off)
         assert b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n" in raw_bytes  # Margin feed aman sebelum cutter
 
 
@@ -211,6 +210,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
     assert "TOTAL AKHIR" in txt
     assert "TERIMA KASIH ATAS KUNJUNGAN ANDA" in txt
     assert "*TRX-2026-TEST-999*" in txt
+    assert "   ==========================================" in txt  # 3-spasi margin kiri presisi tengah 80mm
 
     # 2. Test ReceiptTemplateDialog _do_test_print calls print_receipt_silent
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \

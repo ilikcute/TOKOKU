@@ -218,6 +218,20 @@ class ReceiptFormatter:
             lines.append("")
             lines.append(center_line(f"*{trx_no}*", width))
 
+        # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas 80mm)
+        left_margin = template.get("left_margin")
+        if left_margin is None:
+            left_margin = 3 if template.get("paper_size") == "80mm" else 0
+        else:
+            try:
+                left_margin = int(left_margin)
+            except Exception:
+                left_margin = 0
+
+        if left_margin > 0:
+            pad = " " * left_margin
+            lines = [(pad + l) if l else "" for l in lines]
+
         return "\n".join(lines)
 
     @staticmethod
