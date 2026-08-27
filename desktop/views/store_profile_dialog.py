@@ -33,8 +33,8 @@ class StoreProfileDialog(tk.Toplevel):
         self.on_saved = on_saved
 
         self.title("Pengaturan Profil Toko & Cabang")
-        self.geometry("680x600")
-        self.minsize(620, 560)
+        self.geometry("680x550")
+        self.minsize(620, 500)
         self.resizable(False, False)
         self.configure(bg="#009688")
         self.transient(parent)
@@ -46,7 +46,7 @@ class StoreProfileDialog(tk.Toplevel):
         self._build_ui()
         self._load_stores_data()
 
-        center_window(self, 680, 600, parent)
+        center_window(self, 680, 550, parent)
 
     def _build_ui(self):
         # 1. HEADER (DEEP TEAL WITH STORE BADGE)
@@ -161,27 +161,16 @@ class StoreProfileDialog(tk.Toplevel):
         )
         self.ent_phone.grid(row=6, column=1, sticky="ew", pady=4, ipady=4)
 
-        # 6. Tagline / Footer Struk Kasir
-        tk.Label(
-            card_container, text="Footer / Tagline Struk", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg="#ffffff", anchor="w"
-        ).grid(row=7, column=0, sticky="w", pady=4)
-        self.ent_footer = tk.Entry(
-            card_container, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
-        )
-        self.ent_footer.grid(row=7, column=1, sticky="ew", pady=4, ipady=4)
-
-        # 7. Status Cabang
+        # 6. Status Cabang
         tk.Label(
             card_container, text="Status Operasional", font=(FONT_NAME, 9, "bold"),
             fg="#334155", bg="#ffffff", anchor="w"
-        ).grid(row=8, column=0, sticky="w", pady=4)
+        ).grid(row=7, column=0, sticky="w", pady=4)
         self.cb_status = ttk.Combobox(
             card_container, state="readonly", font=(FONT_NAME, 9),
             values=["Aktif (Beroperasi)", "Nonaktif (Tutup)"]
         )
-        self.cb_status.grid(row=8, column=1, sticky="ew", pady=4, ipady=3)
+        self.cb_status.grid(row=7, column=1, sticky="ew", pady=4, ipady=3)
         self.cb_status.current(0)
 
         # 3. BOTTOM ACTION BUTTONS
@@ -237,10 +226,6 @@ class StoreProfileDialog(tk.Toplevel):
         self.ent_phone.delete(0, "end")
         self.ent_phone.insert(0, store.get("phone") or "")
 
-        self.ent_footer.delete(0, "end")
-        footer_val = client_config.get("store_footer") or "Terima Kasih Atas Kunjungan Anda"
-        self.ent_footer.insert(0, footer_val)
-
         is_act = store.get("is_active", True)
         self.cb_status.set("Aktif (Beroperasi)" if is_act else "Nonaktif (Tutup)")
 
@@ -254,8 +239,6 @@ class StoreProfileDialog(tk.Toplevel):
         self.cb_type.current(0)
         self.ent_address.delete(0, "end")
         self.ent_phone.delete(0, "end")
-        self.ent_footer.delete(0, "end")
-        self.ent_footer.insert(0, "Terima Kasih Atas Kunjungan Anda")
         self.cb_status.current(0)
         self.ent_name.focus_set()
 
@@ -270,7 +253,6 @@ class StoreProfileDialog(tk.Toplevel):
         st_type = "WAREHOUSE" if "WAREHOUSE" in self.cb_type.get() else "STORE"
         addr = self.ent_address.get().strip()
         phone = self.ent_phone.get().strip()
-        footer = self.ent_footer.get().strip()
         is_active = "Aktif" in self.cb_status.get()
 
         if not code or not name:
@@ -290,7 +272,6 @@ class StoreProfileDialog(tk.Toplevel):
         client_config["store_name"] = name
         client_config["store_address"] = addr
         client_config["store_phone"] = phone
-        client_config["store_footer"] = footer
         save_client_config(client_config)
 
         if self.selected_store:
