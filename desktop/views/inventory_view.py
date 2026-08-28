@@ -23,7 +23,7 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_PRIMARY,
     BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
 )
@@ -2034,7 +2034,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.geometry("1080x740")
         self.minsize(960, 580)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self._build_ui()
         center_window(self, 1080, 740, parent)
@@ -2042,69 +2042,65 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
             header, text="🖨️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text=f"Pratinjau Dokumen Berita Acara KKSO: {self.opname_no}",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Dokumen Audit Siap Dicetak / Disimpan untuk Arsip & Pengesahan Manajemen Toko",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Kirim ke Printer", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
+        btn_print = create_btn_primary(
+            bottom_bar, text="🖨️ Kirim ke Printer", size="md",
             command=self._do_print
         )
         btn_print.pack(side="right", padx=(0, 8))
 
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Teks (.txt)", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_save = create_btn_success(
+            bottom_bar, text="💾 Simpan Teks (.txt)", size="md",
             command=self._do_save_file
         )
         btn_save.pack(side="right", padx=(0, 8))
 
-        btn_copy = tk.Button(
-            bottom_bar, text="📋 Salin Semua Teks", font=(FONT_NAME, 10, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_copy = create_btn_outline(
+            bottom_bar, text="📋 Salin Semua Teks", size="md",
             command=self._do_copy
         )
         btn_copy.pack(side="left")
 
         # 3. Main Card Container (Paper Simulation)
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
-        txt_frame = tk.Frame(card, bg="#0f172a", relief="solid", bd=1)
+        txt_frame = tk.Frame(card, bg="#0f172a", relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         txt_frame.pack(fill="both", expand=True)
 
         self.txt = tk.Text(
-            txt_frame, font=("Consolas", 10), bg="#0f172a", fg="#f8fafc",
-            insertbackground="#ffffff", selectbackground="#0284c7", selectforeground="#ffffff",
+            txt_frame, font=(FONT_MONO_NAME, 10), bg="#0f172a", fg="#f8fafc",
+            insertbackground="#ffffff", selectbackground=COLOR_BLUE, selectforeground="#ffffff",
             wrap="none", padx=12, pady=12
         )
         self.txt.insert("1.0", self.doc_text)
