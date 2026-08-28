@@ -32,8 +32,8 @@ class BPBDetailModal(tk.Toplevel):
         super().__init__(parent)
         self.gr_data = gr_data
         self.title(f"Rincian BPB: {gr_data.get('receipt_no', '-')}")
-        self.geometry("1020x680")
-        self.minsize(920, 560)
+        self.geometry("1120x700")
+        self.minsize(1000, 580)
         self.configure(bg=BG_MAIN)
         self.transient(parent)
         try:
@@ -42,7 +42,7 @@ class BPBDetailModal(tk.Toplevel):
             pass
 
         self._build_ui()
-        center_window(self, 1020, 680, parent)
+        center_window(self, 1120, 700, parent)
 
     def _build_ui(self):
         # 1. Header Bar
@@ -124,6 +124,8 @@ class BPBDetailModal(tk.Toplevel):
 
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=12)
         tbl_box.pack(fill="both", expand=True, pady=(0, 8))
+        tbl_box.grid_rowconfigure(0, weight=1)
+        tbl_box.grid_columnconfigure(0, weight=1)
 
         cols = ("no", "barcode", "name", "qty", "unit", "price", "subtotal", "rack", "notes")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
@@ -139,23 +141,23 @@ class BPBDetailModal(tk.Toplevel):
         self.tree.heading("notes", text="Catatan Item")
 
         self.tree.column("no", width=40, anchor="center")
-        self.tree.column("barcode", width=130, anchor="w")
-        self.tree.column("name", width=250, anchor="w")
-        self.tree.column("qty", width=85, anchor="center")
-        self.tree.column("unit", width=65, anchor="center")
-        self.tree.column("price", width=115, anchor="e")
-        self.tree.column("subtotal", width=130, anchor="e")
-        self.tree.column("rack", width=120, anchor="w")
-        self.tree.column("notes", width=130, anchor="w")
+        self.tree.column("barcode", width=125, anchor="w")
+        self.tree.column("name", width=220, anchor="w")
+        self.tree.column("qty", width=75, anchor="center")
+        self.tree.column("unit", width=60, anchor="center")
+        self.tree.column("price", width=110, anchor="e")
+        self.tree.column("subtotal", width=120, anchor="e")
+        self.tree.column("rack", width=110, anchor="w")
+        self.tree.column("notes", width=120, anchor="w")
 
         scroll_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
-        scroll_x.pack(side="bottom", fill="x")
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
 
         # Populate rows
         items = self.gr_data.get("items", [])
