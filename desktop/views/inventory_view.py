@@ -1533,7 +1533,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.geometry("1180x750")
         self.minsize(1020, 620)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self._build_ui()
         center_window(self, 1180, 750, parent)
@@ -1542,65 +1542,61 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📊", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="📊", font=("Segoe UI Emoji", 14),
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text=f"Draft Rekonsiliasi & Finalisasi: {self.session_data.get('opname_no')}",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Tahap 2: Investigasi Selisih & Koreksi Hitung Ulang | Hitungan Fisik Awal Terkunci untuk Audit",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = tk.Button(
-            bottom_bar, text="Tutup Draft", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="✕ Tutup Draft", size="md", command=self.destroy
         )
         btn_cancel.pack(side="right")
 
-        self.btn_finalize = tk.Button(
-            bottom_bar, text="✅ Posting & Finalisasi Penyesuaian Stok", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
+        self.btn_finalize = create_btn_success(
+            bottom_bar, text="✅ Posting & Finalisasi Penyesuaian Stok", size="md",
             command=self._finalize_opname
         )
         self.btn_finalize.pack(side="right", padx=(0, 8))
 
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_print = create_btn_primary(
+            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", size="md",
             command=self._print_preview_kkso
         )
         btn_print.pack(side="left")
 
-        btn_history = tk.Button(
-            bottom_bar, text="📜 Riwayat Log Revisi", font=(FONT_NAME, 10, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_history = create_btn_outline(
+            bottom_bar, text="📜 Riwayat Log Revisi", size="md",
             command=self._open_revision_history
         )
         btn_history.pack(side="left", padx=(8, 0))
 
         # 3. Main Card Container
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         # KPI Summary Mini-Cards Row (5 Cards)
-        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         kpi_row.pack(fill="x", pady=(0, 10))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
@@ -1608,19 +1604,18 @@ class KKSOReconciliationDialog(tk.Toplevel):
         kpi_row.columnconfigure(3, weight=1)
         kpi_row.columnconfigure(4, weight=1)
 
-        self.kpi_total = self._create_kpi_card(kpi_row, 0, "Total Produk", "0 Item", "#0f766e", "#f0fdfa")
-        self.kpi_accuracy = self._create_kpi_card(kpi_row, 1, "Akurasi Hitung Awal", "0%", "#16a34a", "#f0fdf4")
-        self.kpi_surplus = self._create_kpi_card(kpi_row, 2, "Varian Lebih (+)", "0 Item", "#0284c7", "#f0f9ff")
-        self.kpi_deficit = self._create_kpi_card(kpi_row, 3, "Varian Kurang (-)", "0 Item", "#dc2626", "#fef2f2")
-        self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", "#d97706", "#fffbeb")
+        self.kpi_total = self._create_kpi_card(kpi_row, 0, "Total Produk", "0 Item", COLOR_PRIMARY, BG_INPUT_MUTED)
+        self.kpi_accuracy = self._create_kpi_card(kpi_row, 1, "Akurasi Hitung Awal", "0%", COLOR_GREEN, "#f0fdf4")
+        self.kpi_surplus = self._create_kpi_card(kpi_row, 2, "Varian Lebih (+)", "0 Item", COLOR_BLUE, "#f0f9ff")
+        self.kpi_deficit = self._create_kpi_card(kpi_row, 3, "Varian Kurang (-)", "0 Item", COLOR_RED, "#fef2f2")
+        self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", COLOR_YELLOW, "#fffbeb")
 
         # Action and Filter Bar
-        info_bar = tk.Frame(card, bg="#f8fafc", padx=10, pady=6, relief="solid", bd=1)
+        info_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=10, pady=6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_bar.pack(fill="x", pady=(0, 8))
 
-        btn_recount = tk.Button(
-            info_bar, text="✏️ Koreksi / Hitung Ulang Selisih", font=(FONT_NAME, 9, "bold"),
-            bg="#d97706", fg="#ffffff", activebackground="#b45309", relief="flat", cursor="hand2", padx=12, pady=3,
+        btn_recount = create_btn_warning(
+            info_bar, text="✏️ Koreksi / Hitung Ulang Selisih", size="sm",
             command=self._open_revision_dialog
         )
         btn_recount.pack(side="left", padx=(0, 12))
@@ -1628,24 +1623,27 @@ class KKSOReconciliationDialog(tk.Toplevel):
         formula_lbl = tk.Label(
             info_bar,
             text="Rumus: Saldo Disesuaikan = Saldo Awal - Jual Berjalan + Masuk Berjalan | Selisih Final = Total Fisik - Saldo Disesuaikan",
-            font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f8fafc"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
         )
         formula_lbl.pack(side="left")
 
-        tk.Label(info_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(20, 4))
-        self.ent_filter = tk.Entry(info_bar, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=16)
+        tk.Label(info_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(20, 4))
+        self.ent_filter = tk.Entry(
+            info_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=16,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_filter.pack(side="left", ipady=2)
         self.ent_filter.bind("<KeyRelease>", lambda e: self._render_table())
+        attach_focus_lifecycle(self.ent_filter)
 
-        btn_ref_live = tk.Button(
-            info_bar, text="🔄 Refresh Hitungan", font=(FONT_NAME, 8, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=8, pady=2,
+        btn_ref_live = create_btn_secondary(
+            info_bar, text="🔄 Refresh Hitungan", size="sm",
             command=self.load_reconciliation
         )
         btn_ref_live.pack(side="right")
 
         # Reconciliation Treeview Table
-        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "barcode", "name", "cap_stk", "sales", "rcvd", "adj_stk", "init_tot", "phys_tot", "diff_qty", "diff_rp", "status")
@@ -1676,11 +1674,11 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.column("diff_rp", width=105, anchor="e")
         self.tree.column("status", width=105, anchor="center")
 
-        self.tree.tag_configure("surplus", background="#f0f9ff", foreground="#0369a1")
-        self.tree.tag_configure("deficit", background="#fef2f2", foreground="#b91c1c")
-        self.tree.tag_configure("match", background="#ffffff", foreground="#0f172a")
-        self.tree.tag_configure("revised", background="#fffbeb", foreground="#b45309")
-        self.tree.tag_configure("uncounted", background="#f8fafc", foreground="#64748b")
+        self.tree.tag_configure("surplus", background="#f0f9ff", foreground=COLOR_BLUE)
+        self.tree.tag_configure("deficit", background="#fef2f2", foreground=COLOR_RED)
+        self.tree.tag_configure("match", background="#ffffff", foreground=TEXT_PRIMARY)
+        self.tree.tag_configure("revised", background="#fffbeb", foreground=COLOR_YELLOW)
+        self.tree.tag_configure("uncounted", background=BG_INPUT_MUTED, foreground=TEXT_MUTED)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -1691,9 +1689,9 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.bind("<Double-1>", lambda e: self._open_revision_dialog())
 
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
-        f = tk.Frame(parent, bg=bg_color, padx=10, pady=8, relief="solid", bd=1)
+        f = tk.Frame(parent, bg=bg_color, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         f.grid(row=0, column=col, sticky="ew", padx=3)
-        tk.Label(f, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        tk.Label(f, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(f, text=initial_val, font=(FONT_NAME, 11, "bold"), fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
