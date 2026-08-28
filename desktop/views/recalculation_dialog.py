@@ -22,6 +22,7 @@ class InventoryRecalculationDialog(StandardModal):
     live visual progress bar, real-time terminal log, dan kartu ringkasan KPI.
     """
     def __init__(self, parent, store_id=None):
+        self.parent = parent
         self.store_id = store_id or client_config.get("store_id", 1)
         self.is_running = False
         self.stores_list = []

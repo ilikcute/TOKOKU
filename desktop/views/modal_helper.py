@@ -49,6 +49,7 @@ class StandardModal(tk.Toplevel):
         except Exception:
             pass
 
+        self.parent = parent
         self.modal_width = width
         self.modal_height = height
         self.on_close_callback = on_close
