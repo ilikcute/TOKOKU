@@ -2182,7 +2182,7 @@ class KKSOReportDialog(tk.Toplevel):
         self.geometry("1140x720")
         self.minsize(980, 580)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self.sessions = []
         self._build_ui()
@@ -2192,100 +2192,99 @@ class KKSOReportDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📑", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="📑", font=("Segoe UI Emoji", 14),
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Laporan Hasil Stock Opname (KKSO)",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Arsip & Riwayat Seluruh Sesi Audit Fisik Toko, Penyesuaian Saldo, Analisis Akurasi, dan Cetak Berita Acara",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print_ba = tk.Button(
-            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_print_ba = create_btn_success(
+            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", size="md",
             command=self._print_selected_session
         )
         btn_print_ba.pack(side="right", padx=(0, 8))
 
-        btn_open_recon = tk.Button(
-            bottom_bar, text="🔍 Buka Detail / Rekonsiliasi", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_open_recon = create_btn_primary(
+            bottom_bar, text="🔍 Buka Detail / Rekonsiliasi", size="md",
             command=self._open_selected_recon
         )
         btn_open_recon.pack(side="right", padx=(0, 8))
 
-        btn_history = tk.Button(
-            bottom_bar, text="📜 Riwayat Log Revisi", font=(FONT_NAME, 10, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_history = create_btn_outline(
+            bottom_bar, text="📜 Riwayat Log Revisi", size="md",
             command=self._open_selected_revisions
         )
         btn_history.pack(side="left")
 
         # 3. Main Card
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         # KPI Summary Row (4 Cards)
-        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         kpi_row.pack(fill="x", pady=(0, 10))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
 
-        self.kpi_total_sessions = self._create_kpi_card(kpi_row, 0, "Total Sesi KKSO", "0 Sesi", "#0f766e", "#f0fdfa")
-        self.kpi_finalized_sessions = self._create_kpi_card(kpi_row, 1, "Sesi Selesai (Adjusted)", "0 Sesi", "#16a34a", "#f0fdf4")
-        self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", "#0284c7", "#f0f9ff")
-        self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", "#d97706", "#fffbeb")
+        self.kpi_total_sessions = self._create_kpi_card(kpi_row, 0, "Total Sesi KKSO", "0 Sesi", COLOR_PRIMARY, BG_INPUT_MUTED)
+        self.kpi_finalized_sessions = self._create_kpi_card(kpi_row, 1, "Sesi Selesai (Adjusted)", "0 Sesi", COLOR_GREEN, "#f0fdf4")
+        self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", COLOR_BLUE, "#f0f9ff")
+        self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", COLOR_YELLOW, "#fffbeb")
 
         # Filter Bar
-        filter_bar = tk.Frame(card, bg="#f8fafc", padx=10, pady=8, relief="solid", bd=1)
+        filter_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         filter_bar.pack(fill="x", pady=(0, 8))
 
-        tk.Label(filter_bar, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
+        tk.Label(filter_bar, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
         self.cb_status = ttk.Combobox(filter_bar, values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"], state="readonly", font=(FONT_NAME, 9), width=28)
         self.cb_status.set("Semua Status")
         self.cb_status.pack(side="left", padx=(0, 12))
         self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(filter_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(8, 4))
-        self.ent_search = tk.Entry(filter_bar, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, width=20)
+        tk.Label(filter_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4))
+        self.ent_search = tk.Entry(
+            filter_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=20,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_search.pack(side="left", ipady=2)
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        attach_focus_lifecycle(self.ent_search)
 
-        btn_refresh = tk.Button(
-            filter_bar, text="🔄 Segarkan", font=(FONT_NAME, 8, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=10, pady=2,
+        btn_refresh = create_btn_secondary(
+            filter_bar, text="🔄 Segarkan", size="sm",
             command=self.load_sessions
         )
         btn_refresh.pack(side="right")
 
         # Treeview Table
-        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "finalizer")
@@ -2316,13 +2315,14 @@ class KKSOReportDialog(tk.Toplevel):
         self.tree.column("creator", width=110, anchor="w")
         self.tree.column("finalizer", width=110, anchor="w")
 
-        self.tree.tag_configure("FINALIZED", foreground="#15803d", font=(FONT_NAME, 9, "bold"))
-        self.tree.tag_configure("DRAFT_RECONCILED", foreground="#b45309", font=(FONT_NAME, 9, "bold"))
-        self.tree.tag_configure("IN_PROGRESS", foreground="#0369a1")
+        self.tree.tag_configure("FINALIZED", foreground=COLOR_GREEN, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("DRAFT_RECONCILED", foreground=COLOR_YELLOW, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("IN_PROGRESS", foreground=COLOR_BLUE)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -2331,9 +2331,9 @@ class KKSOReportDialog(tk.Toplevel):
         self.tree.bind("<Double-1>", lambda e: self._open_selected_recon())
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
-        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8)
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=3)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
