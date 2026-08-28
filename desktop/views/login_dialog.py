@@ -9,10 +9,11 @@ from desktop.styles import (
     BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, COLOR_PRIMARY,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
+    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_CYAN,
     FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    set_window_icon, center_window
+    set_window_icon, center_window, attach_focus_lifecycle
 )
+from desktop.views.button_helper import create_btn_primary
 from desktop.api_client import api_client, run_in_background
 
 class LoginDialog(tk.Toplevel):
@@ -45,8 +46,8 @@ class LoginDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="🛒", font=(FONT_NAME, 20),
-            bg="#115e59", fg="#ffffff", width=2, height=1, relief="flat"
+            header, text="🛒", font=("Segoe UI Emoji", 18),
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(0, 14))
 
@@ -55,7 +56,7 @@ class LoginDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="TOKOKU POS & INVENTORY",
-            font=(FONT_NAME, 13, "bold"), fg="#ffffff", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 13, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -78,12 +79,13 @@ class LoginDialog(tk.Toplevel):
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_username.pack(fill="x", pady=(0, 14), ipady=5)
+        attach_focus_lifecycle(self.ent_username)
 
         # Password Field
         tk.Label(
             form_card, text="Kata Sandi / PIN *:",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(0, 4))
+        ).pack(anchor="w", pady=(4, 4))
 
         pwd_frame = tk.Frame(form_card, bg=BG_SURFACE_CARD)
         pwd_frame.pack(fill="x", pady=(0, 6))
@@ -93,6 +95,7 @@ class LoginDialog(tk.Toplevel):
             relief="solid", bd=1, show="•", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_password.pack(fill="x", side="left", expand=True, ipady=5)
+        attach_focus_lifecycle(self.ent_password)
 
         # Toggle Show Password
         self.var_show_pwd = tk.BooleanVar(value=False)
@@ -117,10 +120,9 @@ class LoginDialog(tk.Toplevel):
         self.lbl_loading_status.pack(fill="x", pady=(0, 4))
 
         # Submit Login Button
-        self.btn_login = tk.Button(
-            form_card, text="MASUK KE SISTEM ->", font=(FONT_NAME, 11, "bold"),
-            bg=COLOR_PRIMARY, fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", pady=8, command=self._do_login
+        self.btn_login = create_btn_primary(
+            form_card, text="MASUK KE SISTEM ➔", size="lg",
+            command=self._do_login
         )
         self.btn_login.pack(fill="x", pady=(0, 8))
 
@@ -136,7 +138,7 @@ class LoginDialog(tk.Toplevel):
 
     def _start_loading_animation(self):
         self.is_logging_in = True
-        self.btn_login.configure(state="disabled", bg="#94a3b8", cursor="watch")
+        self.btn_login.configure(state="disabled")
         self.ent_username.configure(state="disabled")
         self.ent_password.configure(state="disabled")
 
@@ -168,8 +170,7 @@ class LoginDialog(tk.Toplevel):
             self.prog_bar.pack_forget()
             self.lbl_loading_status.configure(text="")
             self.btn_login.configure(
-                state="normal", text="MASUK KE SISTEM ->",
-                bg=COLOR_PRIMARY, cursor="hand2"
+                state="normal", text="MASUK KE SISTEM ➔"
             )
             self.ent_username.configure(state="normal")
             self.ent_password.configure(state="normal")
