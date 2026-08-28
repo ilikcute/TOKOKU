@@ -171,7 +171,7 @@ class PriceTagView(tk.Frame):
 
         tk.Label(
             right_content, text="🏷️ PRATINJAU HASIL CETAK DI KERTAS (REAL PREVIEW)",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(0, 6))
 
         # --- SIMULATED PAPER WORKSPACE & SHEET CONTAINER ---
@@ -898,12 +898,12 @@ class PriceTagPrintPreviewDialog(StandardModal):
         btn_confirm.pack(side="right", padx=(0, 8))
 
         # 2. Paper Layout Container (Scrollable Simulated Sheet)
-        paper_card = tk.Frame(self.card_container, bg="#f1f5f9", padx=10, pady=10, relief="solid", bd=1)
+        paper_card = tk.Frame(self.card_container, bg=BG_INPUT_MUTED, padx=10, pady=10, relief="solid", bd=1)
         paper_card.pack(fill="both", expand=True)
 
-        canvas = tk.Canvas(paper_card, bg="#e2e8f0", highlightthickness=0)
+        canvas = tk.Canvas(paper_card, bg=BG_INPUT_MUTED, highlightthickness=0)
         scrollbar = ttk.Scrollbar(paper_card, orient="vertical", command=canvas.yview)
-        scroll_content = tk.Frame(canvas, bg="#e2e8f0", padx=12, pady=12)
+        scroll_content = tk.Frame(canvas, bg=BG_INPUT_MUTED, padx=12, pady=12)
 
         scroll_content.bind(
             "<Configure>",
@@ -942,14 +942,14 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
         if is_a4:
             # A4 Grid Simulation Notice
-            a4_notice = tk.Frame(scroll_content, bg="#e0e7ff", relief="solid", bd=1, padx=10, pady=6)
+            a4_notice = tk.Frame(scroll_content, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=10, pady=6)
             a4_notice.pack(fill="x", pady=(0, 10))
             tk.Label(
                 a4_notice, text="📄 LEMBAR KERTAS STIKER A4 (Grid 3 Kolom x 8 Baris = 24 Label per Lembar):",
-                font=(FONT_NAME, 9, "bold"), fg="#3730a3", bg="#e0e7ff"
+                font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED
             ).pack(anchor="w")
 
-            grid_frame = tk.Frame(scroll_content, bg="#e2e8f0")
+            grid_frame = tk.Frame(scroll_content, bg=BG_INPUT_MUTED)
             grid_frame.pack(fill="x")
             for c in range(3):
                 grid_frame.columnconfigure(c, weight=1, uniform="a4col")
