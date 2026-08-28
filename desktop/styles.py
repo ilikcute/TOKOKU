@@ -154,25 +154,67 @@ COLOR_PURPLE_HOVER = "#6d28d9"
 # -----------------------------------------------------------------------------
 # 2.1 WIDGET FOCUS & STATE LIFECYCLE HELPERS
 # -----------------------------------------------------------------------------
+def _apply_widget_style(w, bg=None, fg=None, border_color=None, border_width=1, state=None):
+    if not w or not hasattr(w, "configure"):
+        return
+    try:
+        supported_keys = set(w.keys())
+    except Exception:
+        supported_keys = set()
+
+    opts = {}
+    if state is not None and "state" in supported_keys:
+        opts["state"] = state
+
+    # CustomTkinter widgets support
+    if "border_color" in supported_keys:
+        if border_color is not None:
+            opts["border_color"] = border_color
+        if border_width is not None and "border_width" in supported_keys:
+            opts["border_width"] = border_width
+        if bg is not None and "fg_color" in supported_keys:
+            opts["fg_color"] = bg
+        if fg is not None and "text_color" in supported_keys:
+            opts["text_color"] = fg
+    else:
+        # Standard Tkinter widgets (tk.Entry, tk.Text, tk.Spinbox, etc.)
+        if border_color is not None:
+            if "highlightbackground" in supported_keys:
+                opts["highlightbackground"] = border_color
+            if "highlightcolor" in supported_keys:
+                opts["highlightcolor"] = border_color
+        if border_width is not None and "highlightthickness" in supported_keys:
+            opts["highlightthickness"] = border_width
+        if bg is not None and "bg" in supported_keys:
+            opts["bg"] = bg
+        if fg is not None and "fg" in supported_keys:
+            opts["fg"] = fg
+
+    if opts:
+        try:
+            w.configure(**opts)
+        except Exception:
+            pass
+
 def attach_focus_lifecycle(entry_widget):
     """
     Menghubungkan event listener FocusIn dan FocusOut yang mempertahankan status
-    error jika field sedang mengalami validasi gagal.
+    error jika field sedang mengalami validasi gagal. Kompatibel dengan tk.Entry dan CTkEntry.
     """
     if not entry_widget or not hasattr(entry_widget, "bind"):
         return
 
     def _on_focus_in(e):
         if getattr(entry_widget, "_tokoku_is_error", False):
-            entry_widget.configure(border_color=BORDER_ERROR, border_width=2)
+            _apply_widget_style(entry_widget, border_color=BORDER_ERROR, border_width=2, bg=BG_ERROR)
         else:
-            entry_widget.configure(border_color=BORDER_FOCUS, border_width=2)
+            _apply_widget_style(entry_widget, border_color=BORDER_FOCUS, border_width=2)
 
     def _on_focus_out(e):
         if getattr(entry_widget, "_tokoku_is_error", False):
-            entry_widget.configure(border_color=BORDER_ERROR, border_width=2)
+            _apply_widget_style(entry_widget, border_color=BORDER_ERROR, border_width=2, bg=BG_ERROR)
         else:
-            entry_widget.configure(border_color=BORDER_DEFAULT, border_width=1)
+            _apply_widget_style(entry_widget, border_color=BORDER_DEFAULT, border_width=1)
 
     entry_widget.bind("<FocusIn>", _on_focus_in)
     entry_widget.bind("<FocusOut>", _on_focus_out)
@@ -186,20 +228,26 @@ def set_entry_state(entry_widget, state_type="normal", error_msg=None, helper_la
 
     if state_type == "error":
         entry_widget._tokoku_is_error = True
-        entry_widget.configure(border_color=BORDER_ERROR, border_width=2, fg_color=BG_ERROR)
+        _apply_widget_style(entry_widget, border_color=BORDER_ERROR, border_width=2, bg=BG_ERROR)
         if helper_label and error_msg:
-            helper_label.configure(text=f"⚠ {error_msg}", fg=TEXT_ERROR)
+            try:
+                helper_label.configure(text=f"⚠ {error_msg}", fg=TEXT_ERROR)
+            except Exception:
+                pass
     elif state_type == "disabled":
         entry_widget._tokoku_is_error = False
-        entry_widget.configure(state="disabled", fg_color=BG_INPUT_DISABLED, text_color=TEXT_MUTED, border_color=BORDER_DEFAULT, border_width=1)
+        _apply_widget_style(entry_widget, state="disabled", bg=BG_INPUT_DISABLED, fg=TEXT_MUTED, border_color=BORDER_DEFAULT, border_width=1)
     elif state_type == "readonly":
         entry_widget._tokoku_is_error = False
-        entry_widget.configure(state="readonly", fg_color=BG_SURFACE_CARD, text_color=TEXT_PRIMARY, border_color=BORDER_READONLY, border_width=1)
+        _apply_widget_style(entry_widget, state="readonly", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, border_color=BORDER_READONLY, border_width=1)
     else:  # normal
         entry_widget._tokoku_is_error = False
-        entry_widget.configure(state="normal", border_color=BORDER_DEFAULT, border_width=1, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY)
+        _apply_widget_style(entry_widget, state="normal", border_color=BORDER_DEFAULT, border_width=1, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY)
         if helper_label:
-            helper_label.configure(text="", fg=TEXT_MUTED)
+            try:
+                helper_label.configure(text="", fg=TEXT_MUTED)
+            except Exception:
+                pass
 
 def hex_to_relative_luminance(hex_color):
     """

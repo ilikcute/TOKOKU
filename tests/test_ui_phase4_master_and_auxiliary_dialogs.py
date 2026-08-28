@@ -145,3 +145,35 @@ def test_instantiate_dialogs_with_standard_modal_contract(root_tk):
     assert hasattr(dlg_pay, "card_container")
     assert hasattr(dlg_pay, "bottom_bar")
     dlg_pay.destroy()
+
+
+def test_attach_focus_lifecycle_and_set_entry_state(root_tk):
+    """Test that attach_focus_lifecycle and set_entry_state work safely without TclError on standard Tkinter Entry"""
+    from desktop.styles import attach_focus_lifecycle, set_entry_state
+    import tkinter as tk
+
+    ent = tk.Entry(root_tk)
+    ent.pack()
+
+    attach_focus_lifecycle(ent)
+    
+    # Simulate FocusIn and FocusOut events
+    ent.event_generate("<FocusIn>")
+    root_tk.update_idletasks()
+
+    ent.event_generate("<FocusOut>")
+    root_tk.update_idletasks()
+
+    # Test set_entry_state in all variants
+    set_entry_state(ent, "error", error_msg="Test error")
+    ent.event_generate("<FocusIn>")
+    root_tk.update_idletasks()
+    ent.event_generate("<FocusOut>")
+    root_tk.update_idletasks()
+
+    set_entry_state(ent, "disabled")
+    set_entry_state(ent, "readonly")
+    set_entry_state(ent, "normal")
+
+    ent.destroy()
+
