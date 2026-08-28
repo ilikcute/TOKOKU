@@ -242,7 +242,15 @@ class ProductSearchModal(tk.Toplevel):
         except Exception:
             qty_val = 1
 
-        self.parent_pos.add_to_cart(prod, qty=qty_val)
+        added = self.parent_pos.add_to_cart(prod, qty=qty_val)
+        if added is False:
+            messagebox.showwarning(
+                "Stok Tidak Mencukupi",
+                f"Stok untuk '{prod.get('name', 'Produk')}' KOSONG atau tidak mencukupi di toko ini!\nBarang tidak dapat dimasukkan ke keranjang belanja.",
+                parent=self
+            )
+            return
+
         if hasattr(self.parent_pos, "lbl_catalog_status"):
             self.parent_pos.lbl_catalog_status.configure(
                 text=f"✓ Masuk keranjang ({qty_val}x): {prod.get('name', '')[:25]}"
@@ -986,12 +994,13 @@ class POSView(tk.Frame):
         try:
             item = api_client.scan_product(val, store_id)
             if item and item.get("id"):
-                self.add_to_cart(item, qty=qty_val)
+                added = self.add_to_cart(item, qty=qty_val)
                 self.ent_scan.delete(0, "end")
                 self.ent_qty.delete(0, "end")
                 self.ent_qty.insert(0, "1")
-                self._hide_scan_alert()
-                self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
+                if added is not False:
+                    self._hide_scan_alert()
+                    self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
                 self.focus_scanner()
                 return
         except Exception:
@@ -1024,26 +1033,70 @@ class POSView(tk.Frame):
                 parent=self
             )
             self.main_app.switch_to_tab("shift")
-            return
+            return False
 
         add_q = int(qty) if int(qty) > 0 else 1
+        unit_str = product.get("unit") or "PCS"
+        prod_name = product.get("name", "Barang")
+
+        # Evaluasi batas stok barang di toko
+        available_stock = None
+        for k in ("total_stock_qty", "total_stock", "stock_qty", "display_stock_qty"):
+            if k in product and product[k] is not None:
+                try:
+                    available_stock = float(product[k])
+                    break
+                except (ValueError, TypeError):
+                    pass
+
         existing = next((i for i in self.cart if i["product_id"] == product["id"]), None)
+
+        if available_stock is not None:
+            if available_stock <= 0:
+                self.show_scan_alert(
+                    f"⚠️ Stok '{prod_name}' HABIS (0 {unit_str})! Tidak dapat dimasukkan ke keranjang.",
+                    is_error=True
+                )
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text=f"❌ Stok '{prod_name[:20]}' HABIS (0 {unit_str})")
+                return False
+
+            current_qty = existing["qty"] if existing else 0
+            if (current_qty + add_q) > available_stock:
+                if current_qty >= available_stock:
+                    self.show_scan_alert(
+                        f"⚠️ Stok '{prod_name}' tidak cukup! Maksimal tersedia: {int(available_stock)} {unit_str}, di keranjang sudah: {current_qty} {unit_str}.",
+                        is_error=True
+                    )
+                else:
+                    self.show_scan_alert(
+                        f"⚠️ Stok '{prod_name}' tidak mencukupi! Tersedia: {int(available_stock)} {unit_str}, diminta total: {current_qty + add_q} {unit_str}.",
+                        is_error=True
+                    )
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text=f"⚠️ Stok terbatas: {int(available_stock)} {unit_str}")
+                return False
+
         if existing:
             existing["qty"] += add_q
+            if available_stock is not None:
+                existing["available_stock"] = available_stock
         else:
             self.cart.append({
                 "product_id": product["id"],
                 "barcode": product.get("barcode") or product.get("code") or "-",
-                "name": product["name"],
-                "unit": product.get("unit", "PCS"),
+                "name": prod_name,
+                "unit": unit_str,
                 "sell_price": float(product["sell_price"]),
                 "rack_shelf_id": product.get("rack_shelf_id"),
                 "qty": add_q,
+                "available_stock": available_stock,
                 "discount_amount": 0.0
             })
 
         self._recalculate_promos()
         self.render_cart()
+        return True
 
     def _change_cart_qty(self, delta):
         selected = self.cart_tree.selection()
@@ -1051,8 +1104,17 @@ class POSView(tk.Frame):
             return
         idx = int(self.cart_tree.item(selected[0])["values"][0]) - 1
         if 0 <= idx < len(self.cart):
-            self.cart[idx]["qty"] += delta
-            if self.cart[idx]["qty"] <= 0:
+            current_item = self.cart[idx]
+            if delta > 0:
+                avail = current_item.get("available_stock")
+                if avail is not None and (current_item["qty"] + delta) > avail:
+                    self.show_scan_alert(
+                        f"⚠️ Stok tidak mencukupi untuk '{current_item['name']}'! Maksimal tersedia: {int(avail)} {current_item.get('unit', 'PCS')}.",
+                        is_error=True
+                    )
+                    return
+            current_item["qty"] += delta
+            if current_item["qty"] <= 0:
                 self.cart.pop(idx)
             self._recalculate_promos()
             self.render_cart()
