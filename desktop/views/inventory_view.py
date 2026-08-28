@@ -325,69 +325,75 @@ class InventoryView(tk.Frame):
         dlg.title("Quick Stock Opname (Penyesuaian Fisik Satuan)")
         dlg.geometry("580x460")
         dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
+        dlg.configure(bg=BG_MAIN)
         dlg.transient(self)
         dlg.grab_set()
 
         # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🔍", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="🔍", font=("Segoe UI Emoji", 14),
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Quick Stock Opname Satuan",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 15, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Audit & Sesuaikan Saldo Stok Produk Tertentu secara Cepat",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM BUTTONS (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="✕ Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Hasil Opname", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5
+        btn_save = create_btn_success(
+            bottom_bar, text="Simpan Hasil Opname", size="sm"
         )
         btn_save.pack(side="right", padx=(0, 8))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=22, pady=18, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
-        info_box = tk.Frame(card, bg="#f1f5f9", padx=12, pady=8, relief="solid", bd=1)
+        info_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x", pady=(0, 10))
-        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f1f5f9").pack(anchor="w")
-        tk.Label(info_box, text=f"Barcode: {prod.get('barcode', '-')} | Total Stok Sistem: {prod.get('total_stock', 0)} {prod.get('unit', 'PCS')}", font=(FONT_NAME, 9), fg="#0f766e", bg="#f1f5f9").pack(anchor="w", pady=(2, 0))
+        tk.Label(info_box, text=prod["name"], font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(info_box, text=f"Barcode: {prod.get('barcode', '-')} | Total Stok Sistem: {prod.get('total_stock', 0)} {prod.get('unit', 'PCS')}", font=(FONT_NAME, 9), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(2, 0))
 
-        tk.Label(card, text=f"Jumlah Fisik Sebenarnya ({prod.get('unit', 'PCS')}) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
-        ent_act = tk.Entry(card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(card, text=f"Jumlah Fisik Sebenarnya ({prod.get('unit', 'PCS')}) *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
+        ent_act = tk.Entry(
+            card, font=(FONT_NAME, 12, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         ent_act.insert(0, str(prod.get("total_stock", 0)))
         ent_act.pack(fill="x", pady=(0, 10), ipady=4)
+        attach_focus_lifecycle(ent_act)
 
-        tk.Label(card, text="Catatan / Alasan Penyesuaian", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
-        ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(card, text="Catatan / Alasan Penyesuaian", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
+        ent_notes = tk.Entry(
+            card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         ent_notes.insert(0, "Penyesuaian Fisik Satuan")
         ent_notes.pack(fill="x", pady=(0, 8), ipady=4)
+        attach_focus_lifecycle(ent_notes)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         lbl_loading.pack(anchor="w", pady=(0, 2))
 
         def _submit_opname():
