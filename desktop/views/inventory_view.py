@@ -1217,55 +1217,40 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 # =============================================================================
 # DIALOG: INPUT KOREKSI / REVISI HITUNG ULANG SELISIH KKSO
 # =============================================================================
-class KKSORevisionDialog(tk.Toplevel):
+class KKSORevisionDialog(StandardModal):
     def __init__(self, parent, session_id, item_data, on_revised=None):
-        super().__init__(parent)
         self.session_id = session_id
         self.item_data = item_data
         self.on_revised = on_revised
 
         p_name = item_data.get("product_name", "Produk")
-        self.title(f"Koreksi / Revisi Hitung Ulang: {p_name}")
-        self.geometry("640x560")
-        self.minsize(580, 500)
-        self.resizable(False, False)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
+        super().__init__(
+            parent,
+            title=f"Koreksi Hitung Ulang: {p_name[:35]}",
+            width=640,
+            height=580,
+            icon_symbol="✏️",
+            subtitle=f"Barcode: {item_data.get('product_barcode', '-')} | Satuan: {item_data.get('unit', 'PCS')}",
+            resizable=False
+        )
 
         self._build_ui()
-        center_window(self, 640, 560, parent)
-        self.focus_set()
+        self._update_calc()
 
     def _build_ui(self):
-        # Header
-        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(header, text="✏️", font=(FONT_NAME, 16), bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1)
-        lbl_badge.pack(side="left", padx=(0, 12))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=f"Koreksi Hitung Ulang: {self.item_data.get('product_name')[:35]}", font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40").pack(anchor="w")
-        tk.Label(title_box, text=f"Barcode: {self.item_data.get('product_barcode', '-')} | Satuan: {self.item_data.get('unit', 'PCS')}", font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40").pack(anchor="w")
-
-        # Bottom buttons
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(bottom_bar, text="Batal", font=(FONT_NAME, 9, "bold"), bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=14, pady=4, command=self.destroy)
-        btn_cancel.pack(side="right")
-
-        self.btn_save = tk.Button(bottom_bar, text="💾 Simpan Koreksi Revisi", font=(FONT_NAME, 9, "bold"), bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=4, command=self._submit_revision)
+        # 1. Action Button in bottom bar
+        self.btn_save = create_btn_success(
+            self.bottom_bar, text="💾 Simpan Koreksi Revisi", size="sm",
+            command=self._submit_revision
+        )
         self.btn_save.pack(side="right", padx=(0, 8))
 
-        # Main Card
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        # 2. Main Card
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=12)
+        card.pack(fill="both", expand=True)
 
         # Baseline Info Grid (Blind Audit - Pure Physical Reference, No System Stock)
-        info_card = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_card.pack(fill="x", pady=(0, 10))
         info_card.columnconfigure(0, weight=1)
         info_card.columnconfigure(1, weight=1)
@@ -1276,38 +1261,46 @@ class KKSORevisionDialog(tk.Toplevel):
         init_tot = self.item_data.get("initial_total_physical_qty") or self.item_data.get("total_physical_qty", 0)
         unit_str = self.item_data.get("unit", "PCS")
 
-        f0 = tk.Frame(info_card, bg="#f8fafc")
+        f0 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f0.grid(row=0, column=0, sticky="w")
-        tk.Label(f0, text="🏬 Fisik Toko Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(f0, text=f"{init_disp} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f0, text="🏬 Fisik Toko Awal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f0, text=f"{init_disp} {unit_str}", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
-        f1 = tk.Frame(info_card, bg="#f8fafc")
+        f1 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f1.grid(row=0, column=1, sticky="w")
-        tk.Label(f1, text="📦 Fisik Gudang Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(f1, text=f"{init_wh} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f1, text="📦 Fisik Gudang Awal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f1, text=f"{init_wh} {unit_str}", font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
-        f2 = tk.Frame(info_card, bg="#f8fafc")
+        f2 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f2.grid(row=0, column=2, sticky="w")
-        tk.Label(f2, text="🔢 Total Fisik Awal", font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc").pack(anchor="w")
-        tk.Label(f2, text=f"{init_tot} {unit_str}", font=(FONT_NAME, 11, "bold"), fg="#0f766e", bg="#f8fafc").pack(anchor="w")
+        tk.Label(f2, text="🔢 Total Fisik Awal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f2, text=f"{init_tot} {unit_str}", font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
         # Form Inputs
-        form_box = tk.Frame(card, bg="#ffffff")
+        form_box = tk.Frame(card, bg=BG_MODAL_CARD)
         form_box.pack(fill="x", pady=(0, 6))
 
-        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Display/Toko *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(4, 2))
-        self.ent_disp = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Display/Toko *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(4, 2))
+        self.ent_disp = tk.Entry(
+            form_box, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_disp.insert(0, str(init_disp))
         self.ent_disp.pack(fill="x", ipady=3, pady=(0, 6))
         self.ent_disp.bind("<KeyRelease>", lambda e: self._update_calc())
+        attach_focus_lifecycle(self.ent_disp)
 
-        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
-        self.ent_wh = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Gudang *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(2, 2))
+        self.ent_wh = tk.Entry(
+            form_box, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_wh.insert(0, str(init_wh))
         self.ent_wh.pack(fill="x", ipady=3, pady=(0, 6))
         self.ent_wh.bind("<KeyRelease>", lambda e: self._update_calc())
+        attach_focus_lifecycle(self.ent_wh)
 
-        tk.Label(form_box, text="Alasan Koreksi / Investigasi Selisih *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(2, 2))
+        tk.Label(form_box, text="Alasan Koreksi / Investigasi Selisih *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(2, 2))
         reasons = [
             "Barang terselip di bawah/belakang rak lain",
             "Salah hitung kemasan (Karton/Pack vs Satuan)",
@@ -1322,14 +1315,19 @@ class KKSORevisionDialog(tk.Toplevel):
         self.cb_reason.pack(fill="x", ipady=3, pady=(0, 4))
         self.cb_reason.bind("<<ComboboxSelected>>", self._on_reason_select)
 
-        self.ent_reason_custom = tk.Entry(form_box, font=(FONT_NAME, 9), bg="#ffffff", fg="#0f172a", relief="solid", bd=1)
+        self.ent_reason_custom = tk.Entry(
+            form_box, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_reason_custom.insert(0, reasons[0])
         self.ent_reason_custom.pack(fill="x", ipady=3, pady=(0, 6))
+        attach_focus_lifecycle(self.ent_reason_custom)
 
         # Live calculation preview (Pure Total Physical)
         self.lbl_calc_preview = tk.Label(
             card, text=f"📊 Total Hitungan Fisik Baru: 0 {unit_str}",
-            font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f0fdfa", relief="solid", bd=1, padx=8, pady=6
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=8, pady=6,
+            highlightbackground=BORDER_DEFAULT
         )
         self.lbl_calc_preview.pack(fill="x", pady=(4, 0))
         self._update_calc()
