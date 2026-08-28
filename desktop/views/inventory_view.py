@@ -438,67 +438,36 @@ class InventoryView(tk.Frame):
 # =============================================================================
 # DIALOG 1: PEMBUATAN KKSO (START SESSION & CAPTURE SALDO AWAL)
 # =============================================================================
-class StartKKSODialog(tk.Toplevel):
+class StartKKSODialog(StandardModal):
     def __init__(self, parent, racks=None, on_started=None):
-        super().__init__(parent)
         self.racks = racks or []
         self.on_started = on_started
 
-        self.title("Buat Kertas Kerja Stock Opname (KKSO) Baru")
-        self.geometry("620x520")
-        self.resizable(False, False)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
+        super().__init__(
+            parent,
+            title="Buat Sesi Stock Opname (KKSO)",
+            width=620,
+            height=560,
+            icon_symbol="📋",
+            subtitle="Capture Saldo Komputer Baseline & Siapkan Lembar Hitung Fisik",
+            resizable=False
+        )
 
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="📋", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Buat Sesi Stock Opname (KKSO)",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Capture Saldo Komputer Baseline & Siapkan Lembar Hitung Fisik",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. Bottom Button Bar (PACK FIRST BEFORE CARD SO IT IS ALWAYS FIRMLY VISIBLE)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        self.btn_submit = tk.Button(
-            bottom_bar, text="Mulai & Capture Saldo KKSO", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=16, pady=5,
+        # 1. Action button in bottom bar
+        self.btn_submit = create_btn_success(
+            self.bottom_bar, text="Mulai & Capture Saldo KKSO", size="sm",
             command=self._submit_start
         )
         self.btn_submit.pack(side="right", padx=(0, 8))
 
-        # 3. Main Card
-        card = tk.Frame(self, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        # 2. Main Card Container
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=20, pady=14)
+        card.pack(fill="both", expand=True)
 
-        tk.Label(card, text="Cakupan Pelaksanaan Stock Opname *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Cakupan Pelaksanaan Stock Opname *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
         self.cb_scope = ttk.Combobox(
             card,
             values=["Keseluruhan Stok Toko (Full Store)", "Per Rak Display Tertentu (Cycle Count)"],
@@ -508,21 +477,25 @@ class StartKKSODialog(tk.Toplevel):
         self.cb_scope.pack(fill="x", pady=(0, 10), ipady=3)
         self.cb_scope.bind("<<ComboboxSelected>>", self._on_scope_change)
 
-        self.lbl_rack = tk.Label(card, text="Pilih Rak Display Target *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff")
+        self.lbl_rack = tk.Label(card, text="Pilih Rak Display Target *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD)
         rack_opts = [f"{r['id']} - {r.get('code', '')} ({r.get('name', '')})" for r in self.racks]
         self.cb_rack = ttk.Combobox(card, values=rack_opts, state="readonly", font=(FONT_NAME, 10))
         if rack_opts: self.cb_rack.current(0)
 
-        tk.Label(card, text="Catatan / Keterangan KKSO", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        self.lbl_notes = tk.Label(card, text="Catatan / Keterangan KKSO", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD)
+        self.lbl_notes.pack(anchor="w", pady=(0, 4))
+
         self.ent_notes = tk.Entry(
-            card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         now_dt_str = datetime.now().strftime("%d-%m-%Y %H:%M")
         self.ent_notes.insert(0, f"Stock Opname Toko ({now_dt_str})")
         self.ent_notes.pack(fill="x", pady=(0, 10), ipady=4)
+        attach_focus_lifecycle(self.ent_notes)
 
         # Operational Rules Note Card
-        rule_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=10, relief="solid", bd=1)
+        rule_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         rule_box.pack(fill="x", pady=(0, 6))
         tk.Label(
             rule_box, text="ℹ️ Mekanisme Live Audit & Saldo Berjalan:",
@@ -537,18 +510,18 @@ class StartKKSODialog(tk.Toplevel):
             rule_box, text=rule_text, font=(FONT_NAME, 8), fg="#15803d", bg="#f0fdf4", justify="left", wraplength=490
         ).pack(anchor="w", pady=(4, 0))
 
-        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         self.lbl_loading.pack(anchor="w")
 
     def _on_scope_change(self, event=None):
         if self.cb_scope.current() == 1: # BY_RACK
-            self.lbl_rack.pack(anchor="w", pady=(0, 4), before=self.ent_notes.master.children["!entry"])
-            self.cb_rack.pack(fill="x", pady=(0, 10), ipady=3, before=self.ent_notes.master.children["!entry"])
-            self.geometry("620x580")
+            self.lbl_rack.pack(anchor="w", pady=(0, 4), before=self.lbl_notes)
+            self.cb_rack.pack(fill="x", pady=(0, 10), ipady=3, before=self.lbl_notes)
+            self.geometry("620x620")
         else:
             self.lbl_rack.pack_forget()
             self.cb_rack.pack_forget()
-            self.geometry("620x520")
+            self.geometry("620x560")
 
     def _submit_start(self):
         scope_idx = self.cb_scope.current()
