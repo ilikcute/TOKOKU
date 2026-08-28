@@ -1440,7 +1440,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         self.geometry("960x560")
         self.minsize(860, 480)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self._build_ui()
         center_window(self, 960, 560, parent)
@@ -1449,26 +1449,28 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
 
     def _build_ui(self):
         # Header
-        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(header, text="📜", font=(FONT_NAME, 16), bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1)
+        lbl_badge = tk.Label(header, text="📜", font=("Segoe UI Emoji", 14), bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
         lbl_badge.pack(side="left", padx=(0, 12))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40").pack(anchor="w")
-        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40").pack(anchor="w")
+        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(anchor="w")
+        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=(FONT_NAME, 8), fg="#ccfbf1", bg=BG_MODAL_HEADER).pack(anchor="w")
 
         # Bottom bar
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(bottom_bar, text="Tutup", font=(FONT_NAME, 9, "bold"), bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=4, command=self.destroy)
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+        )
         btn_close.pack(side="right")
 
         # Table Card
-        card = tk.Frame(self, bg="#ffffff", padx=14, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=14, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
 
         cols = ("no", "time", "prod", "init_tot", "rev_tot", "init_diff", "rev_diff", "reason", "user")
