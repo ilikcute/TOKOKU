@@ -1151,7 +1151,9 @@ class MainWindow(tk.Tk):
             if self.stores:
                 self.cb_store.current(selected_idx)
                 selected_store = self.stores[selected_idx]
+                client_config["store_id"] = selected_store["id"]
                 client_config["store_name"] = selected_store["name"]
+                save_client_config(client_config)
 
                 # SET HEADER SECARA DINAMIS DARI DATABASE MYSQL!
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
