@@ -33,6 +33,7 @@ from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
+from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 
 class InventoryView(tk.Frame):
@@ -591,77 +592,56 @@ class StartKKSODialog(tk.Toplevel):
 # =============================================================================
 # DIALOG: QR CODE PAIRING UNTUK MOBILE WEB OPNAME (HP / TABLET)
 # =============================================================================
-class KKSOQRCodeDialog(tk.Toplevel):
+class KKSOQRCodeDialog(StandardModal):
     def __init__(self, parent, session_data):
-        super().__init__(parent)
         self.session_data = session_data
-
-        self.title(f"Buka Lembar Hitung di HP (KKSO: {session_data.get('opname_no')})")
-        self.geometry("540x580")
-        self.resizable(False, False)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
-
         self.qr_image_tk = None
+
+        super().__init__(
+            parent,
+            title=f"Buka Lembar Hitung di HP (KKSO: {session_data.get('opname_no')})",
+            width=540,
+            height=600,
+            icon_symbol="📱",
+            subtitle="Scan QR Code dengan kamera HP atau buka tautan di browser",
+            resizable=False
+        )
+
         self._build_ui()
         self._load_qr()
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="📱", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Buka Lembar Hitung di HP",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Scan QR Code dengan kamera HP atau buka tautan di browser",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. Bottom Button Bar (PACK FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_close.pack(side="right")
-
-        self.btn_copy = tk.Button(
-            bottom_bar, text="📋 Salin URL", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+        # 1. Action Button in Bottom Bar
+        self.btn_copy = create_btn_primary(
+            self.bottom_bar, text="📋 Salin URL", size="sm",
             command=self._copy_url
         )
         self.btn_copy.pack(side="right", padx=(0, 8))
 
-        # 3. Main Card Container
-        card = tk.Frame(self, bg="#ffffff", padx=20, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        # 2. Main Card Content
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=20, pady=12)
+        card.pack(fill="both", expand=True)
 
-        self.lbl_qr_container = tk.Label(card, text="Membuat QR Code...", font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#64748b")
-        self.lbl_qr_container.pack(pady=(4, 8))
+        self.lbl_qr_container = tk.Label(
+            card, text="Membuat QR Code...", font=(FONT_NAME, 10, "bold"),
+            bg=BG_MODAL_CARD, fg=TEXT_PLACEHOLDER
+        )
+        self.lbl_qr_container.pack(pady=(2, 6))
 
-        tk.Label(card, text="Alamat URL Web Mobile:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w")
+        tk.Label(
+            card, text="Alamat URL Web Mobile:", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CARD
+        ).pack(anchor="w")
+
         self.ent_url = tk.Entry(
-            card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0f766e", relief="solid", bd=1, justify="center"
+            card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=COLOR_PRIMARY,
+            relief="solid", bd=1, justify="center",
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_url.pack(fill="x", pady=(3, 8), ipady=3)
+        attach_focus_lifecycle(self.ent_url)
 
-        info_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=8, relief="solid", bd=1)
+        info_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
         tk.Label(info_box, text="💡 Petunjuk Penggunaan:", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4").pack(anchor="w")
         info_text = (
@@ -695,7 +675,7 @@ class KKSOQRCodeDialog(tk.Toplevel):
                 )
                 qr.add_data(full_url)
                 qr.make(fit=True)
-                img = qr.make_image(fill_color="#004d40", back_color="#ffffff")
+                img = qr.make_image(fill_color=COLOR_PRIMARY, back_color="#ffffff")
                 self.qr_image_tk = ImageTk.PhotoImage(img)
                 self.lbl_qr_container.configure(image=self.qr_image_tk, text="")
             except Exception as e:
@@ -2499,7 +2479,7 @@ class StockCardDialog(tk.Toplevel):
         self.geometry("1140x740")
         self.minsize(980, 600)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self.products = products or []
         self.initial_product_id = initial_product_id
@@ -2512,58 +2492,56 @@ class StockCardDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Bar
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
             header, text="📋", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Kartu Stok Barang (Inventory Stock Card)",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Kartu Stok", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_print = create_btn_primary(
+            bottom_bar, text="🖨️ Cetak Kartu Stok", size="md",
             command=self._do_print_preview
         )
         btn_print.pack(side="right", padx=(0, 8))
 
         # 3. Main Container Card
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         # Filter Section Box
-        filter_frame = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        filter_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         filter_frame.pack(fill="x", pady=(0, 10))
 
         # Row 1: Product Selector
-        row1 = tk.Frame(filter_frame, bg="#f8fafc")
+        row1 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
         row1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(row1, text="Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
+        tk.Label(row1, text="Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
         
         self.prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
         self.cb_prod = ttk.Combobox(row1, values=self.prod_options, font=(FONT_NAME, 9), width=50)
@@ -2571,56 +2549,57 @@ class StockCardDialog(tk.Toplevel):
         self.cb_prod.bind("<<ComboboxSelected>>", lambda e: self.load_stock_card())
 
         # Row 2: Date Filters & Preset Buttons
-        row2 = tk.Frame(filter_frame, bg="#f8fafc")
+        row2 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
         row2.pack(fill="x")
 
-        tk.Label(row2, text="Dari Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_start = tk.Entry(row2, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        tk.Label(row2, text="Dari Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_start = tk.Entry(row2, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=12, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_start.pack(side="left", padx=(0, 10), ipady=2)
+        attach_focus_lifecycle(self.ent_start)
 
-        tk.Label(row2, text="Sampai Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_end = tk.Entry(row2, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        tk.Label(row2, text="Sampai Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_end = tk.Entry(row2, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=12, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_end.pack(side="left", padx=(0, 10), ipady=2)
+        attach_focus_lifecycle(self.ent_end)
 
-        btn_query = tk.Button(
-            row2, text="🔍 Tampilkan Kartu Stok", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=2,
+        btn_query = create_btn_primary(
+            row2, text="🔍 Tampilkan Kartu Stok", size="sm",
             command=self.load_stock_card
         )
         btn_query.pack(side="left", padx=(0, 12))
 
         # Quick Presets
-        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8), fg="#94a3b8", bg="#f8fafc").pack(side="left", padx=(6, 4))
+        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 4))
         for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
-            tk.Button(
-                row2, text=label, font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155", relief="flat", cursor="hand2",
+            create_btn_outline(
+                row2, text=label, size="sm",
                 command=lambda d=days: self._set_date_preset(d)
             ).pack(side="left", padx=2)
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6)
+        self.info_banner = tk.Frame(card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6, highlightbackground=BORDER_DEFAULT)
         self.info_banner.pack(fill="x", pady=(0, 8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
-            font=(FONT_NAME, 9), fg="#166534", bg="#f0fdf4"
+            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
         )
         self.lbl_prod_info.pack(side="left")
 
         # 4 KPI Summary Cards
-        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         kpi_row.pack(fill="x", pady=(0, 8))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
 
-        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", "#0f766e", "#f0fdfa")
-        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", "#16a34a", "#f0fdf4")
-        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", "#dc2626", "#fef2f2")
-        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", "#0284c7", "#f0f9ff")
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", COLOR_PRIMARY, "#f0fdfa")
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", COLOR_GREEN, "#f0fdf4")
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", COLOR_RED, "#fef2f2")
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", COLOR_BLUE, "#f0f9ff")
 
         # Treeview Table
-        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "datetime", "doc_no", "type", "qty_in", "qty_out", "running_balance", "user", "notes")
@@ -2645,9 +2624,9 @@ class StockCardDialog(tk.Toplevel):
         self.tree.column("user", width=115, anchor="w")
         self.tree.column("notes", width=220, anchor="w")
 
-        self.tree.tag_configure("IN", foreground="#16a34a")
-        self.tree.tag_configure("OUT", foreground="#dc2626")
-        self.tree.tag_configure("OPNAME", foreground="#0284c7")
+        self.tree.tag_configure("IN", foreground=COLOR_GREEN)
+        self.tree.tag_configure("OUT", foreground=COLOR_RED)
+        self.tree.tag_configure("OPNAME", foreground=COLOR_BLUE)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
@@ -2658,9 +2637,9 @@ class StockCardDialog(tk.Toplevel):
         scroll_x.pack(side="bottom", fill="x")
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
-        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8)
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=3)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
