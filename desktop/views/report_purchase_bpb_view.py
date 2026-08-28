@@ -4,6 +4,15 @@ import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
 
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    HAS_OPENPYXL = True
+except ImportError:
+    openpyxl = None
+    HAS_OPENPYXL = False
+
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
@@ -72,8 +81,8 @@ class BPBDetailModal(tk.Toplevel):
         btn_close.pack(side="right")
 
         btn_export = create_btn_outline(
-            bottom_bar, text="📄 Export Detail CSV",
-            command=self._export_detail_csv, padx=14, pady=6
+            bottom_bar, text="📊 Export ke Excel",
+            command=self._export_detail_excel, padx=14, pady=6
         )
         btn_export.pack(side="right", padx=(0, 10))
 
@@ -199,42 +208,184 @@ class BPBDetailModal(tk.Toplevel):
             fg=fg_val, bg=BG_SURFACE_CARD, anchor="w", wraplength=340, justify="left"
         ).grid(row=row, column=col + 1, columnspan=span_val, sticky="w", pady=3)
 
-    def _export_detail_csv(self):
+    def _export_detail_excel(self):
         items = self.gr_data.get("items", [])
         if not items:
             messagebox.showinfo("Informasi", "Tidak ada item untuk diexport", parent=self)
             return
 
-        fn = f"BPB_Detail_{self.gr_data.get('receipt_no', 'Export')}.csv"
-        path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile=fn, filetypes=[("CSV Files", "*.csv")], parent=self)
+        if not HAS_OPENPYXL:
+            messagebox.showerror(
+                "Error Modul",
+                "Library 'openpyxl' belum terpasang di environment Python.\nSilakan jalankan 'pip install openpyxl' untuk mengekspor ke format Excel.",
+                parent=self
+            )
+            return
+
+        raw_no = self.gr_data.get("receipt_no", "BPB")
+        clean_no = "".join(c for c in str(raw_no) if c.isalnum() or c in ("-", "_")).strip()
+        fn = f"Rincian_BPB_{clean_no}.xlsx"
+
+        path = filedialog.asksaveasfilename(
+            defaultextension=".xlsx",
+            initialfile=fn,
+            filetypes=[("Excel Files (*.xlsx)", "*.xlsx"), ("All Files (*.*)", "*.*")],
+            parent=self
+        )
         if not path:
             return
 
         try:
-            with open(path, mode="w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow(["No. BPB", self.gr_data.get("receipt_no")])
-                writer.writerow(["Tanggal Terima", self.gr_data.get("receipt_date")])
-                writer.writerow(["Supplier", self.gr_data.get("supplier_name")])
-                writer.writerow(["No. PO", self.gr_data.get("po_no")])
-                writer.writerow(["Surat Jalan", self.gr_data.get("delivery_note_no")])
-                writer.writerow([])
-                writer.writerow(["No", "Barcode", "Nama Produk", "Qty Terima", "Satuan", "Harga Beli", "Subtotal", "Lokasi Rak", "Catatan"])
-                for idx, itm in enumerate(items, 1):
-                    writer.writerow([
-                        idx,
-                        itm.get("barcode"),
-                        itm.get("product_name"),
-                        itm.get("received_qty"),
-                        itm.get("unit"),
-                        itm.get("buy_price"),
-                        itm.get("subtotal"),
-                        itm.get("rack_name"),
-                        itm.get("notes")
-                    ])
-            messagebox.showinfo("Sukses", f"Detail BPB berhasil diexport ke:\n{path}", parent=self)
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Rincian BPB"
+
+            # 1. Header Information Block (Rows 1 - 5)
+            ws.merge_cells("A1:I1")
+            ws["A1"] = "BUKTI PENERIMAAN BARANG (BPB / LPB)"
+            ws["A1"].font = Font(name="Arial", size=13, bold=True, color="004D40")
+            ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
+
+            ws["A2"] = "No. BPB / LPB"
+            ws["B2"] = f": {self.gr_data.get('receipt_no', '-')}"
+            ws["B2"].font = Font(name="Arial", size=10, bold=True, color="0284C7")
+            
+            ws["D2"] = "Supplier"
+            ws["E2"] = f": {self.gr_data.get('supplier_name', '-')} ({self.gr_data.get('supplier_code', '-')})"
+            ws["E2"].font = Font(name="Arial", size=10, bold=True)
+
+            ws["A3"] = "Tanggal Terima"
+            ws["B3"] = f": {self.gr_data.get('receipt_date', '-')}"
+            ws["D3"] = "Surat Jalan / Faktur"
+            ws["E3"] = f": {self.gr_data.get('delivery_note_no', '-')}"
+
+            ws["A4"] = "No. PO Ref"
+            ws["B4"] = f": {self.gr_data.get('po_no', '-')}"
+            ws["D4"] = "Gudang / Cabang"
+            ws["E4"] = f": {self.gr_data.get('store_name', '-')}"
+
+            ws["A5"] = "Penerima"
+            ws["B5"] = f": {self.gr_data.get('received_by', '-')}"
+            ws["D5"] = "Total Nilai Pembelian"
+            ws["E5"] = f": {format_rupiah(self.gr_data.get('total_amount', 0))}"
+            ws["E5"].font = Font(name="Arial", size=10, bold=True, color="15803D")
+
+            notes_val = self.gr_data.get("notes")
+            if notes_val and notes_val != "-":
+                ws["A6"] = "Catatan"
+                ws["B6"] = f": {notes_val}"
+                start_table_row = 8
+            else:
+                start_table_row = 7
+
+            for r in range(2, start_table_row - 1):
+                ws[f"A{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
+                ws[f"D{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
+
+            # 2. Table Column Headers
+            headers = [
+                "No", "Barcode SKU", "Nama Produk / Barang", "Qty Terima", "Satuan",
+                "Harga Beli (Rp)", "Subtotal (Rp)", "Lokasi Rak Simpan", "Catatan Item"
+            ]
+
+            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+            header_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+            border_thin = Border(
+                left=Side(style="thin", color="CBD5E1"),
+                right=Side(style="thin", color="CBD5E1"),
+                top=Side(style="thin", color="CBD5E1"),
+                bottom=Side(style="thin", color="CBD5E1")
+            )
+            border_total = Border(
+                top=Side(style="thin", color="0F172A"),
+                bottom=Side(style="double", color="0F172A"),
+                left=Side(style="thin", color="CBD5E1"),
+                right=Side(style="thin", color="CBD5E1")
+            )
+
+            for col_idx, h_text in enumerate(headers, 1):
+                cell = ws.cell(row=start_table_row, column=col_idx, value=h_text)
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                cell.border = border_thin
+            ws.row_dimensions[start_table_row].height = 26
+
+            # 3. Table Rows
+            row_fill_alt = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+            row_fill_white = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+
+            curr_row = start_table_row + 1
+            total_qty_sum = 0
+            total_subtotal_sum = 0
+
+            for idx, itm in enumerate(items, 1):
+                fill_color = row_fill_alt if idx % 2 == 0 else row_fill_white
+                qty = float(itm.get("received_qty") or 0)
+                buy_price = float(itm.get("buy_price") or 0)
+                subtotal = float(itm.get("subtotal") or (qty * buy_price))
+
+                total_qty_sum += qty
+                total_subtotal_sum += subtotal
+
+                row_vals = [
+                    (idx, "center", None),
+                    (itm.get("barcode", "-"), "left", "@"),
+                    (itm.get("product_name", "-"), "left", None),
+                    (qty, "center", "#,##0"),
+                    (itm.get("unit", "PCS"), "center", None),
+                    (buy_price, "right", "#,##0"),
+                    (subtotal, "right", "#,##0"),
+                    (itm.get("rack_name", "Gudang Utama"), "left", None),
+                    (itm.get("notes", "-"), "left", None)
+                ]
+
+                for col_idx, (val, align_h, num_fmt) in enumerate(row_vals, 1):
+                    c = ws.cell(row=curr_row, column=col_idx, value=val)
+                    c.fill = fill_color
+                    c.font = Font(name="Arial", size=9)
+                    c.border = border_thin
+                    c.alignment = Alignment(horizontal=align_h, vertical="center")
+                    if num_fmt:
+                        c.number_format = num_fmt
+
+                ws.row_dimensions[curr_row].height = 20
+                curr_row += 1
+
+            # 4. Total Summary Row
+            ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=3)
+            for c_idx in range(1, 10):
+                c = ws.cell(row=curr_row, column=c_idx)
+                c.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+                c.font = Font(name="Arial", size=10, bold=True, color="0F172A")
+                c.border = border_total
+                c.alignment = Alignment(vertical="center")
+
+            ws.cell(row=curr_row, column=1, value="TOTAL KESELURUHAN").alignment = Alignment(horizontal="center", vertical="center")
+            c_qty = ws.cell(row=curr_row, column=4, value=total_qty_sum)
+            c_qty.alignment = Alignment(horizontal="center", vertical="center")
+            c_qty.number_format = "#,##0"
+
+            c_subtot = ws.cell(row=curr_row, column=7, value=total_subtotal_sum)
+            c_subtot.alignment = Alignment(horizontal="right", vertical="center")
+            c_subtot.number_format = "#,##0"
+            ws.row_dimensions[curr_row].height = 24
+
+            # 5. Column Widths
+            ws.column_dimensions["A"].width = 6
+            ws.column_dimensions["B"].width = 18
+            ws.column_dimensions["C"].width = 34
+            ws.column_dimensions["D"].width = 14
+            ws.column_dimensions["E"].width = 10
+            ws.column_dimensions["F"].width = 18
+            ws.column_dimensions["G"].width = 20
+            ws.column_dimensions["H"].width = 18
+            ws.column_dimensions["I"].width = 22
+
+            wb.save(path)
+            messagebox.showinfo("Sukses", f"Detail BPB berhasil diexport ke Excel:\n{path}", parent=self)
         except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengexport file: {e}", parent=self)
+            messagebox.showerror("Error", f"Gagal mengexport ke Excel: {e}", parent=self)
 
 
 class ReportPurchaseBPBView(tk.Frame):
