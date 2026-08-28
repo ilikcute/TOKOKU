@@ -688,7 +688,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.geometry("1060x700")
         self.minsize(960, 620)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self._build_ui()
         center_window(self, 1060, 700, parent)
@@ -759,52 +759,50 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🔍", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="🔍", font=("Segoe UI Emoji", 14),
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text=f"Lembar Hitung Fisik KKSO: {self.session_data.get('opname_no')}",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         target_name = f"Rak: {self.session_data.get('target_rack_name')}" if self.session_data.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
         tk.Label(
             title_box, text=f"Cakupan: {target_name} | Input fisik terpisah: Lokasi Toko/Display dan Lokasi Gudang",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Button Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup Lembar Hitung", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup Lembar Hitung", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
-        btn_reconcile = tk.Button(
-            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi ➡️", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=16, pady=5,
+        btn_reconcile = create_btn_primary(
+            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi ➡️", size="md",
             command=self._go_to_reconciliation
         )
         btn_reconcile.pack(side="right", padx=(0, 8))
 
         # 3. Main Card Container
-        card = tk.Frame(self, bg="#ffffff", padx=18, pady=14, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=18, pady=14, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         # Top Quick Input Form
-        input_card = tk.Frame(card, bg="#f8fafc", padx=14, pady=10, relief="solid", bd=1)
+        input_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         input_card.pack(fill="x", pady=(0, 10))
 
         input_card.columnconfigure(0, weight=0, minsize=140)
@@ -814,55 +812,63 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         input_card.columnconfigure(4, weight=0, minsize=110)
 
         # Row 0: Barcode scan / search
-        tk.Label(input_card, text="Scan Barcode / Cari:", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc").grid(row=0, column=0, sticky="w", pady=4)
+        tk.Label(input_card, text="Scan Barcode / Cari:", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=4)
         self.ent_scan = tk.Entry(
-            input_card, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            input_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_scan.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
         self.ent_scan.bind("<Return>", self._on_barcode_scanned)
+        attach_focus_lifecycle(self.ent_scan)
         self.ent_scan.focus_set()
 
         self.lbl_selected_prod = tk.Label(
-            input_card, text="[Belum ada produk dipilih / di-scan]", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc", anchor="w"
+            input_card, text="[Belum ada produk dipilih / di-scan]", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
         )
         self.lbl_selected_prod.grid(row=0, column=2, columnspan=3, sticky="ew", pady=4)
 
         # Row 1: Physical Toko & Gudang
-        tk.Label(input_card, text="Fisik Display/Toko *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc").grid(row=1, column=0, sticky="w", pady=4)
+        tk.Label(input_card, text="Fisik Display/Toko *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=4)
         self.ent_disp_qty = tk.Entry(
-            input_card, font=(FONT_NAME, 11, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            input_card, font=(FONT_NAME, 11, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_disp_qty.insert(0, "0")
         self.ent_disp_qty.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
         self.ent_disp_qty.bind("<Return>", self._on_disp_qty_enter)
+        attach_focus_lifecycle(self.ent_disp_qty)
 
-        tk.Label(input_card, text="Fisik Gudang *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f8fafc").grid(row=1, column=2, sticky="w", pady=4)
+        tk.Label(input_card, text="Fisik Gudang *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=4)
         self.ent_wh_qty = tk.Entry(
-            input_card, font=(FONT_NAME, 11, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            input_card, font=(FONT_NAME, 11, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_wh_qty.insert(0, "0")
         self.ent_wh_qty.grid(row=1, column=3, sticky="ew", padx=(0, 12), pady=4, ipady=3)
         self.ent_wh_qty.bind("<Return>", lambda e: self._save_current_item_count())
+        attach_focus_lifecycle(self.ent_wh_qty)
 
-        self.btn_save_item = tk.Button(
-            input_card, text="💾 Simpan Hitung", font=(FONT_NAME, 9, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=12, pady=4,
+        self.btn_save_item = create_btn_success(
+            input_card, text="💾 Simpan Hitung", size="sm",
             command=self._save_current_item_count
         )
         self.btn_save_item.grid(row=1, column=4, sticky="ew", pady=4)
 
         # Filter, Auto-Sync & QR Code Bar
-        mid_bar = tk.Frame(card, bg="#ffffff")
+        mid_bar = tk.Frame(card, bg=BG_SURFACE_CARD)
         mid_bar.pack(fill="x", pady=(0, 6))
 
-        tk.Label(mid_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#ffffff").pack(side="left")
-        self.ent_filter = tk.Entry(mid_bar, font=(FONT_NAME, 9), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, width=16)
+        tk.Label(mid_bar, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_filter = tk.Entry(
+            mid_bar, font=(FONT_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, width=16,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
         self.ent_filter.pack(side="left", padx=(4, 8), ipady=2)
         self.ent_filter.bind("<KeyRelease>", lambda e: self._render_worksheet())
+        attach_focus_lifecycle(self.ent_filter)
 
-        self.btn_open_qr = tk.Button(
-            mid_bar, text="📱 Buka di HP (QR Code)", font=(FONT_NAME, 9, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=10, pady=2,
+        self.btn_open_qr = create_btn_outline(
+            mid_bar, text="📱 Buka di HP (QR Code)", size="sm",
             command=self._open_qr_code_dialog
         )
         self.btn_open_qr.pack(side="left", padx=(0, 8))
@@ -870,16 +876,16 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.var_auto_sync = tk.BooleanVar(value=True)
         self.chk_auto_sync = tk.Checkbutton(
             mid_bar, text="🔄 Auto-Sync Live Monitor (4 dtk)", variable=self.var_auto_sync,
-            font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#ffffff", activebackground="#ffffff",
-            selectcolor="#ffffff"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            selectcolor=BG_SURFACE_CARD
         )
         self.chk_auto_sync.pack(side="left", padx=4)
 
-        self.lbl_progress = tk.Label(mid_bar, text="Progress: 0 / 0 Produk Dihitung", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff")
+        self.lbl_progress = tk.Label(mid_bar, text="Progress: 0 / 0 Produk Dihitung", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_progress.pack(side="right")
 
         # Worksheet Treeview
-        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "barcode", "name", "unit", "disp_qty", "wh_qty", "tot_qty", "status", "time")
