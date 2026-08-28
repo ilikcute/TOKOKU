@@ -6,9 +6,10 @@ from datetime import date, datetime, timedelta
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
+    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -33,7 +34,7 @@ class BPBDetailModal(tk.Toplevel):
         self.title(f"Rincian BPB: {gr_data.get('receipt_no', '-')}")
         self.geometry("1020x680")
         self.minsize(920, 560)
-        self.configure(bg="#004d40")
+        self.configure(bg=BG_MAIN)
         self.transient(parent)
         try:
             self.grab_set()
@@ -45,23 +46,23 @@ class BPBDetailModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Bar
-        header = tk.Frame(self, bg="#004d40", padx=18, pady=12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=18, pady=12)
         header.pack(fill="x", side="top")
 
         tk.Label(
             header, text="📄 BUKTI PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
             header, text=f"No. {self.gr_data.get('receipt_no', '-')}",
-            font=(FONT_NAME, 11, "bold"), fg="#ffffff", bg="#0f766e",
+            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
             padx=12, pady=4, relief="solid", bd=1
         )
         lbl_no.pack(side="right")
 
         # 2. Bottom Action Bar (Packed First for safety)
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=18, pady=12)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=18, pady=12)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
@@ -91,7 +92,7 @@ class BPBDetailModal(tk.Toplevel):
         meta_grid.columnconfigure(3, weight=1)
 
         # Row 0
-        self._add_grid_field(meta_grid, 0, 0, "No. BPB / LPB:", self.gr_data.get("receipt_no", "-"), is_bold=True, fg_val="#0284c7")
+        self._add_grid_field(meta_grid, 0, 0, "No. BPB / LPB:", self.gr_data.get("receipt_no", "-"), is_bold=True, fg_val=COLOR_BLUE)
         self._add_grid_field(meta_grid, 0, 2, "Supplier:", f"{self.gr_data.get('supplier_name', '-')} ({self.gr_data.get('supplier_code', '-')})", is_bold=True)
 
         # Row 1
@@ -104,7 +105,7 @@ class BPBDetailModal(tk.Toplevel):
 
         # Row 3
         self._add_grid_field(meta_grid, 3, 0, "Penerima Barang:", self.gr_data.get("received_by", "-"))
-        self._add_grid_field(meta_grid, 3, 2, "Total Pembelian:", format_rupiah(self.gr_data.get("total_amount", 0)), is_bold=True, fg_val="#15803d")
+        self._add_grid_field(meta_grid, 3, 2, "Total Pembelian:", format_rupiah(self.gr_data.get("total_amount", 0)), is_bold=True, fg_val=COLOR_GREEN)
 
         # Row 4 (Notes if present)
         notes_val = self.gr_data.get("notes")
@@ -181,7 +182,7 @@ class BPBDetailModal(tk.Toplevel):
         tk.Label(
             sum_box,
             text=f"Total Item: {len(items)} SKU  |  Total Qty Diterima: {total_qty:,} Pcs  |  Total Nilai Pembelian: {format_rupiah(self.gr_data.get('total_amount', 0))}",
-            font=(FONT_NAME, 10, "bold"), fg="#0f766e", bg="#f0fdf4",
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
             padx=12, pady=6, relief="solid", bd=1
         ).pack(side="right")
 
@@ -279,8 +280,8 @@ class ReportPurchaseBPBView(tk.Frame):
         title_bar.pack(fill="x", pady=(0, 10))
 
         lbl_icon = tk.Label(
-            title_bar, text="🚚", font=(FONT_NAME, 16),
-            bg="#004d40", fg="#38bdf8", width=2, height=1, relief="solid", bd=1
+            title_bar, text="🚚", font=("Segoe UI Emoji", 14),
+            bg=BG_SIDEBAR_HOVER, fg=COLOR_CYAN, width=2, height=1, relief="solid", bd=1
         )
         lbl_icon.pack(side="left", padx=(0, 12))
 
@@ -329,9 +330,8 @@ class ReportPurchaseBPBView(tk.Frame):
         self.ent_start_date.insert(0, str(today_30_days_ago))
         attach_focus_lifecycle(self.ent_start_date)
 
-        btn_pick_start = tk.Button(
-            filt_row, text="📅", font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155",
-            relief="flat", cursor="hand2", padx=4, pady=2,
+        btn_pick_start = create_btn_outline(
+            filt_row, text="📅", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get())
         )
         btn_pick_start.pack(side="left", padx=(0, 6))
@@ -347,9 +347,8 @@ class ReportPurchaseBPBView(tk.Frame):
         self.ent_end_date.insert(0, str(date.today()))
         attach_focus_lifecycle(self.ent_end_date)
 
-        btn_pick_end = tk.Button(
-            filt_row, text="📅", font=(FONT_NAME, 8), bg="#e2e8f0", fg="#334155",
-            relief="flat", cursor="hand2", padx=4, pady=2,
+        btn_pick_end = create_btn_outline(
+            filt_row, text="📅", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get())
         )
         btn_pick_end.pack(side="left", padx=(0, 10))
@@ -373,21 +372,19 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # Action Buttons
         btn_filter = create_btn_secondary(
-            filt_row, text="🔄 Filter",
-            command=self.load_data, padx=10, pady=4
+            filt_row, text="🔄 Filter", size="sm",
+            command=self.load_data
         )
         btn_filter.pack(side="left", padx=(0, 4))
 
-        btn_today = tk.Button(
-            filt_row, text="Hari Ini", font=(FONT_NAME, 8), bg="#f1f5f9", fg="#334155",
-            relief="flat", cursor="hand2", padx=6, pady=3,
+        btn_today = create_btn_outline(
+            filt_row, text="Hari Ini", size="sm",
             command=self._set_filter_today
         )
         btn_today.pack(side="left", padx=(0, 4))
 
-        btn_this_month = tk.Button(
-            filt_row, text="Bulan Ini", font=(FONT_NAME, 8), bg="#f1f5f9", fg="#334155",
-            relief="flat", cursor="hand2", padx=6, pady=3,
+        btn_this_month = create_btn_outline(
+            filt_row, text="Bulan Ini", size="sm",
             command=self._set_filter_this_month
         )
         btn_this_month.pack(side="left")
@@ -404,19 +401,19 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # KPI 1: Total Nilai Pembelian
         self.kpi_total_amt = self._create_kpi_card(
-            kpi_frame, 0, "💰 TOTAL PEMBELIAN (BPB)", "Rp 0", "#059669", "#dcfce7"
+            kpi_frame, 0, "💰 TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, "#dcfce7"
         )
         # KPI 2: Total Qty Masuk
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 1, "📦 TOTAL QTY MASUK", "0 Pcs", "#0284c7", "#e0f2fe"
+            kpi_frame, 1, "📦 TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, "#e0f2fe"
         )
         # KPI 3: Total Faktur BPB
         self.kpi_total_docs = self._create_kpi_card(
-            kpi_frame, 2, "📑 TOTAL FAKTUR BPB", "0 Dokumen", "#7c3aed", "#f3e8ff"
+            kpi_frame, 2, "📑 TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, "#f3e8ff"
         )
         # KPI 4: Total Supplier
         self.kpi_total_supp = self._create_kpi_card(
-            kpi_frame, 3, "🏢 SUPPLIER TERLIBAT", "0 Supplier", "#d97706", "#fef3c7"
+            kpi_frame, 3, "🏢 SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, "#fef3c7"
         )
 
         # ---------------------------------------------------------------------
