@@ -50,7 +50,7 @@ class ProcurementPRView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header_card.pack(fill="x", pady=(0, 10))
 
         head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
@@ -312,17 +312,13 @@ class ProcurementPRView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=dlg.destroy
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_submit = tk.Button(
-            bottom_bar, text="Kirim Pengajuan (PR)", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6
+        btn_submit = create_btn_success(
+            bottom_bar, text="Kirim Pengajuan (PR)", size="sm"
         )
         btn_submit.pack(side="right", padx=(0, 10))
 
@@ -345,10 +341,8 @@ class ProcurementPRView(tk.Frame):
         ent_due.insert(0, date.today().strftime("%Y-%m-%d"))
         ent_due.pack(side="left", padx=(6, 2), ipady=3)
 
-        btn_due_cal = tk.Button(
-            top_row, text="📅", font=(FONT_NAME, 9),
-            bg="#f1f5f9", fg="#0f172a", activebackground="#e2e8f0",
-            relief="solid", bd=1, cursor="hand2", padx=6, pady=2,
+        btn_due_cal = create_btn_outline(
+            top_row, text="📅", size="sm",
             command=lambda: DatePickerModal(dlg, ent_due, ent_due.get(), title="Pilih Tanggal Dibutuhkan")
         )
         btn_due_cal.pack(side="left", padx=(0, 10))
@@ -632,10 +626,8 @@ class ProcurementPRView(tk.Frame):
 
             _refresh_table()
 
-        btn_add_itm = tk.Button(
-            sel_r3, text="+ Tambahkan ke Daftar PR", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=4, command=_add_item
+        btn_add_itm = create_btn_primary(
+            sel_r3, text="+ Tambahkan ke Daftar PR", size="sm", command=_add_item
         )
         btn_add_itm.pack(side="right")
 
@@ -683,9 +675,8 @@ class ProcurementPRView(tk.Frame):
         tbl_ctrl = tk.Frame(card, bg="#ffffff")
         tbl_ctrl.pack(fill="x", pady=(2, 2))
 
-        btn_del_item = tk.Button(
-            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", font=(FONT_NAME, 8),
-            bg="#f1f5f9", fg="#dc2626", relief="flat", cursor="hand2",
+        btn_del_item = create_btn_danger(
+            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", size="sm",
             command=_remove_selected_item
         )
         btn_del_item.pack(side="left")

@@ -53,7 +53,7 @@ class ProcurementPOView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header_card.pack(fill="x", pady=(0, 10))
 
         head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
@@ -278,17 +278,13 @@ class ProcurementPOView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=dlg.destroy
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_save_po = tk.Button(
-            bottom_bar, text="Terbitkan Purchase Order (PO)", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6
+        btn_save_po = create_btn_success(
+            bottom_bar, text="Terbitkan Purchase Order (PO)", size="sm"
         )
         btn_save_po.pack(side="right", padx=(0, 10))
 
@@ -329,10 +325,8 @@ class ProcurementPOView(tk.Frame):
         ent_exp_date.insert(0, (date.today() + timedelta(days=3)).strftime("%Y-%m-%d"))
         ent_exp_date.pack(side="left", padx=(6, 2), ipady=3)
 
-        btn_exp_cal = tk.Button(
-            r2, text="📅", font=(FONT_NAME, 9),
-            bg="#f1f5f9", fg="#0f172a", activebackground="#e2e8f0",
-            relief="solid", bd=1, cursor="hand2", padx=6, pady=2,
+        btn_exp_cal = create_btn_outline(
+            r2, text="📅", size="sm",
             command=lambda: DatePickerModal(dlg, ent_exp_date, ent_exp_date.get(), title="Pilih Tanggal Estimasi Kirim")
         )
         btn_exp_cal.pack(side="left", padx=(0, 10))
@@ -567,10 +561,8 @@ class ProcurementPOView(tk.Frame):
                 })
             _refresh_po_table()
 
-        btn_add_itm = tk.Button(
-            pr_r2, text="+ Tambahkan ke PO", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=3, command=_add_po_item
+        btn_add_itm = create_btn_primary(
+            pr_r2, text="+ Tambahkan ke PO", size="sm", command=_add_po_item
         )
         btn_add_itm.pack(side="right")
 
@@ -705,16 +697,12 @@ class ProcurementPOView(tk.Frame):
             # Buttons
             ed_btns = tk.Frame(ed_body, bg="#f8fafc")
             ed_btns.pack(fill="x", pady=(12, 0))
-            tk.Button(
-                ed_btns, text="Simpan Qty", font=(FONT_NAME, 9, "bold"),
-                bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-                relief="flat", cursor="hand2", padx=14, pady=4, command=_save_edit
+            create_btn_primary(
+                ed_btns, text="Simpan Qty", size="sm", command=_save_edit
             ).pack(side="right", padx=(6, 0))
 
-            tk.Button(
-                ed_btns, text="Batal", font=(FONT_NAME, 9),
-                bg="#e2e8f0", fg="#475569", relief="flat", cursor="hand2", padx=10, pady=4,
-                command=edit_dlg.destroy
+            create_btn_secondary(
+                ed_btns, text="Batal", size="sm", command=edit_dlg.destroy
             ).pack(side="right")
 
             ent_edit_qty.bind("<Return>", lambda e: _save_edit())
@@ -733,16 +721,14 @@ class ProcurementPOView(tk.Frame):
         tbl_ctrl = tk.Frame(card, bg="#ffffff")
         tbl_ctrl.pack(fill="x", pady=(2, 2))
 
-        btn_edit_item = tk.Button(
-            tbl_ctrl, text="✏️ Ubah Qty Order", font=(FONT_NAME, 8, "bold"),
-            bg="#f0f9ff", fg="#0284c7", relief="solid", bd=1, cursor="hand2", padx=8, pady=2,
+        btn_edit_item = create_btn_outline(
+            tbl_ctrl, text="✏️ Ubah Qty Order", size="sm",
             command=_edit_po_item_qty
         )
         btn_edit_item.pack(side="left", padx=(0, 6))
 
-        btn_del_item = tk.Button(
-            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", font=(FONT_NAME, 8),
-            bg="#fef2f2", fg="#dc2626", relief="solid", bd=1, cursor="hand2", padx=8, pady=2,
+        btn_del_item = create_btn_danger(
+            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", size="sm",
             command=_remove_po_item
         )
         btn_del_item.pack(side="left")
@@ -893,17 +879,14 @@ class ProcurementPOView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=dlg.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="Tutup", size="sm", command=dlg.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print_inside = tk.Button(
-            bottom_bar, text="🖨️ Cetak Lembar PO", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=lambda: self.print_selected_po(po)
+        btn_print_inside = create_btn_primary(
+            bottom_bar, text="🖨️ Cetak Lembar PO", size="sm",
+            command=lambda: self.print_selected_po(po)
         )
         btn_print_inside.pack(side="right", padx=(0, 10))
 
@@ -1032,6 +1015,7 @@ class ProcurementPOView(tk.Frame):
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
         tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        setup_treeview_zebra_striping(tree_dtl)
         tree_dtl.pack(side="left", fill="both", expand=True)
         sb_dtl_y.pack(side="right", fill="y")
 
@@ -1044,7 +1028,7 @@ class ProcurementPOView(tk.Frame):
                 qty_str,
                 format_rupiah(it.get("buy_price", 0)),
                 format_rupiah(it.get("subtotal", 0))
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
 
 # Aliases

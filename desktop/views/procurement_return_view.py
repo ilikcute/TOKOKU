@@ -50,7 +50,7 @@ class ProcurementReturnView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color="#334155")
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header_card.pack(fill="x", pady=(0, 10))
 
         head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
@@ -280,17 +280,13 @@ class ProcurementReturnView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=dlg.destroy
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_save_ret = tk.Button(
-            bottom_bar, text="Proses Retur Pembelian", font=(FONT_NAME, 10, "bold"),
-            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6
+        btn_save_ret = create_btn_danger(
+            bottom_bar, text="Proses Retur Pembelian", size="sm"
         )
         btn_save_ret.pack(side="right", padx=(0, 10))
 
@@ -527,16 +523,12 @@ class ProcurementReturnView(tk.Frame):
             f_btn = tk.Frame(eq_dlg, bg="#ffffff")
             f_btn.pack(pady=(4, 0))
 
-            tk.Button(
-                f_btn, text="Simpan", font=(FONT_NAME, 9, "bold"),
-                bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-                relief="flat", cursor="hand2", padx=14, pady=4, command=_save_qty
+            create_btn_primary(
+                f_btn, text="Simpan", size="sm", command=_save_qty
             ).pack(side="left", padx=4)
 
-            tk.Button(
-                f_btn, text="Batal", font=(FONT_NAME, 9),
-                bg="#94a3b8", fg="#ffffff", activebackground="#64748b", activeforeground="#ffffff",
-                relief="flat", cursor="hand2", padx=14, pady=4, command=eq_dlg.destroy
+            create_btn_secondary(
+                f_btn, text="Batal", size="sm", command=eq_dlg.destroy
             ).pack(side="left", padx=4)
 
             eq_dlg.bind("<Return>", lambda e: _save_qty())
@@ -564,24 +556,18 @@ class ProcurementReturnView(tk.Frame):
         tbl_ctrl = tk.Frame(card, bg="#ffffff")
         tbl_ctrl.pack(fill="x", pady=(2, 2))
 
-        btn_edit_item = tk.Button(
-            tbl_ctrl, text="✏️ Ubah Qty Retur", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=_edit_selected_qty
+        btn_edit_item = create_btn_primary(
+            tbl_ctrl, text="✏️ Ubah Qty Retur", size="sm", command=_edit_selected_qty
         )
         btn_edit_item.pack(side="left", padx=(0, 6))
 
-        btn_del_item = tk.Button(
-            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Diretur)", font=(FONT_NAME, 9),
-            bg="#f1f5f9", fg="#b91c1c", activebackground="#fee2e2", activeforeground="#b91c1c",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=_remove_ret_item
+        btn_del_item = create_btn_danger(
+            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Diretur)", size="sm", command=_remove_ret_item
         )
         btn_del_item.pack(side="left", padx=(0, 6))
 
-        btn_reset_item = tk.Button(
-            tbl_ctrl, text="🔄 Muat Ulang Sesuai BPB", font=(FONT_NAME, 9),
-            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0", activeforeground="#0f172a",
-            relief="flat", cursor="hand2", padx=10, pady=4, command=_on_gr_selected
+        btn_reset_item = create_btn_secondary(
+            tbl_ctrl, text="🔄 Muat Ulang Sesuai BPB", size="sm", command=_on_gr_selected
         )
         btn_reset_item.pack(side="left")
 
@@ -766,17 +752,14 @@ class ProcurementReturnView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=dlg.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="Tutup", size="sm", command=dlg.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print_inside = tk.Button(
-            bottom_bar, text="🖨️ Cetak Nota Retur", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=lambda: self.print_selected_ret(ret)
+        btn_print_inside = create_btn_primary(
+            bottom_bar, text="🖨️ Cetak Nota Retur", size="sm",
+            command=lambda: self.print_selected_ret(ret)
         )
         btn_print_inside.pack(side="right", padx=(0, 10))
 
@@ -889,6 +872,7 @@ class ProcurementReturnView(tk.Frame):
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
         tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        setup_treeview_zebra_striping(tree_dtl)
         tree_dtl.pack(side="left", fill="both", expand=True)
         sb_dtl_y.pack(side="right", fill="y")
 
@@ -901,7 +885,7 @@ class ProcurementReturnView(tk.Frame):
                 qty_str,
                 format_rupiah(it.get("buy_price", 0)),
                 format_rupiah(it.get("subtotal", 0))
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
 
 # Aliases
