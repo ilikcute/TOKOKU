@@ -2046,7 +2046,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🖨️", font=(FONT_NAME, 18),
+            header, text="🖨️", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
@@ -2137,7 +2137,39 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
                 messagebox.showerror("Gagal Simpan", f"Gagal menyimpan file: {e}", parent=self)
 
     def _do_print(self):
-        messagebox.showinfo("Cetak Berhasil", "Perintah cetak dokumen Berita Acara KKSO telah dikirim ke printer sistem.", parent=self)
+        from desktop.thermal_printer import print_receipt_silent, get_default_windows_printer
+        target_p = client_config.get("printer_name") or get_default_windows_printer()
+
+        success, msg = print_receipt_silent(
+            self.doc_text,
+            printer_name=target_p,
+            open_drawer=False,
+            auto_cut=True,
+            print_barcode=False
+        )
+        if success:
+            messagebox.showinfo(
+                "Cetak Berhasil",
+                f"✅ Perintah cetak dokumen Berita Acara KKSO telah berhasil dikirim ke printer!\n\n"
+                f"• Target Printer: {target_p or 'Default Windows Printer'}\n"
+                f"• Status: {msg}",
+                parent=self
+            )
+        else:
+            if messagebox.askyesno(
+                "Gagal Cetak Langsung",
+                f"Tidak dapat mengirim data langsung ke printer thermal: {msg}\n\n"
+                f"Apakah Anda ingin membuka dokumen ini via Print Spooler sistem Windows?",
+                parent=self
+            ):
+                import tempfile
+                try:
+                    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+                        tf.write(self.doc_text)
+                        temp_name = tf.name
+                    os.startfile(temp_name, "print")
+                except Exception as ex:
+                    messagebox.showerror("Gagal Cetak", f"Gagal mencetak dokumen: {ex}", parent=self)
 
 
 # =============================================================================
