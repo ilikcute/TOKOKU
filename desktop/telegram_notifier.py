@@ -89,7 +89,7 @@ def test_telegram_bot_connection(token: str = None) -> tuple[bool, dict, str]:
     url = f"https://api.telegram.org/bot{bot_token}/getMe"
 
     try:
-        resp = requests.get(url, timeout=7)
+        resp = requests.get(url, timeout=4)
         data = resp.json()
         if data.get("ok"):
             return True, data.get("result", {}), "Koneksi bot berhasil."
@@ -114,7 +114,7 @@ def send_telegram_msg(message: str, chat_id: str = None, token: str = None, pars
     }
 
     try:
-        resp = requests.post(url, json=payload, timeout=7)
+        resp = requests.post(url, json=payload, timeout=4)
         res_data = resp.json()
         if res_data.get("ok"):
             return True, "Pesan Telegram berhasil terkirim."
@@ -126,22 +126,33 @@ def send_telegram_msg(message: str, chat_id: str = None, token: str = None, pars
 
 def send_telegram_broadcast(message: str, filter_category: str = "notify_activation"):
     """
-    Mengirim notifikasi secara background (asinkron) ke seluruh penerima yang mencentang kategori tersebut.
+    ⚡ IO-003: Mengirim notifikasi secara background paralel menggunakan ThreadPoolExecutor.
     """
+    from concurrent.futures import ThreadPoolExecutor
+
     def _worker():
         recipients = get_telegram_recipients()
         bot_token = DEFAULT_BOT_TOKEN
+        target_chats = []
         for r in recipients:
             if not r.get("is_active", True):
                 continue
-            # Jika user mencentang kategori ini atau dia adalah developer
             if r.get(filter_category, True) or r.get("is_developer"):
-                target_chat = r.get("chat_id")
-                if target_chat:
-                    try:
-                        send_telegram_msg(message, chat_id=target_chat, token=bot_token)
-                    except Exception:
-                        pass
+                tc = r.get("chat_id")
+                if tc and tc not in target_chats:
+                    target_chats.append(tc)
+
+        if not target_chats:
+            return
+
+        def _send(cid):
+            try:
+                send_telegram_msg(message, chat_id=cid, token=bot_token)
+            except Exception:
+                pass
+
+        with ThreadPoolExecutor(max_workers=min(len(target_chats), 5)) as executor:
+            list(executor.map(_send, target_chats))
 
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()

@@ -3,59 +3,46 @@ from tkinter import ttk, messagebox
 from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_GREEN, COLOR_RED, COLOR_YELLOW,
-    FONT_NAME, format_rupiah, center_window
+    FONT_NAME, format_rupiah, center_window,
+    BG_MODAL_CARD, BG_MODAL_HEADER
 )
+from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_success
 
-class PaymentDialog(tk.Toplevel):
+class PaymentDialog(StandardModal):
     def __init__(self, parent, grand_total, on_checkout_callback):
-        super().__init__(parent)
-        self.title("Pembayaran Kasir - TOKOKU POS")
-        self.geometry("600x640")
-        self.resizable(False, False)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
-
         self.grand_total = grand_total
         self.on_checkout = on_checkout_callback
         self.payment_method = "CASH"
 
+        super().__init__(
+            parent,
+            title="Pembayaran Kasir POS",
+            width=620,
+            height=640,
+            icon_symbol="💳",
+            resizable=False
+        )
+
         self._build_ui()
-        center_window(self, 600, 640, parent)
 
     def _build_ui(self):
-        # 1. HEADER (DEEP TEAL WITH BADGE & GRAND TOTAL)
-        header = tk.Frame(self, bg="#004d40", height=70, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="💳", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pembayaran Kasir POS",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Pilih Cara Bayar & Selesaikan Pembayaran Transaksi Pelanggan",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # Grand Total Badge on top-right
-        tot_badge = tk.Frame(header, bg="#0f766e", padx=14, pady=6, relief="solid", bd=1)
+        # Grand Total Badge on modal header
+        tot_badge = tk.Frame(self.header_frame, bg="#115e59", padx=14, pady=6, relief="solid", bd=1)
         tot_badge.pack(side="right", padx=(10, 0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 8, "bold"), fg="#99f6e4", bg="#0f766e").pack(anchor="e")
-        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg="#ffffff", bg="#0f766e").pack(anchor="e")
+        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 8, "bold"), fg="#99f6e4", bg="#115e59").pack(anchor="e")
+        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg="#ffffff", bg="#115e59").pack(anchor="e")
 
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(self, bg="#ffffff", padx=20, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_submit = create_btn_success(
+            self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter] ➔", size="sm",
+            command=self._do_submit
+        )
+        btn_submit.pack(side="right", padx=(0, 8))
+
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=20, pady=14, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         # Payment Method Tabs
         tk.Label(card, text="PILIH METODE PEMBAYARAN:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 6))
@@ -139,25 +126,6 @@ class PaymentDialog(tk.Toplevel):
         # Initial display
         self._select_method("CASH")
 
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal [Esc]", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=self.destroy
-        )
-        btn_cancel.pack(side="left")
-
-        btn_submit = tk.Button(
-            bottom_bar, text="Selesaikan Pembayaran [F12 / Enter] ➔", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6,
-            command=self._do_submit
-        )
-        btn_submit.pack(side="right")
-
         # Hotkeys
         self.bind("<F4>", lambda e: self._select_method("CASH"))
         self.bind("<F8>", lambda e: self._select_method("QRIS"))
@@ -231,5 +199,5 @@ class PaymentDialog(tk.Toplevel):
 
         cb = self.on_checkout
         method = self.payment_method
-        self.destroy()
+        self.close_modal()
         cb(method, pay_amount)

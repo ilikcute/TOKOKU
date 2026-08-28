@@ -6,11 +6,15 @@ from datetime import datetime
 from desktop.styles import (
     apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, BG_STATUS_BAR,
+    BG_HEADER_WHITE, BG_STATUS_BAR, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
-    TEXT_DARK, TEXT_WHITE, TEXT_MUTED,
+    TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
     COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL
+)
+from desktop.views.button_helper import (
+    UIButton, create_btn_dark, create_btn_primary, create_btn_success,
+    create_btn_secondary, create_btn_danger, create_btn_outline
 )
 from desktop.locale_id import get_now_wib, format_date_id, format_datetime_id, format_rupiah
 from desktop.config import client_config, save_client_config
@@ -45,6 +49,7 @@ from desktop.views.procurement_gr_view import ProcurementGRView
 from desktop.views.procurement_return_view import ProcurementReturnView
 from desktop.views.procurement_view import ProcurementView
 from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
+from desktop.views.pos_sales_return_view import POSSalesReturnView
 
 class AutoNumberedMenuBar(tk.Menu):
     """
@@ -215,9 +220,9 @@ class MainWindow(tk.Tk):
         self.menu_setting.add_cascade_menu("🎨", "Tema Tampilan (ttkbootstrap)", menu=self.menu_theme)
 
         self.menu_setting.add_action("⚙️", "Konfigurasi Station POS", command=self._open_station_config_dialog)
-        self.menu_setting.add_action("🤖", "Setting API Telegram", command=self._open_telegram_config_dialog)
-        self.menu_setting.add_separator()
         self.menu_setting.add_action("🔧", "Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
+        self.menu_setting.add_separator()
+        self.menu_setting.add_action("⚠️", "Reset & Restore Database Toko Baru (Khusus Admin)", command=self._open_database_reset_dialog)
         self.menubar.add_cascade_menu("Pengaturan", menu=self.menu_setting)
 
         # 3. Operasional
@@ -249,7 +254,7 @@ class MainWindow(tk.Tk):
         # 6. Penjualan
         self.menu_pos = AutoNumberedMenu(self.menubar)
         self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
-        self.menu_pos.add_action("🔄", "Retur Penjualan Kasir", command=lambda: self.switch_to_tab("pos"))
+        self.menu_pos.add_action("🔄", "Retur Penjualan Kasir [F6]", command=lambda: self.switch_to_tab("pos_sales_return"))
         self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
 
         # 7. Tutup Periode & Tutup Buku
@@ -420,7 +425,7 @@ class MainWindow(tk.Tk):
             ("login", "👤", "LOGIN", self._toggle_login_action),
             ("dashboard", "🏠", "DASHBOARD", lambda: self.switch_to_tab("dashboard")),
             ("pos", "🛒", "PENJUALAN [F1]", lambda: self.switch_to_tab("pos")),
-            ("retur_sales", "↩️", "RETUR PENJUALAN", lambda: self.switch_to_tab("pos")),
+            ("retur_sales", "↩️", "RETUR PENJUALAN [F6]", self.open_pos_sales_return),
             ("pembelian", "🚚", "PEMBELIAN (PO)", lambda: self._open_procurement_tab(2)),
             ("retur_buy", "↪️", "RETUR PEMBELIAN", lambda: self._open_procurement_tab(3)),
             ("inventory", "📦", "STOK & INVENTORI", lambda: self.switch_to_tab("inventory")),
@@ -464,33 +469,32 @@ class MainWindow(tk.Tk):
         self.content_container.pack(side="right", fill="both", expand=True)
 
         # Content Topbar (Navigation bar when view is open)
-        self.content_topbar = tk.Frame(self.content_container, bg="#aee6e0", height=38)
+        self.content_topbar = tk.Frame(
+            self.content_container, bg=BG_SURFACE_CARD, height=42,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         self.content_topbar.pack(fill="x", side="top")
 
         # Topbar Sidebar Toggle Button
-        self.btn_topbar_sidebar_toggle = tk.Button(
-            self.content_topbar, text="☰ Menu", font=(FONT_NAME, 8, "bold"),
-            bg=BG_SIDEBAR_TEAL, fg="#ffffff", activebackground=BG_SIDEBAR_ACTIVE, activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=8, pady=3, command=self.toggle_sidebar
+        self.btn_topbar_sidebar_toggle = create_btn_dark(
+            self.content_topbar, text="☰ Menu", size="sm", command=self.toggle_sidebar
         )
         self.btn_topbar_sidebar_toggle.pack(side="left", padx=(8, 4), pady=5)
 
-        self.btn_back_home = tk.Button(
-            self.content_topbar, text="⬅️ Menu Penjualan (POS)", font=(FONT_NAME, 9, "bold"),
-            bg=BG_SIDEBAR_TEAL, fg="#ffffff", relief="flat", cursor="hand2", command=self.close_active_view
+        self.btn_back_home = create_btn_dark(
+            self.content_topbar, text="⬅️ Menu Penjualan (POS)", size="sm", command=self.close_active_view
         )
         self.btn_back_home.pack(side="left", padx=6, pady=5)
 
         self.lbl_current_view_title = tk.Label(
-            self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"), fg=BG_SIDEBAR_ACTIVE, bg="#aee6e0"
+            self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
-        self.lbl_current_view_title.pack(side="left", padx=5, pady=5)
+        self.lbl_current_view_title.pack(side="left", padx=8, pady=5)
 
         # Tombol Toggle Kiosk Fullscreen di Kanan Topbar
-        self.btn_kiosk_toggle = tk.Button(
-            self.content_topbar, text="🗖 Kiosk [F11]", font=(FONT_NAME, 8, "bold"),
-            bg=BG_SIDEBAR_TEAL, fg="#ffffff", activebackground=BG_SIDEBAR_ACTIVE, activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=3, command=self.toggle_kiosk_fullscreen
+        self.btn_kiosk_toggle = create_btn_dark(
+            self.content_topbar, text="🗖 Kiosk [F11]", size="sm", command=self.toggle_kiosk_fullscreen
         )
         self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
 
@@ -533,13 +537,16 @@ class MainWindow(tk.Tk):
             "eod": EODView(self.view_stack, self),
             "eom": EOMView(self.view_stack, self),
             "closing_archive": ClosingArchiveView(self.view_stack, self),
-            "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self)
+            "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self),
+            "sales_return": POSSalesReturnView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
         self.views["purchase_requests"] = self.views["procurement_pr"]
         self.views["purchase_orders"] = self.views["procurement_po"]
         self.views["goods_receipts"] = self.views["procurement_gr"]
         self.views["purchase_returns"] = self.views["procurement_return"]
+        self.views["pos_sales_return"] = self.views["sales_return"]
+        self.views["pos_return"] = self.views["sales_return"]
 
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")
@@ -622,10 +629,8 @@ class MainWindow(tk.Tk):
             font=(FONT_NAME, 10), fg="#64748b", bg="#ffffff", justify="center"
         ).pack(pady=(0, 16))
 
-        btn_login_center = tk.Button(
-            lock_card, text="🔑 KLIK DISINI UNTUK LOGIN", font=(FONT_NAME, 11, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=24, pady=8, command=self._open_login_modal
+        btn_login_center = create_btn_success(
+            lock_card, text="🔑 KLIK DISINI UNTUK LOGIN", size="lg", command=self._open_login_modal
         )
         btn_login_center.pack(pady=(0, 10))
 
@@ -750,7 +755,10 @@ class MainWindow(tk.Tk):
             "eod": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
             "eom": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
             "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
-            "report_purchase_bpb": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)"
+            "report_purchase_bpb": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
+            "sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            "pos_sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            "pos_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)"
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
@@ -808,6 +816,12 @@ class MainWindow(tk.Tk):
             self.views["closing_archive"].load_data()
         elif tab_name == "report_purchase_bpb":
             self.views["report_purchase_bpb"].load_data()
+        elif tab_name in ("sales_return", "pos_sales_return", "pos_return"):
+            self.views["sales_return"].load_data()
+
+    def open_pos_sales_return(self):
+        """⚡ UI-001: Membuka halaman resmi Retur Penjualan Kasir."""
+        self.switch_to_tab("sales_return")
 
     def close_active_view(self):
         if self.current_user:
@@ -891,7 +905,7 @@ class MainWindow(tk.Tk):
     def _bind_global_shortcuts(self):
         self.bind("<F1>", lambda e: self.switch_to_tab("pos"))
         self.bind("<F2>", lambda e: self._shortcut_scanner())
-        self.bind("<F3>", lambda e: self.toggle_sidebar())
+        # ⚡ UI-003: Toggle sidebar menggunakan Ctrl+B (standar desktop) agar F3 eksklusif untuk Pending Sales POS
         self.bind("<Control-b>", lambda e: self.toggle_sidebar())
         self.bind("<F4>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
@@ -1010,6 +1024,24 @@ class MainWindow(tk.Tk):
 
     def _open_database_config_dialog(self):
         DatabaseConfigDialog(self)
+
+    def _open_database_reset_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
+
+        role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").lower()
+        if "admin" not in role_str:
+            messagebox.showerror(
+                "Akses Ditolak (Khusus Admin)",
+                "Menu Reset Database hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!",
+                parent=self
+            )
+            return
+
+        from desktop.views.database_reset_dialog import DatabaseResetDialog
+        DatabaseResetDialog(self, main_app=self)
 
     def _open_rbac_dialog(self):
         if not self.current_user:

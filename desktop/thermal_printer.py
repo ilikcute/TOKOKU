@@ -52,22 +52,54 @@ def get_default_windows_printer() -> Optional[str]:
     return None
 
 
+class PRINTER_INFO_4W(ctypes.Structure):
+    _fields_ = [
+        ("pPrinterName", wintypes.LPWSTR),
+        ("pServerName", wintypes.LPWSTR),
+        ("Attributes", wintypes.DWORD),
+    ]
+
+_PRINTERS_CACHE = {"data": None, "timestamp": 0.0}
+_PRINTERS_CACHE_TTL = 60.0  # seconds
+
 def get_installed_windows_printers() -> List[str]:
-    """Mendeteksi seluruh printer yang terpasang di sistem Windows."""
+    """⚡ IO-001: Mendeteksi printer terpasang di Windows via Win32 EnumPrintersW API (Ultra-fast <1ms)."""
+    import time
+    global _PRINTERS_CACHE
+    now_ts = time.time()
+    if _PRINTERS_CACHE["data"] is not None and (now_ts - _PRINTERS_CACHE["timestamp"]) < _PRINTERS_CACHE_TTL:
+        return list(_PRINTERS_CACHE["data"])
+
     printers = []
     if sys.platform != "win32":
         return printers
     try:
-        import subprocess
-        ps_cmd = "Get-CimInstance Win32_Printer | Select-Object -ExpandProperty Name"
-        res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=3)
-        if res.returncode == 0 and res.stdout:
-            for line in res.stdout.splitlines():
-                name = line.strip()
-                if name and name not in printers:
-                    printers.append(name)
-    except Exception:
-        pass
+        winspool = ctypes.WinDLL("winspool.drv")
+        flags = 0x00000002 | 0x00000004  # PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+        needed = wintypes.DWORD(0)
+        returned = wintypes.DWORD(0)
+
+        # Buffer size determination
+        winspool.EnumPrintersW(flags, None, 4, None, 0, ctypes.byref(needed), ctypes.byref(returned))
+        if needed.value > 0:
+            buf = (ctypes.c_byte * needed.value)()
+            if winspool.EnumPrintersW(flags, None, 4, buf, needed.value, ctypes.byref(needed), ctypes.byref(returned)):
+                ptr = ctypes.cast(buf, ctypes.POINTER(PRINTER_INFO_4W))
+                for i in range(returned.value):
+                    p_name = ptr[i].pPrinterName
+                    if p_name and p_name not in printers:
+                        printers.append(p_name)
+    except Exception as e:
+        print(f"[ThermalPrinter] Win32 EnumPrintersW error: {e}")
+
+    # Fallback to default printer if empty
+    if not printers:
+        def_p = get_default_windows_printer()
+        if def_p:
+            printers.append(def_p)
+
+    _PRINTERS_CACHE["data"] = printers
+    _PRINTERS_CACHE["timestamp"] = now_ts
     return printers
 
 
@@ -139,11 +171,13 @@ def print_receipt_silent(
     if dark_mode is None:
         dark_mode = client_config.get("active_receipt_template", {}).get("dark_mode", True)
 
-    # 1. Simpan salinan struk lokal untuk riwayat / cetak ulang
+    # 1. ⚡ IO-005: Simpan salinan struk lokal terorganisir per subfolder bulan
     try:
-        os.makedirs("receipts", exist_ok=True)
-        now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        with open(f"receipts/struk_{now_str}.txt", "w", encoding="utf-8") as f:
+        now_dt = datetime.now()
+        month_folder = os.path.join("receipts", now_dt.strftime("%Y-%m"))
+        os.makedirs(month_folder, exist_ok=True)
+        now_str = now_dt.strftime("%Y%m%d_%H%M%S")
+        with open(os.path.join(month_folder, f"struk_{now_str}.txt"), "w", encoding="utf-8") as f:
             f.write(receipt_text)
     except Exception as log_err:
         print(f"[ThermalPrinter] Gagal simpan salinan struk: {log_err}")

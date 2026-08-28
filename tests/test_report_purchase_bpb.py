@@ -48,19 +48,24 @@ def setup_bpb_test_data():
         db.commit()
         db.refresh(prod)
 
-    # 3. User
-    user = db.query(User).filter(User.username == "admin_bpb_test").first()
-    if not user:
-        user = db.query(User).first()
+    # 3. User & Store
+    store = db.query(WarehouseStore).first()
+    if not store:
+        store = WarehouseStore(code="TKO-01", name="EMS SOFT", type="STORE", address="-", phone="-")
+        db.add(store)
+        db.commit()
+        db.refresh(store)
+
+    user = db.query(User).filter(User.username == "admin").first() or db.query(User).first()
 
     # 4. GoodsReceipt
     gr = db.query(GoodsReceipt).filter(GoodsReceipt.receipt_no == "BPB-TEST-REPORT-001").first()
     if not gr:
         gr = GoodsReceipt(
             receipt_no="BPB-TEST-REPORT-001",
-            store_id=1,
+            store_id=store.id,
             supplier_id=supp.id,
-            user_id=user.id if user else 1,
+            user_id=user.id,
             delivery_note_no="SJ-SPS-9988",
             receipt_date=date.today(),
             total_amount=500000.0,

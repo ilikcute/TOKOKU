@@ -117,16 +117,12 @@ def close_the_day(
             {"daily_closing_id": new_closing.id}, synchronize_session=False
         )
 
-        db.commit()
+        # ⚡ CONC-004: ATOMIC LEDGER INTEGRATION (Snapshot dikompilasi sebelum commit transaksi utama)
+        from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
+        generate_daily_stock_snapshot(db, payload.store_id, target_date)
+        generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
 
-        # ⚡ INVENTORY LEDGER: Generate Daily & Monthly Stock Snapshots
-        try:
-            from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
-            generate_daily_stock_snapshot(db, payload.store_id, target_date)
-            generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
-        except Exception as snap_err:
-            import logging
-            logging.getLogger(__name__).error(f"[EOD SNAPSHOT ERROR] Gagal mengkompilasi snapshot stok: {snap_err}")
+        db.commit()
 
     except IntegrityError:
         db.rollback()

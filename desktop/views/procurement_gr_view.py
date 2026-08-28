@@ -10,7 +10,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle
+    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -154,6 +155,7 @@ class ProcurementGRView(tk.Frame):
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_gr.yview)
         self.tree_gr.configure(yscrollcommand=sb.set)
+        setup_treeview_zebra_striping(self.tree_gr)
         self.tree_gr.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -201,7 +203,7 @@ class ProcurementGRView(tk.Frame):
                 format_rupiah(r["total_amount"]),
                 r.get("received_by", "-"),
                 r.get("notes", "-")
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def load_data(self):
         """Memuat data BPB, Supplier, PO, Produk, dan Rak dari backend API"""
@@ -382,6 +384,7 @@ class ProcurementGRView(tk.Frame):
 
         sb_gr_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_gr_items.yview)
         tree_gr_items.configure(yscrollcommand=sb_gr_y.set)
+        setup_treeview_zebra_striping(tree_gr_items)
         tree_gr_items.pack(side="left", fill="both", expand=True)
         sb_gr_y.pack(side="right", fill="y")
 
@@ -403,7 +406,7 @@ class ProcurementGRView(tk.Frame):
                     rec_str,
                     format_rupiah(it["buy_price"]),
                     format_rupiah(it["subtotal"])
-                ))
+                ), tags=(get_zebra_tag(idx),))
             lbl_total.configure(text=f"Total Nilai BPB: {format_rupiah(tot)}")
 
         def _on_po_selected(e=None):

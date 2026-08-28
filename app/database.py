@@ -25,12 +25,13 @@ if db_url.startswith("mysql"):
             temp_engine.dispose()
             logger.info(f"Database MySQL `{db_name}` siap digunakan.")
 
+        # ⚡ LOAD-002: Connection Pool Tuning to 80 physical connections to support high-concurrency peak load
         engine = create_engine(
             db_url,
             pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
-            pool_recycle=3600,
+            pool_size=30,
+            max_overflow=50,
+            pool_recycle=1800,
             pool_timeout=30
         )
         # Test connection
@@ -266,6 +267,73 @@ def ensure_schema_migrations():
             for col_def in promo_cols:
                 try:
                     conn.execute(text(f"ALTER TABLE promotions ADD COLUMN {col_def};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 13. PHASE 2 OPTIMIZATIONS: Critical Indexes & Redundant Index Cleanup
+            # DB-001: Unique Index on products.code (eliminates Full Table Scan on barcode scan)
+            try:
+                conn.execute(text("CREATE UNIQUE INDEX ix_products_code ON products (code);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # DB-002: Unique Index on product_stocks(warehouse_store_id, product_id, rack_shelf_id)
+            try:
+                # First drop old non-unique index if present
+                try:
+                    conn.execute(text("ALTER TABLE product_stocks DROP INDEX idx_store_product_rack;"))
+                    conn.commit()
+                except Exception:
+                    pass
+                conn.execute(text("CREATE UNIQUE INDEX uq_store_product_rack ON product_stocks (warehouse_store_id, product_id, rack_shelf_id);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # DB-003: Composite Index on stock_movements(product_id, created_at) (eliminates filesort)
+            try:
+                conn.execute(text("CREATE INDEX idx_mov_prod_created ON stock_movements (product_id, created_at);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # DB-005: Composite Index on transactions(store_id, created_at)
+            try:
+                conn.execute(text("CREATE INDEX idx_trx_store_created ON transactions (store_id, created_at);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # DB-004: Drop redundant secondary indexes on clustered primary key (id) in MySQL
+            if db_url.startswith("mysql"):
+                try:
+                    rows = conn.execute(text("""
+                        SELECT table_name, index_name 
+                        FROM information_schema.statistics 
+                        WHERE table_schema = DATABASE() 
+                          AND column_name = 'id' 
+                          AND index_name != 'PRIMARY'
+                    """)).fetchall()
+                    for tbl, idx in rows:
+                        try:
+                            conn.execute(text(f"ALTER TABLE `{tbl}` DROP INDEX `{idx}`;"))
+                        except Exception:
+                            pass
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # 14. PHASE 4 CONCURRENCY: Idempotency Keys for BPB & Purchase Returns (CONC-003)
+            for tbl, uq_name in [("goods_receipts", "uq_gr_idempotency"), ("purchase_returns", "uq_pret_idempotency")]:
+                try:
+                    conn.execute(text(f"ALTER TABLE `{tbl}` ADD COLUMN idempotency_key VARCHAR(64) NULL;"))
+                    conn.commit()
+                except Exception:
+                    pass
+                try:
+                    conn.execute(text(f"CREATE UNIQUE INDEX `{uq_name}` ON `{tbl}` (idempotency_key);"))
                     conn.commit()
                 except Exception:
                     pass

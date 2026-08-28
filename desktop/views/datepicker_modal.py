@@ -3,7 +3,11 @@ from tkinter import ttk, messagebox
 import calendar
 from datetime import datetime, date
 from desktop.styles import (
-    FONT_NAME, center_window
+    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, BORDER_DEFAULT,
+    FONT_NAME, center_window, set_window_icon
+)
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_secondary
 )
 
 class DatePickerModal(tk.Toplevel):
@@ -24,9 +28,10 @@ class DatePickerModal(tk.Toplevel):
         self.geometry("480x560")
         self.minsize(460, 530)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
         self.grab_set()
+        set_window_icon(self)
 
         today = date.today()
         self.sel_year = today.year
@@ -49,44 +54,39 @@ class DatePickerModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header (Top)
-        header = tk.Frame(self, bg="#004d40", height=48, padx=16, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=52, padx=16, pady=10)
         header.pack(fill="x", side="top")
+        header.pack_propagate(False)
 
         tk.Label(
             header, text="📅 PILIH TANGGAL (KALENDER)", font=(FONT_NAME, 12, "bold"),
-            fg="#38bdf8", bg="#004d40"
+            fg="#ffffff", bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         # 2. Bottom Bar FIRST (Guarantees buttons are never cut off)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=14, pady=12)
+        bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=14, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_clear = tk.Button(
-            bottom_bar, text="✕ Kosongkan", font=(FONT_NAME, 9, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=6,
+        btn_clear = create_btn_secondary(
+            bottom_bar, text="✕ Kosongkan", size="sm",
             command=self._clear_and_close
         )
         btn_clear.pack(side="left")
 
-        btn_set = tk.Button(
-            bottom_bar, text="✓ Terapkan Tanggal", font=(FONT_NAME, 9, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6,
+        btn_set = create_btn_success(
+            bottom_bar, text="✓ Terapkan Tanggal", size="sm",
             command=self._confirm_and_close
         )
         btn_set.pack(side="right")
 
-        btn_today = tk.Button(
-            bottom_bar, text="📅 Hari Ini", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=14, pady=6,
+        btn_today = create_btn_primary(
+            bottom_bar, text="📅 Hari Ini", size="sm",
             command=self._select_today
         )
         btn_today.pack(side="right", padx=(0, 8))
 
         # 3. Main Card (Middle Expandable)
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=14, pady=(10, 6))
 
         # Year & Month Selector Bar

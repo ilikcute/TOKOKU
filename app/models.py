@@ -304,7 +304,7 @@ class ProductStock(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     __table_args__ = (
-        Index("idx_store_product_rack", "warehouse_store_id", "product_id", "rack_shelf_id"),
+        UniqueConstraint("warehouse_store_id", "product_id", "rack_shelf_id", name="uq_store_product_rack"),
     )
 
     product = relationship("Product", back_populates="stocks")
@@ -326,6 +326,10 @@ class StockMovement(Base):
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (
+        Index("idx_mov_prod_created", "product_id", "created_at"),
+    )
 
     product = relationship("Product")
     user = relationship("User")
@@ -597,6 +601,10 @@ class Transaction(Base):
     daily_closing = relationship("DailyClosing", back_populates="transactions")
     details = relationship("TransactionDetail", back_populates="transaction", cascade="all, delete-orphan")
 
+    __table_args__ = (
+        Index("idx_trx_store_created", "store_id", "created_at"),
+    )
+
 class TransactionDetail(Base):
     __tablename__ = "transaction_details"
     id = Column(Integer, primary_key=True, index=True)
@@ -827,8 +835,9 @@ class PurchaseOrderDetail(Base):
 
 class GoodsReceipt(Base):
     __tablename__ = "goods_receipts"
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     receipt_no = Column(String(50), unique=True, nullable=False, index=True) # BPB-YYYYMMDD-XXXX
+    idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
@@ -848,7 +857,7 @@ class GoodsReceipt(Base):
 
 class GoodsReceiptDetail(Base):
     __tablename__ = "goods_receipt_details"
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True) # Lokasi simpan awal
@@ -863,8 +872,9 @@ class GoodsReceiptDetail(Base):
 
 class PurchaseReturn(Base):
     __tablename__ = "purchase_returns"
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     return_no = Column(String(50), unique=True, nullable=False, index=True) # RET-YYYYMMDD-XXXX
+    idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=True)
     po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)

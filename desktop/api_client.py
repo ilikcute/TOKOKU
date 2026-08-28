@@ -283,6 +283,13 @@ class APIClient:
     def create_category(self, name, description=""):
         return self.request("POST", "/api/products/categories", data={"name": name, "description": description})
 
+    def update_category(self, cat_id, name=None, description=None, is_active=None):
+        data = {}
+        if name is not None: data["name"] = name
+        if description is not None: data["description"] = description
+        if is_active is not None: data["is_active"] = is_active
+        return self.request("PUT", f"/api/products/categories/{cat_id}", data=data)
+
     def delete_category(self, cat_id):
         return self.request("DELETE", f"/api/products/categories/{cat_id}")
 
@@ -304,13 +311,14 @@ class APIClient:
     def delete_unit(self, unit_id):
         return self.request("DELETE", f"/api/products/units/{unit_id}")
 
-    def get_products(self, store_id=None, query=None, category_id=None, limit=None, offset=None):
+    def get_products(self, store_id=None, query=None, category_id=None, limit=None, offset=None, include_forecasting=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
         if category_id: params["category_id"] = category_id
         if limit is not None: params["limit"] = limit
         if offset is not None: params["offset"] = offset
+        if include_forecasting is not None: params["include_forecasting"] = include_forecasting
         return self.request("GET", "/api/products", params=params)
 
     def create_product(self, data):
@@ -425,6 +433,22 @@ class APIClient:
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
         return self.request("POST", "/api/pos/checkout", data=payload)
+
+    def get_pos_transaction(self, transaction_no):
+        return self.request("GET", f"/api/pos/transactions/{transaction_no}")
+
+    def pos_sales_return(self, shift_id, store_id, transaction_no, items, refund_method="CASH", notes="", idempotency_key=None):
+        payload = {
+            "shift_id": shift_id,
+            "store_id": store_id,
+            "transaction_no": transaction_no,
+            "items": items,
+            "refund_method": refund_method,
+            "notes": notes
+        }
+        if idempotency_key:
+            payload["idempotency_key"] = idempotency_key
+        return self.request("POST", "/api/pos/return", data=payload)
 
     # --- INVENTORY & KERTAS KERJA STOCK OPNAME (KKSO) ---
     def start_stock_opname(self, store_id, opname_type="FULL_STORE", target_rack_id=None, notes=""):
@@ -721,6 +745,14 @@ class APIClient:
 
     def upload_offline_transactions(self):
         return self.request("POST", "/api/sync/upload-offline-trxs")
+
+    # --- SETTINGS & DATABASE MAINTENANCE ---
+    def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True):
+        return self.request("POST", "/api/settings/factory-reset", data={
+            "admin_password": admin_password,
+            "include_sample_products": include_sample_products,
+            "reset_store_profile": reset_store_profile
+        })
 
 api_client = APIClient()
 

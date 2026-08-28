@@ -6,93 +6,56 @@ import threading
 import time
 
 from desktop.styles import (
-    FONT_NAME, FONT_MONO_NAME, format_rupiah, center_window, set_window_icon
+    FONT_NAME, FONT_MONO_NAME, format_rupiah, center_window, set_window_icon,
+    BG_MODAL_CARD, BG_MODAL_CANVAS
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_danger, create_btn_secondary
 
 
-class InventoryRecalculationDialog(tk.Toplevel):
+class InventoryRecalculationDialog(StandardModal):
     """
-    Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Persediaan:
+    ⚡ Modern StandardModal: Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Persediaan:
     Disaster Recovery & Ledger Self-Healing dengan tampilan standar seragam,
     live visual progress bar, real-time terminal log, dan kartu ringkasan KPI.
     """
     def __init__(self, parent, store_id=None):
-        super().__init__(parent)
-        self.parent = parent
         self.store_id = store_id or client_config.get("store_id", 1)
-
-        self.title("Engine Rekalkulasi & Sinkronisasi Saldo Persediaan")
-        self.geometry("1080x740")
-        self.minsize(980, 640)
-        self.resizable(True, True)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
-        set_window_icon(self)
-
         self.is_running = False
         self.stores_list = []
 
+        super().__init__(
+            parent,
+            title="Engine Rekalkulasi & Sinkronisasi Saldo Persediaan",
+            width=1080,
+            height=620,
+            icon_symbol="🔧",
+            resizable=True
+        )
+
         self._build_ui()
-        center_window(self, 1080, 740, parent)
         self._load_stores()
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build_ui(self):
-        # 1. HEADER BAR (Standard Tokoku Deep Teal Header)
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🔧", font=(FONT_NAME, 18),
-            bg="#38bdf8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        # 1. ACTION BUTTONS IN BOTTOM BAR
+        self.btn_start = create_btn_danger(
+            self.bottom_bar, text="▶️ Mulai Rekalkulasi & Sinkronisasi", size="sm", command=self._start_recalculation
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="both", expand=True)
-
-        tk.Label(
-            title_box, text="Engine Rekalkulasi & Sinkronisasi Saldo Persediaan",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box,
-            text="Disaster Recovery & Ledger Self-Healing: Rekonstruksi snapshot harian/bulanan dari buku besar (SSOT) dan sinkronisasi saldo fisik live.",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BAR (Standard Tokoku Bottom Bar)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        self.btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2",
-            padx=18, pady=6, command=self._on_close
-        )
-        self.btn_close.pack(side="right")
-
-        self.btn_start = tk.Button(
-            bottom_bar, text="▶️ Mulai Rekalkulasi & Sinkronisasi", font=(FONT_NAME, 10, "bold"),
-            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", relief="flat", cursor="hand2",
-            padx=18, pady=6, command=self._start_recalculation
-        )
-        self.btn_start.pack(side="right", padx=(0, 10))
+        self.btn_start.pack(side="right", padx=(0, 8))
 
         lbl_bot_hint = tk.Label(
-            bottom_bar, text="🛡️ Proses berjalan aman di latar belakang tanpa mengubah faktur transaksi fisik.",
-            font=(FONT_NAME, 9), fg="#e0f2fe", bg="#009688"
+            self.bottom_bar, text="🛡️ Proses berjalan aman di latar belakang tanpa mengubah faktur transaksi fisik.",
+            font=(FONT_NAME, 9), fg="#64748b", bg=BG_MODAL_CANVAS
         )
         lbl_bot_hint.pack(side="left")
 
-        # 3. MAIN WHITE CONTAINER CARD
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        # 2. MAIN WHITE CONTAINER CARD
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         # --- A. KPI SUMMARY CARDS (4 Columns) ---
         kpi_row = tk.Frame(card, bg="#ffffff")
@@ -387,4 +350,4 @@ class InventoryRecalculationDialog(tk.Toplevel):
         if self.is_running:
             if not messagebox.askyesno("Proses Sedang Berjalan", "Proses rekalkulasi sedang berjalan di latar belakang. Yakin ingin menutup jendela ini?", parent=self):
                 return
-        self.destroy()
+        self.close_modal()

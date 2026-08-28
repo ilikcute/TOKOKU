@@ -1,0 +1,144 @@
+import logging
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from typing import Optional
+
+from app.database import get_db, engine
+from app.models import (
+    User, Role, WarehouseStore, RackShelf, Category, Unit, Product,
+    Promotion, Customer, ProductStock, StockMovement,
+    DailyStockBalance, MonthlyStockBalance, PriceTagQueue,
+    StockOpnameSession, StockOpnameItem, StockOpnameRevision,
+    ShiftLog, CashMovement, Transaction, TransactionDetail,
+    DailyClosing, MonthlyClosing, POSTerminal, Supplier,
+    PurchaseRequest, PurchaseRequestDetail, PurchaseOrder,
+    PurchaseOrderDetail, GoodsReceipt, GoodsReceiptDetail,
+    PurchaseReturn, PurchaseReturnDetail
+)
+from app.auth import get_current_user, require_role, verify_password
+from app.seed_data import seed_initial_data
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/settings", tags=["Settings & Maintenance"])
+
+
+class FactoryResetRequest(BaseModel):
+    admin_password: str = Field(..., description="Password akun admin aktif untuk otorisasi tindakan kritis")
+    include_sample_products: bool = Field(True, description="Jika True, mengembalikan 25 katalog produk sampel retail")
+    reset_store_profile: bool = Field(True, description="Jika True, mengembalikan profil toko ke default EMS SOFT")
+
+
+@router.post("/factory-reset")
+def execute_database_factory_reset(
+    payload: FactoryResetRequest,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ ADMIN-ONLY: Reset Database & Restore Default Store Data (Factory Reset).
+    Membersihkan seluruh data transaksi, penjualan kasir, riwayat shift, log mutasi stok,
+    pembelian PO/BPB, dan rekonsiliasi opname.
+    Kemudian mengembalikan role dan user default (admin, kasir1, spv1, gudang1),
+    profil toko standar, satuan, kategori, rak, dan (opsional) data produk demo.
+    """
+    # 1. Verifikasi Password Administrator yang Sedang Login
+    if not verify_password(payload.admin_password, current_user.password_hash):
+        logger.warning(f"Percobaan Factory Reset ditolak: Password admin salah untuk user '{current_user.username}'.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password konfirmasi Administrator salah! Tindakan reset database dibatalkan demi keamanan."
+        )
+
+    logger.warning(f"Memulai Database Factory Reset oleh Admin '{current_user.username}'...")
+
+    try:
+        is_mysql = "mysql" in str(engine.url)
+
+        # 2. Nonaktifkan Foreign Key Checks sementara untuk memastikan penghapusan bersih
+        if is_mysql:
+            db.execute(text("SET FOREIGN_KEY_CHECKS = 0;"))
+        else:
+            db.execute(text("PRAGMA foreign_keys = OFF;"))
+
+        # 3. Hapus seluruh record dari semua tabel operasional, transaksi, dan master data
+        # Urutan terencana dari transaksi anak hingga master induk
+        db.query(PurchaseReturnDetail).delete()
+        db.query(PurchaseReturn).delete()
+        db.query(GoodsReceiptDetail).delete()
+        db.query(GoodsReceipt).delete()
+        db.query(PurchaseOrderDetail).delete()
+        db.query(PurchaseOrder).delete()
+        db.query(PurchaseRequestDetail).delete()
+        db.query(PurchaseRequest).delete()
+
+        db.query(TransactionDetail).delete()
+        db.query(Transaction).delete()
+        db.query(CashMovement).delete()
+        db.query(ShiftLog).delete()
+        db.query(DailyClosing).delete()
+        db.query(MonthlyClosing).delete()
+
+        db.query(StockOpnameRevision).delete()
+        db.query(StockOpnameItem).delete()
+        db.query(StockOpnameSession).delete()
+
+        db.query(PriceTagQueue).delete()
+        db.query(DailyStockBalance).delete()
+        db.query(MonthlyStockBalance).delete()
+        db.query(StockMovement).delete()
+        db.query(ProductStock).delete()
+
+        db.query(Promotion).delete()
+        db.query(Customer).delete()
+        db.query(Product).delete()
+        db.query(Supplier).delete()
+        db.query(POSTerminal).delete()
+        db.query(RackShelf).delete()
+        db.query(Unit).delete()
+        db.query(Category).delete()
+        db.query(User).delete()
+        db.query(WarehouseStore).delete()
+        db.query(Role).delete()
+
+        # 4. Aktifkan kembali Foreign Key Checks
+        if is_mysql:
+            db.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
+        else:
+            db.execute(text("PRAGMA foreign_keys = ON;"))
+
+        db.commit()
+        logger.info("Pembersihan tabel database selesai. Memulai restore data default...")
+
+        # 5. Restore User, Role, Store, Racks, Units, Categories, & Sample Products
+        seed_initial_data(db, include_sample_products=payload.include_sample_products)
+
+        # 6. Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif
+        if is_mysql:
+            try:
+                from app.sync_service import sync_mysql_to_sqlite_mirror
+                sync_mysql_to_sqlite_mirror()
+            except Exception as sync_err:
+                logger.warning(f"Mirror sync post-reset warning: {sync_err}")
+
+        logger.info("Factory reset & database restore sukses 100%!")
+        return {
+            "status": "success",
+            "message": "Database berhasil direset ke kondisi toko baru dan seluruh Role & User default telah direstore.",
+            "sample_products_included": payload.include_sample_products,
+            "default_accounts": [
+                {"username": "admin", "role": "Admin", "default_password": "admin123"},
+                {"username": "kasir1", "role": "Cashier", "default_password": "kasir123"},
+                {"username": "spv1", "role": "Supervisor", "default_password": "spv123"},
+                {"username": "gudang1", "role": "Warehouse", "default_password": "gudang123"}
+            ]
+        }
+
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Gagal melakukan Factory Reset: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal mereset database: {str(e)}"
+        )

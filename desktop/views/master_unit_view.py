@@ -1,14 +1,17 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, attach_focus_lifecycle, set_entry_state
+    center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
@@ -16,8 +19,15 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.modal_helper import StandardModal
 
 class MasterUnitView(tk.Frame):
+    """
+    ⚡ Modul Master Data Satuan Produk:
+    - StandardModal untuk dialog Tambah & Edit Satuan
+    - Zebra Striping pada tabel data
+    - Non-blocking I/O via run_in_background
+    """
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -41,7 +51,7 @@ class MasterUnitView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="⚖️ MASTER DATA SATUAN PRODUK",
+            r1, text="⚖️ MASTER DATA SATUAN PRODUK (UNITS)",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
@@ -63,7 +73,7 @@ class MasterUnitView(tk.Frame):
 
         tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            r2, placeholder_text="Filter kode / nama / simbol / keterangan...", font=(FONT_NAME, 9),
+            r2, placeholder_text="Filter kode / nama / simbol...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
@@ -96,7 +106,7 @@ class MasterUnitView(tk.Frame):
         cols = ("no", "code", "name", "symbol", "desc", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
         self.tree.heading("no", text="No.")
-        self.tree.heading("code", text="Kode Satuan (Unik)")
+        self.tree.heading("code", text="Kode Satuan")
         self.tree.heading("name", text="Nama Satuan Lengkap")
         self.tree.heading("symbol", text="Simbol Singkat")
         self.tree.heading("desc", text="Keterangan")
@@ -111,9 +121,12 @@ class MasterUnitView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
+
+        self.tree.bind("<Double-1>", lambda e: self.open_edit_unit_dialog())
 
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
@@ -167,99 +180,62 @@ class MasterUnitView(tk.Frame):
                 u.get("symbol", "-") or "-",
                 u.get("description", "-") or "-",
                 "Aktif" if u.get("is_active", True) else "Nonaktif"
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def open_add_unit_dialog(self):
-        dlg = tk.Toplevel(self)
-        dlg.title("Tambah Satuan Produk Baru")
-        dlg.geometry("580x460")
-        dlg.minsize(540, 420)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="⚖️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Tambah Satuan Produk Baru."""
+        dlg = StandardModal(
+            self,
+            title="Tambah Satuan Produk Baru",
+            width=580,
+            height=440,
+            icon_symbol="⚖️",
+            subtitle="Daftarkan Kode & Nama Satuan Standar Inventori Ritel"
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        card = dlg.card_container
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=16, pady=12)
+        inner.pack(fill="both", expand=True)
 
-        tk.Label(
-            title_box, text="Tambah Satuan Produk Baru",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Daftarkan Kode & Nama Satuan Standar Inventori Ritel",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Satuan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
-
-        card.columnconfigure(0, weight=0, minsize=160)
-        card.columnconfigure(1, weight=1)
+        inner.columnconfigure(0, weight=0, minsize=160)
+        inner.columnconfigure(1, weight=1)
 
         # Row 0: Kode Satuan
-        tk.Label(card, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_code.grid(row=0, column=1, sticky="ew", pady=6, ipady=4)
+        tk.Label(inner, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_code = tk.Entry(inner, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 1: Nama Satuan
-        tk.Label(card, text="Nama Lengkap Satuan *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=6)
-        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_name.grid(row=1, column=1, sticky="ew", pady=6, ipady=4)
+        tk.Label(inner, text="Nama Lengkap Satuan *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 2: Simbol Singkat
-        tk.Label(card, text="Simbol Singkat", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=6)
-        ent_symbol = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_symbol.grid(row=2, column=1, sticky="ew", pady=6, ipady=4)
+        tk.Label(inner, text="Simbol Singkat", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        ent_symbol = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 3: Keterangan
-        tk.Label(card, text="Keterangan / Catatan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=6)
-        ent_desc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=6, ipady=4)
+        tk.Label(inner, text="Keterangan / Catatan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+        # Bottom Action Bar
+        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Satuan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_unit():
-            try:
-                code = ent_code.get().strip().upper()
-                name = ent_name.get().strip()
-                symbol = ent_symbol.get().strip()
-                desc = ent_desc.get().strip()
-                if not code or not name:
-                    raise Exception("Kode Satuan dan Nama Satuan wajib diisi!")
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
+            code = ent_code.get().strip().upper()
+            name = ent_name.get().strip()
+            symbol = ent_symbol.get().strip()
+            desc = ent_desc.get().strip()
+
+            if not code or not name:
+                messagebox.showerror("Validasi Gagal", "Kode Satuan dan Nama Satuan wajib diisi!", parent=dlg)
+                ent_code.focus_set()
                 return
 
             btn_save.configure(state="disabled", text="Menyimpan...")
@@ -276,14 +252,14 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Satuan '{name}' ({code}) berhasil ditambahkan!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Satuan")
+                btn_save.configure(state="normal", text="✓ Simpan Satuan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -293,9 +269,10 @@ class MasterUnitView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_unit)
-        center_window(dlg, 580, 460, self.winfo_toplevel())
+        dlg.after(50, lambda: ent_code.focus_set())
 
     def open_edit_unit_dialog(self):
+        """⚡ Modern StandardModal: Dialog Edit Satuan Produk."""
         selected = self.tree.selection()
         if not selected:
             messagebox.showinfo("Pilih Satuan", "Pilih satuan yang ingin diedit terlebih dahulu!", parent=self)
@@ -304,106 +281,68 @@ class MasterUnitView(tk.Frame):
         unit_id = int(selected[0])
         unit = next((u for u in self.units if u["id"] == unit_id), None)
         if not unit:
-            messagebox.showerror("Error", "Data satuan tidak ditemukan!", parent=self)
+            messagebox.showerror("Error", "Data satuan tidak ditemukan di memori!", parent=self)
             return
 
-        dlg = tk.Toplevel(self)
-        dlg.title(f"Edit Satuan Produk - {unit.get('code')}")
-        dlg.geometry("580x460")
-        dlg.minsize(540, 420)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="✏️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        dlg = StandardModal(
+            self,
+            title=f"Edit Satuan: {unit.get('code')}",
+            width=580,
+            height=460,
+            icon_symbol="✏️",
+            subtitle="Perbarui Kode, Nama, Simbol, atau Deskripsi Satuan"
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        card = dlg.card_container
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=16, pady=12)
+        inner.pack(fill="both", expand=True)
 
-        tk.Label(
-            title_box, text=f"Edit Satuan: {unit.get('code')}",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Perbarui Informasi Kode, Nama, dan Simbol Satuan",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
-
-        card.columnconfigure(0, weight=0, minsize=160)
-        card.columnconfigure(1, weight=1)
+        inner.columnconfigure(0, weight=0, minsize=160)
+        inner.columnconfigure(1, weight=1)
 
         # Row 0: Kode Satuan
-        tk.Label(card, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=6)
-        ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(inner, text="Kode Satuan (Unik) *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_code = tk.Entry(inner, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_code.insert(0, unit.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", pady=6, ipady=4)
+        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 1: Nama Satuan
-        tk.Label(card, text="Nama Lengkap Satuan *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=6)
-        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(inner, text="Nama Lengkap Satuan *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.insert(0, unit.get("name", ""))
-        ent_name.grid(row=1, column=1, sticky="ew", pady=6, ipady=4)
+        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 2: Simbol Singkat
-        tk.Label(card, text="Simbol Singkat", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=6)
-        ent_symbol = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(inner, text="Simbol Singkat", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        ent_symbol = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_symbol.insert(0, unit.get("symbol", "") or "")
-        ent_symbol.grid(row=2, column=1, sticky="ew", pady=6, ipady=4)
+        ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 3: Keterangan
-        tk.Label(card, text="Keterangan / Catatan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=3, column=0, sticky="w", pady=6)
-        ent_desc = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(inner, text="Keterangan / Catatan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.insert(0, unit.get("description", "") or "")
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=6, ipady=4)
+        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+        # Bottom Action Bar
+        btn_update = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_update.pack(side="right", padx=(0, 8))
 
         def _submit_edit_unit():
-            try:
-                code = ent_code.get().strip().upper()
-                name = ent_name.get().strip()
-                symbol = ent_symbol.get().strip()
-                desc = ent_desc.get().strip()
-                if not code or not name:
-                    raise Exception("Kode Satuan dan Nama Satuan wajib diisi!")
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
+            code = ent_code.get().strip().upper()
+            name = ent_name.get().strip()
+            symbol = ent_symbol.get().strip()
+            desc = ent_desc.get().strip()
+
+            if not code or not name:
+                messagebox.showerror("Validasi Gagal", "Kode Satuan dan Nama Satuan wajib diisi!", parent=dlg)
+                ent_code.focus_set()
                 return
 
-            btn_save.configure(state="disabled", text="Menyimpan...")
+            btn_update.configure(state="disabled", text="Menyimpan...")
             ent_code.configure(state="disabled")
             ent_name.configure(state="disabled")
             ent_symbol.configure(state="disabled")
@@ -423,14 +362,14 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Satuan '{name}' ({code}) berhasil diperbarui!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_update.configure(state="normal", text="💾 Simpan Perubahan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -439,8 +378,8 @@ class MasterUnitView(tk.Frame):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
-        btn_save.configure(command=_submit_edit_unit)
-        center_window(dlg, 580, 460, self.winfo_toplevel())
+        btn_update.configure(command=_submit_edit_unit)
+        dlg.after(50, lambda: ent_name.focus_set())
 
     def _delete_selected_unit(self):
         selected = self.tree.selection()
@@ -450,12 +389,17 @@ class MasterUnitView(tk.Frame):
 
         unit_id = int(selected[0])
         unit = next((u for u in self.units if u["id"] == unit_id), None)
-        unit_name = f"{unit['name']} ({unit['code']})" if unit else f"ID {unit_id}"
+        unit_name = unit.get("name") if unit else f"ID {unit_id}"
 
-        if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menonaktifkan satuan '{unit_name}'?", parent=self):
-            try:
-                api_client.delete_unit(unit_id)
-                messagebox.showinfo("Sukses", f"Satuan '{unit_name}' berhasil dinonaktifkan.", parent=self)
+        if messagebox.askyesno("Konfirmasi Hapus", f"Apakah Anda yakin ingin menghapus / menonaktifkan satuan '{unit_name}'?", parent=self):
+            def _task():
+                return api_client.delete_unit(unit_id)
+
+            def _on_done(res):
+                messagebox.showinfo("Sukses", f"Satuan '{unit_name}' berhasil dihapus / dinonaktifkan.", parent=self)
                 self.load_data()
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+
+            def _on_err(err):
+                messagebox.showerror("Gagal", str(err), parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

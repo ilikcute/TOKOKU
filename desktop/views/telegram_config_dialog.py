@@ -5,41 +5,47 @@ import requests
 
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED,
-    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
+    BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    BG_INPUT_MUTED, BG_INPUT_FIELD, BG_SURFACE_CARD, BORDER_DEFAULT, BORDER_FOCUS,
+    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY,
     FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    set_window_icon, center_window
+    set_window_icon, center_window,
+    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CANVAS, BG_MODAL_CARD
 )
 from desktop.config import client_config, save_client_config
 from desktop.telegram_notifier import (
     DEFAULT_BOT_TOKEN, DEV_CHAT_ID, DEV_USERNAME, DEV_ROLE_NAME,
     get_active_bot_token, get_telegram_recipients, send_telegram_msg
 )
+from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline
+)
 
-class TelegramConfigDialog(tk.Toplevel):
+class TelegramConfigDialog(StandardModal):
     """
-    Dialog CRUD Konfigurasi API Telegram & Penerima Notifikasi
+    ⚡ Modern StandardModal: Dialog Konfigurasi API Telegram & Penerima Notifikasi
     HTTP API Token & ID Developer Terkunci Permanen (Read-Only)
     Mendukung 10 Kategori Notifikasi Lengkap (Shift, EOD, EOM, BPB, Retur, Sales, Stok)
     """
     def __init__(self, parent, on_saved=None):
-        super().__init__(parent)
+        screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
+        screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
+
+        width = min(1140, max(920, screen_w - 60))
+        height = min(620, max(480, screen_h - 130))
+
+        super().__init__(
+            parent,
+            title="Pengaturan Bot & API Notifikasi Telegram",
+            width=width,
+            height=height,
+            icon_symbol="🤖",
+            subtitle="Integrasi Realtime: Buka/Tutup Shift, EOD/EOM, Penjualan, BPB Supplier, Retur, & Alert Stok",
+            resizable=True
+        )
         self.on_saved = on_saved
-
-        self.title("Pengaturan Bot & API Notifikasi Telegram")
-
-        screen_w = self.winfo_screenwidth()
-        screen_h = self.winfo_screenheight()
-
-        width = min(1280, max(1120, screen_w - 60))
-        height = min(820, max(700, screen_h - 60))
-
-        self.geometry(f"{width}x{height}")
-        self.minsize(1060, 640)
-        self.resizable(True, True)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
 
         set_window_icon(self)
 
@@ -52,73 +58,58 @@ class TelegramConfigDialog(tk.Toplevel):
         if self.recipients_list:
             self._fill_form(self.recipients_list[0])
 
-        center_window(self, width, height, parent)
-
     def _build_ui(self):
-        # =====================================================================
-        # 1. HEADER (TOP PINNED)
-        # =====================================================================
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_icon = tk.Label(
-            header, text="🤖", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_save_all = create_btn_success(
+            self.bottom_bar, text="💾 Simpan Semua Pengaturan Telegram", size="sm", command=self._do_save_all
         )
-        lbl_icon.pack(side="left", padx=(0, 14))
+        btn_save_all.pack(side="right", padx=(0, 10))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pengaturan Bot & API Notifikasi Telegram",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Integrasi Realtime: Buka/Tutup Shift, EOD/EOM, Penjualan, BPB Supplier, Retur, & Alert Stok",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # =====================================================================
-        # 2. BOTTOM ACTION TOOLBAR (BOTTOM PINNED)
-        # =====================================================================
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=self.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save_all = tk.Button(
-            bottom_bar, text="💾 Simpan Semua Pengaturan Telegram", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=self._do_save_all
-        )
-        btn_save_all.pack(side="right", padx=(0, 12))
-
-        self.bind("<Escape>", lambda e: self.destroy())
-
-        # =====================================================================
-        # 3. MAIN SPLIT BODY (GRID: 46% LEFT FORM, 54% RIGHT TABLE)
-        # =====================================================================
-        body = tk.Frame(self, bg="#009688", padx=16, pady=8)
-        body.pack(fill="both", expand=True, pady=(0, 4))
+        # 2. MAIN SPLIT BODY (GRID: 46% LEFT FORM, 54% RIGHT TABLE)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=8, pady=8)
+        body.pack(fill="both", expand=True)
         body.rowconfigure(0, weight=1)
         body.columnconfigure(0, weight=46, minsize=480)  # Left: Bot + Recipient Form
         body.columnconfigure(1, weight=54, minsize=540)  # Right: Recipients Table
 
-        # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM ---
-        left_panel = tk.Frame(body, bg="#ffffff", padx=16, pady=10, relief="solid", bd=1)
-        left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM (SCROLLABLE CANVAS) ---
+        left_outer = tk.Frame(body, bg="#ffffff", relief="solid", bd=1)
+        left_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+
+        canvas_left = tk.Canvas(left_outer, bg="#ffffff", highlightthickness=0)
+        scroll_left = ttk.Scrollbar(left_outer, orient="vertical", command=canvas_left.yview)
+        canvas_left.configure(yscrollcommand=scroll_left.set)
+
+        left_panel = tk.Frame(canvas_left, bg="#ffffff", padx=12, pady=8)
+        win_left_id = canvas_left.create_window((0, 0), window=left_panel, anchor="nw")
+
+        def _on_left_frame_config(e):
+            canvas_left.configure(scrollregion=canvas_left.bbox("all"))
+
+        def _on_canvas_config(e):
+            canvas_left.itemconfig(win_left_id, width=e.width)
+
+        left_panel.bind("<Configure>", _on_left_frame_config)
+        canvas_left.bind("<Configure>", _on_canvas_config)
+
+        def _on_mousewheel(event):
+            try:
+                canvas_left.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            except Exception:
+                pass
+
+        def _bind_mousewheel_recursive(w):
+            w.bind("<MouseWheel>", _on_mousewheel, add="+")
+            for c in w.winfo_children():
+                _bind_mousewheel_recursive(c)
+
+        scroll_left.pack(side="right", fill="y")
+        canvas_left.pack(side="left", fill="both", expand=True)
 
         # 1. Bot API Token Section (READ-ONLY / HARDCODED)
         bot_box = tk.LabelFrame(
             left_panel, text=" 🔑 Kredensial Bot Telegram (Hardcoded & Terkunci) ",
-            font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#f8fafc", padx=10, pady=8
+            font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc", padx=10, pady=6
         )
         bot_box.pack(fill="x", pady=(0, 6))
         bot_box.columnconfigure(0, weight=0, minsize=110)
@@ -164,9 +155,9 @@ class TelegramConfigDialog(tk.Toplevel):
         # 2. Recipient CRUD Form
         form_box = tk.LabelFrame(
             left_panel, text=" 👤 Form Data Penerima & Pilihan Notifikasi ",
-            font=(FONT_NAME, 9, "bold"), fg="#004d40", bg="#ffffff", padx=10, pady=8
+            font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff", padx=10, pady=8
         )
-        form_box.pack(fill="both", expand=True)
+        form_box.pack(fill="x", pady=(0, 4))
         form_box.columnconfigure(0, weight=0, minsize=130)
         form_box.columnconfigure(1, weight=1)
 
@@ -215,59 +206,57 @@ class TelegramConfigDialog(tk.Toplevel):
         self.var_act = tk.BooleanVar(value=True)
 
         # Quick Select Toolbar
-        quick_bar = tk.Frame(sub_outer, bg="#f8fafc")
-        quick_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 3))
+        quick_bar = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
+        quick_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
         
-        btn_sel_all = tk.Button(
-            quick_bar, text="✓ Centang Semua", font=(FONT_NAME, 7, "bold"),
-            bg="#e2e8f0", fg="#0f172a", relief="flat", cursor="hand2", padx=6, pady=1,
+        btn_sel_all = create_btn_outline(
+            quick_bar, text="✓ Centang Semua", size="sm",
             command=lambda: self._set_all_checkboxes(True)
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
-        btn_desel_all = tk.Button(
-            quick_bar, text="✗ Hapus Centang", font=(FONT_NAME, 7),
-            bg="#e2e8f0", fg="#64748b", relief="flat", cursor="hand2", padx=6, pady=1,
+        btn_desel_all = create_btn_outline(
+            quick_bar, text="✗ Hapus Centang", size="sm",
             command=lambda: self._set_all_checkboxes(False)
         )
         btn_desel_all.pack(side="left")
 
         # Column 1 (Left): Kasir & Penjualan + BPB
-        col1_f = tk.Frame(sub_outer, bg="#f8fafc")
+        col1_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
         col1_f.grid(row=1, column=0, sticky="nw", padx=(0, 4))
 
-        self.chk_shift_open = tk.Checkbutton(col1_f, text="⏰ Buka Shift Kasir", variable=self.var_shift_open, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_shift_open = tk.Checkbutton(col1_f, text="⏰ Buka Shift Kasir", variable=self.var_shift_open, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_shift_open.pack(fill="x", pady=1)
 
-        self.chk_shift_close = tk.Checkbutton(col1_f, text="🔒 Tutup Shift (X-Report)", variable=self.var_shift_close, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_shift_close = tk.Checkbutton(col1_f, text="🔒 Tutup Shift (X-Report)", variable=self.var_shift_close, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_shift_close.pack(fill="x", pady=1)
 
-        self.chk_sales = tk.Checkbutton(col1_f, text="🛒 Penjualan Kasir POS", variable=self.var_sales, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_sales = tk.Checkbutton(col1_f, text="🛒 Penjualan Kasir POS", variable=self.var_sales, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_sales.pack(fill="x", pady=1)
 
-        self.chk_sales_ret = tk.Checkbutton(col1_f, text="↩️ Retur Penjualan Kasir", variable=self.var_sales_ret, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_sales_ret = tk.Checkbutton(col1_f, text="↩️ Retur Penjualan Kasir", variable=self.var_sales_ret, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_sales_ret.pack(fill="x", pady=1)
 
-        self.chk_gr = tk.Checkbutton(col1_f, text="🚚 Terima Barang (BPB)", variable=self.var_gr, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_gr = tk.Checkbutton(col1_f, text="🚚 Terima Barang (BPB)", variable=self.var_gr, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_gr.pack(fill="x", pady=1)
 
         # Column 2 (Right): Retur Pembelian, Stok, EOD, EOM, Aktivasi
-        col2_f = tk.Frame(sub_outer, bg="#f8fafc")
+        col2_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
         col2_f.grid(row=1, column=1, sticky="nw")
 
-        self.chk_purchase_ret = tk.Checkbutton(col2_f, text="📦 Retur Pembelian Supplier", variable=self.var_purchase_ret, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_purchase_ret = tk.Checkbutton(col2_f, text="📦 Retur Pembelian", variable=self.var_purchase_ret, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_purchase_ret.pack(fill="x", pady=1)
 
-        self.chk_stock = tk.Checkbutton(col2_f, text="⚠️ Peringatan Stok Menipis", variable=self.var_stock, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_stock = tk.Checkbutton(col2_f, text="⚠️ Peringatan Stok Menipis", variable=self.var_stock, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_stock.pack(fill="x", pady=1)
 
-        self.chk_eod = tk.Checkbutton(col2_f, text="📊 Tutup Hari (EOD Z-Report)", variable=self.var_eod, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_eod = tk.Checkbutton(col2_f, text="📊 Tutup Hari (EOD)", variable=self.var_eod, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_eod.pack(fill="x", pady=1)
 
-        self.chk_eom = tk.Checkbutton(col2_f, text="📅 Tutup Buku Bulanan (EOM)", variable=self.var_eom, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_eom = tk.Checkbutton(col2_f, text="📅 Tutup Buku (EOM)", variable=self.var_eom, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_eom.pack(fill="x", pady=1)
 
-        self.chk_act = tk.Checkbutton(col2_f, text="🔐 Aktivasi Lisensi Sistem", variable=self.var_act, font=(FONT_NAME, 8), bg="#f8fafc", anchor="w")
+        self.chk_act = tk.Checkbutton(col2_f, text="🔐 Aktivasi Lisensi", variable=self.var_act, font=(FONT_NAME, 8), bg=BG_INPUT_MUTED, anchor="w")
         self.chk_act.pack(fill="x", pady=1)
 
         # Row 5: Status
@@ -278,21 +267,21 @@ class TelegramConfigDialog(tk.Toplevel):
 
         # Action Buttons inside Form
         btn_form_f = tk.Frame(form_box, bg="#ffffff")
-        btn_form_f.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        btn_form_f.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 4))
 
-        self.btn_save_rec = tk.Button(
-            btn_form_f, text="💾 Simpan Penerima", font=(FONT_NAME, 9, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=4, command=self._do_save_recipient
+        self.btn_save_rec = create_btn_success(
+            btn_form_f, text="💾 Simpan Penerima", size="md", command=self._do_save_recipient
         )
         self.btn_save_rec.pack(side="left", padx=(0, 8))
 
-        self.btn_send_test = tk.Button(
-            btn_form_f, text="📨 Tes Kirim Pesan", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=12, pady=4, command=self._send_test_message_to_current
+        self.btn_send_test = create_btn_primary(
+            btn_form_f, text="📨 Tes Kirim Pesan", size="md", command=self._send_test_message_to_current
         )
         self.btn_send_test.pack(side="left")
+
+        # Bind MouseWheel recursively to all widgets in left_panel
+        _bind_mousewheel_recursive(left_panel)
+        _bind_mousewheel_recursive(canvas_left)
 
         # --- RIGHT PANEL: RECIPIENTS LIST TABLE ---
         right_panel = tk.Frame(body, bg="#ffffff", padx=14, pady=10, relief="solid", bd=1)
@@ -303,24 +292,20 @@ class TelegramConfigDialog(tk.Toplevel):
         tb_top.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            tb_top, text="📋 Daftar ID Penerima Notifikasi",
-            font=(FONT_NAME, 11, "bold"), fg="#0f172a", bg="#ffffff"
+            tb_top, text="📋 Daftar Penerima Notifikasi",
+            font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#ffffff"
         ).pack(side="left")
 
         btn_box_top = tk.Frame(tb_top, bg="#ffffff")
         btn_box_top.pack(side="right")
 
-        btn_new = tk.Button(
-            btn_box_top, text="➕ Tambah Penerima", font=(FONT_NAME, 8, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=3, command=self._reset_to_new_recipient
+        btn_new = create_btn_success(
+            btn_box_top, text="➕ Tambah", size="sm", command=self._reset_to_new_recipient
         )
         btn_new.pack(side="left", padx=(0, 6))
 
-        btn_del = tk.Button(
-            btn_box_top, text="🗑️ Hapus", font=(FONT_NAME, 8, "bold"),
-            bg="#ef4444", fg="#ffffff", activebackground="#dc2626", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=10, pady=3, command=self._do_delete_recipient
+        btn_del = create_btn_danger(
+            btn_box_top, text="🗑️ Hapus", size="sm", command=self._do_delete_recipient
         )
         btn_del.pack(side="left")
 
@@ -329,21 +314,21 @@ class TelegramConfigDialog(tk.Toplevel):
         table_container.pack(fill="both", expand=True)
 
         cols = ("id", "chat_id", "name", "username", "role", "status")
-        self.tree = ttk.Treeview(table_container, columns=cols, show="headings", height=14)
+        self.tree = ttk.Treeview(table_container, columns=cols, show="headings", height=13)
 
         self.tree.heading("id", text="No")
         self.tree.heading("chat_id", text="Telegram ID")
         self.tree.heading("name", text="Nama Penerima")
         self.tree.heading("username", text="Username")
-        self.tree.heading("role", text="Peran / Hak Akses")
+        self.tree.heading("role", text="Peran / Hak")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("id", width=40, minwidth=35, anchor="center")
-        self.tree.column("chat_id", width=110, minwidth=100, anchor="center")
-        self.tree.column("name", width=180, minwidth=140, anchor="w")
-        self.tree.column("username", width=120, minwidth=100, anchor="w")
-        self.tree.column("role", width=160, minwidth=130, anchor="w")
-        self.tree.column("status", width=90, minwidth=80, anchor="center")
+        self.tree.column("id", width=30, minwidth=25, anchor="center")
+        self.tree.column("chat_id", width=85, minwidth=70, anchor="center")
+        self.tree.column("name", width=125, minwidth=90, anchor="w")
+        self.tree.column("username", width=95, minwidth=75, anchor="w")
+        self.tree.column("role", width=110, minwidth=85, anchor="w")
+        self.tree.column("status", width=65, minwidth=55, anchor="center")
 
         tree_scroll_y = ttk.Scrollbar(table_container, orient="vertical", command=self.tree.yview)
         tree_scroll_x = ttk.Scrollbar(table_container, orient="horizontal", command=self.tree.xview)
@@ -351,6 +336,7 @@ class TelegramConfigDialog(tk.Toplevel):
 
         tree_scroll_y.pack(side="right", fill="y")
         tree_scroll_x.pack(side="bottom", fill="x")
+        setup_treeview_zebra_striping(self.tree)
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
@@ -359,6 +345,13 @@ class TelegramConfigDialog(tk.Toplevel):
         from desktop.views.pagination_helper import TablePaginator
         self.paginator = TablePaginator(right_panel, self._load_recipients_table, page_size=15, bg="#ffffff")
         self.paginator.pack(fill="x", side="bottom", pady=(6, 0))
+
+    def destroy(self):
+        try:
+            self.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+        super().destroy()
 
     def _set_all_checkboxes(self, state: bool):
         self.var_shift_open.set(state)
@@ -425,7 +418,7 @@ class TelegramConfigDialog(tk.Toplevel):
                 r.get("username", "-"),
                 role_txt,
                 status_txt
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def _fill_form(self, r):
         self.selected_recipient = r
@@ -583,11 +576,15 @@ class TelegramConfigDialog(tk.Toplevel):
             "✅ <i>Status: Uji Coba Berhasil.</i>"
         )
 
+        # Visual loading feedback
+        self.btn_send_test.configure(state="disabled", text="⏳ Mengirim Pesan...")
+
         def _task():
             return send_telegram_msg(test_msg, chat_id=chat_id, token=token)
 
         def _on_done(res):
             if not self.winfo_exists(): return
+            self.btn_send_test.configure(state="normal", text="📨 Tes Kirim Pesan")
             ok, msg = res
             if ok:
                 messagebox.showinfo(
@@ -603,7 +600,7 @@ class TelegramConfigDialog(tk.Toplevel):
                 )
 
         from desktop.api_client import run_in_background
-        run_in_background(_task, on_done=_on_done, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=lambda e: self.btn_send_test.configure(state="normal", text="📨 Tes Kirim Pesan"), root=self)
 
     def _do_delete_recipient(self):
         if not self.selected_recipient:
@@ -645,4 +642,4 @@ class TelegramConfigDialog(tk.Toplevel):
         )
         if self.on_saved:
             self.on_saved()
-        self.destroy()
+        self.close_modal()

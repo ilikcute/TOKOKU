@@ -1,0 +1,159 @@
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from main import app
+from app.database import SessionLocal
+from app.models import User, Role, WarehouseStore, Unit, Category, Product, Transaction
+from app.auth import get_password_hash, create_access_token
+from app.seed_data import seed_initial_data
+
+client = TestClient(app)
+
+
+@pytest.fixture
+def db_session():
+    db = SessionLocal()
+    try:
+        admin_user = db.query(User).filter(User.username == "admin").first()
+        if not admin_user:
+            seed_initial_data(db)
+        yield db
+    finally:
+        db.close()
+
+
+def test_factory_reset_non_admin_forbidden(db_session: Session):
+    """
+    ⚡ Verifikasi Keamanan: Endpoint /api/settings/factory-reset
+    wajib menolak (403 Forbidden) jika dipanggil oleh user non-admin (kasir / spv / staff).
+    """
+    # Pastikan user kasir ada
+    cashier_user = db_session.query(User).join(Role).filter(Role.name == "Cashier").first()
+    assert cashier_user is not None
+
+    token = create_access_token(data={"sub": cashier_user.username})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = client.post(
+        "/api/settings/factory-reset",
+        json={"admin_password": "anypassword", "include_sample_products": True, "reset_store_profile": True},
+        headers=headers
+    )
+    assert res.status_code == 403
+    assert "Akses ditolak" in res.text or "Admin" in res.text
+
+
+def test_factory_reset_wrong_admin_password_rejected(db_session: Session):
+    """
+    ⚡ Verifikasi Keamanan: Endpoint /api/settings/factory-reset
+    wajib menolak jika password konfirmasi administrator salah.
+    """
+    admin_user = db_session.query(User).join(Role).filter(Role.name == "Admin").first()
+    assert admin_user is not None
+
+    token = create_access_token(data={"sub": admin_user.username})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = client.post(
+        "/api/settings/factory-reset",
+        json={"admin_password": "wrong_invalid_password_123", "include_sample_products": True, "reset_store_profile": True},
+        headers=headers
+    )
+    assert res.status_code == 400
+    assert "Password konfirmasi Administrator salah" in res.text
+
+
+def test_factory_reset_success_and_default_restore(db_session: Session):
+    """
+    ⚡ Verifikasi Sukses Factory Reset:
+    1. Melakukan reset database dengan akun admin aktif
+    2. Memverifikasi seluruh User default (admin, kasir1, spv1, gudang1) direstore
+    3. Memverifikasi login berhasil dengan password default
+    4. Memverifikasi Profil Toko, Satuan, Kategori terestore
+    """
+    admin_user = db_session.query(User).join(Role).filter(Role.name == "Admin").first()
+    assert admin_user is not None
+
+    # Update password admin sementara ke admin123 agar konsisten
+    admin_user.password_hash = get_password_hash("admin123")
+    db_session.commit()
+
+    token = create_access_token(data={"sub": admin_user.username})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = client.post(
+        "/api/settings/factory-reset",
+        json={"admin_password": "admin123", "include_sample_products": True, "reset_store_profile": True},
+        headers=headers
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+
+    # Verifikasi User Default direstore
+    db_session.rollback()
+    restored_admin = db_session.query(User).filter(User.username == "admin").first()
+    restored_kasir = db_session.query(User).filter(User.username == "kasir1").first()
+    restored_spv = db_session.query(User).filter(User.username == "spv1").first()
+    restored_gudang = db_session.query(User).filter(User.username == "gudang1").first()
+
+    assert restored_admin is not None
+    assert restored_kasir is not None
+    assert restored_spv is not None
+    assert restored_gudang is not None
+
+    # Verifikasi Login dengan kredensial default admin123 & kasir123
+    res_login_admin = client.post("/api/auth/token", data={"username": "admin", "password": "admin123"})
+    assert res_login_admin.status_code == 200
+    assert "access_token" in res_login_admin.json()
+
+    res_login_kasir = client.post("/api/auth/token", data={"username": "kasir1", "password": "kasir123"})
+    assert res_login_kasir.status_code == 200
+
+    # Verifikasi Master Data terestore
+    stores = db_session.query(WarehouseStore).all()
+    assert len(stores) >= 1
+    assert any("EMS SOFT" in s.name for s in stores)
+
+    units = db_session.query(Unit).all()
+    assert len(units) >= 10
+
+    categories = db_session.query(Category).all()
+    assert len(categories) >= 4
+
+    products = db_session.query(Product).all()
+    assert len(products) >= 9
+
+
+def test_database_reset_dialog_gui():
+    """
+    ⚡ Verifikasi GUI: Pastikan DatabaseResetDialog terinstansiasi
+    dengan elemen peringatan, checkbox produk sampel, dan tombol konfirmasi.
+    """
+    import tkinter as tk
+    from unittest.mock import MagicMock
+    from desktop.views.database_reset_dialog import DatabaseResetDialog
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        pytest.skip("Tkinter graphical display not available in current test environment")
+
+    try:
+        mock_app = MagicMock()
+        mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin"}
+
+        dlg = DatabaseResetDialog(root, main_app=mock_app)
+        assert dlg is not None
+        assert dlg.ent_confirm_word is not None
+        assert dlg.ent_admin_pwd is not None
+        assert dlg.var_sample_products.get() is True
+        assert dlg.btn_submit is not None
+        dlg.destroy()
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass

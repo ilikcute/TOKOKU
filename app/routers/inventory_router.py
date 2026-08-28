@@ -2,7 +2,7 @@ import os
 import socket
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
 from typing import List, Optional
 from datetime import datetime, date, timedelta
@@ -846,7 +846,10 @@ def finalize_stock_opname_session(
     if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS atau DRAFT_RECONCILED yang dapat difinalisasi.")
 
-    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    # CONC-002: Deterministic canonical lock ordering (product_id ASC) to eliminate deadlock cycles with POS checkout
+    items = db.query(StockOpnameItem).filter(
+        StockOpnameItem.session_id == session.id
+    ).order_by(StockOpnameItem.product_id.asc()).all()
     uncounted = [it for it in items if not it.is_counted]
     if uncounted:
         raise HTTPException(
@@ -897,11 +900,11 @@ def finalize_stock_opname_session(
 
         # Jika ada selisih, posting penyesuaian stok toko
         if diff_qty != 0:
-            # Ambil record ProductStock toko
+            # CONC-001: Kunci baris ProductStock toko dengan Pessimistic Row Lock (with_for_update) untuk cegah Lost Update
             stock_rec = db.query(ProductStock).filter(
                 ProductStock.product_id == p_id,
                 ProductStock.warehouse_store_id == session.store_id
-            ).first()
+            ).with_for_update().first()
 
             old_stk = stock_rec.stock_qty if stock_rec else 0
             new_stk = old_stk + diff_qty
@@ -977,6 +980,17 @@ def stock_opname(
     if not prod:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
 
+    # CONC-005: Cegah penyesuaian stok manual jika ada sesi KKSO aktif untuk toko ini
+    active_so = db.query(StockOpnameSession).filter(
+        StockOpnameSession.store_id == payload.store_id,
+        StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
+    ).first()
+    if active_so:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Toko sedang memiliki sesi Stock Opname aktif ({active_so.opname_no}). Penyesuaian fisik satuan manual diblokir untuk menjaga integritas KKSO."
+        )
+
     # Kunci partisi stok spesifik dengan with_for_update()
     stock_rec = db.query(ProductStock).filter(
         ProductStock.product_id == payload.product_id,
@@ -1039,10 +1053,11 @@ def list_stock_movements(
         query = query.filter(
             or_(StockMovement.from_store_id == store_id, StockMovement.to_store_id == store_id)
         )
-    if movement_type:
-        query = query.filter(StockMovement.movement_type == movement_type)
-
-    movements = query.order_by(StockMovement.created_at.desc()).limit(limit).all()
+    # APP-006: Eager load product and user to eliminate 2N lazy loading queries
+    movements = query.options(
+        joinedload(StockMovement.product),
+        joinedload(StockMovement.user)
+    ).order_by(StockMovement.created_at.desc()).limit(limit).all()
     results = []
     for m in movements:
         results.append({

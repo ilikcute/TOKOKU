@@ -8,11 +8,13 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_LARGE_TOTAL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    BG_MODAL_CARD, BG_MODAL_CANVAS
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text
+from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
@@ -131,6 +133,7 @@ class ShiftView(tk.Frame):
 
         self.tree_history.pack(side="left", fill="both", expand=True)
         scroll_h.pack(side="right", fill="y")
+        setup_treeview_zebra_striping(self.tree_history)
 
         from desktop.views.pagination_helper import TablePaginator
         self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
@@ -200,85 +203,50 @@ class ShiftView(tk.Frame):
                 s["end_time"] or "Masih Aktif",
                 format_rupiah(s["grand_total_sales"]),
                 s["status"]
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
-    # --- DIALOGS ---
     def open_shift_dialog(self):
-        dlg = tk.Toplevel(self)
-        dlg.title("Buka Shift Kasir Baru")
-        dlg.geometry("580x470")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="⏰", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        dlg = StandardModal(
+            self,
+            title="Buka Sesi Shift Kasir Baru",
+            width=580,
+            height=480,
+            icon_symbol="⏰",
+            resizable=False
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Buka Sesi Shift Kasir Baru",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Mulai Sesi Kerja Kasir & Daftarkan Saldo Kas Awal di Laci",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACKED FIRST SO IT IS NEVER CLIPPED)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=18, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=7, command=dlg.destroy
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_start = create_btn_success(
+            dlg.bottom_bar, text="Mulai Buka Shift", size="sm"
         )
-        btn_cancel.pack(side="right")
+        btn_start.pack(side="right", padx=(0, 8))
 
-        btn_start = tk.Button(
-            bottom_bar, text="Mulai Buka Shift", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=7
-        )
-        btn_start.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 6))
+        # 2. MAIN CARD CONTAINER
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=160)
         card.columnconfigure(1, weight=1)
 
         # Row 0: Nama/Nomor Shift
-        tk.Label(card, text="Nomor Shift *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Nomor Shift *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
         cb_shift = ttk.Combobox(card, values=["Shift 1 (Pagi)", "Shift 2 (Siang-Malam)", "Shift 3 (Malam)"], state="readonly")
         cb_shift.current(0)
         cb_shift.grid(row=0, column=1, sticky="ew", pady=8, ipady=3)
 
         # Row 1: Station Register
-        tk.Label(card, text="Station Register *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Station Register *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_reg = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_reg.insert(0, client_config.get("station_id", "POS-01"))
         ent_reg.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 2: Modal Kas Awal
-        tk.Label(card, text="Modal Kas Awal (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Modal Kas Awal (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         ent_float = tk.Entry(card, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_float.insert(0, "200000")
         ent_float.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         def _submit():
@@ -325,7 +293,7 @@ class ShiftView(tk.Frame):
                     print(f"[Telegram Shift Open Error]: {tg_err}")
 
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.main_app.refresh_active_shift()
                 self.main_app.switch_to_tab("pos")
 
@@ -342,7 +310,6 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_start.configure(command=_submit)
-        center_window(dlg, 580, 470, self.winfo_toplevel())
 
     _open_start_shift_dialog = open_shift_dialog
 
@@ -351,64 +318,30 @@ class ShiftView(tk.Frame):
         if not shift:
             return
 
-        dlg = tk.Toplevel(self)
-        dlg.title("Catat Arus Kas Kasir")
-        dlg.geometry("580x470")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="💸", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        dlg = StandardModal(
+            self,
+            title="Pencatatan Arus Kas Kasir",
+            width=580,
+            height=480,
+            icon_symbol="💸",
+            resizable=False
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pencatatan Arus Kas Kasir",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Catat Setoran (Cash Drop) atau Pengeluaran (Paid Out)",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACKED FIRST SO IT IS NEVER CLIPPED)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=18, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=7, command=dlg.destroy
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_save = create_btn_success(
+            dlg.bottom_bar, text="Simpan Mutasi Kas", size="sm"
         )
-        btn_cancel.pack(side="right")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Mutasi Kas", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=7
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 6))
+        # 2. MAIN CARD CONTAINER
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=160)
         card.columnconfigure(1, weight=1)
 
         # Row 0: Jenis Mutasi Kas
-        tk.Label(card, text="Jenis Mutasi Kas *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Jenis Mutasi Kas *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
         cb_type = ttk.Combobox(card, values=[
             "CASH_DROP (Setoran ke brankas)",
             "PAID_OUT (Pengeluaran kas kecil / operasional)",
@@ -418,16 +351,16 @@ class ShiftView(tk.Frame):
         cb_type.grid(row=0, column=1, sticky="ew", pady=8, ipady=3)
 
         # Row 1: Nominal Uang
-        tk.Label(card, text="Nominal Uang (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Nominal Uang (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_amt = tk.Entry(card, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#d97706", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_amt.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 2: Catatan / Keperluan
-        tk.Label(card, text="Catatan / Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(card, text="Catatan / Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_notes.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         def _submit_cash_move():
@@ -452,7 +385,7 @@ class ShiftView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Mutasi kas {mov_type} sebesar {format_rupiah(amt)} berhasil dicatat!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.main_app.refresh_active_shift()
 
             def _on_err(err):
@@ -468,7 +401,6 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_cash_move)
-        center_window(dlg, 580, 470, self.winfo_toplevel())
 
     _open_cash_movement_dialog = open_cash_movement_dialog
 
@@ -477,58 +409,24 @@ class ShiftView(tk.Frame):
         if not shift:
             return
 
-        dlg = tk.Toplevel(self)
-        dlg.title("Tutup Shift Kasir (X-Report)")
-        dlg.geometry("580x530")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🔒", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        dlg = StandardModal(
+            self,
+            title="Tutup Shift & Rekonsiliasi Kas",
+            width=600,
+            height=540,
+            icon_symbol="🔒",
+            resizable=False
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Tutup Shift & Rekonsiliasi Kas",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Hitung Fisik Uang di Laci Kasir & Terbitkan Rekap X-Report",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACKED FIRST SO IT IS NEVER SQUEEZED OR CLIPPED)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=18, pady=14)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=7, command=dlg.destroy
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_close = create_btn_danger(
+            dlg.bottom_bar, text="Tutup Shift & Cetak X-Report", size="sm"
         )
-        btn_cancel.pack(side="right")
+        btn_close.pack(side="right", padx=(0, 8))
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup Shift & Cetak X-Report", font=(FONT_NAME, 10, "bold"),
-            bg="#dc2626", fg="#ffffff", activebackground="#b91c1c", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=7
-        )
-        btn_close.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 6))
+        # 2. MAIN CARD CONTAINER
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         # Expected Drawer Card
         exp_box = tk.Frame(card, bg="#f1f5f9", padx=14, pady=10, relief="solid", bd=1)
@@ -586,7 +484,7 @@ class ShiftView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                dlg.destroy()
+                dlg.close_modal()
                 self.main_app.refresh_active_shift()
 
                 x_data = res.get("x_report", {})
@@ -633,7 +531,6 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_close.configure(command=_submit_close)
-        center_window(dlg, 580, 530, self.winfo_toplevel())
 
     _open_close_shift_dialog = open_close_shift_dialog
 

@@ -17,7 +17,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, attach_focus_lifecycle, set_entry_state
+    center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
@@ -25,6 +26,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.modal_helper import StandardModal
 
 class MasterSupplierView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -157,6 +159,7 @@ class MasterSupplierView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -295,66 +298,29 @@ class MasterSupplierView(tk.Frame):
                     bank_str or "-",
                     s.get("product_count", 0)
                 ),
-                tags=(row_tag,)
+                tags=(get_zebra_tag(idx), row_tag)
             )
 
     # =========================================================================
     # ADD SUPPLIER DIALOG
     # =========================================================================
     def open_add_supplier_dialog(self):
-        dlg = tk.Toplevel(self)
-        dlg.title("Tambah Supplier Baru")
-        dlg.geometry("760x650")
-        dlg.minsize(720, 600)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🏢", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Tambah Supplier Baru."""
+        dlg = StandardModal(
+            self,
+            title="Tambah Supplier Baru",
+            width=780,
+            height=660,
+            icon_symbol="🏢",
+            subtitle="Daftarkan profil perusahaan rekanan, PIC sales, status PKP, dan rekening pembayaran",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Supplier", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text="Tambah Data Supplier Baru",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Daftarkan profil perusahaan rekanan, PIC sales, status PKP, dan rekening pembayaran",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Supplier", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
@@ -502,25 +468,25 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Supplier '{name}' berhasil didaftarkan!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Supplier")
+                btn_save.configure(state="normal", text="✓ Simpan Supplier")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 760, 650, self.winfo_toplevel())
 
     # =========================================================================
     # EDIT SUPPLIER DIALOG
     # =========================================================================
     def open_edit_supplier_dialog(self):
+        """⚡ Modern StandardModal: Dialog Edit Data Supplier."""
         selected = self.tree.selection()
         if not selected:
             messagebox.showinfo("Pilih Data", "Pilih supplier dari tabel yang ingin diedit terlebih dahulu!", parent=self)
@@ -532,59 +498,21 @@ class MasterSupplierView(tk.Frame):
             messagebox.showerror("Error", "Data supplier tidak ditemukan!", parent=self)
             return
 
-        dlg = tk.Toplevel(self)
-        dlg.title(f"Edit Data Supplier - {supp['name']} ({supp['code']})")
-        dlg.geometry("760x650")
-        dlg.minsize(720, 600)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="✏️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        dlg = StandardModal(
+            self,
+            title=f"Edit Supplier: {supp['name']}",
+            width=780,
+            height=660,
+            icon_symbol="✏️",
+            subtitle="Perbarui kode, nama, kontak sales, syarat pembayaran, dan rekening bank",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text=f"Edit Supplier: {supp['name']}",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Perbarui kode, nama, kontak sales, syarat pembayaran, dan rekening bank",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO GUARANTEE VISIBILITY)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
@@ -747,7 +675,7 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Data supplier '{name}' berhasil diperbarui!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
@@ -760,7 +688,6 @@ class MasterSupplierView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 760, 650, self.winfo_toplevel())
 
     # =========================================================================
     # DELETE SUPPLIER

@@ -11,7 +11,7 @@ from app.auth import get_password_hash
 
 logger = logging.getLogger(__name__)
 
-def seed_initial_data(db: Session):
+def seed_initial_data(db: Session, include_sample_products: bool = True):
     logger.info("Memulai pengecekan & seeding data awal ritel...")
 
     # 1. ROLES
@@ -96,7 +96,7 @@ def seed_initial_data(db: Session):
     users_data = [
         {"username": "admin", "password": "admin123", "name": "Super Administrator", "role_id": admin_role.id, "store_id": main_store.id, "email": "admin@tokoku.local"},
         {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id, "store_id": main_store.id, "email": "kasir1@tokoku.local"},
-        {"username": "spv1", "password": "spv123", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id, "store_id": main_store.id, "email": "spv1@tokoku.local"},
+        {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id, "store_id": main_store.id, "email": "spv1@tokoku.local"},
         {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id, "store_id": main_store.id, "email": "gudang@tokoku.local"}
     ]
     for u in users_data:
@@ -166,6 +166,10 @@ def seed_initial_data(db: Session):
     db.commit()
 
     # 6. PRODUCTS & INITIAL STOCKS
+    if not include_sample_products:
+        logger.info("Pilihan Seeding: Sample products dilewati (katalog toko baru bersih 0 SKU).")
+        return
+
     rack_snack = db.query(RackShelf).filter(RackShelf.code == "RAK-SNACK-01").first()
     rack_drink = db.query(RackShelf).filter(RackShelf.code == "RAK-DRINK-01").first()
     rack_grocery = db.query(RackShelf).filter(RackShelf.code == "RAK-GROCERY-01").first()

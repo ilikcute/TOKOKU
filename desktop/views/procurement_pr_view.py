@@ -10,7 +10,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle
+    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -153,6 +154,7 @@ class ProcurementPRView(tk.Frame):
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_pr.yview)
         self.tree_pr.configure(yscrollcommand=sb.set)
+        setup_treeview_zebra_striping(self.tree_pr)
         self.tree_pr.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -205,7 +207,7 @@ class ProcurementPRView(tk.Frame):
                 r["approver_name"],
                 r["status"],
                 r["notes"]
-            ))
+            ), tags=(get_zebra_tag(idx),))
         self._update_pr_action_buttons()
 
     def _update_pr_action_buttons(self):
@@ -666,6 +668,7 @@ class ProcurementPRView(tk.Frame):
 
         sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_items.yview)
         tree_items.configure(yscrollcommand=sb_y.set)
+        setup_treeview_zebra_striping(tree_items)
         tree_items.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
@@ -703,7 +706,7 @@ class ProcurementPRView(tk.Frame):
                     f"Min {it.get('dyn_min', 10)} | Max {it.get('dyn_max', 100)}",
                     f"Klp {it.get('fraction', 1)} | Min {it.get('moq', 1)}",
                     f"{it['qty']} {it['unit']}"
-                ))
+                ), tags=(get_zebra_tag(idx),))
 
         def _submit():
             if not items_table_data:

@@ -6,18 +6,17 @@ from PIL import Image, ImageTk
 from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     FONT_NAME, FONT_MONO_NAME,
-    center_window
+    center_window, BG_MODAL_CARD
 )
 from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
+from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_primary
 
-class ReceiptDialog(tk.Toplevel):
+class ReceiptDialog(StandardModal):
     def __init__(self, parent, title, text_content, width=None, height=None):
-        super().__init__(parent)
-        self.title(title)
-
-        screen_w = self.winfo_screenwidth()
-        screen_h = self.winfo_screenheight()
+        screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
+        screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
         # Optimal generous size to fit entire receipt without scrolling
         if width is None or width == 540:
@@ -25,48 +24,29 @@ class ReceiptDialog(tk.Toplevel):
         if height is None or height == 680:
             height = min(880, max(740, screen_h - 70))
 
-        self.geometry(f"{width}x{height}")
-        self.minsize(480, 560)
-        self.resizable(True, True)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
+        super().__init__(
+            parent,
+            title=title,
+            width=width,
+            height=height,
+            icon_symbol="🧾",
+            resizable=True
+        )
 
         self._barcode_photo = None
         self.text_content = text_content
-        self._build_ui(title, text_content)
-        center_window(self, width, height, parent)
+        self._build_ui(text_content)
 
-    def _build_ui(self, title, text_content):
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(self, bg="#004d40", height=60, padx=20, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🧾", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+    def _build_ui(self, text_content):
+        # 1. ACTION BUTTON IN BOTTOM BAR
+        btn_print = create_btn_primary(
+            self.bottom_bar, text="🖨️ Cetak ke Printer", size="sm", command=self._do_print
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
+        btn_print.pack(side="right", padx=(0, 8))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text=title[:35],
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Pratinjau Dokumen / Struk Cetak Transaksi",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        paper_card = tk.Frame(self, bg="#ffffff", padx=12, pady=10, relief="solid", bd=1)
-        paper_card.pack(fill="both", expand=True, padx=14, pady=(8, 6))
+        # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
+        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=12, pady=10, relief="solid", bd=1)
+        paper_card.pack(fill="both", expand=True)
 
         text_widget = tk.Text(
             paper_card, font=(FONT_MONO_NAME, 9), bg="#f8fafc", fg="#0f172a",
@@ -105,26 +85,6 @@ class ReceiptDialog(tk.Toplevel):
                     pass
 
         text_widget.configure(state="disabled")
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=8)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_close.pack(side="left")
-
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak ke Printer", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_print
-        )
-        btn_print.pack(side="right")
-
-        self.bind("<Escape>", lambda e: self.destroy())
 
     def _do_print(self):
         from desktop.thermal_printer import print_receipt_silent

@@ -6,6 +6,7 @@ import time
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, COLOR_PRIMARY,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
@@ -24,7 +25,7 @@ class LoginDialog(tk.Toplevel):
         self.title("Masuk Sistem - TOKOKU POS & Inventory")
         self.geometry("450x480")
         self.resizable(False, False)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
         self.grab_set()
 
@@ -39,31 +40,31 @@ class LoginDialog(tk.Toplevel):
         center_window(self, 450, 480, parent)
 
     def _build_ui(self):
-        # 1. Header (Teal Deep Header with Cart Icon)
-        header = tk.Frame(self, bg="#004d40", height=75, padx=20, pady=12)
+        # 1. Header (Deep Emerald Teal Header with Cart Icon)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=75, padx=20, pady=12)
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
             header, text="🛒", font=(FONT_NAME, 20),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            bg="#115e59", fg="#ffffff", width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="TOKOKU POS & INVENTORY",
-            font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 13, "bold"), fg="#ffffff", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Silakan masuk menggunakan akun kasir / staf Anda",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Main Form Card (White Card Container)
-        form_card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=24, pady=20, relief="solid", bd=1)
+        form_card = tk.Frame(self, bg=BG_MODAL_CARD, padx=24, pady=20, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         form_card.pack(fill="both", expand=True, padx=20, pady=16)
 
         # Username Field
@@ -118,14 +119,14 @@ class LoginDialog(tk.Toplevel):
         # Submit Login Button
         self.btn_login = tk.Button(
             form_card, text="MASUK KE SISTEM ->", font=(FONT_NAME, 11, "bold"),
-            bg="#009688", fg="#ffffff", activebackground="#00796b", activeforeground="#ffffff",
+            bg=COLOR_PRIMARY, fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
             relief="flat", cursor="hand2", pady=8, command=self._do_login
         )
         self.btn_login.pack(fill="x", pady=(0, 8))
 
         # Keyboard Bindings
         self.bind("<Return>", lambda e: self._do_login())
-        self.ent_username.focus_set()
+        self.after(50, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
     def _toggle_password_visibility(self):
         if self.var_show_pwd.get():
@@ -168,7 +169,7 @@ class LoginDialog(tk.Toplevel):
             self.lbl_loading_status.configure(text="")
             self.btn_login.configure(
                 state="normal", text="MASUK KE SISTEM ->",
-                bg="#009688", cursor="hand2"
+                bg=COLOR_PRIMARY, cursor="hand2"
             )
             self.ent_username.configure(state="normal")
             self.ent_password.configure(state="normal")

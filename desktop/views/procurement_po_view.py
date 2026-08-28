@@ -11,7 +11,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle
+    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -151,6 +152,7 @@ class ProcurementPOView(tk.Frame):
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_po.yview)
         self.tree_po.configure(yscrollcommand=sb.set)
+        setup_treeview_zebra_striping(self.tree_po)
         self.tree_po.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -202,7 +204,7 @@ class ProcurementPOView(tk.Frame):
                 format_rupiah(p["grand_total"]),
                 p["status"],
                 p.get("created_by_name", p.get("created_by", "Admin"))
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def load_data(self):
         """Memuat data PO, Supplier, PR, dan Produk dari backend API"""
@@ -594,6 +596,7 @@ class ProcurementPOView(tk.Frame):
 
         sb_po_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_po_items.yview)
         tree_po_items.configure(yscrollcommand=sb_po_y.set)
+        setup_treeview_zebra_striping(tree_po_items)
         tree_po_items.pack(side="left", fill="both", expand=True)
         sb_po_y.pack(side="right", fill="y")
 
@@ -759,7 +762,7 @@ class ProcurementPOView(tk.Frame):
                 tree_po_items.insert("", "end", iid=str(idx), values=(
                     idx + 1, it["name"], f"{it['qty']} {it['unit']}",
                     format_rupiah(it["buy_price"]), format_rupiah(it["subtotal"])
-                ))
+                ), tags=(get_zebra_tag(idx),))
             lbl_total.configure(text=f"Total Estimasi PO: {format_rupiah(tot)}")
 
         def _submit_po():

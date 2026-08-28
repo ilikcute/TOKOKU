@@ -20,7 +20,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
@@ -29,6 +30,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.modal_helper import StandardModal
 
 
 class MasterCustomerView(tk.Frame):
@@ -171,6 +173,7 @@ class MasterCustomerView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -299,7 +302,7 @@ class MasterCustomerView(tk.Frame):
                 trx_str,
                 last_trx_str,
                 status_str
-            ), tags=(tag_name,))
+            ), tags=(get_zebra_tag(idx), tag_name))
 
     def _get_selected_customer(self):
         sel = self.tree.selection()
@@ -314,41 +317,22 @@ class MasterCustomerView(tk.Frame):
     # =========================================================================
 
     def open_add_customer_dialog(self):
-        dlg = tk.Toplevel(self)
-        dlg.title("Tambah Pelanggan / Member Baru")
-        dlg.geometry("780x630")
-        dlg.minsize(740, 580)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="👥", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Pendaftaran Pelanggan & Member Baru."""
+        dlg = StandardModal(
+            self,
+            title="Pendaftaran Pelanggan & Member Baru",
+            width=800,
+            height=660,
+            icon_symbol="👥",
+            subtitle="Daftarkan Identitas Pelanggan, Nomor HP/WA Unik, Tier Loyalty & Hak Diskon",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Pelanggan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text="Pendaftaran Pelanggan & Member Baru",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Daftarkan Identitas Pelanggan, Nomor HP/WA Unik, Tier Loyalty & Hak Diskon",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=24, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=145)
         card.columnconfigure(1, weight=1)
@@ -480,26 +464,8 @@ class MasterCustomerView(tk.Frame):
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_notes.grid(row=6, column=1, columnspan=3, sticky="ew", pady=4, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(2, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Pelanggan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
 
         def _submit():
             name = ent_name.get().strip()
@@ -569,59 +535,39 @@ class MasterCustomerView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists(): return
                 messagebox.showinfo("Sukses", f"Pelanggan '{res['name']}' ({res['code']}) berhasil didaftarkan!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Pelanggan")
+                btn_save.configure(state="normal", text="✓ Simpan Pelanggan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 780, 630, self.winfo_toplevel())
 
     def open_edit_customer_dialog(self):
         cust = self._get_selected_customer()
         if not cust: return
 
-        dlg = tk.Toplevel(self)
-        dlg.title(f"Edit Data Pelanggan - {cust['name']} ({cust['code']})")
-        dlg.geometry("780x640")
-        dlg.minsize(740, 590)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="✏️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Edit Data Pelanggan."""
+        dlg = StandardModal(
+            self,
+            title=f"Edit Pelanggan: {cust['name']}",
+            width=800,
+            height=660,
+            icon_symbol="✏️",
+            subtitle=f"Kode: {cust['code']} | Total Belanja: {format_rupiah(cust.get('total_spent',0))} ({cust.get('total_transactions',0)}x)",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text=f"Edit Pelanggan: {cust['name']}",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text=f"Kode: {cust['code']} | Total Belanja: {format_rupiah(cust.get('total_spent',0))} ({cust.get('total_transactions',0)}x)",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD
-        card = tk.Frame(dlg, bg="#ffffff", padx=24, pady=16, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=145)
         card.columnconfigure(1, weight=1)
@@ -737,26 +683,8 @@ class MasterCustomerView(tk.Frame):
         ent_notes.insert(0, cust.get("notes") or "")
         ent_notes.grid(row=6, column=1, columnspan=3, sticky="ew", pady=4, ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(2, 0))
-
-        # 3. BOTTOM BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
 
         def _submit():
             name = ent_name.get().strip()
@@ -826,7 +754,7 @@ class MasterCustomerView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists(): return
                 messagebox.showinfo("Sukses", f"Data pelanggan '{res['name']}' berhasil diperbarui!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
@@ -838,69 +766,52 @@ class MasterCustomerView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 780, 640, self.winfo_toplevel())
 
     def open_adjust_points_dialog(self):
         cust = self._get_selected_customer()
         if not cust: return
 
-        dlg = tk.Toplevel(self)
-        dlg.title(f"Penyesuaian Poin Loyalty - {cust['name']}")
-        dlg.geometry("520x360")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
+        """⚡ Modern StandardModal: Dialog Penyesuaian Poin Loyalty."""
+        dlg = StandardModal(
+            self,
+            title=f"Penyesuaian Poin: {cust['name']}",
+            width=540,
+            height=380,
+            icon_symbol="⭐",
+            subtitle=f"Saldo Poin Saat Ini: {cust.get('points_balance', 0):,} Poin",
+            resizable=False
+        )
 
-        # Header
-        header = tk.Frame(dlg, bg="#004d40", height=60, padx=16, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(header, text="⭐", font=(FONT_NAME, 16), bg="#f59e0b", fg="#004d40", width=2, relief="solid", bd=1)
-        lbl_badge.pack(side="left", padx=(0, 12))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=f"Penyesuaian Poin: {cust['name']}", font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40").pack(anchor="w")
-        tk.Label(title_box, text=f"Saldo Poin Saat Ini: {cust.get('points_balance', 0):,} Poin", font=(FONT_NAME, 9, "bold"), fg="#fde047", bg="#004d40").pack(anchor="w")
+        btn_save = create_btn_success(dlg.bottom_bar, text="⭐ Proses Poin", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
         # Card
-        card = tk.Frame(dlg, bg="#ffffff", padx=16, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=16, pady=14)
+        card.pack(fill="both", expand=True)
 
-        r1 = tk.Frame(card, bg="#ffffff")
+        r1 = tk.Frame(card, bg=BG_MODAL_CARD)
         r1.pack(fill="x", pady=(0, 8))
-        tk.Label(r1, text="Jenis Penyesuaian:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r1, text="Jenis Penyesuaian:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
         cb_type = ttk.Combobox(r1, values=["(+) Tambah Poin Reward / Bonus", "(-) Kurangi / Tukar Poin Diskon"], state="readonly", width=30)
         cb_type.current(0)
         cb_type.pack(side="left", padx=(8, 0), ipady=2)
 
-        r2 = tk.Frame(card, bg="#ffffff")
+        r2 = tk.Frame(card, bg=BG_MODAL_CARD)
         r2.pack(fill="x", pady=(0, 8))
-        tk.Label(r2, text="Jumlah Poin *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r2, text="Jumlah Poin *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
         ent_qty = tk.Entry(r2, font=(FONT_NAME, 11, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
         ent_qty.insert(0, "100")
         ent_qty.pack(side="left", padx=(8, 0), ipady=3)
 
-        r3 = tk.Frame(card, bg="#ffffff")
+        r3 = tk.Frame(card, bg=BG_MODAL_CARD)
         r3.pack(fill="x", pady=(0, 8))
-        tk.Label(r3, text="Alasan Penyesuaian *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r3, text="Alasan Penyesuaian *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
         ent_reason = tk.Entry(r3, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_reason.insert(0, "Reward Program Promosi Toko")
         ent_reason.pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.pack(anchor="w")
-
-        # Bottom Bar
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"), bg="#64748b", fg="#ffffff", relief="flat", cursor="hand2", padx=14, pady=4, command=dlg.destroy)
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(bottom_bar, text="⭐ Proses Poin", font=(FONT_NAME, 10, "bold"), bg="#059669", fg="#ffffff", relief="flat", cursor="hand2", padx=14, pady=4)
-        btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
             try:
@@ -926,7 +837,7 @@ class MasterCustomerView(tk.Frame):
             def _on_done(res):
                 if not dlg.winfo_exists(): return
                 messagebox.showinfo("Sukses", f"Saldo poin pelanggan '{res['name']}' berhasil diperbarui menjadi {res['points_balance']:,} poin!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
@@ -938,7 +849,6 @@ class MasterCustomerView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 520, 360, self.winfo_toplevel())
 
     def _delete_selected_customer(self):
         cust = self._get_selected_customer()

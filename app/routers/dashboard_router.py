@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from sqlalchemy import func, desc, and_, or_
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, desc, and_, or_, extract
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
@@ -23,36 +23,77 @@ def get_dashboard_summary(
     today_start = datetime.combine(today, datetime.min.time())
     tomorrow_start = today_start + timedelta(days=1)
 
-    # 1. Query Transaksi Hari Ini (Strictly Today)
-    trx_query = db.query(Transaction).filter(
+    # 1. SQL-004: Server-Side SQL Aggregation Transaksi Hari Ini (Strictly Today)
+    normal_stats = db.query(
+        func.coalesce(func.sum(Transaction.grand_total), 0).label("tot_sales"),
+        func.count(Transaction.id).label("tot_count")
+    ).filter(
         Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start
+        Transaction.created_at < tomorrow_start,
+        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+        Transaction.grand_total >= 0
     )
     if store_id:
-        trx_query = trx_query.filter(Transaction.store_id == store_id)
+        normal_stats = normal_stats.filter(Transaction.store_id == store_id)
+    n_row = normal_stats.first()
+    today_sales = float(n_row.tot_sales if n_row else 0.0)
+    normal_trxs_count = int(n_row.tot_count if n_row else 0)
 
-    today_trxs = trx_query.all()
-    
-    # Transaksi Normal vs Retur Penjualan Hari Ini
-    normal_trxs = [t for t in today_trxs if t.status not in ("REFUNDED", "RETUR", "VOID") and float(t.grand_total) >= 0]
-    retur_trxs = [t for t in today_trxs if t.status in ("REFUNDED", "RETUR", "VOID") or float(t.grand_total) < 0]
-    
-    today_sales = sum(float(t.grand_total) for t in normal_trxs)
-    today_return_amount = sum(abs(float(t.grand_total)) for t in retur_trxs)
-    today_return_count = len(retur_trxs)
+    retur_stats = db.query(
+        func.coalesce(func.sum(func.abs(Transaction.grand_total)), 0).label("tot_retur"),
+        func.count(Transaction.id).label("retur_count")
+    ).filter(
+        Transaction.created_at >= today_start,
+        Transaction.created_at < tomorrow_start,
+        or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]), Transaction.grand_total < 0)
+    )
+    if store_id:
+        retur_stats = retur_stats.filter(Transaction.store_id == store_id)
+    r_row = retur_stats.first()
+    today_return_amount = float(r_row.tot_retur if r_row else 0.0)
+    today_return_count = int(r_row.retur_count if r_row else 0)
 
-    today_cash = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value == "CASH")
-    today_qris = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value == "QRIS")
-    today_edc = sum(float(t.grand_total) for t in normal_trxs if t.payment_method.value in ("DEBIT", "CREDIT"))
+    pm_stats = db.query(
+        Transaction.payment_method,
+        func.coalesce(func.sum(Transaction.grand_total), 0).label("tot")
+    ).filter(
+        Transaction.created_at >= today_start,
+        Transaction.created_at < tomorrow_start,
+        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+        Transaction.grand_total >= 0
+    )
+    if store_id:
+        pm_stats = pm_stats.filter(Transaction.store_id == store_id)
+    pm_dict = {
+        (r[0].value if hasattr(r[0], "value") else str(r[0])): float(r[1])
+        for r in pm_stats.group_by(Transaction.payment_method).all()
+    }
 
-    # 2. Hourly Sales Distribution Hari Ini (07:00 to 22:00)
+    today_cash = pm_dict.get("CASH", 0.0)
+    today_qris = pm_dict.get("QRIS", 0.0)
+    today_edc = pm_dict.get("DEBIT", 0.0) + pm_dict.get("CREDIT", 0.0)
+
+    # 2. Hourly Sales Distribution Hari Ini via SQL extract('hour')
+    hour_expr = extract('hour', Transaction.created_at)
+    hourly_query = db.query(
+        hour_expr.label("h"),
+        func.coalesce(func.sum(Transaction.grand_total), 0).label("sales"),
+        func.count(Transaction.id).label("cnt")
+    ).filter(
+        Transaction.created_at >= today_start,
+        Transaction.created_at < tomorrow_start,
+        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+        Transaction.grand_total >= 0
+    )
+    if store_id:
+        hourly_query = hourly_query.filter(Transaction.store_id == store_id)
+    hourly_rows = hourly_query.group_by(hour_expr).all()
     hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
-    for t in normal_trxs:
-        if t.created_at:
-            h = t.created_at.hour
-            if h in hourly_dict:
-                hourly_dict[h]["sales"] += float(t.grand_total)
-                hourly_dict[h]["count"] += 1
+    for r in hourly_rows:
+        h_val = int(r.h) if r.h is not None else -1
+        if h_val in hourly_dict:
+            hourly_dict[h_val]["sales"] = float(r.sales or 0.0)
+            hourly_dict[h_val]["count"] = int(r.cnt or 0)
     hourly_sales = list(hourly_dict.values())
 
     # 3. Daily Trend 7 Hari Terakhir
@@ -178,7 +219,12 @@ def get_dashboard_summary(
     )
     if store_id:
         recent_trxs_query = recent_trxs_query.filter(Transaction.store_id == store_id)
-    recent_trxs = recent_trxs_query.order_by(Transaction.id.desc()).limit(10).all()
+    # APP-003: Eager load details, customer, and user to prevent 3N lazy loading queries
+    recent_trxs = recent_trxs_query.options(
+        joinedload(Transaction.details),
+        joinedload(Transaction.customer),
+        joinedload(Transaction.user)
+    ).order_by(Transaction.id.desc()).limit(10).all()
 
     recent_list = []
     for t in recent_trxs:
@@ -199,8 +245,8 @@ def get_dashboard_summary(
         "today_sales": today_sales,
         "today_return_amount": today_return_amount,
         "today_return_count": today_return_count,
-        "today_transactions": len(normal_trxs),
-        "avg_basket_size": round(today_sales / len(normal_trxs), 0) if len(normal_trxs) > 0 else 0.0,
+        "today_transactions": normal_trxs_count,
+        "avg_basket_size": round(today_sales / normal_trxs_count, 0) if normal_trxs_count > 0 else 0.0,
         "today_cash": today_cash,
         "today_qris": today_qris,
         "today_edc": today_edc,

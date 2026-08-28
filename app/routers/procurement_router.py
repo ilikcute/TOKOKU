@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_, desc
+from sqlalchemy import or_, and_, desc, func
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
@@ -19,6 +20,7 @@ from app.schemas import (
     PurchaseReturnCreateSchema
 )
 from app.auth import get_current_user, require_role
+from app.utils.db_retry import retry_on_db_deadlock
 
 router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
 
@@ -47,15 +49,31 @@ def list_suppliers(
         query = query.filter(Supplier.is_pkp == is_pkp)
 
     suppliers = query.order_by(Supplier.name.asc()).all()
+    supplier_ids = [s.id for s in suppliers]
+
+    # APP-002: Batch calculation of product counts and active PO counts
+    prod_counts = dict(
+        db.query(Product.supplier_id, func.count(Product.id))
+        .filter(Product.supplier_id.in_(supplier_ids), Product.is_active == True)
+        .group_by(Product.supplier_id)
+        .all()
+    ) if supplier_ids else {}
+
+    po_counts = dict(
+        db.query(PurchaseOrder.supplier_id, func.count(PurchaseOrder.id))
+        .filter(
+            PurchaseOrder.supplier_id.in_(supplier_ids),
+            PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+        )
+        .group_by(PurchaseOrder.supplier_id)
+        .all()
+    ) if supplier_ids else {}
 
     # Calculate product count and active PO count
     results = []
     for s in suppliers:
-        prod_count = db.query(Product).filter(Product.supplier_id == s.id, Product.is_active == True).count()
-        po_count = db.query(PurchaseOrder).filter(
-            PurchaseOrder.supplier_id == s.id,
-            PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
-        ).count()
+        prod_count = prod_counts.get(s.id, 0)
+        po_count = po_counts.get(s.id, 0)
 
         results.append(SupplierOut(
             id=s.id,
@@ -648,11 +666,22 @@ def list_goods_receipts(
     return results
 
 @router.post("/receipts")
+@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def create_goods_receipt(
     payload: GoodsReceiptCreateSchema,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
+    # CONC-003: Idempotency Protection for Goods Receipt (Evaluasi awal sebelum validasi state)
+    if payload.idempotency_key:
+        existing_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
+        if existing_gr:
+            return {
+                "message": f"Penerimaan Barang '{existing_gr.receipt_no}' telah diproses sebelumnya (Idempotent Resolution).",
+                "id": existing_gr.id,
+                "receipt_no": existing_gr.receipt_no
+            }
+
     if not payload.po_id:
         raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
 
@@ -689,6 +718,7 @@ def create_goods_receipt(
 
     new_gr = GoodsReceipt(
         receipt_no=receipt_no,
+        idempotency_key=payload.idempotency_key,
         po_id=payload.po_id,
         store_id=payload.store_id,
         supplier_id=supplier_id,
@@ -701,7 +731,7 @@ def create_goods_receipt(
     db.add(new_gr)
     db.flush()
 
-    # ⚡ DETERMINISTIC LOCK ORDERING & ATOMIC MUTATION UNTUK SETIAP ITEM BPB
+    # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & PROPER RACK FILTER
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
     for itm in sorted_items:
@@ -727,11 +757,16 @@ def create_goods_receipt(
         db.add(gr_detail)
 
         # 1. Tambah saldo stok ke ProductStock dengan Pessimistic Lock
-        stock_rec = db.query(ProductStock).filter(
+        stock_q = db.query(ProductStock).filter(
             ProductStock.product_id == itm.product_id,
-            ProductStock.warehouse_store_id == payload.store_id,
-            ProductStock.rack_shelf_id == itm.rack_shelf_id
-        ).with_for_update().first()
+            ProductStock.warehouse_store_id == payload.store_id
+        )
+        if itm.rack_shelf_id is not None:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+        else:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+
+        stock_rec = stock_q.with_for_update().first()
 
         if stock_rec:
             stock_rec.stock_qty += itm.received_qty
@@ -784,7 +819,20 @@ def create_goods_receipt(
             elif has_received:
                 po.status = POStatusEnum.PARTIAL_RECEIVED
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as ie:
+        db.rollback()
+        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+            winning_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
+            if winning_gr:
+                return {
+                    "message": f"Penerimaan Barang '{winning_gr.receipt_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                    "id": winning_gr.id,
+                    "receipt_no": winning_gr.receipt_no
+                }
+        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+
     return {"message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.", "id": new_gr.id, "receipt_no": receipt_no}
 
 
@@ -838,11 +886,22 @@ def list_purchase_returns(
     return results
 
 @router.post("/returns")
+@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def create_purchase_return(
     payload: PurchaseReturnCreateSchema,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
+    # CONC-003: Idempotency Protection for Purchase Return (Evaluasi awal sebelum validasi state)
+    if payload.idempotency_key:
+        existing_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
+        if existing_ret:
+            return {
+                "message": f"Retur Pembelian '{existing_ret.return_no}' telah diproses sebelumnya (Idempotent Resolution).",
+                "id": existing_ret.id,
+                "return_no": existing_ret.return_no
+            }
+
     if not payload.receipt_id:
         raise HTTPException(status_code=400, detail="Retur pembelian wajib merujuk ke dokumen Bukti Penerimaan Barang (BPB) resmi!")
 
@@ -865,6 +924,7 @@ def create_purchase_return(
 
     new_ret = PurchaseReturn(
         return_no=return_no,
+        idempotency_key=payload.idempotency_key,
         receipt_id=payload.receipt_id,
         po_id=po_id,
         store_id=payload.store_id,
@@ -879,7 +939,7 @@ def create_purchase_return(
     db.add(new_ret)
     db.flush()
 
-    # ⚡ DETERMINISTIC LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
+    # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
     for itm in sorted_items:
@@ -902,11 +962,16 @@ def create_purchase_return(
         db.add(ret_detail)
 
         # 1. Kurangi stok di ProductStock dengan Pessimistic Lock
-        stock_rec = db.query(ProductStock).filter(
+        stock_q = db.query(ProductStock).filter(
             ProductStock.product_id == itm.product_id,
-            ProductStock.warehouse_store_id == payload.store_id,
-            ProductStock.rack_shelf_id == itm.rack_shelf_id
-        ).with_for_update().first()
+            ProductStock.warehouse_store_id == payload.store_id
+        )
+        if itm.rack_shelf_id is not None:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+        else:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+
+        stock_rec = stock_q.with_for_update().first()
 
         current_avail = stock_rec.stock_qty if stock_rec else 0
         if current_avail < itm.return_qty:
@@ -933,5 +998,18 @@ def create_purchase_return(
             created_by=current_user.id
         ))
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as ie:
+        db.rollback()
+        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+            winning_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
+            if winning_ret:
+                return {
+                    "message": f"Retur Pembelian '{winning_ret.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                    "id": winning_ret.id,
+                    "return_no": winning_ret.return_no
+                }
+        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+
     return {"message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!", "return_no": return_no}

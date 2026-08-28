@@ -9,7 +9,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window
+    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -164,6 +165,7 @@ class EODView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -211,7 +213,7 @@ class EODView(tk.Frame):
                 format_rupiah(c.get("total_discrepancy", 0)),
                 c.get("closed_by", "-"),
                 c.get("status", "CLOSED")
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def _do_close_the_day(self):
         target_date = self.ent_eod_date.get().strip()

@@ -10,7 +10,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle
+    FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -149,6 +150,7 @@ class ProcurementReturnView(tk.Frame):
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_ret.yview)
         self.tree_ret.configure(yscrollcommand=sb.set)
+        setup_treeview_zebra_striping(self.tree_ret)
         self.tree_ret.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -194,7 +196,7 @@ class ProcurementReturnView(tk.Frame):
                 r.get("reason", "-"),
                 r.get("processed_by", "-"),
                 r.get("notes", "-")
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def load_data(self):
         """Memuat data Retur, Supplier, Produk, dan BPB dari backend API"""
@@ -375,6 +377,7 @@ class ProcurementReturnView(tk.Frame):
 
         sb_ret_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_ret_items.yview)
         tree_ret_items.configure(yscrollcommand=sb_ret_y.set)
+        setup_treeview_zebra_striping(tree_ret_items)
         tree_ret_items.pack(side="left", fill="both", expand=True)
         sb_ret_y.pack(side="right", fill="y")
 
@@ -397,7 +400,7 @@ class ProcurementReturnView(tk.Frame):
                     format_rupiah(it["buy_price"]),
                     format_rupiah(it["subtotal"]),
                     it["reason"]
-                ))
+                ), tags=(get_zebra_tag(idx),))
             lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
 
         def _on_gr_selected(e=None):

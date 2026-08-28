@@ -97,6 +97,13 @@ BG_INPUT_MUTED = "#f8fafc"     # Slate-50: Secondary / Group Box Container
 BG_INPUT = BG_INPUT_MUTED
 BG_INPUT_DISABLED = "#e2e8f0"  # Slate-200: Clear Disabled / Read-Only Background
 
+# Modal & Dialog Unified Design Tokens
+BG_MODAL_CANVAS = "#f1f5f9"    # Slate-100: Standard Modal Window Background
+BG_MODAL_HEADER = "#0f766e"    # Deep Emerald Teal: Unified Brand Header
+BG_MODAL_CARD = "#ffffff"      # Pure White Form Card
+BG_ROW_ODD = "#ffffff"         # Zebra Striping: White Row
+BG_ROW_EVEN = "#f8fafc"        # Zebra Striping: Slate-50 Soft Tint Row
+
 # Typography Tokens (Mathematically verified against #ffffff)
 TEXT_PRIMARY = "#0f172a"       # Slate-900: Ratio 16.5:1 on White (Headings & Input Values)
 TEXT_SECONDARY = "#1e293b"     # Slate-800: Ratio 13.0:1 on White (Permanent Form Labels)
@@ -302,6 +309,20 @@ def switch_theme(root, theme_name="flatly"):
     """Mengganti tema antarmuka secara realtime (flatly, darkly, atau litera)."""
     return apply_ttk_theme(root, theme_name=theme_name)
 
+def setup_treeview_zebra_striping(tree):
+    """
+    Mengonfigurasi tag 'oddrow' dan 'evenrow' pada ttk.Treeview untuk pewarnaan
+    baris selang-seling (Zebra Striping) guna mempermudah pembacaan data tabel lebar.
+    """
+    if not tree or not hasattr(tree, "tag_configure"):
+        return
+    tree.tag_configure("oddrow", background=BG_ROW_ODD)
+    tree.tag_configure("evenrow", background=BG_ROW_EVEN)
+
+def get_zebra_tag(row_index: int) -> str:
+    """Mengembalikan nama tag zebra striping berdasarkan indeks baris (0-indexed)."""
+    return "evenrow" if (row_index % 2 == 1) else "oddrow"
+
 # -----------------------------------------------------------------------------
 # 4. WINDOW HELPER: CENTER ON MAIN CANVAS & SET ICON
 # -----------------------------------------------------------------------------
@@ -372,6 +393,25 @@ def center_window(window, width, height, parent=None):
             y = max(0, int((sh - height) // 2))
         except Exception:
             x, y = 100, 100
+
+    # Proteksi batas layar: pastikan modal tidak pernah terpotong ke bawah layar atau tertutup taskbar Windows
+    try:
+        sw = window.winfo_screenwidth()
+        sh = window.winfo_screenheight()
+        # Cadangkan minimal 85px untuk taskbar Windows dan titlebar
+        max_y = max(10, sh - height - 85)
+        if y > max_y:
+            y = max_y
+        if y < 10:
+            y = 10
+
+        max_x = max(10, sw - width - 20)
+        if x > max_x:
+            x = max_x
+        if x < 10:
+            x = 10
+    except Exception:
+        pass
 
     try:
         window.geometry(f"{width}x{height}+{x}+{y}")

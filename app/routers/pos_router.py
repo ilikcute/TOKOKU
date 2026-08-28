@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from typing import List, Optional
 from datetime import datetime, date
@@ -9,10 +9,53 @@ from app.models import (
     Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User
 )
-from app.schemas import POSCheckoutSchema
+from app.schemas import POSCheckoutSchema, POSReturnSchema
 from app.auth import get_current_user, require_role
+from app.utils.db_retry import retry_on_db_deadlock
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
+
+# In-memory thread-safe cache for active promotions snapshot (POS-004)
+_ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
+_ACTIVE_PROMO_TTL = 30.0  # seconds
+
+def _get_active_promotions_snapshot(db: Session) -> List[dict]:
+    import time
+    global _ACTIVE_PROMO_CACHE
+    now_ts = time.time()
+    if _ACTIVE_PROMO_CACHE["data"] is not None and (now_ts - _ACTIVE_PROMO_CACHE["timestamp"]) < _ACTIVE_PROMO_TTL:
+        return _ACTIVE_PROMO_CACHE["data"]
+
+    from app.models import Promotion
+    today_dt = date.today()
+    promos = db.query(Promotion).options(joinedload(Promotion.reward_product)).filter(
+        Promotion.is_active == True,
+        or_(Promotion.start_date.is_(None), Promotion.start_date <= today_dt),
+        or_(Promotion.end_date.is_(None), Promotion.end_date >= today_dt)
+    ).all()
+
+    snapshot = []
+    for p in promos:
+        reward_price = float(p.reward_product.sell_price) if p.reward_product else None
+        snapshot.append({
+            "id": p.id,
+            "target_tier": p.target_tier,
+            "product_id": p.product_id,
+            "category_id": p.category_id,
+            "min_purchase_qty": p.min_purchase_qty or 1,
+            "discount_amount": float(p.discount_amount or 0.0),
+            "discount_percent": float(p.discount_percent or 0.0),
+            "promo_type": p.promo_type,
+            "reward_qty": p.reward_qty or 1,
+            "reward_product_sell_price": reward_price,
+            "is_stackable": bool(p.is_stackable),
+            "floor_price_protection": bool(p.floor_price_protection),
+            "min_purchase_amount": float(p.min_purchase_amount or 0.0)
+        })
+
+    _ACTIVE_PROMO_CACHE["data"] = snapshot
+    _ACTIVE_PROMO_CACHE["timestamp"] = now_ts
+    return snapshot
 
 # --- 1. SCAN BARCODE / SKU UNTUK POS ---
 @router.get("/scan")
@@ -21,10 +64,13 @@ def scan_product(
     store_id: int,
     db: Session = Depends(get_db)
 ):
-    prod = db.query(Product).filter(
-        or_(Product.code == code, Product.barcode == code, Product.sku == code),
-        Product.is_active == True
-    ).first()
+    code_str = code.strip()
+    # SQL-001 & POS-003: Fast direct point lookup on unique B-Tree indexes with eager loaded category
+    prod = db.query(Product).options(joinedload(Product.category)).filter(Product.barcode == code_str, Product.is_active == True).first()
+    if not prod:
+        prod = db.query(Product).options(joinedload(Product.category)).filter(Product.code == code_str, Product.is_active == True).first()
+    if not prod:
+        prod = db.query(Product).options(joinedload(Product.category)).filter(Product.sku == code_str, Product.is_active == True).first()
 
     if not prod:
         raise HTTPException(status_code=404, detail=f"Produk dengan Kode/Barcode '{code}' tidak ditemukan!")
@@ -59,6 +105,7 @@ def scan_product(
 
 # --- 2. POS CHECKOUT TRANSAKSI ---
 @router.post("/checkout")
+@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_checkout(
     payload: POSCheckoutSchema,
     current_user: User = Depends(get_current_user),
@@ -123,12 +170,9 @@ def pos_checkout(
 
     # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY & STACKING POLICY)
     from app.models import Promotion, Customer
-    today_dt = date.today()
-    active_promos = db.query(Promotion).filter(
-        Promotion.is_active == True,
-        or_(Promotion.start_date.is_(None), Promotion.start_date <= today_dt),
-        or_(Promotion.end_date.is_(None), Promotion.end_date >= today_dt)
-    ).all()
+    
+    # POS-004: In-Memory Thread-Safe Snapshot Caching for Active Promotions
+    active_promos = _get_active_promotions_snapshot(db)
 
     # Evaluasi Customer & Tier Member Discount
     customer_rec = None
@@ -152,12 +196,17 @@ def pos_checkout(
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
     member_disc_pct = float(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, 0.0)
 
+    # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
+    prod_ids = list({item.product_id for item in payload.items})
+    products_list = db.query(Product).filter(Product.id.in_(prod_ids), Product.is_active == True).all()
+    prod_map = {p.id: p for p in products_list}
+
     validated_items = []
     canonical_subtotal = 0.0
     total_line_discounts = 0.0
 
     for item in payload.items:
-        prod = db.query(Product).filter(Product.id == item.product_id, Product.is_active == True).first()
+        prod = prod_map.get(item.product_id)
         if not prod:
             raise HTTPException(status_code=400, detail=f"Produk ID {item.product_id} tidak valid atau nonaktif!")
 
@@ -173,23 +222,23 @@ def pos_checkout(
 
         for prm in active_promos:
             # Cek kecocokan target tier (ALL atau sama dengan tier customer)
-            if prm.target_tier and prm.target_tier != "ALL" and prm.target_tier.upper() != customer_tier:
+            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
                 continue
 
-            matches_product = (prm.product_id == prod.id)
-            matches_category = (prm.category_id is not None and prm.category_id == prod.category_id)
+            matches_product = (prm["product_id"] == prod.id)
+            matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
 
-            if (matches_product or matches_category) and item.qty >= (prm.min_purchase_qty or 1):
+            if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
                 p_disc = 0.0
-                if prm.discount_amount and float(prm.discount_amount) > 0:
-                    p_disc = float(prm.discount_amount) * item.qty
-                elif prm.discount_percent and float(prm.discount_percent) > 0:
-                    p_disc = (float(prm.discount_percent) / 100.0) * line_gross
-                elif prm.promo_type == "BUY_X_GET_Y":
-                    reward_qty = prm.reward_qty or 1
-                    min_qty = prm.min_purchase_qty or 1
+                if prm["discount_amount"] > 0:
+                    p_disc = prm["discount_amount"] * item.qty
+                elif prm["discount_percent"] > 0:
+                    p_disc = (prm["discount_percent"] / 100.0) * line_gross
+                elif prm["promo_type"] == "BUY_X_GET_Y":
+                    reward_qty = prm["reward_qty"]
+                    min_qty = prm["min_purchase_qty"]
                     multiplier = item.qty // min_qty
-                    reward_p = float(prm.reward_product.sell_price) if prm.reward_product else canonical_price
+                    reward_p = prm["reward_product_sell_price"] if prm["reward_product_sell_price"] is not None else canonical_price
                     p_disc = multiplier * (reward_qty * reward_p)
 
                 applicable_promos.append((prm, p_disc))
@@ -200,12 +249,12 @@ def pos_checkout(
 
         if applicable_promos:
             top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
-            if top_prm.is_stackable:
+            if top_prm["is_stackable"]:
                 line_discount = top_p_disc + member_discount
             else:
                 line_discount = max(top_p_disc, member_discount)
 
-            if top_prm.floor_price_protection:
+            if top_prm["floor_price_protection"]:
                 min_floor_total = item.qty * buy_price
                 max_allowable_discount = max(0.0, line_gross - min_floor_total)
                 line_discount = min(line_discount, max_allowable_discount)
@@ -229,13 +278,13 @@ def pos_checkout(
     # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
     cart_discount = 0.0
     for prm in active_promos:
-        if prm.product_id is None and prm.category_id is None and canonical_subtotal >= float(prm.min_purchase_amount or 0):
-            if prm.target_tier and prm.target_tier != "ALL" and prm.target_tier.upper() != customer_tier:
+        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= prm["min_purchase_amount"]:
+            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
                 continue
-            if prm.discount_percent and float(prm.discount_percent) > 0:
-                cart_discount = max(cart_discount, (float(prm.discount_percent) / 100.0) * canonical_subtotal)
-            elif prm.discount_amount and float(prm.discount_amount) > 0:
-                cart_discount = max(cart_discount, float(prm.discount_amount))
+            if prm["discount_percent"] > 0:
+                cart_discount = max(cart_discount, (prm["discount_percent"] / 100.0) * canonical_subtotal)
+            elif prm["discount_amount"] > 0:
+                cart_discount = max(cart_discount, prm["discount_amount"])
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
     grand_total = max(0.0, canonical_subtotal - total_discount)
@@ -255,8 +304,8 @@ def pos_checkout(
     max_retries = 3
     for attempt in range(max_retries):
         try:
-            # Validasi & Lock Shift Aktif
-            shift = db.query(ShiftLog).filter(
+            # Validasi & Lock Shift Aktif (eager load store to eliminate post-commit reload query)
+            shift = db.query(ShiftLog).options(joinedload(ShiftLog.store)).filter(
                 ShiftLog.id == payload.shift_id,
                 ShiftLog.status == ShiftStatusEnum.OPEN
             ).with_for_update().first()
@@ -367,17 +416,24 @@ def pos_checkout(
             elif payload.payment_method == PaymentMethodEnum.CREDIT:
                 shift.total_credit_sales = float(shift.total_credit_sales) + grand_total
 
+            # POS-001: Pre-cache receipt fields to prevent post-commit lazy query reloads
+            resp_created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            resp_cashier_name = current_user.full_name or "-"
+            resp_register_no = shift.register_no or "-"
+            resp_store_name = shift.store.name if shift.store else "TOKOKU Store"
+            resp_customer_name = payload.customer_name or "Umum"
+
             db.commit()
 
             return {
                 "message": "Transaksi berhasil diselesaikan",
                 "receipt": {
                     "transaction_no": trx_no,
-                    "created_at": transaction.created_at.strftime("%Y-%m-%d %H:%M:%S"),
-                    "cashier_name": current_user.full_name,
-                    "register_no": shift.register_no,
-                    "store_name": shift.store.name if shift.store else "TOKOKU Store",
-                    "customer_name": transaction.customer_name,
+                    "created_at": resp_created_at,
+                    "cashier_name": resp_cashier_name,
+                    "register_no": resp_register_no,
+                    "store_name": resp_store_name,
+                    "customer_name": resp_customer_name,
                     "items": detail_records,
                     "subtotal": float(canonical_subtotal),
                     "discount_promo": float(total_discount),
@@ -453,8 +509,8 @@ def list_transactions(
         query = query.filter(Transaction.store_id == store_id)
     if shift_id:
         query = query.filter(Transaction.shift_id == shift_id)
-
-    trxs = query.order_by(Transaction.id.desc()).limit(limit).all()
+    # APP-006: Eager load user to eliminate N+1 lazy loading queries
+    trxs = query.options(joinedload(Transaction.user)).order_by(Transaction.id.desc()).limit(limit).all()
     results = []
     for t in trxs:
         results.append({
@@ -479,7 +535,11 @@ def get_transaction_receipt(transaction_no: str, db: Session = Depends(get_db)):
     items = []
     for d in t.details:
         items.append({
+            "product_id": d.product_id,
             "name": d.product.name if d.product else "Produk",
+            "barcode": d.product.barcode if (d.product and d.product.barcode) else "-",
+            "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
+            "rack_shelf_id": d.rack_shelf_id,
             "qty": d.qty,
             "sell_price": float(d.sell_price),
             "discount": float(d.discount_amount),
@@ -500,4 +560,135 @@ def get_transaction_receipt(transaction_no: str, db: Session = Depends(get_db)):
         "pay_amount": float(t.pay_amount),
         "change_amount": float(t.change_amount),
         "status": t.status
+    }
+
+# --- 5. RETUR PENJUALAN KONSUMEN (SALES RETURN) ---
+@router.post("/return")
+@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
+def pos_sales_return(
+    payload: POSReturnSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ INV-006: Endpoint resmi retur penjualan konsumen POS dengan:
+    - Validasi nota transaksi asal
+    - Validasi batas kuantitas pembelian asli
+    - Pessimistic Row-level lock ProductStock (with_for_update)
+    - Penambahan kembali stok fisik toko
+    - Pencatatan StockMovement resmi (SALES_RETURN)
+    - Penyesuaian akumulasi omset Shift kasir secara atomik
+    """
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Daftar item retur tidak boleh kosong!")
+
+    # 1. Validasi transaksi asal
+    trx = db.query(Transaction).options(joinedload(Transaction.details)).filter(
+        Transaction.transaction_no == payload.transaction_no
+    ).first()
+    if not trx:
+        raise HTTPException(status_code=404, detail=f"Transaksi '{payload.transaction_no}' tidak ditemukan!")
+
+    # Pemetaan kuantitas barang yang pernah dibeli pada transaksi ini
+    purchased_map = {d.product_id: d for d in trx.details}
+
+    # 2. Validasi shift kasir aktif
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == payload.shift_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).with_for_update().first()
+    if not shift:
+        raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
+
+    # 3. Urutkan item untuk deterministic locking
+    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+
+    total_refund_amount = 0.0
+    returned_records = []
+
+    for itm in sorted_items:
+        if itm.qty <= 0:
+            raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
+
+        detail_rec = purchased_map.get(itm.product_id)
+        if not detail_rec:
+            raise HTTPException(status_code=400, detail=f"Produk ID #{itm.product_id} tidak terdapat pada transaksi '{payload.transaction_no}'!")
+
+        if itm.qty > detail_rec.qty:
+            raise HTTPException(status_code=400, detail=f"Jumlah retur ({itm.qty}) melebihi kuantitas pembelian ({detail_rec.qty}) untuk produk ID #{itm.product_id}!")
+
+        # Kunci baris stok toko
+        stock_q = db.query(ProductStock).filter(
+            ProductStock.product_id == itm.product_id,
+            ProductStock.warehouse_store_id == payload.store_id
+        )
+        if itm.rack_shelf_id is not None:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+        else:
+            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+
+        stock_rec = stock_q.with_for_update().first()
+        if stock_rec:
+            stock_rec.stock_qty += itm.qty
+            stock_rec.updated_at = datetime.now()
+        else:
+            stock_rec = ProductStock(
+                product_id=itm.product_id,
+                warehouse_store_id=payload.store_id,
+                rack_shelf_id=itm.rack_shelf_id,
+                stock_qty=itm.qty
+            )
+            db.add(stock_rec)
+
+        # Hitung nilai refund proporsional
+        unit_price = float(detail_rec.sell_price)
+        line_refund = itm.qty * unit_price
+        total_refund_amount += line_refund
+
+        # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
+        mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+        movement = StockMovement(
+            movement_no=mov_no,
+            product_id=itm.product_id,
+            to_store_id=payload.store_id,
+            to_rack_id=itm.rack_shelf_id,
+            qty=itm.qty,
+            movement_type=MovementTypeEnum.SALES_RETURN,
+            reference_no=payload.transaction_no,
+            notes=f"Retur Penjualan Nota #{payload.transaction_no}. Alasan: {itm.reason or payload.notes or '-'}",
+            created_by=current_user.id
+        )
+        db.add(movement)
+
+        returned_records.append({
+            "product_id": itm.product_id,
+            "product_name": detail_rec.product.name if detail_rec.product else f"Produk #{itm.product_id}",
+            "returned_qty": itm.qty,
+            "unit_price": unit_price,
+            "refund_subtotal": line_refund
+        })
+
+    # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
+    refund_method = payload.refund_method or PaymentMethodEnum.CASH
+    if refund_method == PaymentMethodEnum.CASH:
+        shift.total_cash_sales = max(0.0, float(shift.total_cash_sales) - total_refund_amount)
+    elif refund_method == PaymentMethodEnum.QRIS:
+        shift.total_qris_sales = max(0.0, float(shift.total_qris_sales) - total_refund_amount)
+    elif refund_method == PaymentMethodEnum.DEBIT:
+        shift.total_debit_sales = max(0.0, float(shift.total_debit_sales) - total_refund_amount)
+    elif refund_method == PaymentMethodEnum.CREDIT:
+        shift.total_credit_sales = max(0.0, float(shift.total_credit_sales) - total_refund_amount)
+
+    db.commit()
+
+    return {
+        "message": f"Retur penjualan ({len(returned_records)} items) berhasil diproses.",
+        "return_summary": {
+            "original_transaction_no": payload.transaction_no,
+            "returned_items": returned_records,
+            "total_refund_amount": float(total_refund_amount),
+            "refund_method": refund_method.value,
+            "processed_by": current_user.full_name,
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
     }

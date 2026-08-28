@@ -10,7 +10,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle
+    format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -149,6 +150,7 @@ class BPBDetailModal(tk.Toplevel):
         scroll_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -170,7 +172,7 @@ class BPBDetailModal(tk.Toplevel):
                 format_rupiah(itm.get("subtotal", 0)),
                 itm.get("rack_name", "Gudang Utama"),
                 itm.get("notes", "-")
-            ))
+            ), tags=(get_zebra_tag(idx - 1),))
 
         # Bottom Summary inside Card
         sum_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=14, pady=8)
@@ -456,6 +458,7 @@ class ReportPurchaseBPBView(tk.Frame):
         scroll_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -565,9 +568,9 @@ class ReportPurchaseBPBView(tk.Frame):
 
         page_items, start_idx = self.paginator.get_slice(self.filtered_data)
 
-        for i, r in enumerate(page_items, start=start_idx + 1):
+        for idx, r in enumerate(page_items):
             self.tree.insert("", "end", iid=str(r.get("id")), values=(
-                i,
+                start_idx + idx + 1,
                 r.get("receipt_no", "-"),
                 r.get("receipt_date", "-"),
                 r.get("po_no", "-"),
@@ -578,7 +581,7 @@ class ReportPurchaseBPBView(tk.Frame):
                 f"{r.get('total_qty', 0):,}",
                 format_rupiah(r.get("total_amount", 0)),
                 r.get("received_by", "-")
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def _sort_by(self, col_key):
         if self.sort_col == col_key:

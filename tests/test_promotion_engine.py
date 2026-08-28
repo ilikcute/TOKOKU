@@ -5,7 +5,7 @@ from main import app
 from app.database import get_db, Base, engine
 from app.models import (
     Product, Category, Customer, Promotion, PromotionTypeEnum, PriceTagQueue,
-    PriceTagStatusEnum, ShiftLog, ShiftStatusEnum, User, Role, ProductStock
+    PriceTagStatusEnum, ShiftLog, ShiftStatusEnum, User, Role, ProductStock, WarehouseStore
 )
 from app.auth import get_password_hash
 
@@ -14,6 +14,15 @@ client = TestClient(app)
 @pytest.fixture(scope="module")
 def setup_promo_data():
     db = next(get_db())
+
+    # 0. Store
+    store = db.query(WarehouseStore).first()
+    if not store:
+        store = WarehouseStore(code="TKO-01", name="EMS SOFT", type="STORE", address="-", phone="-")
+        db.add(store)
+        db.commit()
+        db.refresh(store)
+    store_id = store.id
     
     # 1. Admin Role & User
     role = db.query(Role).filter(Role.name == "Admin").first()
@@ -81,15 +90,18 @@ def setup_promo_data():
         db.commit()
         db.refresh(prod_b)
 
-    # ProductStock for Store 1
-    stock_a = db.query(ProductStock).filter(ProductStock.product_id == prod_a.id, ProductStock.warehouse_store_id == 1).first()
+    # ProductStock for Store
+    stock_a = db.query(ProductStock).filter(ProductStock.product_id == prod_a.id, ProductStock.warehouse_store_id == store_id).first()
     if not stock_a:
         stock_a = ProductStock(
             product_id=prod_a.id,
-            warehouse_store_id=1,
+            warehouse_store_id=store_id,
             stock_qty=100
         )
         db.add(stock_a)
+        db.commit()
+    else:
+        stock_a.stock_qty = 100
         db.commit()
 
     # 4. Test Customer (Platinum Member - 5%)
@@ -108,6 +120,7 @@ def setup_promo_data():
         db.refresh(cust_plat)
 
     yield {
+        "store": store,
         "user": user,
         "category": cat,
         "prod_a": prod_a,
@@ -232,13 +245,15 @@ def test_pos_checkout_with_promo_and_stacking_policy(setup_promo_data):
     user = data["user"]
     cust_plat = data["cust_plat"]
 
+    store_id = data["store"].id
+
     db = next(get_db())
     # Pastikan ada shift aktif
     shift = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).first()
     if not shift:
         shift = ShiftLog(
             user_id=user.id,
-            store_id=1,
+            store_id=store_id,
             register_no="REG-01",
             shift_number=1,
             initial_cash_float=100000.0,
@@ -260,7 +275,7 @@ def test_pos_checkout_with_promo_and_stacking_policy(setup_promo_data):
     # Konsumen Budi Platinum -> Diskon promo 10% (3.000) diterapkan, Total Tagihan = 27.000
     trx_payload = {
         "shift_id": shift.id,
-        "store_id": 1,
+        "store_id": store_id,
         "customer_name": "Budi Platinum",
         "payment_method": "CASH",
         "pay_amount": 30000.0,

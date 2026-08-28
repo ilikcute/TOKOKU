@@ -8,9 +8,11 @@ from desktop.styles import (
     BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED,
     COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
     FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    center_window
+    center_window, BG_MODAL_CANVAS, BG_MODAL_CARD, BG_MODAL_HEADER
 )
 from desktop.config import client_config, save_client_config
+from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_primary, create_btn_success
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
 from desktop.utils.barcode_generator import Code128Generator
 
@@ -58,28 +60,29 @@ DEFAULT_RECEIPT_TEMPLATES = {
     }
 }
 
-class ReceiptTemplateDialog(tk.Toplevel):
+class ReceiptTemplateDialog(StandardModal):
     """
-    Dialog CRUD Template & Tampilan Nota Kasir Thermal (58mm & 80mm)
-    Desain Modern, Rapi, & Bebas Terpotong (Fixed Bottom Bar Layout)
+    ⚡ Modern StandardModal: Dialog CRUD Template & Tampilan Nota Kasir Thermal (58mm & 80mm)
+    Desain Modern berbasis Design System TOKOKU, Rapi, & Bebas Terpotong
     """
     def __init__(self, parent, on_saved=None):
-        super().__init__(parent)
         self.on_saved = on_saved
 
-        self.title("Pengaturan & Template Tampilan Nota Kasir")
-        screen_w = self.winfo_screenwidth()
-        screen_h = self.winfo_screenheight()
+        screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
+        screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
-        # Generous default window size to fit entire template settings & live preview without scrolling
-        dlg_w = min(1180, max(1020, screen_w - 60))
-        dlg_h = min(880, max(720, screen_h - 70))
-        self.geometry(f"{dlg_w}x{dlg_h}")
-        self.minsize(980, 650)
-        self.resizable(True, True)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
+        # Ukuran proporsional & aman agar muat di resolusi laptop standar (1366x768 / 1280x720)
+        dlg_w = min(1040, max(880, screen_w - 60))
+        dlg_h = min(590, max(460, screen_h - 130))
+
+        super().__init__(
+            parent,
+            title="Pengaturan & Desain Tampilan Nota Kasir",
+            width=dlg_w,
+            height=dlg_h,
+            icon_symbol="🧾",
+            resizable=True
+        )
 
         # Load active config or default
         self.saved_templates = client_config.get("receipt_templates", DEFAULT_RECEIPT_TEMPLATES)
@@ -89,69 +92,24 @@ class ReceiptTemplateDialog(tk.Toplevel):
         self._build_ui()
         self._load_template_into_form(self.current_template)
 
-        center_window(self, dlg_w, dlg_h, parent)
-
     def _build_ui(self):
-        # =====================================================================
-        # 1. HEADER (TOP PINNED)
-        # =====================================================================
-        header = tk.Frame(self, bg="#004d40", height=60, padx=20, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_icon = tk.Label(
-            header, text="🧾", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        # 1. ACTION BUTTONS IN BOTTOM BAR
+        btn_save = create_btn_success(
+            self.bottom_bar, text="💾 Simpan Pengaturan Nota", size="sm", command=self._do_save
         )
-        lbl_icon.pack(side="left", padx=(0, 14))
+        btn_save.pack(side="right", padx=(0, 8))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pengaturan & Desain Tampilan Nota Kasir",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Kustomisasi Format Struk Printer Thermal POS (Ukuran Kertas 58mm & 80mm)",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # =====================================================================
-        # 2. BOTTOM ACTION TOOLBAR (BOTTOM PINNED BEFORE BODY)
-        # =====================================================================
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=20, pady=8)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=5, command=self.destroy
+        btn_test_print = create_btn_primary(
+            self.bottom_bar, text="🖨️ Tes Cetak ke Printer", size="sm", command=self._do_test_print
         )
-        btn_cancel.pack(side="right")
+        btn_test_print.pack(side="right", padx=(0, 8))
 
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Pengaturan Nota", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_save
-        )
-        btn_save.pack(side="right", padx=(0, 10))
-
-        btn_test_print = tk.Button(
-            bottom_bar, text="🖨️ Tes Cetak ke Printer", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=5, command=self._do_test_print
-        )
-        btn_test_print.pack(side="right", padx=(0, 10))
-
-        # =====================================================================
-        # 3. MAIN SPLIT BODY (FILLS REMAINING SPACE)
-        # =====================================================================
-        body = tk.Frame(self, bg="#009688", padx=14, pady=6)
-        body.pack(fill="both", expand=True, pady=(0, 2))
+        # 2. MAIN SPLIT BODY (FILLS CARD CONTAINER)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=8, pady=8)
+        body.pack(fill="both", expand=True)
 
         # --- LEFT SIDE: CONFIGURATION CARD ---
-        left_card = tk.Frame(body, bg="#ffffff", padx=14, pady=8, relief="solid", bd=1)
+        left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=14, pady=8, relief="solid", bd=1)
         left_card.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
         # Canvas & Scrollbar for left form
@@ -319,15 +277,15 @@ class ReceiptTemplateDialog(tk.Toplevel):
         tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=(FONT_NAME, 8), bg="#ffffff", command=self._update_preview).pack(side="left")
 
         # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW ---
-        right_container = tk.Frame(body, bg="#004d40", width=460, relief="solid", bd=1)
+        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=420, relief="solid", bd=1)
         right_container.pack(side="right", fill="both", expand=False, padx=(8, 0))
 
-        preview_header = tk.Frame(right_container, bg="#00382f", padx=12, pady=6)
+        preview_header = tk.Frame(right_container, bg=BG_MODAL_HEADER, padx=12, pady=6)
         preview_header.pack(fill="x")
 
         tk.Label(
             preview_header, text="🖨️ Live Preview Nota Thermal",
-            font=(FONT_NAME, 10, "bold"), fg="#38bdf8", bg="#00382f"
+            font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         self.lbl_col_indicator = tk.Label(
@@ -525,7 +483,7 @@ class ReceiptTemplateDialog(tk.Toplevel):
 
         if self.on_saved:
             self.on_saved(form_data)
-        self.destroy()
+        self.close_modal()
 
     def _do_test_print(self):
         form_data = self._get_current_form_data()

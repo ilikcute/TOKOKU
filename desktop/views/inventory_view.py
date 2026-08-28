@@ -23,7 +23,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -147,6 +148,7 @@ class InventoryView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -234,7 +236,7 @@ class InventoryView(tk.Frame):
                 f"{tot_stock} {p.get('unit', 'PCS')}",
                 f"{min_stk} {p.get('unit', 'PCS')}",
                 status_str
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     # --- KKSO WORKFLOW ACTIONS ---
     def handle_kkso_button(self):
@@ -950,6 +952,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -1024,9 +1027,9 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 )
 
                 if self.tree.exists(iid):
-                    self.tree.item(iid, values=vals)
+                    self.tree.item(iid, values=vals, tags=(get_zebra_tag(idx - 1),))
                 else:
-                    self.tree.insert("", "end", iid=iid, values=vals)
+                    self.tree.insert("", "end", iid=iid, values=vals, tags=(get_zebra_tag(idx - 1),))
                 idx += 1
 
             for old_iid in existing_iids - new_iids:
@@ -1511,6 +1514,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
 
         scroll_y = ttk.Scrollbar(card, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -1551,7 +1555,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
                     f"{'+' if r_diff > 0 else ''}{r_diff}",
                     r.get("revision_reason", "-"),
                     r.get("revised_by_name", "-")
-                ))
+                ), tags=(get_zebra_tag(idx - 1),))
 
         def _on_err(err):
             if not self.winfo_exists():

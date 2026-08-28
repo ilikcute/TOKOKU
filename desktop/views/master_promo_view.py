@@ -9,7 +9,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -19,6 +20,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.modal_helper import StandardModal
 
 class MasterPromoView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -150,6 +152,7 @@ class MasterPromoView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -253,7 +256,7 @@ class MasterPromoView(tk.Frame):
                 stack_str,
                 period_str,
                 "Aktif" if is_act else "Nonaktif"
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
     def _delete_selected_promo(self):
         selected = self.tree.selection()
@@ -286,69 +289,26 @@ class MasterPromoView(tk.Frame):
     def open_add_promo_dialog(self):
         self._open_promo_form_dialog(promo=None)
 
-    def _open_promo_form_dialog(self, promo=None):
-        is_edit = (promo is not None)
-        dlg = tk.Toplevel(self)
-        dlg.title("Edit Promosi & Diskon" if is_edit else "Tambah Promosi & Diskon Baru")
-        dlg.geometry("780x680")
-        dlg.minsize(740, 620)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. BOTTOM BAR FIRST (guarantees buttons are always visible)
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6, command=dlg.destroy
+        """⚡ Modern StandardModal: Dialog Parameter Promosi & Diskon."""
+        dlg = StandardModal(
+            self,
+            title="Edit Promosi & Diskon" if is_edit else "Tambah Promosi & Diskon Baru",
+            width=820,
+            height=700,
+            icon_symbol="🏷️",
+            subtitle="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
+            resizable=True
         )
-        btn_cancel.pack(side="right")
 
-        btn_save = tk.Button(
-            bottom_bar, text="💾 Simpan Perubahan" if is_edit else "💾 Daftarkan Promosi",
-            font=(FONT_NAME, 10, "bold"), bg="#059669", fg="#ffffff",
-            activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=18, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
+        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Daftarkan Promosi" if not is_edit else "💾 Simpan Perubahan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        btn_simulate = tk.Button(
-            bottom_bar, text="⚡ Jalankan Simulasi Margin", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=14, pady=6
-        )
-        btn_simulate.pack(side="left")
-
-        # 2. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=58, padx=18, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🎁", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 12))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Edit Parameter Promosi & Diskon" if is_edit else "Daftarkan Promosi & Diskon Baru",
-            font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
-            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
+        btn_simulate = create_btn_primary(dlg.bottom_bar, text="⚡ Jalankan Simulasi Margin", size="sm")
+        btn_simulate.pack(side="left", padx=8)
 
         # 3. SCROLLABLE / EXPANDABLE CONTENT CARD
-        content_frame = tk.Frame(dlg, bg="#f8fafc", padx=14, pady=10)
-        content_frame.pack(fill="both", expand=True, padx=12, pady=(8, 6))
+        content_frame = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=14, pady=10)
+        content_frame.pack(fill="both", expand=True)
 
         # --- Sub-Card 1: Basic Promo Info ---
         card1 = tk.LabelFrame(content_frame, text=" 1. INFORMASI & TARGET PROMOSI ", font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#ffffff", padx=12, pady=8, relief="solid", bd=1)
@@ -765,16 +725,15 @@ class MasterPromoView(tk.Frame):
                     return
                 msg = f"Promosi '{name}' berhasil diperbarui!" if is_edit else f"Promosi '{name}' berhasil didaftarkan!"
                 messagebox.showinfo("Sukses", msg, parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "💾 Daftarkan Promosi")
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "✓ Daftarkan Promosi")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_promo)
-        center_window(dlg, 780, 680, self.winfo_toplevel())

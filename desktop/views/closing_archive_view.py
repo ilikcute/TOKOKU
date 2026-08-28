@@ -9,7 +9,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle
+    format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -126,6 +127,7 @@ class ClosingArchiveView(tk.Frame):
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -268,7 +270,7 @@ class ClosingArchiveView(tk.Frame):
                     format_rupiah(c.get("total_discrepancy", 0)),
                     c.get("closed_by", "-"),
                     c.get("status", "CLOSED")
-                ))
+                ), tags=(get_zebra_tag(idx),))
             elif mode == "SHIFT":
                 self.tree.insert("", "end", iid=str(c.get("id")), values=(
                     start_idx + idx + 1,
@@ -280,7 +282,7 @@ class ClosingArchiveView(tk.Frame):
                     format_rupiah(c.get("grand_total_sales", 0)),
                     format_rupiah(c.get("discrepancy", 0)),
                     c.get("status", "-")
-                ))
+                ), tags=(get_zebra_tag(idx),))
             else:
                 self.tree.insert("", "end", iid=c_no, values=(
                     start_idx + idx + 1,
@@ -293,7 +295,7 @@ class ClosingArchiveView(tk.Frame):
                     format_rupiah(c.get("total_inventory_cost_value", 0)),
                     c.get("closed_by", "-"),
                     c.get("status", "CLOSED")
-                ))
+                ), tags=(get_zebra_tag(idx),))
 
     def _view_selected_report(self):
         selected = self.tree.selection()

@@ -17,7 +17,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -26,6 +27,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.modal_helper import StandardModal
 
 class MasterProductView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -176,6 +178,7 @@ class MasterProductView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -413,7 +416,7 @@ class MasterProductView(tk.Frame):
                 margin_str,
                 f"{min_stk} {p.get('unit', 'PCS')}",
                 f"{max_stk} {p.get('unit', 'PCS')}"
-            ), tags=(tag,))
+            ), tags=(get_zebra_tag(idx), tag))
 
     def open_add_product_dialog(self):
         # Lazy load categories, racks & units if empty or invalid format
@@ -433,41 +436,22 @@ class MasterProductView(tk.Frame):
             except Exception:
                 self.units = []
 
-        dlg = tk.Toplevel(self)
-        dlg.title("Tambah Master Produk & Stok Awal")
-        dlg.geometry("800x670")
-        dlg.minsize(760, 620)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="📦", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Tambah Master Produk & Stok Awal."""
+        dlg = StandardModal(
+            self,
+            title="Tambah Master Produk & Stok Awal",
+            width=820,
+            height=680,
+            icon_symbol="📦",
+            subtitle="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Produk", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text="Tambah Master Produk & Stok Awal",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
@@ -634,26 +618,8 @@ class MasterProductView(tk.Frame):
         if rack_vals: cb_init_rack.current(0)
         cb_init_rack.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(2, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Produk", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
 
         def _submit():
             try:
@@ -742,14 +708,14 @@ class MasterProductView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Produk '{name}' berhasil didaftarkan!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Produk")
+                btn_save.configure(state="normal", text="✓ Simpan Produk")
                 ent_sku.configure(state="normal")
                 ent_bc.configure(state="normal")
                 ent_name.configure(state="normal")
@@ -760,7 +726,6 @@ class MasterProductView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit)
-        center_window(dlg, 800, 670, self.winfo_toplevel())
 
     def open_edit_product_dialog(self):
         selected = self.tree.selection()
@@ -790,41 +755,22 @@ class MasterProductView(tk.Frame):
             except Exception:
                 self.units = []
 
-        dlg = tk.Toplevel(self)
-        dlg.title("Edit Data Produk")
-        dlg.geometry("800x660")
-        dlg.minsize(760, 600)
-        dlg.resizable(True, True)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
-
-        # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="✏️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        """⚡ Modern StandardModal: Dialog Edit Data Produk."""
+        dlg = StandardModal(
+            self,
+            title=f"Edit Produk: {prod['name']}",
+            width=820,
+            height=680,
+            icon_symbol="✏️",
+            subtitle="Perbarui SKU, Barcode, Kategori, Lokasi Rak, Satuan, Harga, dan Batas Stok",
+            resizable=True
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
+        btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
 
-        tk.Label(
-            title_box, text=f"Edit Produk: {prod['name']}",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Perbarui SKU, Barcode, Kategori, Lokasi Rak, Satuan, Harga, dan Batas Stok",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=22, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
@@ -1022,26 +968,8 @@ class MasterProductView(tk.Frame):
         ent_moq.insert(0, str(prod.get("min_order_qty", 1) or 1))
         ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=20, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_save = tk.Button(
-            bottom_bar, text="Simpan Perubahan", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=20, pady=6
-        )
-        btn_save.pack(side="right", padx=(0, 10))
 
         def _submit_edit_prod():
             try:
@@ -1139,14 +1067,14 @@ class MasterProductView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 messagebox.showinfo("Sukses", f"Perubahan produk '{name}' berhasil disimpan!", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Perubahan")
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
                 ent_sku.configure(state="normal")
                 ent_bc.configure(state="normal")
                 ent_name.configure(state="normal")
@@ -1157,7 +1085,6 @@ class MasterProductView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save.configure(command=_submit_edit_prod)
-        center_window(dlg, 800, 660, self.winfo_toplevel())
 
     def _delete_selected_product(self):
         selected = self.tree.selection()
@@ -1355,42 +1282,27 @@ class MasterProductView(tk.Frame):
     # IMPORT PRODUCTS DIALOG (EXCEL / CSV)
     # =========================================================================
     def open_import_dialog(self):
-        dlg = tk.Toplevel(self)
-        dlg.title("Import Data Master Produk (Excel / CSV)")
-        dlg.geometry("900x600")
-        dlg.resizable(False, False)
-        dlg.configure(bg="#009688")
-        dlg.transient(self)
-        dlg.grab_set()
+        """⚡ Modern StandardModal: Dialog Import Data Master Produk (Excel / CSV)."""
+        dlg = StandardModal(
+            self,
+            title="Import Data Master Produk (Excel / CSV)",
+            width=920,
+            height=640,
+            icon_symbol="📤",
+            subtitle="Unggah File Spreadsheet .xlsx atau .csv untuk Menambah & Memperbarui Produk Secara Massal",
+            resizable=True
+        )
+
+        btn_exec = create_btn_success(
+            dlg.bottom_bar, text="🚀 Eksekusi Import Produk", size="sm"
+        )
+        btn_exec.configure(state="disabled")
+        btn_exec.pack(side="right", padx=(0, 8))
 
         parsed_data = []
 
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="📤", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Import Data Master Produk (Excel / CSV)",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Unggah File Spreadsheet .xlsx atau .csv untuk Menambah & Memperbarui Produk",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
-
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON TEAL BACKGROUND)
-        card = tk.Frame(dlg, bg="#ffffff", padx=20, pady=15, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card.pack(fill="both", expand=True)
 
         # File Selection & Template Bar
         ctrl_frame = tk.Frame(card, bg="#f1f5f9", padx=12, pady=10, relief="solid", bd=1)
@@ -1448,34 +1360,16 @@ class MasterProductView(tk.Frame):
 
         scroll_prev_y = ttk.Scrollbar(preview_box, orient="vertical", command=tree_prev.yview)
         tree_prev.configure(yscrollcommand=scroll_prev_y.set)
+        setup_treeview_zebra_striping(tree_prev)
 
         tree_prev.pack(side="left", fill="both", expand=True)
         scroll_prev_y.pack(side="right", fill="y")
 
-        lbl_summary = tk.Label(card, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg="#ffffff")
+        lbl_summary = tk.Label(card, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         lbl_summary.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
+        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.pack(anchor="w", pady=(0, 2))
-
-        # 3. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        btn_exec = tk.Button(
-            bottom_bar, text="🚀 Eksekusi Import Produk", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5
-        )
-        btn_exec.configure(state="disabled")
-        btn_exec.pack(side="right", padx=(0, 8))
 
         def _pick_file():
             nonlocal parsed_data
@@ -1634,7 +1528,7 @@ class MasterProductView(tk.Frame):
                     f"{err_msg}",
                     parent=dlg
                 )
-                dlg.destroy()
+                dlg.close_modal()
                 self.load_data()
 
             def _on_err(err):
@@ -1648,4 +1542,3 @@ class MasterProductView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_exec.configure(command=_execute_import)
-        center_window(dlg, 860, 600, self.winfo_toplevel())

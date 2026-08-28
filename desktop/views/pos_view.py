@@ -2,6 +2,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
+import uuid
+import threading
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -9,7 +11,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_LARGE_TOTAL, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window
+    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
+    setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -17,7 +20,7 @@ from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline
 )
 
 class ProductSearchModal(tk.Toplevel):
@@ -117,6 +120,7 @@ class ProductSearchModal(tk.Toplevel):
         scr_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scr_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scr_y.set, xscrollcommand=scr_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scr_y.pack(side="right", fill="y", pady=8, padx=(0, 8))
@@ -182,7 +186,7 @@ class ProductSearchModal(tk.Toplevel):
         limit = 50 if q else 35
 
         def _fetch():
-            return api_client.get_products(store_id=store_id, query=q if q else None, limit=limit)
+            return api_client.get_products(store_id=store_id, query=q if q else None, limit=limit, include_forecasting=False)
 
         def _on_done(products):
             if not self.winfo_exists():
@@ -191,7 +195,7 @@ class ProductSearchModal(tk.Toplevel):
             for r in self.tree.get_children():
                 self.tree.delete(r)
 
-            for p in self.products_data:
+            for idx, p in enumerate(self.products_data):
                 p_code = p.get("barcode") or p.get("sku") or p.get("code") or f"{p['id']:08d}"
                 cat_name = p.get("category_name") or (p.get("category", {}).get("name") if isinstance(p.get("category"), dict) else "-")
                 self.tree.insert("", "end", iid=str(p["id"]), values=(
@@ -201,7 +205,7 @@ class ProductSearchModal(tk.Toplevel):
                     f"{p.get('sell_price', 0):,.0f}".replace(",", "."),
                     f"{p.get('total_stock', 0)}",
                     p.get("unit", "PCS")
-                ))
+                ), tags=(get_zebra_tag(idx),))
 
             total_found = len(self.products_data)
             if not q:
@@ -396,6 +400,7 @@ class POSView(tk.Frame):
         self.selected_payment_method = "CASH"
         self.pending_sales = []
         self._search_timer = None
+        self.is_checking_out = False
 
         self._build_ui()
         self.load_catalog()
@@ -546,6 +551,7 @@ class POSView(tk.Frame):
 
         scroll_cart = ttk.Scrollbar(cart_box, orient="vertical", command=self.cart_tree.yview)
         self.cart_tree.configure(yscrollcommand=scroll_cart.set)
+        setup_treeview_zebra_striping(self.cart_tree)
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
 
@@ -553,8 +559,33 @@ class POSView(tk.Frame):
         scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         scan_box.pack(fill="x", padx=10, pady=(4, 8))
 
-        row_input = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
-        row_input.pack(fill="x", padx=8, pady=(8, 4))
+        # ⚡ UI-003: Inline Non-blocking Scan Alert Banner (Merah Halus + Auto Hide)
+        self.scan_alert_banner = tk.Frame(scan_box, bg="#fef2f2", padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_RED)
+        self.lbl_scan_alert = tk.Label(self.scan_alert_banner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg="#fef2f2")
+        self.lbl_scan_alert.pack(side="left", fill="x", expand=True)
+        self.btn_close_alert = tk.Button(self.scan_alert_banner, text="✕", font=(FONT_NAME, 8, "bold"), bg="#fef2f2", fg=COLOR_RED, relief="flat", bd=0, cursor="hand2", command=self._hide_scan_alert)
+        self.btn_close_alert.pack(side="right")
+
+        # ⚡ UI-003: Inline Undo Removal Banner (Kuning Amber + Tombol Batalkan)
+        self.undo_banner = tk.Frame(scan_box, bg="#fffbeb", padx=8, pady=4, relief="solid", bd=1, highlightbackground="#f59e0b")
+        self.lbl_undo_text = tk.Label(self.undo_banner, text="", font=(FONT_NAME, 9, "bold"), fg="#b45309", bg="#fffbeb")
+        self.lbl_undo_text.pack(side="left")
+        self.btn_undo_action = tk.Button(
+            self.undo_banner, text="↩️ Batalkan [Ctrl+Z]", font=(FONT_NAME, 9, "bold"),
+            bg="#fffbeb", fg="#b45309", activebackground="#fde68a", relief="flat", bd=0, cursor="hand2",
+            command=self._undo_remove_cart
+        )
+        self.btn_undo_action.pack(side="left", padx=8)
+        self.btn_close_undo = tk.Button(self.undo_banner, text="✕", font=(FONT_NAME, 8, "bold"), bg="#fffbeb", fg="#b45309", relief="flat", bd=0, cursor="hand2", command=self._hide_undo_banner)
+        self.btn_close_undo.pack(side="right")
+
+        self.last_removed_cart_item = None
+        self._alert_timer = None
+        self._undo_timer = None
+
+        self.row_input = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
+        self.row_input.pack(fill="x", padx=8, pady=(8, 4))
+        row_input = self.row_input
 
         tk.Label(row_input, text="Barang [F2]:", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
         self.ent_scan = ctk.CTkEntry(
@@ -587,8 +618,12 @@ class POSView(tk.Frame):
         row_actions.pack(fill="x", padx=8, pady=(0, 6))
 
         # Tombol F1 kini membuka Modal Dialog Baru yang Luas & Lebar (Sesuai Permintaan Pengguna)
-        btn_f1 = create_btn_primary(row_actions, text="🔍 [F1] Cari Produk (Modal Luas)", size="sm", command=self.open_product_search_modal)
+        btn_f1 = create_btn_primary(row_actions, text="🔍 [F1] Cari Produk", size="sm", command=self.open_product_search_modal)
         btn_f1.pack(side="left", padx=2)
+
+        # ⚡ UI-001: Tombol Akses Retur Penjualan Konsumen [F6]
+        btn_retur = create_btn_warning(row_actions, text="↩️ [F6] Retur", size="sm", command=self.open_sales_return_modal)
+        btn_retur.pack(side="left", padx=2)
 
         btn_plus = create_btn_outline(row_actions, text="➕ Qty (+)", size="sm", command=lambda: self._change_cart_qty(1))
         btn_plus.pack(side="left", padx=2)
@@ -663,7 +698,7 @@ class POSView(tk.Frame):
             ("CASH", "💵 TUNAI [F4]"),
             ("QRIS", "📱 QRIS [F8]"),
             ("DEBIT", "💳 KARTU [F7]"),
-            ("TRANSFER", "🏦 TRANSFER")
+            ("TRANSFER", "🏦 TRANSFER [Alt+T]")
         ]
         for idx, (m_code, m_lbl) in enumerate(methods):
             col = idx % 2
@@ -789,12 +824,73 @@ class POSView(tk.Frame):
         self.bind_all("<F3>", lambda e: self._toggle_pending_sales())
         self.bind_all("<F4>", lambda e: self.set_payment_method("CASH"))
         self.bind_all("<F5>", lambda e: self._clear_cart())
+        self.bind_all("<F6>", lambda e: self.open_sales_return_modal())
         self.bind_all("<F7>", lambda e: self.set_payment_method("DEBIT"))
         self.bind_all("<F8>", lambda e: self.set_payment_method("QRIS"))
         self.bind_all("<F9>", lambda e: self.ent_customer.focus_set())
         self.bind_all("<F10>", lambda e: self.reprint_last_receipt())
         self.bind_all("<F12>", lambda e: self._do_execute_checkout())
         self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
+        self.bind_all("<Alt-t>", lambda e: self.set_payment_method("TRANSFER"))
+        self.bind_all("<Alt-T>", lambda e: self.set_payment_method("TRANSFER"))
+        self.bind_all("<Control-z>", lambda e: self._undo_remove_cart())
+        self.bind_all("<Control-Z>", lambda e: self._undo_remove_cart())
+
+    def show_scan_alert(self, message, is_error=True):
+        """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
+        bg_col = "#fef2f2" if is_error else "#ecfdf5"
+        fg_col = COLOR_RED if is_error else COLOR_GREEN
+        self.scan_alert_banner.configure(bg=bg_col, highlightbackground=fg_col)
+        self.lbl_scan_alert.configure(text=message, bg=bg_col, fg=fg_col)
+        self.btn_close_alert.configure(bg=bg_col, fg=fg_col)
+        self.scan_alert_banner.pack(fill="x", padx=8, pady=(4, 0), before=self.row_input)
+        if is_error:
+            self.bell()
+        if hasattr(self, "_alert_timer") and self._alert_timer:
+            try:
+                self.after_cancel(self._alert_timer)
+            except Exception:
+                pass
+        self._alert_timer = self.after(3500, self._hide_scan_alert)
+
+    def _hide_scan_alert(self):
+        if hasattr(self, "scan_alert_banner") and self.scan_alert_banner.winfo_ismapped():
+            self.scan_alert_banner.pack_forget()
+
+    def show_undo_cart_banner(self, item_name):
+        """⚡ UI-003: Menampilkan banner pemulihan item yang baru dihapus dari keranjang."""
+        self.undo_banner.configure(bg="#fffbeb", highlightbackground="#f59e0b")
+        self.lbl_undo_text.configure(text=f"🗑️ '{item_name}' dihapus dari keranjang.", bg="#fffbeb", fg="#b45309")
+        self.btn_undo_action.configure(bg="#fffbeb", fg="#b45309", activebackground="#fde68a")
+        self.undo_banner.pack(fill="x", padx=8, pady=(4, 0), before=self.row_input)
+        if hasattr(self, "_undo_timer") and self._undo_timer:
+            try:
+                self.after_cancel(self._undo_timer)
+            except Exception:
+                pass
+        self._undo_timer = self.after(5000, self._hide_undo_banner)
+
+    def _undo_remove_cart(self):
+        """⚡ UI-003: Membatalkan penghapusan item keranjang belanja."""
+        if hasattr(self, "last_removed_cart_item") and self.last_removed_cart_item:
+            idx, item = self.last_removed_cart_item
+            insert_pos = min(idx, len(self.cart))
+            self.cart.insert(insert_pos, item)
+            self.last_removed_cart_item = None
+            self._hide_undo_banner()
+            self._recalculate_promos()
+            self.render_cart()
+            self.lbl_catalog_status.configure(text=f"✓ Dibatalkan: '{item.get('name', '')}' dipulihkan ke keranjang.")
+            self.focus_scanner()
+
+    def _hide_undo_banner(self):
+        if hasattr(self, "undo_banner") and self.undo_banner.winfo_ismapped():
+            self.undo_banner.pack_forget()
+
+    def open_sales_return_modal(self):
+        """⚡ UI-001: Membuka dialog modal resmi Retur Penjualan Kasir."""
+        from desktop.views.pos_sales_return_modal import POSSalesReturnModal
+        dlg = POSSalesReturnModal(self.winfo_toplevel(), main_app=self.main_app, on_completed=self.focus_scanner)
 
     def reprint_last_receipt(self):
         """Mencetak ulang struk transaksi terakhir secara langsung ke printer thermal."""
@@ -894,13 +990,26 @@ class POSView(tk.Frame):
                 self.ent_scan.delete(0, "end")
                 self.ent_qty.delete(0, "end")
                 self.ent_qty.insert(0, "1")
+                self._hide_scan_alert()
                 self.lbl_catalog_status.configure(text=f"✓ Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
                 self.focus_scanner()
                 return
         except Exception:
             pass
 
-        # 2. Jika bukan barcode eksak, buka Modal Pencarian Produk Luas & Lebar dengan query tersebut
+        # 2. ⚡ UI-003: Non-blocking Barcode Failure Evaluation:
+        # Jika input berupa format angka barcode fisik (panjang >= 5 dan numerik):
+        clean_num = val.replace(" ", "").replace("-", "")
+        if clean_num.isdigit() and len(clean_num) >= 5:
+            # Barcode fisik tidak ditemukan: Jangan buka modal popup yang merusak kecepatan scan!
+            # Tampilkan banner merah halus + warning sound, kosongkan input, dan tetap fokus pada scanner
+            self.show_scan_alert(f"⚠️ Barcode '{val}' TIDAK DITEMUKAN dalam katalog barang toko!", is_error=True)
+            self.lbl_catalog_status.configure(text=f"❌ Barcode '{val}' tidak terdaftar")
+            self.ent_scan.delete(0, "end")
+            self.focus_scanner()
+            return
+
+        # 3. Jika bukan barcode fisik (misal kasir mengetik nama barang 'indomie' / 'aqua'), buka Modal Pencarian Luas [F1]
         self.open_product_search_modal(initial_query=val)
 
     def _do_scan(self):
@@ -954,9 +1063,13 @@ class POSView(tk.Frame):
             return
         idx = int(self.cart_tree.item(selected[0])["values"][0]) - 1
         if 0 <= idx < len(self.cart):
-            self.cart.pop(idx)
+            # ⚡ UI-003: Proteksi & Fitur Undo Penghapusan Keranjang
+            removed_item = self.cart.pop(idx)
+            self.last_removed_cart_item = (idx, removed_item)
             self._recalculate_promos()
             self.render_cart()
+            item_name = removed_item.get("name", "Barang")
+            self.show_undo_cart_banner(item_name)
 
     def _clear_cart(self):
         if self.cart and messagebox.askyesno("Kosongkan Keranjang", "Hapus seluruh barang dari keranjang belanja?", parent=self):
@@ -1227,7 +1340,7 @@ class POSView(tk.Frame):
                 f"{item['sell_price']:,.0f}".replace(",", "."),
                 f"{item['discount_amount']:,.0f}".replace(",", "."),
                 f"{item_subtotal:,.0f}".replace(",", ".")
-            ))
+            ), tags=(get_zebra_tag(i - 1),))
 
         grand_total = max(0.0, subtotal - total_discount)
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
@@ -1242,7 +1355,7 @@ class POSView(tk.Frame):
         effective_limit = limit if limit is not None else (50 if q else 25)
 
         def _fetch():
-            return api_client.get_products(store_id=store_id, query=q if q else None, limit=effective_limit)
+            return api_client.get_products(store_id=store_id, query=q if q else None, limit=effective_limit, include_forecasting=False)
 
         def _update_ui(products):
             if not self.winfo_exists():
@@ -1290,6 +1403,9 @@ class POSView(tk.Frame):
             self._do_execute_checkout()
 
     def _do_execute_checkout(self):
+        if getattr(self, "is_checking_out", False):
+            return
+
         if not self.cart:
             messagebox.showinfo("Keranjang Kosong", "Masukkan barang ke keranjang belanja terlebih dahulu!", parent=self)
             self.focus_scanner()
@@ -1324,6 +1440,16 @@ class POSView(tk.Frame):
         self._process_checkout(method, pay_amount)
 
     def _process_checkout(self, payment_method, pay_amount):
+        # APP-005: Debounce in-flight checkout requests to prevent double-charging
+        if getattr(self, "is_checking_out", False):
+            return
+        self.is_checking_out = True
+
+        if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
+            self.btn_execute_pay.configure(state="disabled")
+        if hasattr(self, "lbl_catalog_status") and self.lbl_catalog_status.winfo_exists():
+            self.lbl_catalog_status.configure(text="⏳ Sedang memproses transaksi pembayaran...")
+
         cust_name = self.ent_customer.get().strip() or "Umum"
         shift_id = self.main_app.active_shift["id"]
         store_id = client_config.get("store_id", 1)
@@ -1336,6 +1462,9 @@ class POSView(tk.Frame):
             "discount_amount": i["discount_amount"]
         } for i in self.cart]
 
+        # APP-005: Client-side UUID Idempotency Key
+        idempotency_key = str(uuid.uuid4())
+
         try:
             res = api_client.checkout(
                 shift_id=shift_id,
@@ -1343,7 +1472,8 @@ class POSView(tk.Frame):
                 customer_name=cust_name,
                 payment_method=payment_method,
                 pay_amount=pay_amount,
-                items=items_payload
+                items=items_payload,
+                idempotency_key=idempotency_key
             )
 
             # Transaksi Berhasil
@@ -1359,17 +1489,20 @@ class POSView(tk.Frame):
             receipt_txt = format_receipt_text(receipt_data)
             self.last_receipt_text = receipt_txt
 
-            # Langsung cetak ke Printer Thermal secara otomatis (Silent Direct Print, Tanpa Form Pop-up)
-            try:
-                from desktop.thermal_printer import print_receipt_silent
-                print_receipt_silent(
-                    receipt_txt,
-                    printer_name=client_config.get("printer_name"),
-                    open_drawer=(payment_method == "CASH"),
-                    auto_cut=True
-                )
-            except Exception as print_err:
-                print(f"[POSView Direct Print Error]: {print_err}")
+            # ⚡ IO-001: Langsung cetak ke Printer Thermal di background thread non-blocking
+            def _async_print():
+                try:
+                    from desktop.thermal_printer import print_receipt_silent
+                    print_receipt_silent(
+                        receipt_txt,
+                        printer_name=client_config.get("printer_name"),
+                        open_drawer=(payment_method == "CASH"),
+                        auto_cut=True
+                    )
+                except Exception as print_err:
+                    print(f"[POSView Direct Print Error]: {print_err}")
+
+            threading.Thread(target=_async_print, daemon=True).start()
 
             trx_no = receipt_data.get("sale_number", "-")
             self.lbl_catalog_status.configure(
@@ -1406,5 +1539,7 @@ class POSView(tk.Frame):
                 self.focus_scanner()
         except Exception as e:
             messagebox.showerror("Transaksi Gagal", str(e), parent=self)
-
-FONT_NAME = "Segoe UI"
+        finally:
+            self.is_checking_out = False
+            if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
+                self.btn_execute_pay.configure(state="normal")

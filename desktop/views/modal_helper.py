@@ -1,0 +1,141 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import customtkinter as ctk
+
+from desktop.styles import (
+    BG_APP_CANVAS, BG_SURFACE_CARD, BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
+    COLOR_PRIMARY, COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW,
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    set_window_icon, center_window, setup_treeview_zebra_striping, get_zebra_tag
+)
+from desktop.views.button_helper import (
+    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_warning, create_btn_outline
+)
+
+class StandardModal(tk.Toplevel):
+    """
+    ⚡ PHASE UI-1: Komponen Modal Standar Terpadu TOKOKU POS & Inventory.
+    Menyelaraskan seluruh dialog pop-up ke standar Design System:
+    - Latar belakang seragam Slate-100 (#f1f5f9)
+    - Kartu form putih murni (#ffffff) dengan border halus Slate-300 (#cbd5e1)
+    - Header brand Deep Emerald Teal (#0f766e) dengan kontras teks tinggi
+    - Bottom action bar dengan tombol berseragam dan shortcut [Esc]
+    - Otomatis terpusat di layar via center_window() dan berikon keranjang belanja
+    """
+    def __init__(
+        self,
+        parent,
+        title="Dialog Sistem",
+        width=600,
+        height=500,
+        icon_symbol="📋",
+        subtitle=None,
+        resizable=False,
+        on_close=None,
+        **kwargs
+    ):
+        super().__init__(parent, **kwargs)
+        # Proteksi dimensi: otomatis batasi ukuran modal agar muat di layar laptop / POS (misal 1366x768)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(480, sw - 60)
+            max_safe_h = max(360, sh - 105)
+            width = min(width, max_safe_w)
+            height = min(height, max_safe_h)
+        except Exception:
+            pass
+
+        self.modal_width = width
+        self.modal_height = height
+        self.on_close_callback = on_close
+
+        # Konfigurasi Window
+        self.title(title)
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(width, 460), min(height, 340))
+        self.resizable(resizable, resizable)
+        self.configure(bg=BG_MODAL_CANVAS)
+
+        self.transient(parent)
+        try:
+            self.grab_set()
+        except Exception:
+            pass
+
+        set_window_icon(self)
+
+        # 1. HEADER BRAND (DEEP TEAL)
+        header_height = 72 if subtitle else 56
+        header_pady = (8, 8) if subtitle else (10, 10)
+        self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, height=header_height, padx=16, pady=header_pady[0])
+        self.header_frame.pack(fill="x", side="top")
+        self.header_frame.pack_propagate(False)
+
+        if icon_symbol:
+            self.lbl_badge = tk.Label(
+                self.header_frame, text=icon_symbol, font=("Segoe UI Emoji", 14),
+                bg="#115e59", fg="#ffffff", padx=8, pady=4, relief="flat"
+            )
+            self.lbl_badge.pack(side="left", padx=(0, 12))
+
+        title_box = tk.Frame(self.header_frame, bg=BG_MODAL_HEADER)
+        title_box.pack(side="left", fill="both", expand=True)
+
+        self.lbl_modal_title = tk.Label(
+            title_box, text=title, font=(FONT_NAME, 12, "bold"),
+            fg="#ffffff", bg=BG_MODAL_HEADER, anchor="w"
+        )
+        self.lbl_modal_title.pack(anchor="w")
+
+        if subtitle:
+            self.lbl_modal_subtitle = tk.Label(
+                title_box, text=subtitle, font=(FONT_NAME, 8),
+                fg="#ccfbf1", bg=BG_MODAL_HEADER, anchor="w",
+                wraplength=max(400, width - 130), justify="left"
+            )
+            self.lbl_modal_subtitle.pack(anchor="w", pady=(1, 0))
+
+        # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST)
+        self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=16, pady=10)
+        self.bottom_bar.pack(fill="x", side="bottom")
+
+        # Tombol Batal / Tutup Standar di Kanan
+        self.btn_cancel = create_btn_secondary(
+            self.bottom_bar, text="✕ Batal [Esc]",
+            command=self.close_modal, size="sm"
+        )
+        self.btn_cancel.pack(side="right", padx=(6, 0))
+
+        # 3. MAIN CARD CONTAINER (WHITE FORM CONTAINER)
+        self.card_container = ctk.CTkFrame(
+            self, fg_color=BG_MODAL_CARD, corner_radius=8,
+            border_width=1, border_color=BORDER_DEFAULT
+        )
+        self.card_container.pack(fill="both", expand=True, padx=16, pady=(10, 6))
+
+        # Keyboard Shortcut: Escape untuk menutup modal
+        self.bind("<Escape>", lambda e: self.close_modal())
+
+        # Posisikan di tengah parent
+        center_window(self, width, height, parent)
+
+    def close_modal(self):
+        """Menutup modal dialog dan memanggil callback penutupan jika ada."""
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        self.destroy()
+        if self.on_close_callback:
+            try:
+                self.on_close_callback()
+            except Exception:
+                pass
+
+    def apply_zebra_striping(self, tree: ttk.Treeview):
+        """Memasang tag pewarnaan baris selang-seling (zebra striping) pada treeview di dalam modal."""
+        setup_treeview_zebra_striping(tree)

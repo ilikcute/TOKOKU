@@ -11,7 +11,7 @@ from app.models import (
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
-from app.schemas import CategoryCreate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
+from app.schemas import CategoryCreate, CategoryUpdate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
@@ -38,6 +38,32 @@ def create_category(
     db.commit()
     db.refresh(category)
     return category
+
+@router.put("/categories/{cat_id}", response_model=CategoryOut)
+def update_category(
+    cat_id: int,
+    payload: CategoryUpdate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    cat = db.query(Category).filter(Category.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
+
+    if payload.name is not None and payload.name.strip() != cat.name:
+        existing = db.query(Category).filter(Category.name == payload.name.strip(), Category.id != cat_id).first()
+        if existing:
+            raise HTTPException(status_code=400, detail=f"Kategori '{payload.name.strip()}' sudah terdaftar!")
+        cat.name = payload.name.strip()
+
+    if payload.description is not None:
+        cat.description = payload.description.strip()
+    if payload.is_active is not None:
+        cat.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(cat)
+    return cat
 
 @router.delete("/categories/{cat_id}")
 def delete_category(
@@ -585,6 +611,7 @@ def list_products(
     store_id: Optional[int] = None,
     limit: Optional[int] = None,
     offset: Optional[int] = None,
+    include_forecasting: bool = Query(True),
     db: Session = Depends(get_db)
 ):
     from sqlalchemy import case
@@ -595,14 +622,19 @@ def list_products(
     # Aliased Rack for Product Master Rack vs Stock Rack
     ProdRack = aliased(RackShelf)
 
-    # 30-day sales history subquery
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-    sales_sub = db.query(
-        TransactionDetail.product_id,
-        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sold_30d")
-    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(Transaction.created_at >= thirty_days_ago)\
-     .group_by(TransactionDetail.product_id).subquery()
+    # APP-004: Conditional 30-day sales history subquery for demand forecasting
+    if include_forecasting:
+        thirty_days_ago = datetime.now() - timedelta(days=30)
+        sales_sub = db.query(
+            TransactionDetail.product_id,
+            func.coalesce(func.sum(TransactionDetail.qty), 0).label("sold_30d")
+        ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+         .filter(Transaction.created_at >= thirty_days_ago)\
+         .group_by(TransactionDetail.product_id).subquery()
+        sold_expr = func.coalesce(sales_sub.c.sold_30d, 0).label("total_sold_30d")
+    else:
+        sales_sub = None
+        sold_expr = func.coalesce(0, 0).label("total_sold_30d")
 
     # Single SQL conditional aggregation query (O(1)) with strict partition rules & store scoping
     disp_expr = func.coalesce(
@@ -663,7 +695,7 @@ def list_products(
         Product.safety_stock_days,
         Product.target_coverage_days,
         Supplier.lead_time_days.label("supplier_lead_time_days"),
-        func.coalesce(sales_sub.c.sold_30d, 0).label("total_sold_30d"),
+        sold_expr,
         Product.is_active,
         disp_expr,
         wh_expr,
@@ -671,28 +703,43 @@ def list_products(
     ).outerjoin(Category, Category.id == Product.category_id)\
      .outerjoin(Unit, Unit.id == Product.unit_id)\
      .outerjoin(ProdRack, ProdRack.id == Product.rack_id)\
-     .outerjoin(Supplier, Supplier.id == Product.supplier_id)\
-     .outerjoin(sales_sub, sales_sub.c.product_id == Product.id)\
-     .outerjoin(ProductStock, join_cond)\
-     .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
-     .filter(Product.is_active == True)
+     .outerjoin(Supplier, Supplier.id == Product.supplier_id)
+
+    if sales_sub is not None:
+        query = query.outerjoin(sales_sub, sales_sub.c.product_id == Product.id)
+
+    query = query.outerjoin(ProductStock, join_cond)\
+                 .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
+                 .filter(Product.is_active == True)
 
     if q:
-        search_fmt = f"%{q}%"
-        query = query.filter(
-            or_(
-                Product.code.ilike(search_fmt),
-                Product.barcode.ilike(search_fmt),
-                Product.sku.ilike(search_fmt),
-                Product.name.ilike(search_fmt)
+        clean_q = q.strip()
+        search_fmt = f"%{clean_q}%"
+        # SQL-005: Fast B-Tree index range / exact lookup for codes & barcodes, partial search for name
+        if clean_q.isdigit() and len(clean_q) in (8, 12, 13):
+            query = query.filter(
+                or_(
+                    Product.barcode == clean_q,
+                    Product.code == clean_q,
+                    Product.sku == clean_q,
+                    Product.name.ilike(search_fmt)
+                )
             )
-        )
+        else:
+            query = query.filter(
+                or_(
+                    Product.code.like(f"{clean_q}%"),
+                    Product.barcode.like(f"{clean_q}%"),
+                    Product.sku.like(f"{clean_q}%"),
+                    Product.name.ilike(search_fmt)
+                )
+            )
     if category_id:
         query = query.filter(Product.category_id == category_id)
     if rack_id:
         query = query.filter(Product.rack_id == rack_id)
 
-    query = query.group_by(
+    group_cols = [
         Product.id,
         Product.category_id,
         Category.name,
@@ -721,9 +768,12 @@ def list_products(
         Product.safety_stock_days,
         Product.target_coverage_days,
         Supplier.lead_time_days,
-        sales_sub.c.sold_30d,
         Product.is_active
-    ).order_by(Product.name.asc())
+    ]
+    if sales_sub is not None:
+        group_cols.append(sales_sub.c.sold_30d)
+
+    query = query.group_by(*group_cols).order_by(Product.name.asc())
 
     if offset:
         query = query.offset(offset)
@@ -745,32 +795,42 @@ def list_products(
         max_disp = getattr(r, "max_display_stock", 50) or 50
         static_max = max_wh + max_disp
         p_code = r.code or r.sku or f"{r.id:08d}"
-
-        # Dynamic Demand Forecasting calculations
-        sold_30d = float(getattr(r, "total_sold_30d", 0) or 0)
-        ads = round(sold_30d / 30.0, 2)
-        effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
-        safety_days = getattr(r, "safety_stock_days", 3) or 3
-        coverage_days = getattr(r, "target_coverage_days", 14) or 14
-
-        if ads > 0:
-            lead_demand = ads * effective_lead
-            safety_stk = ads * safety_days
-            dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
-            dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
-        else:
-            dyn_min = min_wh
-            dyn_max = static_max
-
         frac = getattr(r, "order_fraction", 1) or 1
         moq = getattr(r, "min_order_qty", 1) or 1
-        deficit = max(0, dyn_max - total_stk)
 
-        if total_stk <= dyn_min:
-            suggested = max(int(math.ceil(deficit / frac) * frac), moq)
-        elif deficit > 0:
-            suggested = int(math.ceil(deficit / frac) * frac)
+        # Dynamic Demand Forecasting calculations (APP-004)
+        if include_forecasting:
+            sold_30d = float(getattr(r, "total_sold_30d", 0) or 0)
+            ads = round(sold_30d / 30.0, 2)
+            effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
+            safety_days = getattr(r, "safety_stock_days", 3) or 3
+            coverage_days = getattr(r, "target_coverage_days", 14) or 14
+
+            if ads > 0:
+                lead_demand = ads * effective_lead
+                safety_stk = ads * safety_days
+                dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
+                dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
+            else:
+                dyn_min = min_wh
+                dyn_max = static_max
+
+            deficit = max(0, dyn_max - total_stk)
+
+            if total_stk <= dyn_min:
+                suggested = max(int(math.ceil(deficit / frac) * frac), moq)
+            elif deficit > 0:
+                suggested = int(math.ceil(deficit / frac) * frac)
+            else:
+                suggested = 0
         else:
+            sold_30d = 0.0
+            ads = 0.0
+            effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
+            safety_days = getattr(r, "safety_stock_days", 3) or 3
+            coverage_days = getattr(r, "target_coverage_days", 14) or 14
+            dyn_min = min_wh
+            dyn_max = static_max
             suggested = 0
 
         results.append(ProductOut(

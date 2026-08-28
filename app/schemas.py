@@ -150,6 +150,11 @@ class CategoryCreate(BaseModel):
     name: str
     description: Optional[str] = None
 
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
 class CategoryOut(BaseModel):
     id: int
     name: str
@@ -478,6 +483,21 @@ class POSCheckoutSchema(BaseModel):
     pay_amount: float
     items: List[CartItemSchema]
 
+class POSReturnItemSchema(BaseModel):
+    product_id: int
+    qty: int
+    rack_shelf_id: Optional[int] = None
+    reason: Optional[str] = "Retur Pembeli"
+
+class POSReturnSchema(BaseModel):
+    idempotency_key: Optional[str] = None
+    transaction_no: str
+    shift_id: int
+    store_id: int
+    items: List[POSReturnItemSchema]
+    refund_method: Optional[PaymentMethodEnum] = PaymentMethodEnum.CASH
+    notes: Optional[str] = None
+
 # -----------------------------------------------------------------------------
 # EOD / CLOSE THE DAY SCHEMAS
 # -----------------------------------------------------------------------------
@@ -750,6 +770,7 @@ class ReceiptItemSchema(BaseModel):
     notes: Optional[str] = None
 
 class GoodsReceiptCreateSchema(BaseModel):
+    idempotency_key: Optional[str] = None
     po_id: Optional[int] = None
     store_id: int
     supplier_id: int
@@ -767,6 +788,7 @@ class ReturnItemSchema(BaseModel):
     reason: Optional[str] = None
 
 class PurchaseReturnCreateSchema(BaseModel):
+    idempotency_key: Optional[str] = None
     receipt_id: Optional[int] = None
     po_id: Optional[int] = None
     store_id: int

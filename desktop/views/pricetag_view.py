@@ -10,7 +10,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state
+    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    BG_MODAL_CANVAS, BG_MODAL_CARD
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -20,6 +21,7 @@ from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline
 )
+from desktop.views.modal_helper import StandardModal
 from desktop.utils.barcode_generator import Code128Generator
 
 class PriceTagView(tk.Frame):
@@ -861,16 +863,9 @@ class PriceTagView(tk.Frame):
 # =============================================================================
 # DIALOG PREVIEW CETAK PRICE TAG (VISUAL PAPER LAYOUT & REAL BARCODE)
 # =============================================================================
-class PriceTagPrintPreviewDialog(tk.Toplevel):
+class PriceTagPrintPreviewDialog(StandardModal):
+    """⚡ Modern StandardModal: Dialog Preview Cetak Price Tag."""
     def __init__(self, parent, title, items, format_name, tag_style, printer_name, copies, products, promotions=None, customers=None, on_print=None):
-        super().__init__(parent)
-        self.title(title)
-        self.geometry("720x660")
-        self.minsize(640, 600)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
-
         self.items = items
         self.format_name = format_name
         self.tag_style = tag_style or "PROMO"
@@ -882,37 +877,29 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
         self.on_print = on_print
         self._barcode_photos = []
 
+        info_str = f"Layout: {format_name} | Gaya: {self.tag_style[:25]}... | Printer: {printer_name} | Total: {len(items)} Label x {copies} Salinan"
+        super().__init__(
+            parent,
+            title=title,
+            width=760,
+            height=680,
+            icon_symbol="🏷️",
+            subtitle=info_str,
+            resizable=True
+        )
+
         self._build_ui()
-        center_window(self, 720, 660, parent)
 
     def _build_ui(self):
-        # 1. Top Header
-        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_icon = tk.Label(
-            header, text="🏷️", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        # 1. Action Button in Bottom Bar
+        btn_confirm = create_btn_success(
+            self.bottom_bar, text="🖨️ KIRIM KE PRINTER & TANDAI SELESAI", size="sm", command=self._confirm
         )
-        lbl_icon.pack(side="left", padx=(0, 10))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pratinjau Hasil Cetak Label Rak di Kertas",
-            font=(FONT_NAME, 13, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        info_str = f"Layout: {self.format_name} | Gaya: {self.tag_style[:25]}... | Printer: {self.printer_name} | Total: {len(self.items)} Label x {self.copies} Salinan"
-        tk.Label(
-            title_box, text=info_str,
-            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
+        btn_confirm.pack(side="right", padx=(0, 8))
 
         # 2. Paper Layout Container (Scrollable Simulated Sheet)
-        paper_card = tk.Frame(self, bg="#f1f5f9", padx=10, pady=10, relief="solid", bd=1)
-        paper_card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        paper_card = tk.Frame(self.card_container, bg="#f1f5f9", padx=10, pady=10, relief="solid", bd=1)
+        paper_card.pack(fill="both", expand=True)
 
         canvas = tk.Canvas(paper_card, bg="#e2e8f0", highlightthickness=0)
         scrollbar = ttk.Scrollbar(paper_card, orient="vertical", command=canvas.yview)
@@ -930,7 +917,18 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
 
         canvas.bind("<Configure>", _on_c_config)
         canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"))
+
+        def _on_mousewheel(event):
+            try:
+                if canvas.winfo_exists():
+                    canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            except Exception:
+                pass
+
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+        scroll_content.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        scroll_content.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
 
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
@@ -991,25 +989,6 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
                 for cp in range(self.copies):
                     card = self._create_label_card(scroll_content, item, store_name, now_date, is_compact=False)
                     card.pack(fill="x", pady=6)
-
-        # 3. Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg="#004d40", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_confirm = tk.Button(
-            bottom_bar, text="🖨️ KIRIM KE PRINTER & TANDAI SELESAI", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=6, command=self._confirm
-        )
-        btn_confirm.pack(side="right", padx=(8, 0))
-
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup [Esc]", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=14, pady=6, command=self.destroy
-        )
-        btn_close.pack(side="right")
-        self.bind("<Escape>", lambda e: self.destroy())
 
     def _get_promo_info(self, item):
         p_name = str(item.get("product_name", "PRODUK")).upper()
@@ -1224,8 +1203,15 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
 
             return card
 
+    def destroy(self):
+        try:
+            self.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+        super().destroy()
+
     def _confirm(self):
-        self.destroy()
+        self.close_modal()
         if self.on_print:
             self.on_print()
 
@@ -1233,52 +1219,37 @@ class PriceTagPrintPreviewDialog(tk.Toplevel):
 # =============================================================================
 # DIALOG TAMBAH PRODUK MANUAL KE ANTREAN CETAK PRICE TAG
 # =============================================================================
-class AddPriceTagQueueDialog(tk.Toplevel):
+class AddPriceTagQueueDialog(StandardModal):
+    """⚡ Modern StandardModal: Dialog Tambah Produk Manual ke Antrean Cetak Price Tag."""
     def __init__(self, parent, products, on_success):
-        super().__init__(parent)
-        self.title("Tambah Produk ke Antrean Cetak Price Tag")
-        self.geometry("560x420")
-        self.minsize(500, 380)
-        self.configure(bg="#009688")
-        self.transient(parent)
-        self.grab_set()
-
         self.products = products or []
         self.on_success = on_success
 
+        super().__init__(
+            parent,
+            title="Tambah Produk ke Antrean Cetak Price Tag",
+            width=580,
+            height=440,
+            icon_symbol="🏷️",
+            subtitle="Pilih produk toko untuk dimasukkan ke antrean cetak label rak barang",
+            resizable=False
+        )
+
         self._build_ui()
-        center_window(self, 560, 420, parent)
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="🏷️", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+        # 1. Action Button in Bottom Bar
+        self.btn_submit = create_btn_success(
+            self.bottom_bar, text="Masukkan ke Antrean", size="sm", command=self._do_submit
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
-
-        title_box = tk.Frame(header, bg="#004d40")
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Tambah Antrean Cetak Price Tag",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Masukkan Produk Toko ke Antrean Label Rak Baru",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
-        ).pack(anchor="w")
+        self.btn_submit.pack(side="right", padx=(0, 8))
 
         # 2. Form Body Card
-        card = tk.Frame(self, bg="#ffffff", padx=22, pady=18, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=22, pady=18, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
 
         # Select Product
-        tk.Label(card, text="Pilih Produk dari Master Data *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Pilih Produk dari Master Data *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
 
         prod_vals = [f"[{p.get('barcode', '-')}] {p.get('name', '')} ({format_rupiah(p.get('sell_price', 0))})" for p in self.products]
         self.cb_prod = ttk.Combobox(card, values=prod_vals, state="readonly")
@@ -1288,7 +1259,7 @@ class AddPriceTagQueueDialog(tk.Toplevel):
         self.cb_prod.bind("<<ComboboxSelected>>", self._on_product_selected)
 
         # Price Entry
-        tk.Label(card, text="Harga Jual pada Label Rak (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Harga Jual pada Label Rak (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
         self.ent_price = tk.Entry(
             card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a",
             relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
@@ -1298,26 +1269,8 @@ class AddPriceTagQueueDialog(tk.Toplevel):
         if self.products:
             self.ent_price.insert(0, str(int(self.products[0].get("sell_price", 0))))
 
-        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg="#eab308", bg="#ffffff")
+        self.lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg="#eab308", bg=BG_MODAL_CARD)
         self.lbl_loading.pack(anchor="w", pady=(0, 4))
-
-        # 3. Bottom Buttons
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = tk.Button(
-            bottom_bar, text="Batal", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
-        )
-        btn_cancel.pack(side="right")
-
-        self.btn_submit = tk.Button(
-            bottom_bar, text="Masukkan ke Antrean", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", activeforeground="#ffffff",
-            relief="flat", cursor="hand2", padx=16, pady=5, command=self._do_submit
-        )
-        self.btn_submit.pack(side="right", padx=(0, 8))
 
     def _on_product_selected(self, event=None):
         idx = self.cb_prod.current()
@@ -1353,7 +1306,7 @@ class AddPriceTagQueueDialog(tk.Toplevel):
                 return
             messagebox.showinfo("Sukses", res["message"], parent=self)
             self.on_success()
-            self.destroy()
+            self.close_modal()
 
         def _on_err(err):
             if not self.winfo_exists():
