@@ -21,7 +21,8 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED,
+    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_PRIMARY,
+    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -2853,7 +2854,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         self.geometry("1240x760")
         self.minsize(1050, 620)
         self.resizable(True, True)
-        self.configure(bg="#009688")
+        self.configure(bg=BG_MAIN)
 
         self.products = products or []
         self.raw_data = []
@@ -2866,115 +2867,117 @@ class StockMovementSummaryDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Bar
-        header = tk.Frame(self, bg="#004d40", height=65, padx=20, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
             header, text="📊", font=(FONT_NAME, 18),
-            bg="#38bdf8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 14))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Laporan Rekapitulasi Mutasi Persediaan Barang",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Matriks Terperinci: Saldo Awal | Pembelian | Retur Jual | Opname (+) | Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg="#ccfbf1", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
-        bottom_bar = tk.Frame(self, bg="#009688", padx=16, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_close = tk.Button(
-            bottom_bar, text="Tutup", font=(FONT_NAME, 10, "bold"),
-            bg="#64748b", fg="#ffffff", activebackground="#475569", relief="flat", cursor="hand2", padx=16, pady=5, command=self.destroy
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
-        btn_print = tk.Button(
-            bottom_bar, text="🖨️ Cetak Teks / Preview", font=(FONT_NAME, 10, "bold"),
-            bg="#059669", fg="#ffffff", activebackground="#047857", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_print = create_btn_primary(
+            bottom_bar, text="🖨️ Cetak Teks / Preview", size="md",
             command=self._do_print_preview
         )
         btn_print.pack(side="right", padx=(0, 8))
 
-        btn_export = tk.Button(
-            bottom_bar, text="📊 Export ke Excel (.xlsx)", font=(FONT_NAME, 10, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=14, pady=5,
+        btn_export = create_btn_success(
+            bottom_bar, text="📊 Export ke Excel (.xlsx)", size="md",
             command=self._export_to_excel
         )
         btn_export.pack(side="right", padx=(0, 8))
 
-        btn_stk_card = tk.Button(
-            bottom_bar, text="📋 Buka Kartu Stok Item Terpilih", font=(FONT_NAME, 9, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#0d9488", relief="flat", cursor="hand2", padx=12, pady=5,
+        btn_stk_card = create_btn_outline(
+            bottom_bar, text="📋 Buka Kartu Stok Item Terpilih", size="md",
             command=self._open_selected_stock_card
         )
         btn_stk_card.pack(side="left")
 
         # 3. Main Container Card
-        card = tk.Frame(self, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
 
         # Filter Section Box
-        filter_frame = tk.Frame(card, bg="#f8fafc", padx=12, pady=10, relief="solid", bd=1)
+        filter_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         filter_frame.pack(fill="x", pady=(0, 10))
 
         # Mode Selection & Date Range
-        row1 = tk.Frame(filter_frame, bg="#f8fafc")
+        row1 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
         row1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
+        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
         self.mode_var = tk.StringVar(value="MONTHLY")
-        rb_month = tk.Radiobutton(row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY", font=(FONT_NAME, 9), bg="#f8fafc", command=self._toggle_mode_inputs)
+        rb_month = tk.Radiobutton(row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, activebackground=BG_INPUT_MUTED, selectcolor=BG_SURFACE_CARD, command=self._toggle_mode_inputs)
         rb_month.pack(side="left", padx=(0, 10))
-        rb_daily = tk.Radiobutton(row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY", font=(FONT_NAME, 9), bg="#f8fafc", command=self._toggle_mode_inputs)
+        rb_daily = tk.Radiobutton(row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, activebackground=BG_INPUT_MUTED, selectcolor=BG_SURFACE_CARD, command=self._toggle_mode_inputs)
         rb_daily.pack(side="left", padx=(0, 20))
 
         # Monthly inputs frame
-        self.f_month_inputs = tk.Frame(row1, bg="#f8fafc")
+        self.f_month_inputs = tk.Frame(row1, bg=BG_INPUT_MUTED)
         self.f_month_inputs.pack(side="left")
-        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_year = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), width=8, relief="solid", bd=1)
+        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_year = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=8, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_year.pack(side="left", padx=(0, 10), ipady=2)
-        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_month = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), width=6, relief="solid", bd=1)
+        attach_focus_lifecycle(self.ent_year)
+
+        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_month = tk.Entry(self.f_month_inputs, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=6, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_month.pack(side="left", padx=(0, 12), ipady=2)
+        attach_focus_lifecycle(self.ent_month)
 
         # Daily inputs frame
-        self.f_daily_inputs = tk.Frame(row1, bg="#f8fafc")
-        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_daily_from = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
+        self.f_daily_inputs = tk.Frame(row1, bg=BG_INPUT_MUTED)
+        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_daily_from = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=12, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_daily_from.pack(side="left", padx=(0, 10), ipady=2)
-        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 4))
-        self.ent_daily_to = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), width=12, relief="solid", bd=1)
-        self.ent_daily_to.pack(side="left", padx=(0, 12), ipady=2)
+        attach_focus_lifecycle(self.ent_daily_from)
 
-        btn_load = tk.Button(
-            row1, text="🔍 Tampilkan Rekap Mutasi", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", relief="flat", cursor="hand2", padx=12, pady=2,
+        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_daily_to = tk.Entry(self.f_daily_inputs, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=12, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_daily_to.pack(side="left", padx=(0, 12), ipady=2)
+        attach_focus_lifecycle(self.ent_daily_to)
+
+        btn_load = create_btn_primary(
+            row1, text="🔍 Tampilkan Rekap Mutasi", size="sm",
             command=self.load_summary_data
         )
         btn_load.pack(side="left")
 
         # Row 2: Search Entry
-        row2 = tk.Frame(filter_frame, bg="#f8fafc")
+        row2 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
         row2.pack(fill="x", pady=(4, 0))
 
-        tk.Label(row2, text="Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc").pack(side="left", padx=(0, 6))
-        self.ent_search = tk.Entry(row2, font=(FONT_NAME, 9), width=35, relief="solid", bd=1)
+        tk.Label(row2, text="Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
+        self.ent_search = tk.Entry(row2, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=35, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_search.pack(side="left", padx=(0, 10), ipady=2)
+        attach_focus_lifecycle(self.ent_search)
         self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
 
         # 5 KPI Summary Cards
-        kpi_row = tk.Frame(card, bg="#ffffff")
+        kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         kpi_row.pack(fill="x", pady=(0, 8))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
@@ -2982,14 +2985,14 @@ class StockMovementSummaryDialog(tk.Toplevel):
         kpi_row.columnconfigure(3, weight=1)
         kpi_row.columnconfigure(4, weight=1)
 
-        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Total Saldo Awal", "0", "#0f766e", "#f0fdfa")
-        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", "#16a34a", "#f0fdf4")
-        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", "#dc2626", "#fef2f2")
-        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", "#0284c7", "#f0f9ff")
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Total Saldo Awal", "0", COLOR_PRIMARY, "#f0fdfa")
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", COLOR_GREEN, "#f0fdf4")
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", COLOR_RED, "#fef2f2")
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", COLOR_BLUE, "#f0f9ff")
         self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", "#4338ca", "#eef2ff")
 
         # Treeview Matrix Table
-        tree_box = tk.Frame(card, bg="#ffffff")
+        tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
         cols = (
@@ -3036,6 +3039,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
@@ -3044,9 +3048,9 @@ class StockMovementSummaryDialog(tk.Toplevel):
         self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
-        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=10, pady=6)
+        card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=10, pady=6, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=2)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(1, 0))
         return lbl_val
@@ -3163,7 +3167,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
                 cl,
                 unit,
                 format_rupiah(c_val)
-            ))
+            ), tags=(get_zebra_tag(idx),))
 
         self.kpi_opening.configure(text=f"{tot_op:,}")
         self.kpi_in.configure(text=f"+{tot_in:,}")

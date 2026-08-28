@@ -42,6 +42,9 @@ class InventoryRecalculationDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTONS IN BOTTOM BAR
+        self.btn_close = self.btn_cancel
+        self.btn_close.configure(text="✕ Batal [Esc]", command=self._on_close)
+
         self.btn_start = create_btn_danger(
             self.bottom_bar, text="▶️ Mulai Rekalkulasi & Sinkronisasi", size="sm", command=self._start_recalculation
         )
