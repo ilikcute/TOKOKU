@@ -19,7 +19,6 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from app.config import settings
 from tools.backup_db import run_enterprise_backup
 from dev_tools.legacy_migration.schema_mapper import (
     clean_str,
@@ -42,7 +41,6 @@ except ImportError:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGS_DIR = os.path.join(BASE_DIR, "logs")
 REPORTS_DIR = os.path.join(BASE_DIR, "reports")
-ID_MAP_FILE = os.path.join(BASE_DIR, "id_mapping.json")
 os.makedirs(LOGS_DIR, exist_ok=True)
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
@@ -73,7 +71,7 @@ class LegacyMigrationRunner:
         sh.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", datefmt="%H:%M:%S"))
         self.logger.addHandler(sh)
 
-        # Persistent / In-Memory ID Mapping
+        # In-Memory Cache for fast O(1) lookup during streaming migration
         self.id_map = {
             "stores": {},
             "categories": {},
@@ -88,7 +86,6 @@ class LegacyMigrationRunner:
             "purchases": {},
             "purchase_returns": {}
         }
-        self._load_existing_id_map()
 
         # Metrics
         self.stats = defaultdict(lambda: {
@@ -100,24 +97,6 @@ class LegacyMigrationRunner:
             "warnings": []
         })
         self.quality_issues = []
-
-    def _load_existing_id_map(self):
-        if os.path.exists(ID_MAP_FILE):
-            try:
-                with open(ID_MAP_FILE, "r", encoding="utf-8") as f:
-                    saved = json.load(f)
-                    for k, v in saved.items():
-                        if k in self.id_map:
-                            self.id_map[k] = v
-            except Exception:
-                pass
-
-    def _save_id_map(self):
-        try:
-            with open(ID_MAP_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.id_map, f, indent=2)
-        except Exception as e:
-            self.logger.warning(f"Gagal menyimpan id_mapping.json: {e}")
 
     def get_source_connection(self):
         conn = pymysql.connect(
@@ -150,6 +129,58 @@ class LegacyMigrationRunner:
             cur.execute("SET SESSION sql_mode = '';")
             cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
         return conn
+
+    # =========================================================================
+    # ATOMIC DATABASE ID MAPPING TABLE MANAGEMENT
+    # =========================================================================
+    def ensure_id_mapping_table(self, tgt_cur):
+        tgt_cur.execute("""
+            CREATE TABLE IF NOT EXISTS _legacy_id_mapping (
+                entity_type VARCHAR(50) NOT NULL,
+                legacy_code VARCHAR(100) NOT NULL,
+                target_id INT NOT NULL,
+                migrated_at DATETIME NOT NULL,
+                PRIMARY KEY (entity_type, legacy_code),
+                INDEX idx_legacy_map_type (entity_type)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """)
+
+    def load_db_id_mappings(self, tgt_cur):
+        self.ensure_id_mapping_table(tgt_cur)
+        tgt_cur.execute("SELECT entity_type, legacy_code, target_id FROM _legacy_id_mapping;")
+        rows = tgt_cur.fetchall()
+        loaded = 0
+        for r in rows:
+            etype = r["entity_type"]
+            if etype in self.id_map:
+                self.id_map[etype][r["legacy_code"]] = r["target_id"]
+                loaded += 1
+        if loaded > 0:
+            self.logger.info(f"[RESUME] Berhasil memuat {loaded:,} pemetaan ID yang sudah tersimpan di database target.")
+
+    def record_id_mapping(self, tgt_cur, entity_type: str, legacy_code: str, target_id: int):
+        self.id_map[entity_type][legacy_code] = target_id
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("""
+                INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
+                VALUES (%s, %s, %s, NOW())
+                ON DUPLICATE KEY UPDATE target_id=VALUES(target_id), migrated_at=NOW();
+            """, (entity_type, str(legacy_code), target_id))
+
+    def record_id_mapping_batch(self, tgt_cur, entity_type: str, mapping_tuples: list):
+        # mapping_tuples: [(legacy_code, target_id), ...]
+        if not mapping_tuples:
+            return
+        for legacy_code, target_id in mapping_tuples:
+            self.id_map[entity_type][legacy_code] = target_id
+
+        if not self.is_dry_run and tgt_cur:
+            data = [(entity_type, str(lc), tid) for lc, tid in mapping_tuples]
+            tgt_cur.executemany("""
+                INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
+                VALUES (%s, %s, %s, NOW())
+                ON DUPLICATE KEY UPDATE target_id=VALUES(target_id), migrated_at=NOW();
+            """, data)
 
     # =========================================================================
     # PRE-FLIGHT AUDIT
@@ -189,11 +220,14 @@ class LegacyMigrationRunner:
             self.quality_issues.append({"severity": "INFO", "table": "t_brg", "issue": msg})
             self.logger.info(f"  [INFO] {msg}")
 
-        # 5. Invalid dates (0000-00-00)
-        cur.execute("SELECT COUNT(*) AS cnt FROM t_jual WHERE tgl_jual IS NULL OR CAST(tgl_jual AS CHAR) LIKE '0000-00-00%';")
-        zero_dates = cur.fetchone()["cnt"]
-        if zero_dates > 0:
-            msg = f"Ditemukan {zero_dates:,} transaksi penjualan dengan tanggal 0000-00-00 (akan difallback ke tanggal aman)."
+        # 5. Financial payment breakdown
+        cur.execute("SELECT sts_jual, COUNT(*) as cnt FROM t_jual GROUP BY sts_jual;")
+        sts_rows = cur.fetchall()
+        for r in sts_rows:
+            st_val = r["sts_jual"]
+            cnt_val = r["cnt"]
+            mode_name = "CASH (Tunai)" if st_val == "T" else ("CREDIT (Kredit/Tempo)" if st_val == "K" else f"CUSTOM ({st_val})")
+            msg = f"Audit Pembayaran: {cnt_val:,} faktur terpetakan ke {mode_name} berdasarkan sts_jual='{st_val}'."
             self.quality_issues.append({"severity": "INFO", "table": "t_jual", "issue": msg})
             self.logger.info(f"  [INFO] {msg}")
 
@@ -228,11 +262,15 @@ class LegacyMigrationRunner:
                     VALUES (%s, %s, 'STORE', %s, %s, 1, NOW());
                 """, (store_code, store_name, store_addr, store_phone))
                 store_id = tgt_cur.lastrowid
-            self.stats["warehouses_stores"]["inserted_count"] = 1
+                self.stats["warehouses_stores"]["inserted_count"] = 1
+            self.record_id_mapping(tgt_cur, "stores", "PRIMARY", store_id)
+            if toko_rows:
+                self.record_id_mapping(tgt_cur, "stores", toko_rows[0].get("kd_toko", "TKO1"), store_id)
+        else:
+            self.id_map["stores"]["PRIMARY"] = store_id
+            if toko_rows:
+                self.id_map["stores"][toko_rows[0].get("kd_toko", "TKO1")] = store_id
 
-        self.id_map["stores"]["PRIMARY"] = store_id
-        if toko_rows:
-            self.id_map["stores"][toko_rows[0].get("kd_toko", "TKO1")] = store_id
         self.stats["warehouses_stores"]["mapped_count"] = 1
         self.logger.info(f"  [STORE] Store Utama: ID={store_id} ({store_name})")
 
@@ -263,18 +301,21 @@ class LegacyMigrationRunner:
             is_act = 1 if str(row.get("sts_kat", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM categories WHERE name = %s LIMIT 1;", (nm,))
-                c_exist = tgt_cur.fetchone()
-                if c_exist:
-                    cat_id = c_exist["id"]
+                if kd in self.id_map["categories"]:
+                    cat_id = self.id_map["categories"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO categories (name, description, is_active)
-                        VALUES (%s, %s, %s);
-                    """, (nm, f"Legacy Code: {kd}", is_act))
-                    cat_id = tgt_cur.lastrowid
-                    self.stats["categories"]["inserted_count"] += 1
-                self.id_map["categories"][kd] = cat_id
+                    tgt_cur.execute("SELECT id FROM categories WHERE name = %s LIMIT 1;", (nm,))
+                    c_exist = tgt_cur.fetchone()
+                    if c_exist:
+                        cat_id = c_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO categories (name, description, is_active)
+                            VALUES (%s, %s, %s);
+                        """, (nm, f"Legacy Code: {kd}", is_act))
+                        cat_id = tgt_cur.lastrowid
+                        self.stats["categories"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "categories", kd, cat_id)
             else:
                 self.id_map["categories"][kd] = cat_id_counter
                 cat_id_counter += 1
@@ -297,19 +338,22 @@ class LegacyMigrationRunner:
         for raw_u in all_raw_units:
             norm_code = normalize_unit_code(raw_u)
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM units WHERE code = %s LIMIT 1;", (norm_code,))
-                u_exist = tgt_cur.fetchone()
-                if u_exist:
-                    u_id = u_exist["id"]
+                if norm_code in self.id_map["units"]:
+                    u_id = self.id_map["units"][norm_code]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO units (code, name, symbol, description, is_active, created_at)
-                        VALUES (%s, %s, %s, 'Migrasi db_mytoko', 1, NOW());
-                    """, (norm_code, norm_code, norm_code.lower()[:20]))
-                    u_id = tgt_cur.lastrowid
-                    self.stats["units"]["inserted_count"] += 1
-                self.id_map["units"][norm_code] = u_id
-                self.id_map["units"][raw_u] = u_id
+                    tgt_cur.execute("SELECT id FROM units WHERE code = %s LIMIT 1;", (norm_code,))
+                    u_exist = tgt_cur.fetchone()
+                    if u_exist:
+                        u_id = u_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO units (code, name, symbol, description, is_active, created_at)
+                            VALUES (%s, %s, %s, 'Migrasi db_mytoko', 1, NOW());
+                        """, (norm_code, norm_code, norm_code.lower()[:20]))
+                        u_id = tgt_cur.lastrowid
+                        self.stats["units"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "units", norm_code, u_id)
+                    self.record_id_mapping(tgt_cur, "units", raw_u, u_id)
             else:
                 if norm_code not in self.id_map["units"]:
                     self.id_map["units"][norm_code] = unit_id_counter
@@ -331,18 +375,21 @@ class LegacyMigrationRunner:
             loc = clean_str(row.get("lokasi_rak"), 250)
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM racks_shelves WHERE code = %s AND warehouse_store_id = %s LIMIT 1;", (kd, store_id))
-                r_exist = tgt_cur.fetchone()
-                if r_exist:
-                    rak_id = r_exist["id"]
+                if kd in self.id_map["racks"]:
+                    rak_id = self.id_map["racks"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO racks_shelves (warehouse_store_id, code, name, is_display_rack, description)
-                        VALUES (%s, %s, %s, 1, %s);
-                    """, (store_id, kd, nm, f"Lokasi: {loc}"))
-                    rak_id = tgt_cur.lastrowid
-                    self.stats["racks_shelves"]["inserted_count"] += 1
-                self.id_map["racks"][kd] = rak_id
+                    tgt_cur.execute("SELECT id FROM racks_shelves WHERE code = %s AND warehouse_store_id = %s LIMIT 1;", (kd, store_id))
+                    r_exist = tgt_cur.fetchone()
+                    if r_exist:
+                        rak_id = r_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO racks_shelves (warehouse_store_id, code, name, is_display_rack, description)
+                            VALUES (%s, %s, %s, 1, %s);
+                        """, (store_id, kd, nm, f"Lokasi: {loc}"))
+                        rak_id = tgt_cur.lastrowid
+                        self.stats["racks_shelves"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "racks", kd, rak_id)
             else:
                 self.id_map["racks"][kd] = rak_id_counter
                 rak_id_counter += 1
@@ -365,18 +412,21 @@ class LegacyMigrationRunner:
             is_act = 1 if str(row.get("sts_sup", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM suppliers WHERE code = %s LIMIT 1;", (kd,))
-                s_exist = tgt_cur.fetchone()
-                if s_exist:
-                    sup_id = s_exist["id"]
+                if kd in self.id_map["suppliers"]:
+                    sup_id = self.id_map["suppliers"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO suppliers (code, name, address, phone, is_active, payment_terms_days, lead_time_days, created_at)
-                        VALUES (%s, %s, %s, %s, %s, 0, 3, NOW());
-                    """, (kd, nm, almt, tlpn, is_act))
-                    sup_id = tgt_cur.lastrowid
-                    self.stats["suppliers"]["inserted_count"] += 1
-                self.id_map["suppliers"][kd] = sup_id
+                    tgt_cur.execute("SELECT id FROM suppliers WHERE code = %s LIMIT 1;", (kd,))
+                    s_exist = tgt_cur.fetchone()
+                    if s_exist:
+                        sup_id = s_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO suppliers (code, name, address, phone, is_active, payment_terms_days, lead_time_days, created_at)
+                            VALUES (%s, %s, %s, %s, %s, 0, 3, NOW());
+                        """, (kd, nm, almt, tlpn, is_act))
+                        sup_id = tgt_cur.lastrowid
+                        self.stats["suppliers"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "suppliers", kd, sup_id)
             else:
                 self.id_map["suppliers"][kd] = sup_id_counter
                 sup_id_counter += 1
@@ -403,18 +453,21 @@ class LegacyMigrationRunner:
             is_act = 1 if str(row.get("sts_plgn", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM customers WHERE code = %s LIMIT 1;", (kd,))
-                c_exist = tgt_cur.fetchone()
-                if c_exist:
-                    cust_id = c_exist["id"]
+                if kd in self.id_map["customers"]:
+                    cust_id = self.id_map["customers"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO customers (code, name, phone, address, id_card_number, tier, is_active, created_at)
-                        VALUES (%s, %s, %s, %s, %s, 'REGULAR', %s, NOW());
-                    """, (kd, nm, phone, almt, nik, is_act))
-                    cust_id = tgt_cur.lastrowid
-                    self.stats["customers"]["inserted_count"] += 1
-                self.id_map["customers"][kd] = cust_id
+                    tgt_cur.execute("SELECT id FROM customers WHERE code = %s LIMIT 1;", (kd,))
+                    c_exist = tgt_cur.fetchone()
+                    if c_exist:
+                        cust_id = c_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO customers (code, name, phone, address, id_card_number, tier, is_active, created_at)
+                            VALUES (%s, %s, %s, %s, %s, 'REGULAR', %s, NOW());
+                        """, (kd, nm, phone, almt, nik, is_act))
+                        cust_id = tgt_cur.lastrowid
+                        self.stats["customers"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "customers", kd, cust_id)
             else:
                 self.id_map["customers"][kd] = cust_id_counter
                 cust_id_counter += 1
@@ -441,19 +494,22 @@ class LegacyMigrationRunner:
             is_act = 1 if str(row.get("sts_user", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
-                pwd_hash = hash_legacy_password(raw_pwd)
-                tgt_cur.execute("SELECT id FROM users WHERE username = %s LIMIT 1;", (uname,))
-                u_exist = tgt_cur.fetchone()
-                if u_exist:
-                    u_id = u_exist["id"]
+                if kd in self.id_map["users"]:
+                    u_id = self.id_map["users"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO users (username, password_hash, full_name, role_id, warehouse_store_id, is_active, created_at)
-                        VALUES (%s, %s, %s, 1, %s, %s, NOW());
-                    """, (uname, pwd_hash, full_nm, store_id, is_act))
-                    u_id = tgt_cur.lastrowid
-                    self.stats["users"]["inserted_count"] += 1
-                self.id_map["users"][kd] = u_id
+                    pwd_hash = hash_legacy_password(raw_pwd)
+                    tgt_cur.execute("SELECT id FROM users WHERE username = %s LIMIT 1;", (uname,))
+                    u_exist = tgt_cur.fetchone()
+                    if u_exist:
+                        u_id = u_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO users (username, password_hash, full_name, role_id, warehouse_store_id, is_active, created_at)
+                            VALUES (%s, %s, %s, 1, %s, %s, NOW());
+                        """, (uname, pwd_hash, full_nm, store_id, is_act))
+                        u_id = tgt_cur.lastrowid
+                        self.stats["users"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "users", kd, u_id)
             else:
                 self.id_map["users"][kd] = user_id_counter
                 user_id_counter += 1
@@ -467,9 +523,6 @@ class LegacyMigrationRunner:
         self.stats["products"]["source_count"] = len(brg_rows)
         prod_id_counter = 1
         used_barcodes = set()
-        product_insert_batch = []
-        stock_insert_batch = []
-        balance_insert_batch = []
 
         for row in brg_rows:
             kd = row.get("kd_brg")
@@ -495,40 +548,43 @@ class LegacyMigrationRunner:
             is_act = 1 if str(row.get("sts_brg", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM products WHERE sku = %s LIMIT 1;", (kd,))
-                p_exist = tgt_cur.fetchone()
-                if p_exist:
-                    p_id = p_exist["id"]
+                if kd in self.id_map["products"]:
+                    p_id = self.id_map["products"][kd]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO products (
-                            category_id, unit_id, supplier_id, sku, barcode, name, 
-                            buy_price, sell_price, unit, min_display_stock, max_display_stock, 
-                            is_active, created_at, updated_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW());
-                    """, (cat_id, unit_id, sup_id, kd, bar, nm, buy_p, sell_p, unit_code, min_stk, max_stk, is_act))
-                    p_id = tgt_cur.lastrowid
-                    self.stats["products"]["inserted_count"] += 1
+                    tgt_cur.execute("SELECT id FROM products WHERE sku = %s LIMIT 1;", (kd,))
+                    p_exist = tgt_cur.fetchone()
+                    if p_exist:
+                        p_id = p_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO products (
+                                category_id, unit_id, supplier_id, sku, barcode, name, 
+                                buy_price, sell_price, unit, min_display_stock, max_display_stock, 
+                                is_active, created_at, updated_at
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW());
+                        """, (cat_id, unit_id, sup_id, kd, bar, nm, buy_p, sell_p, unit_code, min_stk, max_stk, is_act))
+                        p_id = tgt_cur.lastrowid
+                        self.stats["products"]["inserted_count"] += 1
 
-                    # Update 8-digit unique code
-                    tgt_cur.execute("UPDATE products SET code = %s WHERE id = %s;", (f"{p_id:08d}", p_id))
+                        # Update 8-digit unique code
+                        tgt_cur.execute("UPDATE products SET code = %s WHERE id = %s;", (f"{p_id:08d}", p_id))
 
-                    # Insert product_stocks
-                    tgt_cur.execute("""
-                        INSERT INTO product_stocks (product_id, warehouse_store_id, stock_qty, updated_at)
-                        VALUES (%s, %s, %s, NOW())
-                        ON DUPLICATE KEY UPDATE stock_qty=%s;
-                    """, (p_id, store_id, stk_qty, stk_qty))
+                        # Insert product_stocks
+                        tgt_cur.execute("""
+                            INSERT INTO product_stocks (product_id, warehouse_store_id, stock_qty, updated_at)
+                            VALUES (%s, %s, %s, NOW())
+                            ON DUPLICATE KEY UPDATE stock_qty=%s;
+                        """, (p_id, store_id, stk_qty, stk_qty))
 
-                    # Insert daily_stock_balances
-                    tgt_cur.execute("""
-                        INSERT INTO daily_stock_balances (
-                            store_id, product_id, balance_date, opening_qty, closing_qty, buy_price, total_cost_value, created_at
-                        ) VALUES (%s, %s, CURDATE(), %s, %s, %s, %s, NOW())
-                        ON DUPLICATE KEY UPDATE closing_qty=%s;
-                    """, (store_id, p_id, stk_qty, stk_qty, buy_p, float(stk_qty * buy_p), stk_qty))
+                        # Insert daily_stock_balances
+                        tgt_cur.execute("""
+                            INSERT INTO daily_stock_balances (
+                                store_id, product_id, balance_date, opening_qty, closing_qty, buy_price, total_cost_value, created_at
+                            ) VALUES (%s, %s, CURDATE(), %s, %s, %s, %s, NOW())
+                            ON DUPLICATE KEY UPDATE closing_qty=%s;
+                        """, (store_id, p_id, stk_qty, stk_qty, buy_p, float(stk_qty * buy_p), stk_qty))
 
-                self.id_map["products"][kd] = p_id
+                    self.record_id_mapping(tgt_cur, "products", kd, p_id)
             else:
                 self.id_map["products"][kd] = prod_id_counter
                 prod_id_counter += 1
@@ -556,13 +612,12 @@ class LegacyMigrationRunner:
                             VALUES (%s, %s, %s, 'PCS', 0, NOW());
                         """, (del_sku, del_bar, del_nm))
                         d_id = tgt_cur.lastrowid
-                    self.id_map["products"][del_kd] = d_id
+                    self.record_id_mapping(tgt_cur, "products", del_kd, d_id)
                 else:
                     self.id_map["products"][del_kd] = prod_id_counter
                     prod_id_counter += 1
 
-        self._save_id_map()
-        self.logger.info(f"  [PRODUCT] Master Produk: {self.stats['products']['mapped_count']:,} produk asli + {len(deleted_brg)} produk dummy arsip dipetakan.")
+        self.logger.info(f"  [PRODUCT] Master Produk: {self.stats['products']['mapped_count']:,} produk asli + {len(deleted_brg)} produk dummy arsip dipetakan (Atomic DB Synced).")
 
     # =========================================================================
     # TAHAP 2: MIGRASI OPERASIONAL (SHIFT KASIR)
@@ -594,21 +649,24 @@ class LegacyMigrationRunner:
             status = "CLOSED" if str(row.get("sts_shift", "0")).strip() == "1" else "OPEN"
 
             if not self.is_dry_run and tgt_cur:
-                tgt_cur.execute("SELECT id FROM shift_logs WHERE shift_number = %s LIMIT 1;", (kd_shift,))
-                s_exist = tgt_cur.fetchone()
-                if s_exist:
-                    s_id = s_exist["id"]
+                if kd_shift in self.id_map["shifts"]:
+                    s_id = self.id_map["shifts"][kd_shift]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO shift_logs (
-                            shift_number, register_no, store_id, user_id, start_time, end_time, 
-                            initial_cash_float, expected_cash_end, actual_cash_counted, discrepancy_amount, 
-                            total_cash_sales, status
-                        ) VALUES (%s, 'POS-01', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
-                    """, (kd_shift, store_id, user_id, t_buka, t_tutup, m_buka, tot_komp, inp_kas, selisih, j_rp, status))
-                    s_id = tgt_cur.lastrowid
-                    self.stats["shift_logs"]["inserted_count"] += 1
-                self.id_map["shifts"][kd_shift] = s_id
+                    tgt_cur.execute("SELECT id FROM shift_logs WHERE shift_number = %s LIMIT 1;", (kd_shift,))
+                    s_exist = tgt_cur.fetchone()
+                    if s_exist:
+                        s_id = s_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO shift_logs (
+                                shift_number, register_no, store_id, user_id, start_time, end_time, 
+                                initial_cash_float, expected_cash_end, actual_cash_counted, discrepancy_amount, 
+                                total_cash_sales, status
+                            ) VALUES (%s, 'POS-01', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                        """, (kd_shift, store_id, user_id, t_buka, t_tutup, m_buka, tot_komp, inp_kas, selisih, j_rp, status))
+                        s_id = tgt_cur.lastrowid
+                        self.stats["shift_logs"]["inserted_count"] += 1
+                    self.record_id_mapping(tgt_cur, "shifts", kd_shift, s_id)
             else:
                 self.id_map["shifts"][kd_shift] = shift_id_counter
                 shift_id_counter += 1
@@ -638,7 +696,7 @@ class LegacyMigrationRunner:
             batch = []
             for row in jual_rows:
                 kd_jual = row.get("kd_jual")
-                if not kd_jual:
+                if not kd_jual or kd_jual in self.id_map["sales"]:
                     continue
 
                 shift_id = self.id_map["shifts"].get(row.get("kd_shift"), 1)
@@ -652,10 +710,15 @@ class LegacyMigrationRunner:
                 pay = clean_decimal(row.get("byr_jual"))
                 change = max(0.0, pay - gtot)
                 created_at = parse_legacy_datetime(row.get("tgl_jual"), row.get("jam_jual"))
+                
+                # Pemetaan Metode Pembayaran Eksplisit Berdasarkan sts_jual:
+                # 'T' -> CASH (Tunai), 'K' -> CREDIT (Kredit/Tempo)
+                sts_jual_val = str(row.get("sts_jual", "T")).strip().upper()
+                pay_method = "CREDIT" if sts_jual_val == "K" else "CASH"
 
                 batch.append((
                     kd_jual, shift_id, store_id, user_id, cust_id, c_name,
-                    subtotal, dskn, tax, gtot, "CASH", pay, change, "COMPLETED", created_at
+                    subtotal, dskn, tax, gtot, pay_method, pay, change, "COMPLETED", created_at
                 ))
 
                 if len(batch) >= self.batch_size:
@@ -679,10 +742,11 @@ class LegacyMigrationRunner:
                     ON DUPLICATE KEY UPDATE transaction_no=transaction_no;
                 """, batch)
 
-            # Load created transaction IDs into map
+            # Load and persist created transaction IDs into _legacy_id_mapping
             tgt_cur.execute("SELECT id, transaction_no FROM transactions WHERE store_id = %s;", (store_id,))
-            for r in tgt_cur.fetchall():
-                self.id_map["sales"][r["transaction_no"]] = r["id"]
+            created_trxs = tgt_cur.fetchall()
+            mapping_tuples = [(r["transaction_no"], r["id"]) for r in created_trxs]
+            self.record_id_mapping_batch(tgt_cur, "sales", mapping_tuples)
 
             self.stats["transactions"]["mapped_count"] = len(jual_rows)
             self.stats["transactions"]["inserted_count"] = len(jual_rows)
@@ -751,6 +815,7 @@ class LegacyMigrationRunner:
 
         if not self.is_dry_run and tgt_cur:
             self.logger.info(f"  [PURCHASES] Memulai pembentukan 2-Stage PO + BPB untuk {len(beli_rows):,} faktur pembelian...")
+            po_tuples = []
             for row in beli_rows:
                 kd_beli = row.get("kd_beli")
                 if not kd_beli:
@@ -768,19 +833,22 @@ class LegacyMigrationRunner:
                 gtot = clean_decimal(row.get("ttl_beli"))
 
                 # 1. Insert Purchase Order
-                tgt_cur.execute("SELECT id FROM purchase_orders WHERE po_no = %s LIMIT 1;", (po_no,))
-                po_exist = tgt_cur.fetchone()
-                if po_exist:
-                    po_id = po_exist["id"]
+                if kd_beli in self.id_map["purchases"]:
+                    po_id = self.id_map["purchases"][kd_beli]
                 else:
-                    tgt_cur.execute("""
-                        INSERT INTO purchase_orders (
-                            po_no, store_id, supplier_id, user_id, order_date, payment_term, 
-                            payment_due_date, subtotal, tax_amount, grand_total, status, created_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'RECEIVED', NOW());
-                    """, (po_no, store_id, sup_id, user_id, order_dt, pay_term, jth_tmp, subtot, tax, gtot))
-                    po_id = tgt_cur.lastrowid
-                self.id_map["purchases"][kd_beli] = po_id
+                    tgt_cur.execute("SELECT id FROM purchase_orders WHERE po_no = %s LIMIT 1;", (po_no,))
+                    po_exist = tgt_cur.fetchone()
+                    if po_exist:
+                        po_id = po_exist["id"]
+                    else:
+                        tgt_cur.execute("""
+                            INSERT INTO purchase_orders (
+                                po_no, store_id, supplier_id, user_id, order_date, payment_term, 
+                                payment_due_date, subtotal, tax_amount, grand_total, status, created_at
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'RECEIVED', NOW());
+                        """, (po_no, store_id, sup_id, user_id, order_dt, pay_term, jth_tmp, subtot, tax, gtot))
+                        po_id = tgt_cur.lastrowid
+                    po_tuples.append((kd_beli, po_id))
 
                 # 2. Insert Goods Receipt
                 tgt_cur.execute("SELECT id FROM goods_receipts WHERE receipt_no = %s LIMIT 1;", (bpb_no,))
@@ -792,6 +860,9 @@ class LegacyMigrationRunner:
                             receipt_date, total_amount, created_at
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW());
                     """, (bpb_no, po_id, store_id, sup_id, user_id, kd_beli, order_dt, gtot))
+
+            if po_tuples:
+                self.record_id_mapping_batch(tgt_cur, "purchases", po_tuples)
 
             self.stats["purchase_orders"]["mapped_count"] = len(beli_rows)
             self.stats["goods_receipts"]["mapped_count"] = len(beli_rows)
@@ -1031,6 +1102,10 @@ class LegacyMigrationRunner:
             src_conn = self.get_source_connection()
             tgt_conn = None if self.is_dry_run else self.get_target_connection()
             tgt_cur = tgt_conn.cursor() if tgt_conn else None
+
+            # Load existing atomic DB mappings if resuming live migration
+            if tgt_cur:
+                self.load_db_id_mappings(tgt_cur)
 
             with src_conn.cursor() as src_cur:
                 self.run_preflight_audit(src_cur)
