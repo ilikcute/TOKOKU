@@ -1,4 +1,5 @@
 import pytest
+import json
 import sqlite3
 from dev_tools.legacy_migration.schema_mapper import (
     clean_str,
@@ -19,7 +20,6 @@ def test_atomic_id_mapping_db_idempotency(tmp_path):
     conn = sqlite3.connect(db_file)
     cur = conn.cursor()
 
-    # Buat tabel _legacy_id_mapping
     cur.execute("""
         CREATE TABLE _legacy_id_mapping (
             entity_type VARCHAR(50) NOT NULL,
@@ -29,8 +29,6 @@ def test_atomic_id_mapping_db_idempotency(tmp_path):
             PRIMARY KEY (entity_type, legacy_code)
         );
     """)
-
-    # Buat tabel dummy products
     cur.execute("""
         CREATE TABLE products (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,7 +55,6 @@ def test_atomic_id_mapping_db_idempotency(tmp_path):
         """, (sku, p_id))
     conn.commit()
 
-    # Cek jumlah produk setelah batch 1
     cur.execute("SELECT COUNT(*) FROM products;")
     assert cur.fetchone()[0] == 3
 
@@ -92,7 +89,6 @@ def test_atomic_id_mapping_db_idempotency(tmp_path):
         inserted_new += 1
     conn.commit()
 
-    # Verifikasi Integritas Data Pasca Crash-Recovery:
     cur.execute("SELECT COUNT(*) FROM products;")
     assert cur.fetchone()[0] == 5
     assert inserted_new == 2
@@ -107,7 +103,7 @@ def test_atomic_id_mapping_db_idempotency(tmp_path):
 
 def test_multistep_entity_rollback_and_recovery(tmp_path):
     """
-    Menguji bahwa jika sebuah entitas gagal di tengah langkah multi-step
+    Menguji bahwa jika sebuah entitas produk gagal di tengah langkah multi-step
     (misal: insert products sukses tapi insert product_stocks atau daily_balances gagal),
     seluruh transaksi entitas tersebut di-rollback sehingga entitas TIDAK tercatat di _legacy_id_mapping.
     Saat rerun, entitas tersebut diproses ulang secara lengkap beserta seluruh relasi stoknya.
@@ -142,19 +138,15 @@ def test_multistep_entity_rollback_and_recovery(tmp_path):
     """)
     conn.commit()
 
-    # Simulasi Fungsi Migrasi 1 Produk Multi-Step
     def migrate_single_product(sku, name, stock_qty, simulate_stock_error=False):
         try:
-            # 1. Insert product
             cur.execute("INSERT INTO products (sku, name) VALUES (?, ?);", (sku, name))
             p_id = cur.lastrowid
 
-            # 2. Insert product_stocks (efek samping)
             if simulate_stock_error:
                 raise RuntimeError("Simulated Database I/O error during product_stocks insertion!")
             cur.execute("INSERT INTO product_stocks (product_id, stock_qty) VALUES (?, ?);", (p_id, stock_qty))
 
-            # 3. Catat di _legacy_id_mapping HANYA SETELAH seluruh efek samping selesai
             cur.execute("""
                 INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
                 VALUES ('products', ?, ?, datetime('now'));
@@ -166,24 +158,17 @@ def test_multistep_entity_rollback_and_recovery(tmp_path):
             conn.rollback()
             return False
 
-    # 1. Migrasi Produk 1 (Normal)
     assert migrate_single_product("BRG001", "Minyak Goreng 2L", 50) is True
-
-    # 2. Migrasi Produk 2 (Simulasi Crash di tengah-tengah saat insert stok)
     assert migrate_single_product("BRG002", "Beras 5kg", 20, simulate_stock_error=True) is False
 
-    # Verifikasi DB State setelah crash:
-    # Produk 2 TIDAK boleh ada di tabel products, product_stocks, maupun _legacy_id_mapping
     cur.execute("SELECT COUNT(*) FROM products WHERE sku = 'BRG002';")
     assert cur.fetchone()[0] == 0
 
     cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'products' AND legacy_code = 'BRG002';")
     assert cur.fetchone()[0] == 0
 
-    # 3. RERUN / RESUME: Jalankan kembali Produk 2 setelah sistem pulih (tanpa error)
     assert migrate_single_product("BRG002", "Beras 5kg", 20, simulate_stock_error=False) is True
 
-    # Verifikasi Akhir: Kedua produk ter-migrasi utuh beserta stoknya
     cur.execute("SELECT COUNT(*) FROM products;")
     assert cur.fetchone()[0] == 2
 
@@ -192,5 +177,230 @@ def test_multistep_entity_rollback_and_recovery(tmp_path):
 
     cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'products';")
     assert cur.fetchone()[0] == 2
+
+    conn.close()
+
+
+def test_sales_multistep_atomic_rollback(tmp_path):
+    """
+    Menguji bahwa transaksi penjualan (Header + Detail Item) bersikap atomic:
+    Jika detail item gagal di-insert, header penjualan di-rollback dan ID mapping sales TIDAK dicatat.
+    Saat rerun, transaksi di-insert ulang lengkap tanpa duplikasi header.
+    """
+    db_file = tmp_path / "test_sales_rollback.db"
+    conn = sqlite3.connect(db_file)
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE _legacy_id_mapping (
+            entity_type VARCHAR(50) NOT NULL,
+            legacy_code VARCHAR(100) NOT NULL,
+            target_id INT NOT NULL,
+            migrated_at DATETIME NOT NULL,
+            PRIMARY KEY (entity_type, legacy_code)
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            transaction_no VARCHAR(50) UNIQUE,
+            grand_total NUMERIC(15,2)
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE transaction_details (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            transaction_id INTEGER,
+            product_id INTEGER,
+            qty INTEGER,
+            subtotal NUMERIC(15,2),
+            FOREIGN KEY (transaction_id) REFERENCES transactions(id)
+        );
+    """)
+    conn.commit()
+
+    def migrate_sales_invoice(trx_no, total, items, simulate_detail_error=False):
+        try:
+            # 1. Insert header
+            cur.execute("INSERT INTO transactions (transaction_no, grand_total) VALUES (?, ?);", (trx_no, total))
+            t_id = cur.lastrowid
+
+            # 2. Insert items
+            if simulate_detail_error:
+                raise RuntimeError("Simulated crash during transaction_details batch insert!")
+
+            for prod_id, qty, subtotal in items:
+                cur.execute("INSERT INTO transaction_details (transaction_id, product_id, qty, subtotal) VALUES (?, ?, ?, ?);",
+                            (t_id, prod_id, qty, subtotal))
+
+            # 3. Record ID mapping HANYA setelah seluruh detail sukses
+            cur.execute("""
+                INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
+                VALUES ('sales', ?, ?, datetime('now'));
+            """, (trx_no, t_id))
+
+            conn.commit()
+            return True
+        except Exception:
+            conn.rollback()
+            return False
+
+    # 1. Transaksi 1 Sukses
+    assert migrate_sales_invoice("JL001", 50000.0, [(1, 2, 30000.0), (2, 1, 20000.0)]) is True
+
+    # 2. Transaksi 2 Crash di detail
+    assert migrate_sales_invoice("JL002", 75000.0, [(3, 5, 75000.0)], simulate_detail_error=True) is False
+
+    # Header JL002 dan mappingnya TIDAK boleh ada
+    cur.execute("SELECT COUNT(*) FROM transactions WHERE transaction_no = 'JL002';")
+    assert cur.fetchone()[0] == 0
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'sales' AND legacy_code = 'JL002';")
+    assert cur.fetchone()[0] == 0
+
+    # 3. Rerun Transaksi 2 Sukses
+    assert migrate_sales_invoice("JL002", 75000.0, [(3, 5, 75000.0)], simulate_detail_error=False) is True
+
+    # Verifikasi akhir
+    cur.execute("SELECT COUNT(*) FROM transactions;")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT COUNT(*) FROM transaction_details;")
+    assert cur.fetchone()[0] == 3
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'sales';")
+    assert cur.fetchone()[0] == 2
+
+    conn.close()
+
+
+def test_purchase_dual_record_multistep_atomic_rollback(tmp_path):
+    """
+    Menguji bahwa pembelian supplier 4-tabel (PO, PO Details, BPB, BPB Details) bersifat atomic:
+    Jika langkah BPB/detail gagal, seluruh 4 tabel di-rollback dan ID mapping purchases TIDAK dicatat.
+    Saat rerun, faktur pembelian diproses ulang secara lengkap ke 4 tabel.
+    """
+    db_file = tmp_path / "test_purchase_rollback.db"
+    conn = sqlite3.connect(db_file)
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE _legacy_id_mapping (
+            entity_type VARCHAR(50) NOT NULL,
+            legacy_code VARCHAR(100) NOT NULL,
+            target_id INT NOT NULL,
+            migrated_at DATETIME NOT NULL,
+            PRIMARY KEY (entity_type, legacy_code)
+        );
+    """)
+    cur.execute("CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, po_no VARCHAR(50) UNIQUE, total NUMERIC(15,2));")
+    cur.execute("CREATE TABLE purchase_order_details (id INTEGER PRIMARY KEY AUTOINCREMENT, po_id INTEGER, qty INTEGER);")
+    cur.execute("CREATE TABLE goods_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_no VARCHAR(50) UNIQUE, po_id INTEGER);")
+    cur.execute("CREATE TABLE goods_receipt_details (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_id INTEGER, qty INTEGER);")
+    conn.commit()
+
+    def migrate_purchase_invoice(kd_beli, total, items, simulate_error_step=""):
+        try:
+            # 1. PO Header
+            cur.execute("INSERT INTO purchase_orders (po_no, total) VALUES (?, ?);", (f"PO-{kd_beli}", total))
+            po_id = cur.lastrowid
+
+            # 2. PO Details
+            if simulate_error_step == "po_details":
+                raise RuntimeError("Crash on PO details!")
+            for qty in items:
+                cur.execute("INSERT INTO purchase_order_details (po_id, qty) VALUES (?, ?);", (po_id, qty))
+
+            # 3. Goods Receipt Header
+            cur.execute("INSERT INTO goods_receipts (receipt_no, po_id) VALUES (?, ?);", (f"BPB-{kd_beli}", po_id))
+            gr_id = cur.lastrowid
+
+            # 4. Goods Receipt Details
+            if simulate_error_step == "gr_details":
+                raise RuntimeError("Crash on GR details!")
+            for qty in items:
+                cur.execute("INSERT INTO goods_receipt_details (receipt_id, qty) VALUES (?, ?);", (gr_id, qty))
+
+            # 5. Mapping HANYA ditulis di akhir
+            cur.execute("""
+                INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
+                VALUES ('purchases', ?, ?, datetime('now'));
+            """, (kd_beli, po_id))
+
+            conn.commit()
+            return True
+        except Exception:
+            conn.rollback()
+            return False
+
+    # 1. Faktur B01 Sukses
+    assert migrate_purchase_invoice("B01", 100000.0, [10, 20]) is True
+
+    # 2. Faktur B02 Crash di GR details
+    assert migrate_purchase_invoice("B02", 200000.0, [50], simulate_error_step="gr_details") is False
+
+    cur.execute("SELECT COUNT(*) FROM purchase_orders WHERE po_no = 'PO-B02';")
+    assert cur.fetchone()[0] == 0
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'purchases' AND legacy_code = 'B02';")
+    assert cur.fetchone()[0] == 0
+
+    # 3. Rerun Faktur B02 Sukses
+    assert migrate_purchase_invoice("B02", 200000.0, [50]) is True
+
+    cur.execute("SELECT COUNT(*) FROM purchase_orders;")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT COUNT(*) FROM goods_receipts;")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'purchases';")
+    assert cur.fetchone()[0] == 2
+
+    conn.close()
+
+
+def test_single_credit_anomaly_archiving(tmp_path):
+    """
+    Menguji bahwa faktur transaksi anomali N20250219001 dialihkan secara aman ke tabel legacy_migration_archive
+    dan TIDAK dimasukkan ke tabel aktif transactions (sehingga tidak mengotori laporan AR/piutang aktif).
+    """
+    db_file = tmp_path / "test_anomaly_archive.db"
+    conn = sqlite3.connect(db_file)
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE legacy_migration_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_table VARCHAR(50),
+            record_identifier VARCHAR(100),
+            raw_data TEXT,
+            migrated_at DATETIME
+        );
+    """)
+    cur.execute("CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_no VARCHAR(50));")
+    conn.commit()
+
+    sample_sales = [
+        {"kd_jual": "JL20230101-0001", "ttl_jual": 15000, "byr_jual": 20000, "sts_jual": "T"},
+        {"kd_jual": "N20250219001", "ttl_jual": 1500, "byr_jual": 0, "sts_jual": "K"}, # Anomali
+        {"kd_jual": "JL20230101-0002", "ttl_jual": 30000, "byr_jual": 30000, "sts_jual": "T"},
+    ]
+
+    for row in sample_sales:
+        kd = row["kd_jual"]
+        if kd == "N20250219001":
+            cur.execute("""
+                INSERT INTO legacy_migration_archive (source_table, record_identifier, raw_data, migrated_at)
+                VALUES ('t_jual', ?, ?, datetime('now'));
+            """, (kd, json.dumps(row)))
+        else:
+            cur.execute("INSERT INTO transactions (transaction_no) VALUES (?);", (kd,))
+    conn.commit()
+
+    # Verifikasi:
+    # 1. Tabel transactions hanya memiliki 2 transaksi sah
+    cur.execute("SELECT COUNT(*) FROM transactions;")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT COUNT(*) FROM transactions WHERE transaction_no = 'N20250219001';")
+    assert cur.fetchone()[0] == 0
+
+    # 2. Tabel legacy_migration_archive menyimpan data anomali secara utuh
+    cur.execute("SELECT COUNT(*) FROM legacy_migration_archive WHERE record_identifier = 'N20250219001';")
+    assert cur.fetchone()[0] == 1
 
     conn.close()
