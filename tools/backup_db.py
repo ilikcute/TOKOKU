@@ -10,8 +10,9 @@ from datetime import datetime
 from urllib.parse import urlparse
 from sqlalchemy import create_engine, text
 
-# Add parent directory to sys.path for app config access
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 from app.config import settings
 
 def parse_db_url(db_url: str):
@@ -311,7 +312,7 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
     4. Atomic rename ke final tokoku_sqlite_YYYYMMDD_HHMMSS.db & .db.sha256
     """
     if sqlite_source_path is None:
-        sqlite_source_path = os.path.abspath("tokoku.db")
+        sqlite_source_path = os.path.join(PROJECT_ROOT, "tokoku.db")
 
     if not os.path.exists(sqlite_source_path):
         # Buat database SQLite minimal jika belum ada di disk
@@ -702,7 +703,7 @@ def restore_sqlite_database(
                 raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup SQLite mungkin korup atau telah dimodifikasi.")
 
     if target_sqlite_path is None:
-        target_sqlite_path = os.path.abspath("tokoku.db")
+        target_sqlite_path = os.path.join(PROJECT_ROOT, "tokoku.db")
 
     # 3. Safety Net: Backup SQLite eksisting
     safety_backup = None
