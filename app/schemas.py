@@ -265,33 +265,34 @@ class ProductOut(BaseModel):
     barcode: str
     name: str
     description: Optional[str] = None
-    buy_price: float
-    sell_price: float
-    margin_amount: float = 0.0
-    margin_percentage: float = 0.0
-    unit: str
-    min_warehouse_stock: int = 10
-    min_display_stock: int = 5
-    max_warehouse_stock: int = 100
-    max_display_stock: int = 50
-    order_fraction: int = 1
-    min_order_qty: int = 1
-    lead_time_days: int = 3
-    safety_stock_days: int = 3
-    target_coverage_days: int = 14
-    avg_daily_sales: float = 0.0
-    dynamic_min_stock: int = 10
-    dynamic_max_stock: int = 100
-    suggested_order_qty: int = 0
-    max_stock: int = 150
-    total_warehouse_stock: int = 0
-    total_display_stock: int = 0
-    total_stock: int = 0
+    buy_price: float = 0.0
+    sell_price: float = 0.0
+    margin_amount: Optional[float] = 0.0
+    margin_percentage: Optional[float] = 0.0
+    unit: Optional[str] = "PCS"
+    min_warehouse_stock: Optional[int] = 10
+    min_display_stock: Optional[int] = 5
+    max_warehouse_stock: Optional[int] = 100
+    max_display_stock: Optional[int] = 50
+    order_fraction: Optional[int] = 1
+    min_order_qty: Optional[int] = 1
+    lead_time_days: Optional[int] = 3
+    safety_stock_days: Optional[int] = 3
+    target_coverage_days: Optional[int] = 14
+    avg_daily_sales: Optional[float] = 0.0
+    dynamic_min_stock: Optional[int] = 10
+    dynamic_max_stock: Optional[int] = 100
+    suggested_order_qty: Optional[int] = 0
+    max_stock: Optional[int] = 150
+    total_warehouse_stock: Optional[int] = 0
+    total_display_stock: Optional[int] = 0
+    total_stock: Optional[int] = 0
     display_rack_id: Optional[int] = None
-    is_active: bool
+    is_active: bool = True
 
     class Config:
         from_attributes = True
+
 
 # -----------------------------------------------------------------------------
 # INVENTORY & REPLENISHMENT SCHEMAS
@@ -703,19 +704,19 @@ class CustomerOut(BaseModel):
     id: int
     code: str
     name: str
-    phone: str
+    phone: Optional[str] = None
     email: Optional[str] = None
     id_card_number: Optional[str] = None
-    gender: str = "L"
+    gender: Optional[str] = "L"
     birth_date: Optional[date] = None
     address: Optional[str] = None
     city: Optional[str] = None
-    tier: str = "REGULAR"
-    discount_percent: float = 0.0
-    points_balance: int = 0
-    lifetime_points: int = 0
-    total_spent: float = 0.0
-    total_transactions: int = 0
+    tier: Optional[str] = "REGULAR"
+    discount_percent: Optional[float] = 0.0
+    points_balance: Optional[int] = 0
+    lifetime_points: Optional[int] = 0
+    total_spent: Optional[float] = 0.0
+    total_transactions: Optional[int] = 0
     last_transaction_date: Optional[datetime] = None
     join_date: Optional[date] = None
     notes: Optional[str] = None
@@ -725,6 +726,7 @@ class CustomerOut(BaseModel):
 
     class Config:
         from_attributes = True
+
 
 # 1. Purchase Request (PR)
 class PRItemSchema(BaseModel):

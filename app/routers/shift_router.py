@@ -12,6 +12,14 @@ from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/shifts", tags=["Cashier Shifts & X-Report"])
 
+def _safe_float(val, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    try:
+        return float(val)
+    except Exception:
+        return default
+
 @router.get("/active")
 def get_active_shift(
     register_no: Optional[str] = None,
@@ -53,6 +61,11 @@ def get_active_shift(
         - Decimal(str(paid_outs))
     )
 
+    c_sales = _safe_float(shift.total_cash_sales)
+    q_sales = _safe_float(shift.total_qris_sales)
+    d_sales = _safe_float(shift.total_debit_sales)
+    cr_sales = _safe_float(shift.total_credit_sales)
+
     return {
         "has_active_shift": True,
         "shift": {
@@ -64,18 +77,19 @@ def get_active_shift(
             "user_id": shift.user_id,
             "user_name": shift.user.full_name if shift.user else "-",
             "start_time": shift.start_time,
-            "initial_cash_float": float(shift.initial_cash_float),
-            "total_cash_sales": float(shift.total_cash_sales),
-            "total_qris_sales": float(shift.total_qris_sales),
-            "total_debit_sales": float(shift.total_debit_sales),
-            "total_credit_sales": float(shift.total_credit_sales),
-            "total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
-            "cash_drops": float(cash_drops),
-            "paid_outs": float(paid_outs),
-            "float_adds": float(float_adds),
-            "expected_cash_drawer": float(current_expected_cash)
+            "initial_cash_float": _safe_float(shift.initial_cash_float),
+            "total_cash_sales": c_sales,
+            "total_qris_sales": q_sales,
+            "total_debit_sales": d_sales,
+            "total_credit_sales": cr_sales,
+            "total_sales": c_sales + q_sales + d_sales + cr_sales,
+            "cash_drops": _safe_float(cash_drops),
+            "paid_outs": _safe_float(paid_outs),
+            "float_adds": _safe_float(float_adds),
+            "expected_cash_drawer": _safe_float(current_expected_cash)
         }
     }
+
 
 @router.post("/open")
 def open_shift(
@@ -249,16 +263,16 @@ def close_shift(
             "total_transactions": total_trx,
             "initial_float": float(init_float),
             "float_adds": float(f_adds),
-            "total_cash_sales": float(cash_sales),
-            "total_qris_sales": float(shift.total_qris_sales),
-            "total_debit_sales": float(shift.total_debit_sales),
-            "total_credit_sales": float(shift.total_credit_sales),
-            "grand_total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
-            "cash_drops": float(c_drops),
-            "paid_outs": float(p_outs),
-            "expected_cash_in_drawer": float(expected_cash),
-            "actual_cash_counted": float(actual_counted),
-            "discrepancy": float(discrepancy),
+            "total_cash_sales": _safe_float(cash_sales),
+            "total_qris_sales": _safe_float(shift.total_qris_sales),
+            "total_debit_sales": _safe_float(shift.total_debit_sales),
+            "total_credit_sales": _safe_float(shift.total_credit_sales),
+            "grand_total_sales": _safe_float(shift.total_cash_sales) + _safe_float(shift.total_qris_sales) + _safe_float(shift.total_debit_sales) + _safe_float(shift.total_credit_sales),
+            "cash_drops": _safe_float(c_drops),
+            "paid_outs": _safe_float(p_outs),
+            "expected_cash_in_drawer": _safe_float(expected_cash),
+            "actual_cash_counted": _safe_float(actual_counted),
+            "discrepancy": _safe_float(discrepancy),
             "discrepancy_note": payload.discrepancy_note
         }
     }
@@ -294,6 +308,11 @@ def get_x_report(
 
     total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
 
+    c_sales = _safe_float(shift.total_cash_sales)
+    q_sales = _safe_float(shift.total_qris_sales)
+    d_sales = _safe_float(shift.total_debit_sales)
+    cr_sales = _safe_float(shift.total_credit_sales)
+
     return {
         "shift_id": shift.id,
         "shift_number": shift.shift_number,
@@ -304,18 +323,18 @@ def get_x_report(
         "end_time": shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "Masih Terbuka",
         "status": shift.status.value,
         "total_transactions": total_trx,
-        "initial_float": float(shift.initial_cash_float),
-        "float_adds": float(float_adds),
-        "total_cash_sales": float(shift.total_cash_sales),
-        "total_qris_sales": float(shift.total_qris_sales),
-        "total_debit_sales": float(shift.total_debit_sales),
-        "total_credit_sales": float(shift.total_credit_sales),
-        "grand_total_sales": float(shift.total_cash_sales + shift.total_qris_sales + shift.total_debit_sales + shift.total_credit_sales),
-        "cash_drops": float(cash_drops),
-        "paid_outs": float(paid_outs),
-        "expected_cash_in_drawer": float(shift.expected_cash_end),
-        "actual_cash_counted": float(shift.actual_cash_counted),
-        "discrepancy": float(shift.discrepancy_amount),
+        "initial_float": _safe_float(shift.initial_cash_float),
+        "float_adds": _safe_float(float_adds),
+        "total_cash_sales": c_sales,
+        "total_qris_sales": q_sales,
+        "total_debit_sales": d_sales,
+        "total_credit_sales": cr_sales,
+        "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
+        "cash_drops": _safe_float(cash_drops),
+        "paid_outs": _safe_float(paid_outs),
+        "expected_cash_in_drawer": _safe_float(shift.expected_cash_end),
+        "actual_cash_counted": _safe_float(shift.actual_cash_counted),
+        "discrepancy": _safe_float(shift.discrepancy_amount),
         "discrepancy_note": shift.discrepancy_note
     }
 
@@ -332,6 +351,10 @@ def list_shifts(
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
     results = []
     for s in shifts:
+        c_sales = _safe_float(s.total_cash_sales)
+        q_sales = _safe_float(s.total_qris_sales)
+        d_sales = _safe_float(s.total_debit_sales)
+        cr_sales = _safe_float(s.total_credit_sales)
         results.append({
             "id": s.id,
             "shift_number": s.shift_number,
@@ -340,8 +363,9 @@ def list_shifts(
             "cashier_name": s.user.full_name if s.user else "-",
             "start_time": s.start_time.strftime("%Y-%m-%d %H:%M:%S") if s.start_time else "-",
             "end_time": s.end_time.strftime("%Y-%m-%d %H:%M:%S") if s.end_time else "-",
-            "grand_total_sales": float(s.total_cash_sales + s.total_qris_sales + s.total_debit_sales + s.total_credit_sales),
-            "discrepancy": float(s.discrepancy_amount),
+            "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
+            "discrepancy": _safe_float(s.discrepancy_amount),
             "status": s.status.value
         })
     return results
+

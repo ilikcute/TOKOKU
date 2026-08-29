@@ -166,9 +166,10 @@ def seed_initial_data(db: Session, include_sample_products: bool = True):
     db.commit()
 
     # 6. PRODUCTS & INITIAL STOCKS
-    if not include_sample_products:
-        logger.info("Pilihan Seeding: Sample products dilewati (katalog toko baru bersih 0 SKU).")
+    if not include_sample_products or db.query(Product).first():
+        logger.info("Pilihan Seeding: Sample products dilewati (katalog produk sudah ada di database).")
         return
+
 
     rack_snack = db.query(RackShelf).filter(RackShelf.code == "RAK-SNACK-01").first()
     rack_drink = db.query(RackShelf).filter(RackShelf.code == "RAK-DRINK-01").first()
