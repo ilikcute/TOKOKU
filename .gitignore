@@ -30,6 +30,8 @@ MANIFEST
 # PyInstaller
 *.manifest
 *.spec
+!dev_tools/license_key_generator.spec
+
 
 # Installer logs
 pip-log.txt
@@ -89,4 +91,7 @@ dev_tools/license_issued_log.json
 dev_tools/.dev_config.json
 dev_tools/*.xlsx
 dev_tools/*.csv
+dev_tools/build/
+dev_tools/dist/
+
 
