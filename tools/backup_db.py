@@ -546,6 +546,213 @@ def run_full_backup(
 
     return results
 
+def restore_mysql_database(
+    sql_filepath: str,
+    target_db_name: str = None,
+    safety_backup_dir: str = "backups/pre_restore_safety",
+    verify_checksum: bool = True
+) -> dict:
+    """
+    Eksekusi Restore Database MySQL dengan Urutan Perlindungan Berlapis:
+    1. Validasi keberadaan & format file dump (.sql)
+    2. Verifikasi SHA-256 Checksum (tolak jika tidak cocok / file korup)
+    3. Safety Net: Otomatis membuat full backup kondisi database saat ini sebelum restore dieksekusi
+    4. Eksekusi Restore aman via mysql CLI dengan temporary .cnf file (tanpa ekspos kredensial)
+    5. Verifikasi integritas & jumlah tabel pasca-restore
+    6. Return metadata hasil restore dan path file safety backup
+    """
+    if not os.path.exists(sql_filepath):
+        raise FileNotFoundError(f"File backup SQL tidak ditemukan: {sql_filepath}")
+
+    # 1. Validasi format file dasar
+    with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
+        header_sample = f.read(512)
+    if "MySQL dump" not in header_sample and "CREATE TABLE" not in header_sample and "--" not in header_sample:
+        raise ValueError(f"File '{sql_filepath}' bukan format dump MySQL yang valid!")
+
+    # 2. Verifikasi Checksum SHA-256
+    if verify_checksum:
+        sha_file = sql_filepath + ".sha256"
+        if os.path.exists(sha_file):
+            if not verify_backup_checksum(sql_filepath, sha_file):
+                raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup mungkin rusak atau telah diubah.")
+        else:
+            print(f"[Warning] File sidecar checksum '{sha_file}' tidak ditemukan, melanjutkan restore dengan hati-hati...")
+
+    cfg = parse_db_url(settings.DATABASE_URL)
+    target_db = target_db_name or cfg["db_name"]
+
+    # 3. Safety Net: Backup database target saat ini sebelum ditimpa
+    safety_backup = None
+    os.makedirs(safety_backup_dir, exist_ok=True)
+    try:
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
+        safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False)
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Safety Net tersimpan di: {safety_backup['backup_file']}")
+    except Exception as e:
+        raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
+
+    cnf_path = create_temp_mysql_option_file(cfg)
+    try:
+        # 4. Eksekusi Restore via mysql CLI
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
+        mysql_cmd = [
+            "mysql",
+            f"--defaults-extra-file={cnf_path}",
+            target_db
+        ]
+
+        with open(sql_filepath, "r", encoding="utf-8") as dump_in:
+            proc = subprocess.run(
+                mysql_cmd,
+                stdin=dump_in,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                shell=False
+            )
+
+        if proc.returncode != 0:
+            raise RuntimeError(f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr}")
+
+        # 5. Pasca-Restore Verification
+        target_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/{target_db}"
+        verify_engine = create_engine(target_engine_url, pool_pre_ping=True)
+
+        with verify_engine.connect() as conn:
+            tables = [r[0] for r in conn.execute(text("SHOW TABLES;")).fetchall()]
+            products_cnt = conn.execute(text("SELECT COUNT(*) FROM products;")).scalar() if "products" in tables else 0
+            users_cnt = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar() if "users" in tables else 0
+        verify_engine.dispose()
+
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] ✅ Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
+
+        return {
+            "status": "SUCCESS",
+            "db_type": "mysql",
+            "target_database": target_db,
+            "restored_file": sql_filepath,
+            "safety_backup_file": safety_backup["backup_file"] if safety_backup else None,
+            "restored_tables_count": len(tables),
+            "products_count": products_cnt,
+            "users_count": users_cnt,
+            "restored_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
+    finally:
+        if os.path.exists(cnf_path):
+            try:
+                os.remove(cnf_path)
+            except Exception:
+                pass
+
+
+def restore_sqlite_database(
+    backup_db_filepath: str,
+    target_sqlite_path: str = None,
+    safety_backup_dir: str = "backups/pre_restore_safety",
+    verify_checksum: bool = True
+) -> dict:
+    """
+    Eksekusi Restore Database SQLite secara aman menggunakan SQLite Backup API:
+    1. Validasi keberadaan & header binary SQLite (b"SQLite format 3\\000")
+    2. Verifikasi SHA-256 Checksum
+    3. Safety Net: Backup tokoku.db saat ini ke safety_backup_dir
+    4. Online Restore via source_conn.backup(target_conn)
+    5. Verifikasi integritas tabel pasca-restore
+    """
+    if not os.path.exists(backup_db_filepath):
+        raise FileNotFoundError(f"File backup SQLite tidak ditemukan: {backup_db_filepath}")
+
+    # 1. Validasi header SQLite
+    with open(backup_db_filepath, "rb") as f:
+        header = f.read(16)
+    if not header.startswith(b"SQLite format 3\000"):
+        raise ValueError(f"File '{backup_db_filepath}' bukan file database SQLite 3 yang valid!")
+
+    # 2. Verifikasi SHA-256 Checksum
+    if verify_checksum:
+        sha_file = backup_db_filepath + ".sha256"
+        if os.path.exists(sha_file):
+            if not verify_backup_checksum(backup_db_filepath, sha_file):
+                raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup SQLite mungkin korup atau telah dimodifikasi.")
+
+    if target_sqlite_path is None:
+        target_sqlite_path = os.path.abspath("tokoku.db")
+
+    # 3. Safety Net: Backup SQLite eksisting
+    safety_backup = None
+    if os.path.exists(target_sqlite_path):
+        os.makedirs(safety_backup_dir, exist_ok=True)
+        try:
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
+            safety_backup = run_sqlite_backup(sqlite_source_path=target_sqlite_path, output_dir=safety_backup_dir)
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Safety Net tersimpan di: {safety_backup['backup_file']}")
+        except Exception as e:
+            raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
+
+    # 4. Restore via Backup API
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
+    src_conn = sqlite3.connect(backup_db_filepath)
+    dst_conn = sqlite3.connect(target_sqlite_path)
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    # 5. Pasca-Restore Verification
+    chk_conn = sqlite3.connect(target_sqlite_path)
+    tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+    prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0
+    user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
+    chk_conn.close()
+
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] ✅ Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
+
+    return {
+        "status": "SUCCESS",
+        "db_type": "sqlite",
+        "target_database": target_sqlite_path,
+        "restored_file": backup_db_filepath,
+        "safety_backup_file": safety_backup["backup_file"] if safety_backup else None,
+        "restored_tables_count": len(tables),
+        "products_count": prod_cnt,
+        "users_count": user_cnt,
+        "restored_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    }
+
+
+def run_database_restore(
+    backup_filepath: str,
+    target_db: str = None,
+    safety_backup_dir: str = "backups/pre_restore_safety",
+    verify_checksum: bool = True
+) -> dict:
+    """
+    Unified Entrypoint Restore:
+    Mendeteksi secara otomatis apakah file backup berupa dump MySQL (.sql) atau database SQLite (.db),
+    lalu memanggil handler restore yang sesuai dengan jaminan Safety Net.
+    """
+    if not os.path.exists(backup_filepath):
+        raise FileNotFoundError(f"File backup tidak ditemukan: {backup_filepath}")
+
+    if backup_filepath.lower().endswith(".sql"):
+        return restore_mysql_database(
+            sql_filepath=backup_filepath,
+            target_db_name=target_db,
+            safety_backup_dir=safety_backup_dir,
+            verify_checksum=verify_checksum
+        )
+    elif backup_filepath.lower().endswith(".db"):
+        return restore_sqlite_database(
+            backup_db_filepath=backup_filepath,
+            target_sqlite_path=target_db,
+            safety_backup_dir=safety_backup_dir,
+            verify_checksum=verify_checksum
+        )
+    else:
+        raise ValueError(f"Format file '{backup_filepath}' tidak didukung untuk restore (hanya .sql dan .db).")
+
 if __name__ == "__main__":
     result = run_full_backup()
     print("\n--- HASIL EKSEKUSI FULL BACKUP ---")
