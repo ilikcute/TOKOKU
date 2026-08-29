@@ -163,8 +163,8 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
 
             if "uq_store_closing_date" not in dc_indexes:
                 raise AssertionError("Restored DB missing unique constraint 'uq_store_closing_date' on daily_closings")
-            if "idx_store_product_rack" not in ps_indexes:
-                raise AssertionError("Restored DB missing composite index 'idx_store_product_rack' on product_stocks")
+            if "uq_store_product_rack" not in ps_indexes and "idx_store_product_rack" not in ps_indexes:
+                raise AssertionError("Restored DB missing composite unique index on product_stocks ('uq_store_product_rack')")
 
         disp_engine.dispose()
 
