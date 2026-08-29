@@ -6,8 +6,10 @@ import argparse
 from datetime import datetime
 from collections import defaultdict
 import pymysql
+import re
 
 # Fix Windows console utf-8 encoding
+
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -500,14 +502,31 @@ class LegacyMigrationRunner:
 
         for row in user_rows:
             kd = row.get("kd_user")
-            uname = clean_str(row.get("nm_login") or f"user_{kd}", 50)
+            raw_uname = clean_str(row.get("nm_login") or f"user_{kd}", 50)
+            
+            # Sanitize username: lowercase & replace space/special chars with underscore
+            sanitized_uname = re.sub(r'[^a-zA-Z0-9_]', '_', raw_uname).lower().strip('_')
+            if not sanitized_uname or sanitized_uname == '-':
+                sanitized_uname = f"user_{kd.lower()}"
+
+            uname = sanitized_uname
             while uname in used_unames:
-                uname = f"{uname}_{kd}"
+                uname = f"{sanitized_uname}_{kd.lower()}"
             used_unames.add(uname)
 
             raw_pwd = clean_str(row.get("pass_login"))
+            if not raw_pwd or raw_pwd == '-':
+                raw_pwd = "123456"
+            else:
+                raw_pwd = raw_pwd.strip()
+
             full_nm = clean_str(row.get("nm_user") or f"User {kd}", 100)
-            is_act = 1 if str(row.get("sts_user", "0")).strip() == "0" else 0
+            
+            # Non-aktifkan akun dummy/placeholder (seperti U014 TOKO AYU MET)
+            if kd == "U014" or "toko ayu" in full_nm.lower() or raw_uname == "-":
+                is_act = 0
+            else:
+                is_act = 1 if str(row.get("sts_user", "0")).strip() == "0" else 0
 
             if not self.is_dry_run and tgt_cur:
                 if kd in self.id_map["users"]:
@@ -534,6 +553,7 @@ class LegacyMigrationRunner:
             self.stats["users"]["mapped_count"] += 1
 
         self.logger.info(f"  [USER] User & Kasir: {self.stats['users']['mapped_count']} / {len(user_rows)} user diproses (Bcrypt Hash).")
+
 
         # 9. Master Produk & Saldo Stok (products, product_stocks, daily_stock_balances)
         src_cur.execute("SELECT * FROM t_brg;")
