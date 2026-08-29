@@ -83,3 +83,10 @@ backups/
 *.sha256
 sync_metadata.json
 *.lic
+
+# Developer Tools Local Data (Customer License Logs & PIN config)
+dev_tools/license_issued_log.json
+dev_tools/.dev_config.json
+dev_tools/*.xlsx
+dev_tools/*.csv
+
