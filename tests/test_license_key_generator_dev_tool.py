@@ -133,3 +133,27 @@ def test_excel_export_openpyxl(tmp_path):
     sheet = wb_loaded["Riwayat Lisensi"]
     assert sheet.cell(row=2, column=2).value == "Toko Uji Coba"
     assert sheet.cell(row=2, column=3).value == "MT02-0512-LN24-2133-0119"
+
+def test_license_key_generator_app_ui_lifecycle():
+    import tkinter as tk
+    try:
+        from dev_tools.license_key_generator import LicenseKeyGeneratorApp
+        app = LicenseKeyGeneratorApp()
+        app.withdraw()
+
+        # Test PIN verification and UI build transition
+        assert hasattr(app, "ent_pin")
+        app.ent_pin.insert(0, "2026")
+        app._verify_pin()
+
+        # Verify 3 tabs are built
+        assert app.tab_generator is not None
+        assert app.tab_history is not None
+        assert app.tab_verify is not None
+        assert app.tree_history is not None
+
+        # Clean up
+        app.destroy()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter environment not available: {e}")
+

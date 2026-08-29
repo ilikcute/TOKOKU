@@ -518,7 +518,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         btn_delete_selected.pack(side="right", padx=(0, 8))
 
         # Table Treeview
-        table_frame = tk.Frame(tab, bg="#ffffff", padx=14, pady=(0, 12))
+        table_frame = tk.Frame(tab, bg="#ffffff", padx=14, pady=6)
         table_frame.pack(fill="both", expand=True)
 
         cols = ("timestamp", "customer", "phone", "hwid", "app_code", "install_date", "serial_key")
