@@ -93,5 +93,11 @@ dev_tools/*.xlsx
 dev_tools/*.csv
 dev_tools/build/
 dev_tools/dist/
+dev_tools/legacy_migration/reports/
+dev_tools/legacy_migration/logs/
+dev_tools/legacy_migration/id_mapping.json
+dev_tools/legacy_migration/*.xlsx
+dev_tools/legacy_migration/*.json
+
 
 
