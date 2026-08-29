@@ -94,11 +94,12 @@ def get_scheduler_status(task_name: str = TASK_NAME) -> dict:
                 "raw_output": proc.stdout
             }
 
-        # Kolom CSV Windows schtasks standard
         status = row.get("Status") or row.get("Scheduled Task State") or "READY"
         next_run = row.get("Next Run Time") or "-"
         last_run = row.get("Last Run Time") or "-"
         last_result = row.get("Last Result") or "-"
+        run_as = row.get("Run As User") or "-"
+        logon_mode = row.get("Logon Mode") or "-"
 
         return {
             "exists": True,
@@ -108,6 +109,8 @@ def get_scheduler_status(task_name: str = TASK_NAME) -> dict:
             "last_run_time": last_run,
             "last_result": last_result,
             "author": row.get("Author", "-"),
+            "run_as_user": run_as,
+            "logon_mode": logon_mode,
             "task_to_run": row.get("Task To Run", "-")
         }
     except Exception as e:

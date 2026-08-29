@@ -492,6 +492,7 @@ def list_backup_files(backup_dir: str = "backups") -> list:
                 "sha256_filepath": sha_path,
                 "db_type": db_type,
                 "datetime": file_dt,
+                "created_at": file_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "created_at_str": file_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "file_size_kb": round(size_kb, 2),
                 "has_checksum": has_sha,

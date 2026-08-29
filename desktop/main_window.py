@@ -206,7 +206,8 @@ class MainWindow(tk.Tk):
 
         # 2. Pengaturan
         self.menu_setting = AutoNumberedMenu(self.menubar)
-        self.menu_setting.add_action("💾", "Database", command=self._open_database_config_dialog)
+        self.menu_setting.add_action("💾", "Koneksi Database MySQL", command=self._open_database_config_dialog)
+        self.menu_setting.add_action("📦", "Backup & Restore Database", command=self._open_backup_restore_dialog)
         self.menu_setting.add_action("🔐", "Hak Akses & Pengguna", command=self._open_rbac_dialog)
         self.menu_setting.add_action("🏪", "Profil Toko", command=self._open_store_profile_dialog)
         self.menu_setting.add_action("🧾", "Tampilan Nota Struk", command=self._open_receipt_template_dialog)
@@ -1264,5 +1265,13 @@ class MainWindow(tk.Tk):
         from desktop.views.recalculation_dialog import InventoryRecalculationDialog
         store_id = client_config.get("store_id", 1)
         InventoryRecalculationDialog(self, store_id=store_id)
+
+    def _open_backup_restore_dialog(self):
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
+        from desktop.views.backup_restore_dialog import BackupRestoreDialog
+        BackupRestoreDialog(self, main_app=self)
 
 FONT_NAME = "Segoe UI"
