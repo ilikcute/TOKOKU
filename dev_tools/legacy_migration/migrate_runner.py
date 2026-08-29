@@ -607,9 +607,16 @@ class LegacyMigrationRunner:
 
             self.stats["products"]["mapped_count"] += 1
 
-        # Auto-create dummy master products for deleted items in transactions
-        src_cur.execute("SELECT DISTINCT d.kd_brg FROM t_jual_detail d LEFT JOIN t_brg b ON d.kd_brg = b.kd_brg WHERE b.kd_brg IS NULL AND d.kd_brg != '';")
+        # Auto-create dummy master products for deleted items in transactions (sales + purchases)
+        src_cur.execute("""
+            SELECT DISTINCT kd_brg FROM (
+                SELECT kd_brg FROM t_jual_detail WHERE kd_brg NOT IN (SELECT kd_brg FROM t_brg) AND kd_brg != ''
+                UNION
+                SELECT kd_brg FROM t_beli_detail WHERE kd_brg NOT IN (SELECT kd_brg FROM t_brg) AND kd_brg != ''
+            ) AS u;
+        """)
         deleted_brg = src_cur.fetchall()
+
         for r in deleted_brg:
             del_kd = r["kd_brg"]
             if del_kd and del_kd not in self.id_map["products"]:
