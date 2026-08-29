@@ -519,12 +519,14 @@ class LegacyMigrationRunner:
                     if u_exist:
                         u_id = u_exist["id"]
                     else:
+                        role_id = 1 if str(row.get("kd_akss", "")).strip() == "001" else 3  # 1: Admin, 3: Cashier
                         tgt_cur.execute("""
                             INSERT INTO users (username, password_hash, full_name, role_id, warehouse_store_id, is_active, created_at)
-                            VALUES (%s, %s, %s, 1, %s, %s, NOW());
-                        """, (uname, pwd_hash, full_nm, store_id, is_act))
+                            VALUES (%s, %s, %s, %s, %s, %s, NOW());
+                        """, (uname, pwd_hash, full_nm, role_id, store_id, is_act))
                         u_id = tgt_cur.lastrowid
                         self.stats["users"]["inserted_count"] += 1
+
                     self.record_id_mapping(tgt_cur, "users", kd, u_id)
             else:
                 self.id_map["users"][kd] = user_id_counter
