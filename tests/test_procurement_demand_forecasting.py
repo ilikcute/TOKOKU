@@ -235,8 +235,11 @@ def test_api_product_dynamic_forecasting_calculations(client):
 
 
 def test_pr_dialog_gui_with_forecasting_indicators():
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter environment not available: {e}")
 
     mock_app = MagicMock()
     mock_app.winfo_toplevel.return_value = root
@@ -299,8 +302,11 @@ def test_pr_dialog_gui_with_forecasting_indicators():
 
 
 def test_pr_detail_dialog_with_recap_and_rupiah():
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter environment not available: {e}")
     mock_app = MagicMock()
     mock_app.winfo_toplevel.return_value = root
 
