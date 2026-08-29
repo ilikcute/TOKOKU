@@ -417,3 +417,32 @@ def send_low_stock_notification(store_name: str, item_name: str, current_stock: 
         "🔔 <i>Harap segera lakukan pemesanan (PO) ke supplier.</i>"
     )
     send_telegram_broadcast(msg, filter_category="notify_low_stock")
+
+def send_backup_notification(backup_result: dict):
+    """11. Notifikasi laporan hasil backup otomatis database TOKOKU."""
+    status = backup_result.get("status", "UNKNOWN")
+    time_str = format_datetime_id()
+    icon = "✅" if status == "SUCCESS" else ("⚠️" if status == "PARTIAL" else "❌")
+
+    my_info = backup_result.get("mysql") or {}
+    sq_info = backup_result.get("sqlite") or {}
+    my_status = my_info.get("status", "SKIPPED")
+    sq_status = sq_info.get("status", "SKIPPED")
+    my_file = my_info.get("backup_file", "-")
+    sq_file = sq_info.get("backup_file", "-")
+
+    msg = (
+        f"{icon} <b>LAPORAN BACKUP DATABASE OTOMATIS</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 <b>Status Keseluruhan</b> : <b>{status}</b>\n"
+        f"⏱️ <b>Waktu Eksekusi</b>     : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🐬 <b>MySQL Backup</b>      : {my_status}\n"
+        f"📁 <i>File</i> : <code>{my_file}</code>\n\n"
+        f"📦 <b>SQLite Backup</b>     : {sq_status}\n"
+        f"📁 <i>File</i> : <code>{sq_file}</code>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "🛡️ <i>Sistem TOKOKU menjamin integritas & checksum SHA-256 data Anda.</i>"
+    )
+    send_telegram_broadcast(msg)
+

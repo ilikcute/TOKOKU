@@ -1,0 +1,212 @@
+import os
+import sys
+import subprocess
+import csv
+import io
+import logging
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TASK_NAME = "TOKOKU_Database_AutoBackup"
+
+def get_python_exe_path() -> str:
+    """Mengembalikan absolute path python.exe aktif di environment ini."""
+    return sys.executable
+
+def get_runner_script_path() -> str:
+    """Mengembalikan absolute path runner script."""
+    return os.path.join(PROJECT_ROOT, "tools", "scheduled_backup_runner.py")
+
+def build_schtasks_command(
+    task_name: str = TASK_NAME,
+    frequency: str = "DAILY",
+    time_str: str = "23:00",
+    python_path: str = None,
+    script_path: str = None,
+    run_level: str = "HIGHEST",
+    user_account: str = None
+) -> dict:
+    """
+    Menghasilkan daftar argumen CLI persis untuk `schtasks.exe` tanpa langsung mengeksekusinya.
+    Memungkinkan review transparan sebelum dieksekusi ke OS.
+    """
+    py_exe = python_path or get_python_exe_path()
+    runner = script_path or get_runner_script_path()
+
+    # Pastikan time format HH:MM
+    if len(time_str.split(":")) == 2:
+        clean_time = time_str
+    else:
+        clean_time = "23:00"
+
+    # Action command: python "path_to_runner.py"
+    # Di Windows Task Scheduler, /TR membungkus eksekusi program + argumen
+    action_str = f'"{py_exe}" "{runner}"'
+
+    cli_args = [
+        "schtasks",
+        "/Create",
+        "/F",                  # Force overwrite if exists
+        "/TN", task_name,      # Task Name
+        "/TR", action_str,     # Task Run action
+        "/SC", frequency,      # Schedule: DAILY, WEEKLY, HOURLY, MINUTE
+        "/ST", clean_time,     # Start Time: 23:00
+        "/RL", run_level       # Run Level: HIGHEST / LIMITED
+    ]
+
+    if user_account:
+        cli_args.extend(["/RU", user_account])
+
+    cmd_string = " ".join(f'"{a}"' if " " in a and not (a.startswith('"') and a.endswith('"')) else a for a in cli_args)
+
+    return {
+        "task_name": task_name,
+        "frequency": frequency,
+        "time": clean_time,
+        "python_exe": py_exe,
+        "runner_script": runner,
+        "run_level": run_level,
+        "user_account": user_account,
+        "cli_args": cli_args,
+        "command_string": cmd_string
+    }
+
+def get_scheduler_status(task_name: str = TASK_NAME) -> dict:
+    """
+    Mengecek status task di Windows Task Scheduler menggunakan `schtasks /Query`.
+    """
+    cmd = ["schtasks", "/Query", "/TN", task_name, "/FO", "CSV", "/V"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        if proc.returncode != 0:
+            return {
+                "exists": False,
+                "status": "NOT_REGISTERED",
+                "message": f"Task '{task_name}' belum terdaftar di Windows Task Scheduler."
+            }
+
+        # Parse CSV output
+        reader = csv.DictReader(io.StringIO(proc.stdout))
+        row = next(reader, None)
+        if not row:
+            return {
+                "exists": True,
+                "status": "REGISTERED",
+                "raw_output": proc.stdout
+            }
+
+        # Kolom CSV Windows schtasks standard
+        status = row.get("Status") or row.get("Scheduled Task State") or "READY"
+        next_run = row.get("Next Run Time") or "-"
+        last_run = row.get("Last Run Time") or "-"
+        last_result = row.get("Last Result") or "-"
+
+        return {
+            "exists": True,
+            "task_name": task_name,
+            "status": status,
+            "next_run_time": next_run,
+            "last_run_time": last_run,
+            "last_result": last_result,
+            "author": row.get("Author", "-"),
+            "task_to_run": row.get("Task To Run", "-")
+        }
+    except Exception as e:
+        return {
+            "exists": False,
+            "status": "ERROR",
+            "message": f"Gagal mengecek Task Scheduler: {e}"
+        }
+
+def register_scheduled_task(
+    task_name: str = TASK_NAME,
+    frequency: str = "DAILY",
+    time_str: str = "23:00",
+    python_path: str = None,
+    script_path: str = None,
+    run_level: str = "HIGHEST",
+    user_account: str = None
+) -> dict:
+    """
+    Mendaftarkan atau memperbarui Task di Windows Task Scheduler.
+    """
+    cmd_info = build_schtasks_command(
+        task_name=task_name,
+        frequency=frequency,
+        time_str=time_str,
+        python_path=python_path,
+        script_path=script_path,
+        run_level=run_level,
+        user_account=user_account
+    )
+
+    try:
+        proc = subprocess.run(
+            cmd_info["cli_args"],
+            capture_output=True,
+            text=True,
+            shell=False
+        )
+
+        if proc.returncode != 0:
+            return {
+                "status": "FAILED",
+                "error": proc.stderr or proc.stdout,
+                "command": cmd_info["command_string"]
+            }
+
+        return {
+            "status": "SUCCESS",
+            "message": proc.stdout.strip(),
+            "task_info": get_scheduler_status(task_name),
+            "command": cmd_info["command_string"]
+        }
+    except Exception as e:
+        return {
+            "status": "FAILED",
+            "error": str(e),
+            "command": cmd_info["command_string"]
+        }
+
+def delete_scheduled_task(task_name: str = TASK_NAME) -> dict:
+    """
+    Menghapus Task dari Windows Task Scheduler.
+    """
+    cmd = ["schtasks", "/Delete", "/TN", task_name, "/F"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        if proc.returncode != 0:
+            return {
+                "status": "FAILED",
+                "error": proc.stderr or proc.stdout
+            }
+        return {
+            "status": "SUCCESS",
+            "message": proc.stdout.strip()
+        }
+    except Exception as e:
+        return {
+            "status": "FAILED",
+            "error": str(e)
+        }
+
+def run_scheduled_task_now(task_name: str = TASK_NAME) -> dict:
+    """
+    Memicu eksekusi langsung task di Task Scheduler via `schtasks /Run`.
+    """
+    cmd = ["schtasks", "/Run", "/TN", task_name]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        if proc.returncode != 0:
+            return {
+                "status": "FAILED",
+                "error": proc.stderr or proc.stdout
+            }
+        return {
+            "status": "SUCCESS",
+            "message": proc.stdout.strip()
+        }
+    except Exception as e:
+        return {
+            "status": "FAILED",
+            "error": str(e)
+        }
