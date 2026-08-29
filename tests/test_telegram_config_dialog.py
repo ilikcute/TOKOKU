@@ -18,8 +18,11 @@ from desktop.telegram_notifier import (
 )
 
 def test_telegram_config_dialog_instantiation():
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter environment not available: {e}")
     try:
         dlg = TelegramConfigDialog(root)
         assert dlg.winfo_exists()
