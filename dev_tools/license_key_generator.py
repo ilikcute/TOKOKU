@@ -84,14 +84,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("🛠️ TOKOKU — Activation Key Generator (Developer Suite)")
-        self.geometry("920x680")
-        self.minsize(860, 620)
+        self.geometry("960x680")
+        self.minsize(880, 620)
         self.configure(bg="#f8fafc")
 
         self.cfg = load_dev_config()
         self.correct_pin = str(self.cfg.get("pin", DEFAULT_PIN))
 
-        self._center_window(920, 680)
+        self._center_window(960, 680)
         self._build_pin_screen()
 
     def _center_window(self, w, h):
@@ -103,14 +103,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.geometry(f"{w}x{h}+{x}+{y}")
 
     # =========================================================================
-    # IN-WINDOW PIN SCREEN (Directly Rendered - No Hidden Window Issues)
+    # IN-WINDOW PIN SCREEN (Directly Rendered)
     # =========================================================================
     def _build_pin_screen(self):
         self.pin_container = tk.Frame(self, bg="#0f172a")
         self.pin_container.pack(fill="both", expand=True)
 
-        card = tk.Frame(self.pin_container, bg="#1e293b", padx=30, pady=24, relief="solid", bd=1)
-        card.place(relx=0.5, rely=0.5, anchor="center", width=460, height=310)
+        card = tk.Frame(self.pin_container, bg="#1e293b", padx=32, pady=28, relief="solid", bd=1)
+        card.place(relx=0.5, rely=0.5, anchor="center", width=480, height=320)
 
         tk.Label(
             card, text="🛡️ TOKOKU DEVELOPER SUITE",
@@ -125,14 +125,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
         tk.Label(
             card, text="Masukkan PIN Developer:",
             font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b"
-        ).pack(anchor="w", padx=20, pady=(0, 4))
+        ).pack(anchor="w", padx=10, pady=(0, 4))
 
         self.ent_pin = tk.Entry(
             card, font=("Segoe UI", 14, "bold"), show="•",
             justify="center", width=16, bg="#0f172a", fg="#ffffff",
             insertbackground="#38bdf8", relief="solid", bd=1
         )
-        self.ent_pin.pack(pady=(0, 16))
+        self.ent_pin.pack(pady=(0, 14), ipady=3)
         self.ent_pin.bind("<Return>", lambda e: self._verify_pin())
 
         self.lbl_pin_hint = tk.Label(
@@ -200,52 +200,54 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self._build_verify_tab()
 
     # =========================================================================
-    # TAB 1: GENERATOR FORM
+    # TAB 1: GENERATOR FORM (Responsive Layout with Column Weights & ipady)
     # =========================================================================
     def _build_generator_tab(self):
         tab = self.tab_generator
 
-        content = tk.Frame(tab, bg="#ffffff", padx=20, pady=14)
+        content = tk.Frame(tab, bg="#ffffff", padx=18, pady=14)
         content.pack(fill="both", expand=True)
 
         # Form Left Card
         form_card = tk.LabelFrame(
             content, text=" 📝 Data Pelanggan & Spesifikasi Lisensi ",
             font=("Segoe UI", 9, "bold"), fg="#0f766e", bg="#ffffff",
-            padx=14, pady=12, relief="solid", bd=1
+            padx=16, pady=12, relief="solid", bd=1
         )
         form_card.pack(fill="x", pady=(0, 12))
 
         form_grid = tk.Frame(form_card, bg="#ffffff")
         form_grid.pack(fill="x")
+        form_grid.columnconfigure(1, weight=1)
+        form_grid.columnconfigure(3, weight=1)
 
         # Row 0: App Code & Install Date
-        tk.Label(form_grid, text="Kode Aplikasi:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=4)
-        self.cb_app_code = ttk.Combobox(form_grid, values=["MT02", "TOKOKU", "POS01", "CUSTOM"], width=14)
+        tk.Label(form_grid, text="Kode Aplikasi:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=6)
+        self.cb_app_code = ttk.Combobox(form_grid, values=["MT02", "TOKOKU", "POS01", "CUSTOM"], width=16)
         self.cb_app_code.set(self.cfg.get("default_app_code", "MT02"))
-        self.cb_app_code.grid(row=0, column=1, sticky="w", padx=(6, 20), pady=4)
+        self.cb_app_code.grid(row=0, column=1, sticky="w", padx=(0, 20), pady=6)
 
-        tk.Label(form_grid, text="Tanggal Install (YYYY-MM-DD):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=2, sticky="w", pady=4)
-        self.ent_install_date = tk.Entry(form_grid, font=("Segoe UI", 9), width=16, relief="solid", bd=1)
+        tk.Label(form_grid, text="Tanggal Install (YYYY-MM-DD):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=6)
+        self.ent_install_date = tk.Entry(form_grid, font=("Segoe UI", 9), width=18, relief="solid", bd=1)
         self.ent_install_date.insert(0, datetime.now().strftime("%Y-%m-%d"))
-        self.ent_install_date.grid(row=0, column=3, sticky="w", padx=(6, 0), pady=4)
+        self.ent_install_date.grid(row=0, column=3, sticky="w", pady=6, ipady=3)
 
         # Row 1: Customer Name & Phone
-        tk.Label(form_grid, text="Nama Pelanggan / Toko:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", pady=6)
-        self.ent_customer_name = tk.Entry(form_grid, font=("Segoe UI", 9), width=28, relief="solid", bd=1)
-        self.ent_customer_name.grid(row=1, column=1, sticky="w", padx=(6, 20), pady=6)
+        tk.Label(form_grid, text="Nama Pelanggan / Toko:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=6)
+        self.ent_customer_name = tk.Entry(form_grid, font=("Segoe UI", 9), relief="solid", bd=1)
+        self.ent_customer_name.grid(row=1, column=1, sticky="ew", padx=(0, 20), pady=6, ipady=3)
 
-        tk.Label(form_grid, text="No. HP / WhatsApp:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=2, sticky="w", pady=6)
-        self.ent_customer_phone = tk.Entry(form_grid, font=("Segoe UI", 9), width=20, relief="solid", bd=1)
-        self.ent_customer_phone.grid(row=1, column=3, sticky="w", padx=(6, 0), pady=6)
+        tk.Label(form_grid, text="No. HP / WhatsApp:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=2, sticky="w", padx=(0, 8), pady=6)
+        self.ent_customer_phone = tk.Entry(form_grid, font=("Segoe UI", 9), relief="solid", bd=1)
+        self.ent_customer_phone.grid(row=1, column=3, sticky="ew", pady=6, ipady=3)
 
         # Row 2: Customer Hardware ID (HWID)
-        tk.Label(form_grid, text="Hardware ID (HWID):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, sticky="w", pady=6)
+        tk.Label(form_grid, text="Hardware ID (HWID):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=6)
         hw_box = tk.Frame(form_grid, bg="#ffffff")
-        hw_box.grid(row=2, column=1, columnspan=3, sticky="ew", padx=(6, 0), pady=6)
+        hw_box.grid(row=2, column=1, columnspan=3, sticky="ew", pady=6)
 
         self.ent_customer_hwid = tk.Entry(hw_box, font=("Consolas", 10, "bold"), fg="#0f172a", width=22, relief="solid", bd=1)
-        self.ent_customer_hwid.pack(side="left", padx=(0, 8))
+        self.ent_customer_hwid.pack(side="left", padx=(0, 12), ipady=3)
         self.ent_customer_hwid.bind("<KeyRelease>", self._on_hwid_keyrelease)
 
         self.lbl_hwid_val = tk.Label(hw_box, text="Format: HW-XXXX-XXXX (12 Karakter)", font=("Segoe UI", 8, "italic"), fg="#64748b", bg="#ffffff")
@@ -253,7 +255,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
 
         # Action Buttons for Generation
         btn_bar = tk.Frame(content, bg="#ffffff")
-        btn_bar.pack(fill="x", pady=(0, 14))
+        btn_bar.pack(fill="x", pady=(0, 12))
 
         self.btn_generate = tk.Button(
             btn_bar, text="⚡ GENERATE KEY AKTIVASI SEKARANG",
@@ -267,51 +269,53 @@ class LicenseKeyGeneratorApp(tk.Tk):
         btn_clear = tk.Button(
             btn_bar, text="🧹 Bersihkan Form", font=("Segoe UI", 9),
             bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0",
-            relief="solid", bd=1, padx=12, pady=6, cursor="hand2",
+            relief="solid", bd=1, padx=14, pady=7, cursor="hand2",
             command=self._clear_generator_form
         )
         btn_clear.pack(side="left", padx=(10, 0))
 
-        # Result Display Card
+        # Result Display Card (Spacious Vertical Stack)
         res_card = tk.LabelFrame(
             content, text=" 🎯 Hasil Serial Key Aktivasi Resmi ",
             font=("Segoe UI", 9, "bold"), fg="#0f766e", bg="#f0fdfa",
-            padx=16, pady=14, relief="solid", bd=1
+            padx=16, pady=12, relief="solid", bd=1
         )
         res_card.pack(fill="x")
 
-        res_box = tk.Frame(res_card, bg="#f0fdfa")
-        res_box.pack(fill="x")
-
+        # 1. Serial Key Display (Full Width)
         self.lbl_serial_key = tk.Label(
-            res_box, text="---- - ---- - ---- - ---- - ----",
+            res_card, text="---- - ---- - ---- - ---- - ----",
             font=("Consolas", 18, "bold"), fg="#0f766e", bg="#ffffff",
             relief="solid", bd=1, padx=16, pady=10
         )
-        self.lbl_serial_key.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        self.lbl_serial_key.pack(fill="x", pady=(0, 10))
+
+        # 2. Action Buttons Underneath Serial Key
+        btn_action_row = tk.Frame(res_card, bg="#f0fdfa")
+        btn_action_row.pack(fill="x", pady=(0, 6))
 
         btn_copy = tk.Button(
-            res_box, text="📋 Salin Key", font=("Segoe UI", 9, "bold"),
+            btn_action_row, text="📋 Salin Serial Key", font=("Segoe UI", 9, "bold"),
             bg="#0284c7", fg="#ffffff", activebackground="#0369a1",
-            activeforeground="#ffffff", relief="flat", padx=14, pady=10,
+            activeforeground="#ffffff", relief="flat", padx=16, pady=7,
             cursor="hand2", command=self._copy_key_to_clipboard
         )
-        btn_copy.pack(side="left", padx=(0, 6))
+        btn_copy.pack(side="left", padx=(0, 10))
 
         btn_wa = tk.Button(
-            res_box, text="💬 Format Pesan WA", font=("Segoe UI", 9, "bold"),
+            btn_action_row, text="💬 Format Pesan WhatsApp (Siap Kirim)", font=("Segoe UI", 9, "bold"),
             bg="#16a34a", fg="#ffffff", activebackground="#15803d",
-            activeforeground="#ffffff", relief="flat", padx=14, pady=10,
+            activeforeground="#ffffff", relief="flat", padx=16, pady=7,
             cursor="hand2", command=self._open_whatsapp_preview_dialog
         )
         btn_wa.pack(side="left")
 
-        # Breakdown Blocks Info
+        # 3. Breakdown Blocks Info
         self.lbl_block_info = tk.Label(
             res_card, text="Struktur 5-Blok: [B1: AppCode] - [B2: LenName+LenPhone] - [B3: Initials+Digits] - [B4: DateFormula] - [B5: HW-Signature]",
             font=("Segoe UI", 8), fg="#0d9488", bg="#f0fdfa"
         )
-        self.lbl_block_info.pack(anchor="w", pady=(8, 0))
+        self.lbl_block_info.pack(anchor="w", pady=(4, 0))
 
     def _on_hwid_keyrelease(self, event=None):
         hw_val = self.ent_customer_hwid.get().strip().upper()
@@ -330,6 +334,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.ent_customer_hwid.delete(0, "end")
         self.lbl_serial_key.config(text="---- - ---- - ---- - ---- - ----", fg="#0f766e")
         self.lbl_hwid_val.config(text="Format: HW-XXXX-XXXX (12 Karakter)", fg="#64748b")
+        self.lbl_block_info.config(text="Struktur 5-Blok: [B1: AppCode] - [B2: LenName+LenPhone] - [B3: Initials+Digits] - [B4: DateFormula] - [B5: HW-Signature]")
 
     def _do_generate_key(self):
         app_code = self.cb_app_code.get().strip().upper() or "MT02"
@@ -436,12 +441,12 @@ class LicenseKeyGeneratorApp(tk.Tk):
 
         dlg = tk.Toplevel(self)
         dlg.title("💬 Format Pesan WhatsApp untuk Customer")
-        dlg.geometry("540x480")
+        dlg.geometry("560x500")
         dlg.configure(bg="#ffffff")
         dlg.transient(self)
         dlg.grab_set()
 
-        self._center_subwindow(dlg, 540, 480)
+        self._center_subwindow(dlg, 560, 500)
 
         tk.Label(
             dlg, text="💬 PRATINJAU PESAN WHATSAPP SIAP KIRIM",
@@ -462,14 +467,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
 
         btn_copy_wa = tk.Button(
             btn_box, text="📋 Salin Seluruh Pesan WA", font=("Segoe UI", 9, "bold"),
-            bg="#16a34a", fg="#ffffff", relief="flat", padx=14, pady=6,
+            bg="#16a34a", fg="#ffffff", relief="flat", padx=16, pady=7,
             cursor="hand2", command=_copy_wa
         )
         btn_copy_wa.pack(side="right", padx=(8, 0))
 
         btn_close = tk.Button(
             btn_box, text="Tutup", font=("Segoe UI", 9),
-            bg="#e2e8f0", fg="#334155", relief="flat", padx=12, pady=6,
+            bg="#e2e8f0", fg="#334155", relief="flat", padx=14, pady=7,
             cursor="hand2", command=dlg.destroy
         )
         btn_close.pack(side="right")
@@ -488,37 +493,37 @@ class LicenseKeyGeneratorApp(tk.Tk):
     def _build_history_tab(self):
         tab = self.tab_history
 
-        top_bar = tk.Frame(tab, bg="#ffffff", padx=14, pady=10)
+        top_bar = tk.Frame(tab, bg="#ffffff", padx=16, pady=12)
         top_bar.pack(fill="x")
 
         tk.Label(top_bar, text="Cari Riwayat:", font=("Segoe UI", 9, "bold"), bg="#ffffff").pack(side="left", padx=(0, 6))
-        self.ent_search_history = tk.Entry(top_bar, font=("Segoe UI", 9), width=24, relief="solid", bd=1)
-        self.ent_search_history.pack(side="left", padx=(0, 10))
+        self.ent_search_history = tk.Entry(top_bar, font=("Segoe UI", 9), width=26, relief="solid", bd=1)
+        self.ent_search_history.pack(side="left", padx=(0, 10), ipady=2)
         self.ent_search_history.bind("<KeyRelease>", lambda e: self._load_history_table())
 
         btn_refresh = tk.Button(
             top_bar, text="🔄 Refresh", font=("Segoe UI", 9),
-            bg="#f1f5f9", fg="#334155", relief="solid", bd=1, padx=10, pady=4,
+            bg="#f1f5f9", fg="#334155", relief="solid", bd=1, padx=12, pady=5,
             cursor="hand2", command=self._load_history_table
         )
         btn_refresh.pack(side="left")
 
         btn_export = tk.Button(
             top_bar, text="📊 Export ke Excel (.xlsx)", font=("Segoe UI", 9, "bold"),
-            bg="#16a34a", fg="#ffffff", relief="flat", padx=14, pady=4,
+            bg="#16a34a", fg="#ffffff", relief="flat", padx=16, pady=5,
             cursor="hand2", command=self._export_history_to_excel
         )
         btn_export.pack(side="right")
 
         btn_delete_selected = tk.Button(
             top_bar, text="🗑️ Hapus Terpilih", font=("Segoe UI", 9),
-            bg="#fee2e2", fg="#dc2626", relief="solid", bd=1, padx=10, pady=4,
+            bg="#fee2e2", fg="#dc2626", relief="solid", bd=1, padx=12, pady=5,
             cursor="hand2", command=self._delete_selected_log
         )
         btn_delete_selected.pack(side="right", padx=(0, 8))
 
         # Table Treeview
-        table_frame = tk.Frame(tab, bg="#ffffff", padx=14, pady=6)
+        table_frame = tk.Frame(tab, bg="#ffffff", padx=16, pady=6)
         table_frame.pack(fill="both", expand=True)
 
         cols = ("timestamp", "customer", "phone", "hwid", "app_code", "install_date", "serial_key")
@@ -532,12 +537,12 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.tree_history.heading("serial_key", text="Serial Key yang Diterbitkan")
 
         self.tree_history.column("timestamp", width=130, anchor="center")
-        self.tree_history.column("customer", width=150, anchor="w")
+        self.tree_history.column("customer", width=160, anchor="w")
         self.tree_history.column("phone", width=110, anchor="center")
         self.tree_history.column("hwid", width=120, anchor="center")
         self.tree_history.column("app_code", width=70, anchor="center")
         self.tree_history.column("install_date", width=90, anchor="center")
-        self.tree_history.column("serial_key", width=180, anchor="center")
+        self.tree_history.column("serial_key", width=190, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree_history.yview)
         self.tree_history.configure(yscrollcommand=scroll_y.set)
@@ -684,10 +689,10 @@ class LicenseKeyGeneratorApp(tk.Tk):
     def _build_verify_tab(self):
         tab = self.tab_verify
 
-        content = tk.Frame(tab, bg="#ffffff", padx=20, pady=14)
+        content = tk.Frame(tab, bg="#ffffff", padx=18, pady=14)
         content.pack(fill="both", expand=True)
 
-        info_card = tk.Frame(content, bg="#f8fafc", padx=14, pady=10, relief="solid", bd=1)
+        info_card = tk.Frame(content, bg="#f8fafc", padx=16, pady=10, relief="solid", bd=1)
         info_card.pack(fill="x", pady=(0, 12))
 
         tk.Label(
@@ -702,43 +707,45 @@ class LicenseKeyGeneratorApp(tk.Tk):
         ).pack(anchor="w", pady=(2, 0))
 
         # Form Inputs
-        v_form = tk.LabelFrame(content, text=" Input Data yang Dilaporkan Customer ", font=("Segoe UI", 9, "bold"), bg="#ffffff", padx=14, pady=10)
+        v_form = tk.LabelFrame(content, text=" Input Data yang Dilaporkan Customer ", font=("Segoe UI", 9, "bold"), bg="#ffffff", padx=16, pady=12)
         v_form.pack(fill="x", pady=(0, 12))
 
         vg = tk.Frame(v_form, bg="#ffffff")
         vg.pack(fill="x")
+        vg.columnconfigure(1, weight=1)
+        vg.columnconfigure(3, weight=1)
 
-        tk.Label(vg, text="Serial Key yang Diuji:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_v_key = tk.Entry(vg, font=("Consolas", 10, "bold"), width=32, relief="solid", bd=1)
-        self.ent_v_key.grid(row=0, column=1, columnspan=3, sticky="w", padx=(6, 0), pady=4)
+        tk.Label(vg, text="Serial Key yang Diuji:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=6)
+        self.ent_v_key = tk.Entry(vg, font=("Consolas", 10, "bold"), relief="solid", bd=1)
+        self.ent_v_key.grid(row=0, column=1, columnspan=3, sticky="ew", pady=6, ipady=3)
 
-        tk.Label(vg, text="Nama Pelanggan:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_v_name = tk.Entry(vg, font=("Segoe UI", 9), width=24, relief="solid", bd=1)
-        self.ent_v_name.grid(row=1, column=1, sticky="w", padx=(6, 16), pady=4)
+        tk.Label(vg, text="Nama Pelanggan:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=6)
+        self.ent_v_name = tk.Entry(vg, font=("Segoe UI", 9), relief="solid", bd=1)
+        self.ent_v_name.grid(row=1, column=1, sticky="ew", padx=(0, 20), pady=6, ipady=3)
 
-        tk.Label(vg, text="No. HP / WA:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=2, sticky="w", pady=4)
-        self.ent_v_phone = tk.Entry(vg, font=("Segoe UI", 9), width=18, relief="solid", bd=1)
-        self.ent_v_phone.grid(row=1, column=3, sticky="w", padx=(6, 0), pady=4)
+        tk.Label(vg, text="No. HP / WA:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=2, sticky="w", padx=(0, 8), pady=6)
+        self.ent_v_phone = tk.Entry(vg, font=("Segoe UI", 9), relief="solid", bd=1)
+        self.ent_v_phone.grid(row=1, column=3, sticky="ew", pady=6, ipady=3)
 
-        tk.Label(vg, text="Tanggal Install:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, sticky="w", pady=4)
-        self.ent_v_date = tk.Entry(vg, font=("Segoe UI", 9), width=16, relief="solid", bd=1)
-        self.ent_v_date.grid(row=2, column=1, sticky="w", padx=(6, 16), pady=4)
+        tk.Label(vg, text="Tanggal Install:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=6)
+        self.ent_v_date = tk.Entry(vg, font=("Segoe UI", 9), width=18, relief="solid", bd=1)
+        self.ent_v_date.grid(row=2, column=1, sticky="w", padx=(0, 20), pady=6, ipady=3)
 
-        tk.Label(vg, text="Hardware ID (HWID):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=2, sticky="w", pady=4)
-        self.ent_v_hwid = tk.Entry(vg, font=("Consolas", 9), width=18, relief="solid", bd=1)
-        self.ent_v_hwid.grid(row=2, column=3, sticky="w", padx=(6, 0), pady=4)
+        tk.Label(vg, text="Hardware ID (HWID):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=2, sticky="w", padx=(0, 8), pady=6)
+        self.ent_v_hwid = tk.Entry(vg, font=("Consolas", 9), width=20, relief="solid", bd=1)
+        self.ent_v_hwid.grid(row=2, column=3, sticky="w", pady=6, ipady=3)
 
         # Verify Button
         btn_v_act = tk.Button(
             content, text="🔍 PERIKSA & AUDIT KEABSAHAN KEY INI",
             font=("Segoe UI", 9, "bold"), bg="#0284c7", fg="#ffffff",
-            activebackground="#0369a1", relief="flat", padx=16, pady=7,
+            activebackground="#0369a1", relief="flat", padx=18, pady=8,
             cursor="hand2", command=self._do_verify_audit_key
         )
         btn_v_act.pack(anchor="w", pady=(0, 12))
 
         # Result Card
-        self.v_res_card = tk.LabelFrame(content, text=" Hasil Audit Perhitungan ", font=("Segoe UI", 9, "bold"), bg="#ffffff", padx=14, pady=10)
+        self.v_res_card = tk.LabelFrame(content, text=" Hasil Audit Perhitungan ", font=("Segoe UI", 9, "bold"), bg="#ffffff", padx=16, pady=12)
         self.v_res_card.pack(fill="both", expand=True)
 
         self.lbl_v_status = tk.Label(
