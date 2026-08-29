@@ -562,6 +562,12 @@ class LegacyMigrationRunner:
         prod_id_counter = 1
         used_barcodes = set()
 
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("SELECT barcode FROM products WHERE barcode IS NOT NULL AND barcode != '';")
+            for r in tgt_cur.fetchall():
+                used_barcodes.add(r["barcode"])
+
+
         for row in brg_rows:
             kd = row.get("kd_brg")
             if not kd:
