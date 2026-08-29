@@ -78,86 +78,6 @@ def append_license_log(entry: dict):
 
 
 # =============================================================================
-# PIN PROTECTION MODAL
-# =============================================================================
-class PinProtectionDialog(tk.Toplevel):
-    def __init__(self, parent, on_success):
-        super().__init__(parent)
-        self.on_success = on_success
-        self.cfg = load_dev_config()
-        self.correct_pin = self.cfg.get("pin", DEFAULT_PIN)
-
-        self.title("🔐 Otorisasi Developer TOKOKU")
-        self.geometry("440x260")
-        self.resizable(False, False)
-        self.configure(bg="#0f172a")  # Dark slate
-        self.transient(parent)
-        self.grab_set()
-
-        self._center_window(440, 260)
-        self._build_ui()
-
-    def _center_window(self, w, h):
-        self.update_idletasks()
-        sw = self.winfo_screenwidth()
-        sh = self.winfo_screenheight()
-        x = (sw - w) // 2
-        y = (sh - h) // 2
-        self.geometry(f"{w}x{h}+{x}+{y}")
-
-    def _build_ui(self):
-        tk.Label(
-            self, text="🛡️ TOKOKU DEVELOPER KEY GENERATOR",
-            font=("Segoe UI", 11, "bold"), fg="#38bdf8", bg="#0f172a"
-        ).pack(pady=(18, 4))
-
-        tk.Label(
-            self, text="Tools ini khusus untuk Developer internal.\nMasukkan PIN Keamanan untuk membuka generator:",
-            font=("Segoe UI", 9), fg="#94a3b8", bg="#0f172a", justify="center"
-        ).pack(pady=(0, 14))
-
-        self.ent_pin = tk.Entry(
-            self, font=("Segoe UI", 14, "bold"), show="•",
-            justify="center", width=12, bg="#1e293b", fg="#ffffff",
-            insertbackground="#38bdf8", relief="flat", bd=4
-        )
-        self.ent_pin.pack(pady=(0, 16))
-        self.ent_pin.bind("<Return>", lambda e: self._verify_pin())
-
-        btn_box = tk.Frame(self, bg="#0f172a")
-        btn_box.pack(fill="x", padx=40)
-
-        btn_enter = tk.Button(
-            btn_box, text="🔓 Masuk", font=("Segoe UI", 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1",
-            activeforeground="#ffffff", relief="flat", padx=16, pady=6,
-            cursor="hand2", command=self._verify_pin
-        )
-        btn_enter.pack(side="right", padx=(8, 0))
-
-        btn_exit = tk.Button(
-            btn_box, text="Batal", font=("Segoe UI", 9),
-            bg="#334155", fg="#cbd5e1", activebackground="#475569",
-            activeforeground="#ffffff", relief="flat", padx=12, pady=6,
-            cursor="hand2", command=self.master.destroy
-        )
-        btn_exit.pack(side="right")
-
-        self.protocol("WM_DELETE_WINDOW", self.master.destroy)
-        self.after(100, self.ent_pin.focus_set)
-
-    def _verify_pin(self):
-        pin_input = self.ent_pin.get().strip()
-        if pin_input == self.correct_pin:
-            self.destroy()
-            self.on_success()
-        else:
-            messagebox.showerror("PIN Salah", "PIN Developer yang Anda masukkan salah!", parent=self)
-            self.ent_pin.delete(0, "end")
-            self.ent_pin.focus_set()
-
-
-# =============================================================================
 # MAIN DEVELOPER KEY GENERATOR APPLICATION
 # =============================================================================
 class LicenseKeyGeneratorApp(tk.Tk):
@@ -168,11 +88,11 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.minsize(860, 620)
         self.configure(bg="#f8fafc")
 
-        self._center_window(920, 680)
-        self.withdraw()  # Sembunyikan sampai PIN berhasil divalidasi
+        self.cfg = load_dev_config()
+        self.correct_pin = str(self.cfg.get("pin", DEFAULT_PIN))
 
-        # Show PIN auth modal
-        PinProtectionDialog(self, on_success=self._on_pin_success)
+        self._center_window(920, 680)
+        self._build_pin_screen()
 
     def _center_window(self, w, h):
         self.update_idletasks()
@@ -182,10 +102,71 @@ class LicenseKeyGeneratorApp(tk.Tk):
         y = (sh - h) // 2
         self.geometry(f"{w}x{h}+{x}+{y}")
 
-    def _on_pin_success(self):
-        self.deiconify()
-        self._build_main_ui()
+    # =========================================================================
+    # IN-WINDOW PIN SCREEN (Directly Rendered - No Hidden Window Issues)
+    # =========================================================================
+    def _build_pin_screen(self):
+        self.pin_container = tk.Frame(self, bg="#0f172a")
+        self.pin_container.pack(fill="both", expand=True)
 
+        card = tk.Frame(self.pin_container, bg="#1e293b", padx=30, pady=24, relief="solid", bd=1)
+        card.place(relx=0.5, rely=0.5, anchor="center", width=460, height=310)
+
+        tk.Label(
+            card, text="🛡️ TOKOKU DEVELOPER SUITE",
+            font=("Segoe UI", 12, "bold"), fg="#38bdf8", bg="#1e293b"
+        ).pack(pady=(0, 4))
+
+        tk.Label(
+            card, text="Generator Key Aktivasi Resmi & Manajemen Lisensi Customer",
+            font=("Segoe UI", 9), fg="#94a3b8", bg="#1e293b"
+        ).pack(pady=(0, 16))
+
+        tk.Label(
+            card, text="Masukkan PIN Developer:",
+            font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b"
+        ).pack(anchor="w", padx=20, pady=(0, 4))
+
+        self.ent_pin = tk.Entry(
+            card, font=("Segoe UI", 14, "bold"), show="•",
+            justify="center", width=16, bg="#0f172a", fg="#ffffff",
+            insertbackground="#38bdf8", relief="solid", bd=1
+        )
+        self.ent_pin.pack(pady=(0, 16))
+        self.ent_pin.bind("<Return>", lambda e: self._verify_pin())
+
+        self.lbl_pin_hint = tk.Label(
+            card, text="PIN Default: 2026 (Tersimpan di dev_tools/.dev_config.json)",
+            font=("Segoe UI", 8, "italic"), fg="#64748b", bg="#1e293b"
+        )
+        self.lbl_pin_hint.pack(pady=(0, 14))
+
+        btn_box = tk.Frame(card, bg="#1e293b")
+        btn_box.pack(fill="x", padx=10)
+
+        btn_enter = tk.Button(
+            btn_box, text="🔓 Buka Generator Lisensi", font=("Segoe UI", 10, "bold"),
+            bg="#0284c7", fg="#ffffff", activebackground="#0369a1",
+            activeforeground="#ffffff", relief="flat", padx=18, pady=8,
+            cursor="hand2", command=self._verify_pin
+        )
+        btn_enter.pack(fill="x")
+
+        self.after(100, lambda: self.ent_pin.focus_set())
+
+    def _verify_pin(self):
+        pin_input = self.ent_pin.get().strip()
+        if pin_input == self.correct_pin:
+            self.pin_container.destroy()
+            self._build_main_ui()
+        else:
+            messagebox.showerror("PIN Salah", "PIN Developer yang Anda masukkan salah!", parent=self)
+            self.ent_pin.delete(0, "end")
+            self.ent_pin.focus_set()
+
+    # =========================================================================
+    # MAIN APPLICATION UI (3 TABS)
+    # =========================================================================
     def _build_main_ui(self):
         # 1. Header Banner
         header = tk.Frame(self, bg="#0f766e", padx=20, pady=12)
@@ -241,7 +222,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         # Row 0: App Code & Install Date
         tk.Label(form_grid, text="Kode Aplikasi:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=4)
         self.cb_app_code = ttk.Combobox(form_grid, values=["MT02", "TOKOKU", "POS01", "CUSTOM"], width=14)
-        self.cb_app_code.set("MT02")
+        self.cb_app_code.set(self.cfg.get("default_app_code", "MT02"))
         self.cb_app_code.grid(row=0, column=1, sticky="w", padx=(6, 20), pady=4)
 
         tk.Label(form_grid, text="Tanggal Install (YYYY-MM-DD):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=2, sticky="w", pady=4)
