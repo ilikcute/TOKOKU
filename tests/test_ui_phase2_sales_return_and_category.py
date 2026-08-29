@@ -176,8 +176,11 @@ def test_pos_sales_return_view_gui():
     from unittest.mock import MagicMock
     from desktop.views.pos_sales_return_view import POSSalesReturnView
 
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter environment not available: {e}")
     try:
         mock_app = MagicMock()
         mock_app.active_shift = {"id": 1, "status": "OPEN"}

@@ -187,7 +187,7 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             print(f"[Warning] Failed to drop disposable test db `{disposable_db}`: {drop_err}")
         server_engine.dispose()
 
-def run_enterprise_backup(output_dir="backups", verify_restore=True) -> dict:
+def run_enterprise_backup(output_dir="backups", verify_restore=True, target_db_name: str = None) -> dict:
     """
     Eksekusi Enterprise Database Backup Lifecycle untuk MySQL:
     1. Kredensial aman via temporary option file (.cnf)
@@ -202,6 +202,9 @@ def run_enterprise_backup(output_dir="backups", verify_restore=True) -> dict:
         os.makedirs(output_dir, exist_ok=True)
 
     cfg = parse_db_url(settings.DATABASE_URL)
+    if target_db_name:
+        cfg["db_name"] = target_db_name
+
     cnf_path = create_temp_mysql_option_file(cfg)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -582,15 +585,37 @@ def restore_mysql_database(
     cfg = parse_db_url(settings.DATABASE_URL)
     target_db = target_db_name or cfg["db_name"]
 
-    # 3. Safety Net: Backup database target saat ini sebelum ditimpa
+    # 3. Pastikan database target ada di MySQL server
+    server_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/"
+    server_engine = create_engine(server_engine_url, pool_pre_ping=True)
+    target_db_has_tables = False
+    with server_engine.connect() as conn:
+        all_dbs = [r[0] for r in conn.execute(text("SHOW DATABASES;")).fetchall()]
+        if target_db not in all_dbs:
+            conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
+            conn.commit()
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database `{target_db}` baru saja dibuat di server.")
+        else:
+            # Periksa apakah database target sudah memiliki tabel
+            check_engine = create_engine(f"{server_engine_url}{target_db}", pool_pre_ping=True)
+            with check_engine.connect() as cconn:
+                ex_tables = cconn.execute(text("SHOW TABLES;")).fetchall()
+                target_db_has_tables = len(ex_tables) > 0
+            check_engine.dispose()
+    server_engine.dispose()
+
+    # Safety Net: Hanya backup database target saat ini jika memang sudah ada tabel/data sebelumnya
     safety_backup = None
-    os.makedirs(safety_backup_dir, exist_ok=True)
-    try:
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
-        safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False)
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Safety Net tersimpan di: {safety_backup['backup_file']}")
-    except Exception as e:
-        raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
+    if target_db_has_tables:
+        os.makedirs(safety_backup_dir, exist_ok=True)
+        try:
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
+            safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False, target_db_name=target_db)
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Safety Net `{target_db}` tersimpan di: {safety_backup['backup_file']}")
+        except Exception as e:
+            raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database `{target_db}` sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
+    else:
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database target `{target_db}` masih kosong / baru, safety backup dilewati.")
 
     cnf_path = create_temp_mysql_option_file(cfg)
     try:
@@ -625,7 +650,7 @@ def restore_mysql_database(
             users_cnt = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar() if "users" in tables else 0
         verify_engine.dispose()
 
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] ✅ Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] [SUCCESS] Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
 
         return {
             "status": "SUCCESS",
@@ -684,9 +709,9 @@ def restore_sqlite_database(
     if os.path.exists(target_sqlite_path):
         os.makedirs(safety_backup_dir, exist_ok=True)
         try:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
             safety_backup = run_sqlite_backup(sqlite_source_path=target_sqlite_path, output_dir=safety_backup_dir)
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] 🛡️ Safety Net tersimpan di: {safety_backup['backup_file']}")
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Safety Net tersimpan di: {safety_backup['backup_file']}")
         except Exception as e:
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
 
@@ -707,7 +732,7 @@ def restore_sqlite_database(
     user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
     chk_conn.close()
 
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] ✅ Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] [SUCCESS] Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
 
     return {
         "status": "SUCCESS",
