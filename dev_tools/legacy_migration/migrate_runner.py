@@ -1143,15 +1143,31 @@ if __name__ == "__main__":
     parser.add_argument("--source-db", default="db_mytoko", help="Nama database sumber (Read-Only)")
     parser.add_argument("--target-db", default="pos_inventory_db", help="Nama database tujuan")
     parser.add_argument("--live", action="store_true", help="Jalankan dalam mode LIVE (menulis ke database tujuan)")
-    parser.add_argument("--confirm-live", default="", help="Ketik 'MIGRATE' untuk konfirmasi live run")
+    parser.add_argument("--confirm-token", default="", help="Token konfirmasi untuk otomatisasi staging test (cth: MIGRATE_STAGING)")
     args = parser.parse_args()
 
     is_dry = not args.live
     if not is_dry:
-        if args.confirm_live != "MIGRATE":
-            confirm = input("⚠️ PERINGATAN LIVE-RUN: Anda akan menulis ke database target. Ketik 'MIGRATE' untuk melanjutkan: ")
-            if confirm.strip() != "MIGRATE":
-                print("❌ Eksekusi Live-Run dibatalkan.")
+        target_db_name = args.target_db
+        expected_token = "MIGRATE_STAGING" if "staging" in target_db_name.lower() or "test" in target_db_name.lower() else "SAYA_SETUJU_MIGRASI_DATABASE_PRODUKSI"
+        
+        if args.confirm_token != expected_token:
+            print("\n" + "="*70)
+            print("🚨 PERINGATAN KESELAMATAN TINGKAT TINGGI (ENTERPRISE SAFETY GATE)")
+            print("="*70)
+            print(f"   Database Sumber (Read-Only) : {args.source_db}")
+            print(f"   Database Target (Akan Ditulis): {target_db_name}")
+            print("   Tindakan ini akan melakukan penulisan permanen ke database target.")
+            print(f"   Untuk melanjutkan, Anda wajib mengetik persis: '{expected_token}'")
+            print("="*70)
+            
+            try:
+                user_input = input(f"Ketik konfirmasi [{expected_token}]: ")
+            except (EOFError, KeyboardInterrupt):
+                user_input = ""
+
+            if user_input.strip() != expected_token:
+                print(f"\n❌ Konfirmasi dibatalkan atau token salah ('{user_input}'). Live-Run dihentikan seketika.")
                 sys.exit(0)
 
     source_cfg = {
@@ -1172,3 +1188,4 @@ if __name__ == "__main__":
 
     runner = LegacyMigrationRunner(source_cfg, target_cfg, is_dry_run=is_dry)
     runner.execute()
+
