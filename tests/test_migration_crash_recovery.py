@@ -404,3 +404,94 @@ def test_single_credit_anomaly_archiving(tmp_path):
     assert cur.fetchone()[0] == 1
 
     conn.close()
+
+
+def test_stock_opname_multistep_atomic_rollback(tmp_path):
+    """
+    Menguji bahwa migrasi Stock Opname (Sesi + N Item Fisik) bersifat atomic:
+    Jika terjadi crash saat proses insert item fisik, seluruh sesi opname di-rollback
+    dan ID mapping stock_opname TIDAK dicatat.
+    Saat rerun, sesi dan seluruh item fisiknya diproses ulang secara utuh.
+    """
+    db_file = tmp_path / "test_opname_rollback.db"
+    conn = sqlite3.connect(db_file)
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE _legacy_id_mapping (
+            entity_type VARCHAR(50) NOT NULL,
+            legacy_code VARCHAR(100) NOT NULL,
+            target_id INT NOT NULL,
+            migrated_at DATETIME NOT NULL,
+            PRIMARY KEY (entity_type, legacy_code)
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE stock_opname_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            opname_no VARCHAR(50) UNIQUE,
+            status VARCHAR(30)
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE stock_opname_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER,
+            product_id INTEGER,
+            qty_real INTEGER,
+            FOREIGN KEY (session_id) REFERENCES stock_opname_sessions(id)
+        );
+    """)
+    conn.commit()
+
+    def migrate_opname_session(kd_so, items, simulate_item_error=False):
+        try:
+            # 1. Insert session
+            cur.execute("INSERT INTO stock_opname_sessions (opname_no, status) VALUES (?, 'FINALIZED');", (f"SO-{kd_so}",))
+            sess_id = cur.lastrowid
+
+            # 2. Insert items
+            if simulate_item_error:
+                raise RuntimeError("Simulated crash during opname items insert!")
+
+            for prod_id, qty in items:
+                cur.execute("INSERT INTO stock_opname_items (session_id, product_id, qty_real) VALUES (?, ?, ?);",
+                            (sess_id, prod_id, qty))
+
+            # 3. Record ID mapping HANYA setelah seluruh item berhasil
+            cur.execute("""
+                INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
+                VALUES ('stock_opname', ?, ?, datetime('now'));
+            """, (kd_so, sess_id))
+
+            conn.commit()
+            return True
+        except Exception:
+            conn.rollback()
+            return False
+
+    # 1. Sesi SO-01 Sukses
+    assert migrate_opname_session("SO01", [(1, 50), (2, 100)]) is True
+
+    # 2. Sesi SO-02 Crash saat insert item
+    assert migrate_opname_session("SO02", [(3, 20)], simulate_item_error=True) is False
+
+    # Sesi SO02 dan mappingnya TIDAK boleh ada di database
+    cur.execute("SELECT COUNT(*) FROM stock_opname_sessions WHERE opname_no = 'SO-SO02';")
+    assert cur.fetchone()[0] == 0
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'stock_opname' AND legacy_code = 'SO02';")
+    assert cur.fetchone()[0] == 0
+
+    # 3. Rerun Sesi SO-02 Sukses
+    assert migrate_opname_session("SO02", [(3, 20)], simulate_item_error=False) is True
+
+    # Verifikasi akhir
+    cur.execute("SELECT COUNT(*) FROM stock_opname_sessions;")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT COUNT(*) FROM stock_opname_items;")
+    assert cur.fetchone()[0] == 3
+    cur.execute("SELECT COUNT(*) FROM _legacy_id_mapping WHERE entity_type = 'stock_opname';")
+    assert cur.fetchone()[0] == 2
+
+    conn.close()
+

@@ -84,30 +84,31 @@ class LegacyMigrationRunner:
             "shifts": {},
             "sales": {},
             "purchases": {},
-            "purchase_returns": {}
+            "purchase_returns": {},
+            "stock_opname": {}
         }
 
         # Metrics
         self.stats = defaultdict(lambda: {
             "source_count": 0,
             "mapped_count": 0,
-            "skipped_count": 0,
-            "orphan_count": 0,
             "inserted_count": 0,
-            "warnings": []
+            "errors": 0
         })
         self.quality_issues = []
+
 
     def get_source_connection(self):
         conn = pymysql.connect(
             host=self.source_config.get("host", "localhost"),
-            port=int(self.source_config.get("port", 3306)),
+            port=self.source_config.get("port", 3306),
             user=self.source_config.get("user", "root"),
             password=self.source_config.get("password", ""),
             database=self.source_config.get("database", "db_mytoko"),
             cursorclass=pymysql.cursors.DictCursor,
             read_timeout=120,
-            write_timeout=120
+            write_timeout=120,
+            autocommit=True
         )
         with conn.cursor() as cur:
             cur.execute("SET SESSION sql_mode = '';")
@@ -131,7 +132,7 @@ class LegacyMigrationRunner:
         return conn
 
     # =========================================================================
-    # ATOMIC DATABASE ID MAPPING TABLE MANAGEMENT
+    # ATOMIC DATABASE ID MAPPING & ARCHIVE TABLE MANAGEMENT
     # =========================================================================
     def ensure_id_mapping_table(self, tgt_cur):
         tgt_cur.execute("""
@@ -145,21 +146,35 @@ class LegacyMigrationRunner:
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """)
 
+    def ensure_archive_table(self, tgt_cur):
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("""
+                CREATE TABLE IF NOT EXISTS legacy_migration_archive (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    source_table VARCHAR(50) NOT NULL,
+                    record_identifier VARCHAR(100) NULL,
+                    raw_data JSON NOT NULL,
+                    migrated_at DATETIME NOT NULL,
+                    INDEX idx_archive_table (source_table),
+                    INDEX idx_archive_ident (record_identifier)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            """)
+
     def load_db_id_mappings(self, tgt_cur):
         self.ensure_id_mapping_table(tgt_cur)
+        self.ensure_archive_table(tgt_cur)
         tgt_cur.execute("SELECT entity_type, legacy_code, target_id FROM _legacy_id_mapping;")
         rows = tgt_cur.fetchall()
         loaded = 0
         for r in rows:
             etype = r["entity_type"]
-            if etype in self.id_map:
-                self.id_map[etype][r["legacy_code"]] = r["target_id"]
-                loaded += 1
+            self.id_map.setdefault(etype, {})[r["legacy_code"]] = r["target_id"]
+            loaded += 1
         if loaded > 0:
             self.logger.info(f"[RESUME] Berhasil memuat {loaded:,} pemetaan ID yang sudah tersimpan di database target.")
 
     def record_id_mapping(self, tgt_cur, entity_type: str, legacy_code: str, target_id: int):
-        self.id_map[entity_type][legacy_code] = target_id
+        self.id_map.setdefault(entity_type, {})[legacy_code] = target_id
         if not self.is_dry_run and tgt_cur:
             tgt_cur.execute("""
                 INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
@@ -168,19 +183,20 @@ class LegacyMigrationRunner:
             """, (entity_type, str(legacy_code), target_id))
 
     def record_id_mapping_batch(self, tgt_cur, entity_type: str, mapping_tuples: list):
-        # mapping_tuples: [(legacy_code, target_id), ...]
         if not mapping_tuples:
             return
-        for legacy_code, target_id in mapping_tuples:
-            self.id_map[entity_type][legacy_code] = target_id
+        mapping_dict = self.id_map.setdefault(entity_type, {})
+        for code, tid in mapping_tuples:
+            mapping_dict[code] = tid
 
         if not self.is_dry_run and tgt_cur:
-            data = [(entity_type, str(lc), tid) for lc, tid in mapping_tuples]
+            data = [(entity_type, str(code), tid) for code, tid in mapping_tuples]
             tgt_cur.executemany("""
                 INSERT INTO _legacy_id_mapping (entity_type, legacy_code, target_id, migrated_at)
                 VALUES (%s, %s, %s, NOW())
                 ON DUPLICATE KEY UPDATE target_id=VALUES(target_id), migrated_at=NOW();
             """, data)
+
 
     # =========================================================================
     # PRE-FLIGHT AUDIT
@@ -1065,12 +1081,13 @@ class LegacyMigrationRunner:
 
                 row_idx = 2
                 for entity, st in self.stats.items():
-                    src = st["source_count"]
-                    mapped = st["mapped_count"]
-                    skipped = st["skipped_count"] + st["orphan_count"]
+                    src = st.get("source_count", 0)
+                    mapped = st.get("mapped_count", 0)
+                    skipped = st.get("skipped_count", 0) + st.get("orphan_count", 0)
                     status = "SUKSES 100% [OK]" if src == mapped and src > 0 else ("KOSONG [INFO]" if src == 0 else "TERSELEKSI [WARN]")
 
                     ws1.append([row_idx - 1, entity, src, mapped, skipped, status])
+
                     for col_idx in range(1, 7):
                         cell = ws1.cell(row=row_idx, column=col_idx)
                         cell.font = Font(name="Segoe UI", size=9)
@@ -1103,15 +1120,17 @@ class LegacyMigrationRunner:
         if not self.is_dry_run:
             self.logger.info("[SAFETY] Menjalankan Enterprise Backup otomatis sebelum menulis data...")
             try:
+                target_db = self.target_config.get("database", "pos_inventory_db")
                 backup_res = run_enterprise_backup(
-                    backup_type="manual",
-                    notes="Pre-Migration Automated Safety Backup"
+                    target_db_name=target_db,
+                    verify_restore=False
                 )
                 self.logger.info(f"[SAFETY] Backup Berhasil: {backup_res.get('backup_file')} (SHA256: {backup_res.get('checksum')[:16]}...)")
             except Exception as e:
                 self.logger.error(f"[SAFETY ERROR] Gagal melakukan safety backup: {e}")
                 self.logger.error("Migrasi LIVE dibatalkan demi keamanan integritas database.")
                 return False, None, str(e)
+
 
         try:
             src_conn = self.get_source_connection()
