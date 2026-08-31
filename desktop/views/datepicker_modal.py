@@ -21,9 +21,10 @@ class DatePickerModal(tk.Toplevel):
         "Juli", "Agustus", "September", "Oktober", "November", "Desember"
     ]
 
-    def __init__(self, parent, target_entry, initial_date_str=None, title="Pilih Tanggal"):
+    def __init__(self, parent, target_entry=None, initial_date_str=None, title="Pilih Tanggal", initial_date=None, on_select=None):
         super().__init__(parent)
         self.target_entry = target_entry
+        self.on_select = on_select
         self.title(title)
         self.geometry("480x560")
         self.minsize(460, 530)
@@ -38,16 +39,22 @@ class DatePickerModal(tk.Toplevel):
         self.sel_month = today.month
         self.sel_day = today.day
 
-        if initial_date_str and initial_date_str.strip() and initial_date_str.strip() != "-":
-            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
-                try:
-                    d = datetime.strptime(initial_date_str.strip(), fmt).date()
-                    self.sel_year = d.year
-                    self.sel_month = d.month
-                    self.sel_day = d.day
-                    break
-                except ValueError:
-                    pass
+        raw_init = initial_date_str if initial_date_str is not None else initial_date
+        if raw_init:
+            if isinstance(raw_init, (date, datetime)):
+                self.sel_year = raw_init.year
+                self.sel_month = raw_init.month
+                self.sel_day = raw_init.day
+            elif isinstance(raw_init, str) and raw_init.strip() and raw_init.strip() != "-":
+                for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                    try:
+                        d = datetime.strptime(raw_init.strip(), fmt).date()
+                        self.sel_year = d.year
+                        self.sel_month = d.month
+                        self.sel_day = d.day
+                        break
+                    except ValueError:
+                        pass
 
         self._build_ui()
         center_window(self, 480, 560, parent.winfo_toplevel())
@@ -246,7 +253,12 @@ class DatePickerModal(tk.Toplevel):
         try:
             d = date(self.sel_year, self.sel_month, self.sel_day)
             formatted = d.strftime("%Y-%m-%d")
-            if hasattr(self.target_entry, "delete") and hasattr(self.target_entry, "insert"):
+            if callable(self.on_select):
+                try:
+                    self.on_select(d)
+                except Exception:
+                    self.on_select(formatted)
+            if self.target_entry and hasattr(self.target_entry, "delete") and hasattr(self.target_entry, "insert"):
                 self.target_entry.delete(0, "end")
                 self.target_entry.insert(0, formatted)
                 if hasattr(self.target_entry, "event_generate"):

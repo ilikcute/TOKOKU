@@ -31,8 +31,10 @@ class MasterPromoView(tk.Frame):
         self.categories = []
 
         self._build_ui()
-        self.load_data()
-        self._load_metadata()
+        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
+        if not is_unauth_main:
+            self.load_data()
+            self._load_metadata()
 
     def _load_metadata(self):
         def _fetch():

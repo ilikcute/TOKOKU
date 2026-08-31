@@ -300,7 +300,9 @@ class ReportSalesView(ctk.CTkFrame):
         self.sort_reverse = True
 
         self._build_ui()
-        self.load_data()
+        is_unauth_main = getattr(controller, "__class__", None).__name__ == "MainWindow" and getattr(controller, "current_user", None) is None
+        if not is_unauth_main:
+            self.load_data()
 
     def _build_ui(self):
         # Main Outer Padding Container

@@ -37,7 +37,9 @@ class ReportKKSOView(tk.Frame):
         self.is_loading = False
 
         self._build_ui()
-        self.load_sessions()
+        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
+        if not is_unauth_main:
+            self.load_sessions()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)

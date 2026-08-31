@@ -411,8 +411,10 @@ class POSView(tk.Frame):
         self.is_checking_out = False
 
         self._build_ui()
-        self.load_catalog()
-        self.load_active_promotions()
+        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
+        if not is_unauth_main:
+            self.load_catalog()
+            self.load_active_promotions()
         self._bind_pos_shortcuts()
         self._update_clock()
 
