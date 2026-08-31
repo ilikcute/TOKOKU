@@ -106,3 +106,74 @@ def test_pos_add_to_cart_stock_guard():
     finally:
         root.destroy()
 
+
+def test_no_bind_all_in_pos_view():
+    """
+    ⚡ Verifikasi Fase 2: pos_view tidak lagi memakai bind_all() untuk shortcut
+    (mencegah kebocoran shortcut ke seluruh window aplikasi).
+    """
+    from desktop.views.pos_view import POSView
+    import inspect
+    src = inspect.getsource(POSView._bind_pos_shortcuts)
+    assert ".bind_all(" not in src, "POSView._bind_pos_shortcuts tidak boleh memanggil .bind_all()!"
+    assert hasattr(POSView, "_apply_pos_bindtag"), "POSView harus memiliki helper _apply_pos_bindtag"
+
+
+def test_main_window_pos_guards_and_no_double_fire():
+    """
+    ⚡ Verifikasi Fase 2: MainWindow memiliki guard saat tab POS aktif,
+    sehingga F1, F2, F4, F8 tidak double-fire.
+    """
+    from desktop.main_window import MainWindow
+    import inspect
+    src_f1 = inspect.getsource(MainWindow._shortcut_f1)
+    src_f2 = inspect.getsource(MainWindow._shortcut_scanner)
+    src_f4 = inspect.getsource(MainWindow._shortcut_pay)
+    src_f8 = inspect.getsource(MainWindow._shortcut_pay_qris)
+
+    assert 'self.active_view_key == "pos"' in src_f1, "Guard active_view_key == pos hilang di _shortcut_f1"
+    assert 'self.active_view_key == "pos"' in src_f2, "Guard active_view_key == pos hilang di _shortcut_scanner"
+    assert 'self.active_view_key == "pos"' in src_f4, "Guard active_view_key == pos hilang di _shortcut_pay"
+    assert 'self.active_view_key == "pos"' in src_f8, "Guard active_view_key == pos hilang di _shortcut_pay_qris"
+
+
+def test_shortcut_behavior_pos_vs_non_pos():
+    """
+    ⚡ Verifikasi Fase 2 Runtime Behavior:
+    - Saat tab aktif adalah 'dashboard', F1 memanggil switch_to_tab('pos').
+    - Saat tab aktif adalah 'pos', F1, F2, F4, F8 di-skip oleh MainWindow (pos_view yang menangani).
+    """
+    from desktop.main_window import MainWindow
+    from unittest.mock import MagicMock
+
+    mock_win = MagicMock(spec=MainWindow)
+    mock_win.active_view_key = "dashboard"
+    mock_win.current_user = {"id": 1, "username": "admin"}
+    mock_win.views = {"pos": MagicMock()}
+
+    # 1. Non-POS tab (dashboard): F1 memicu switch_to_tab("pos")
+    MainWindow._shortcut_f1(mock_win)
+    mock_win.switch_to_tab.assert_called_once_with("pos")
+
+    # 2. POS tab active: F1 di-skip (tidak memanggil switch_to_tab lagi)
+    mock_win.switch_to_tab.reset_mock()
+    mock_win.active_view_key = "pos"
+    MainWindow._shortcut_f1(mock_win)
+    mock_win.switch_to_tab.assert_not_called()
+
+    # 3. POS tab active: F2 di-skip (tidak memanggil switch_to_tab lagi)
+    mock_win.switch_to_tab.reset_mock()
+    MainWindow._shortcut_scanner(mock_win)
+    mock_win.switch_to_tab.assert_not_called()
+
+    # 4. POS tab active: F4 di-skip (tidak memanggil open_checkout dari global)
+    mock_win.views["pos"].open_checkout.reset_mock()
+    MainWindow._shortcut_pay(mock_win)
+    mock_win.views["pos"].open_checkout.assert_not_called()
+
+    # 5. POS tab active: F8 di-skip (tidak memanggil open_checkout dari global)
+    mock_win.views["pos"].open_checkout.reset_mock()
+    MainWindow._shortcut_pay_qris(mock_win)
+    mock_win.views["pos"].open_checkout.assert_not_called()
+
+
