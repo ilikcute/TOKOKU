@@ -93,12 +93,15 @@ def main():
             t = threading.Thread(target=start_background_server, daemon=True)
             t.start()
 
-            # Tunggu server siap
-            for _ in range(25):
+            # Tunggu server siap hingga selesai proses inisialisasi & sinkronisasi data
+            for attempt in range(50):
                 time.sleep(0.3)
                 if is_server_online(server_url):
-                    print("[✓] Backend Server Siap.")
+                    print(f"[✓] Backend Server Siap ({attempt * 0.3:.1f}s).")
                     break
+            else:
+                print("[!] Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")
+
 
     # Jalankan GUI Desktop Tkinter
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")

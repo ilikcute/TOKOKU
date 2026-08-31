@@ -163,15 +163,15 @@ class APIClient:
         if HAS_REQUESTS:
             try:
                 if method.upper() == "GET":
-                    resp = self.session.get(url, params=params, timeout=5)
+                    resp = self.session.get(url, params=params, timeout=10)
                 elif method.upper() == "POST":
-                    resp = self.session.post(url, json=data, params=params, timeout=5)
+                    resp = self.session.post(url, json=data, params=params, timeout=10)
                 elif method.upper() == "PUT":
-                    resp = self.session.put(url, json=data, params=params, timeout=5)
+                    resp = self.session.put(url, json=data, params=params, timeout=10)
                 elif method.upper() == "DELETE":
-                    resp = self.session.delete(url, params=params, timeout=5)
+                    resp = self.session.delete(url, params=params, timeout=10)
                 else:
-                    resp = self.session.request(method, url, json=data, params=params, timeout=5)
+                    resp = self.session.request(method, url, json=data, params=params, timeout=10)
 
                 try:
                     res_json = resp.json() if resp.content else {}
@@ -199,10 +199,13 @@ class APIClient:
                 return res_json
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
                 raise
+            except requests.exceptions.Timeout:
+                raise APIError(f"Koneksi ke Server Backend ({self.base_url}) melebihi batas waktu (Timeout). Pastikan server backend sedang berjalan dan responsif.", status_code=504)
             except requests.exceptions.ConnectionError:
                 raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
             except Exception as e:
                 raise APIError(str(e))
+
         else:
             # Fallback to urllib standard library
             if params:
