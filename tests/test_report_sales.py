@@ -153,7 +153,21 @@ def test_sales_detail_modal(root):
     assert modal.title() == "Rincian Struk Transaksi: TRX-TEST-001"
     children = modal.tree.get_children()
     assert len(children) == 1
+    assert modal.btn_reprint.cget("text") == "🖨️ Cetak Ulang Struk"
+
+    # Test trigger reprint
+    with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
+         patch("tkinter.messagebox.showinfo") as mock_info:
+        modal._do_reprint_receipt()
+        # Allow thread to execute
+        import time
+        time.sleep(0.3)
+        modal.update()
+        mock_print.assert_called_once()
+        assert "*** SALINAN / CETAK ULANG ***" in mock_print.call_args[0][0]
+
     modal.destroy()
+
 
 def test_export_excel_sales_report(root):
     view = ReportSalesView(root)
