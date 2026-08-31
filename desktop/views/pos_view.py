@@ -825,26 +825,52 @@ class POSView(tk.Frame):
         )
         btn_cancel_trx.pack(fill="x")
 
+    def _apply_pos_bindtag(self, widget=None):
+        """Menyisipkan tag bindframe lokal POS ke seluruh child widget agar event keyboard lokal tertangkap."""
+        if widget is None:
+            widget = self
+        pos_tag = str(self)
+        try:
+            current_tags = list(widget.bindtags())
+            if pos_tag not in current_tags:
+                current_tags.insert(1, pos_tag)
+                widget.bindtags(tuple(current_tags))
+        except Exception:
+            pass
+        for child in widget.winfo_children():
+            self._apply_pos_bindtag(child)
+
     def _bind_pos_shortcuts(self):
-        # Keyboard bindings focused on POS workflow
-        self.bind_all("<F1>", lambda e: self.open_product_search_modal())
-        self.bind_all("<F2>", lambda e: self.focus_scanner())
-        self.bind_all("<F3>", lambda e: self._toggle_pending_sales())
-        self.bind_all("<F4>", lambda e: self.set_payment_method("CASH"))
-        self.bind_all("<F5>", lambda e: self._clear_cart())
-        self.bind_all("<F6>", lambda e: self.open_sales_return_modal())
-        self.bind_all("<F7>", lambda e: self.set_payment_method("DEBIT"))
-        self.bind_all("<F8>", lambda e: self.set_payment_method("QRIS"))
-        self.bind_all("<F9>", lambda e: self.ent_customer.focus_set())
-        self.bind_all("<F10>", lambda e: self.reprint_last_receipt())
-        self.bind_all("<F12>", lambda e: self._do_execute_checkout())
-        self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
-        self.bind_all("<Alt-t>", lambda e: self.set_payment_method("TRANSFER"))
-        self.bind_all("<Alt-T>", lambda e: self.set_payment_method("TRANSFER"))
-        self.bind_all("<Alt-k>", lambda e: self.set_payment_method("CREDIT"))
-        self.bind_all("<Alt-K>", lambda e: self.set_payment_method("CREDIT"))
-        self.bind_all("<Control-z>", lambda e: self._undo_remove_cart())
-        self.bind_all("<Control-Z>", lambda e: self._undo_remove_cart())
+        """Keyboard bindings lokal berlingkup POS view (pengikatan lokal, bukan global)."""
+        self._apply_pos_bindtag(self)
+
+        def _wrap(handler):
+            def _fn(e):
+                try:
+                    handler(e) if callable(handler) else handler()
+                except Exception:
+                    pass
+                return "break"
+            return _fn
+
+        self.bind("<F1>", _wrap(lambda e: self.open_product_search_modal()))
+        self.bind("<F2>", _wrap(lambda e: self.focus_scanner()))
+        self.bind("<F3>", _wrap(lambda e: self._toggle_pending_sales()))
+        self.bind("<F4>", _wrap(lambda e: self.set_payment_method("CASH")))
+        self.bind("<F5>", _wrap(lambda e: self._clear_cart()))
+        self.bind("<F6>", _wrap(lambda e: self.open_sales_return_modal()))
+        self.bind("<F7>", _wrap(lambda e: self.set_payment_method("DEBIT")))
+        self.bind("<F8>", _wrap(lambda e: self.set_payment_method("QRIS")))
+        self.bind("<F9>", _wrap(lambda e: self.ent_customer.focus_set()))
+        self.bind("<F10>", _wrap(lambda e: self.reprint_last_receipt()))
+        self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
+        self.bind("<Delete>", _wrap(lambda e: self._remove_selected_cart()))
+        self.bind("<Alt-t>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
+        self.bind("<Alt-T>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
+        self.bind("<Alt-k>", _wrap(lambda e: self.set_payment_method("CREDIT")))
+        self.bind("<Alt-K>", _wrap(lambda e: self.set_payment_method("CREDIT")))
+        self.bind("<Control-z>", _wrap(lambda e: self._undo_remove_cart()))
+        self.bind("<Control-Z>", _wrap(lambda e: self._undo_remove_cart()))
 
     def show_scan_alert(self, message, is_error=True):
         """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
@@ -945,6 +971,7 @@ class POSView(tk.Frame):
     def focus_scanner(self):
         try:
             if self.winfo_exists() and hasattr(self, "ent_scan"):
+                self._apply_pos_bindtag(self)
                 self.ent_scan.focus_set()
                 self.ent_scan.select_range(0, "end")
         except Exception:

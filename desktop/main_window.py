@@ -969,7 +969,7 @@ class MainWindow(tk.Tk):
     # 8. SHORTCUTS & AUTHENTICATION
     # =========================================================================
     def _bind_global_shortcuts(self):
-        self.bind("<F1>", lambda e: self.switch_to_tab("pos"))
+        self.bind("<F1>", lambda e: self._shortcut_f1())
         self.bind("<F2>", lambda e: self._shortcut_scanner())
         # ⚡ UI-003: Toggle sidebar menggunakan Ctrl+B (standar desktop) agar F3 eksklusif untuk Pending Sales POS
         self.bind("<Control-b>", lambda e: self.toggle_sidebar())
@@ -978,7 +978,19 @@ class MainWindow(tk.Tk):
         self.bind("<F11>", lambda e: self.toggle_kiosk_fullscreen())
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
 
+    def _shortcut_f1(self):
+        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F1] (Pencarian Produk)
+        if self.active_view_key == "pos":
+            return
+        if not self.current_user:
+            self._open_login_modal()
+            return
+        self.switch_to_tab("pos")
+
     def _shortcut_scanner(self):
+        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F2] (Fokus Scanner Barcode)
+        if self.active_view_key == "pos":
+            return
         if not self.current_user:
             self._open_login_modal()
             return
@@ -986,18 +998,20 @@ class MainWindow(tk.Tk):
         self.views["pos"].focus_scanner()
 
     def _shortcut_pay(self):
+        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F4] (Pilih Metode Tunai / CASH)
+        if self.active_view_key == "pos":
+            return
         if not self.current_user:
             self._open_login_modal()
             return
-        if self.active_view_key == "pos":
-            self.views["pos"].open_checkout()
 
     def _shortcut_pay_qris(self):
+        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F8] (Pilih Metode QRIS)
+        if self.active_view_key == "pos":
+            return
         if not self.current_user:
             self._open_login_modal()
             return
-        if self.active_view_key == "pos" and self.views["pos"].cart:
-            self.views["pos"].open_checkout()
 
     def _check_auth(self):
         lic = check_license_status()
