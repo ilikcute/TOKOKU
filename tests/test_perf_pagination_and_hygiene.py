@@ -190,3 +190,60 @@ def test_accounting_payables_and_receivables_pagination(auth_client):
     assert "page" in data_ar
     assert "items" in data_ar
     assert len(data_ar["items"]) <= 5
+
+
+def test_pagination_edge_cases_validation(auth_client):
+    """Memverifikasi validasi parameter paginasi edge-case (page=0, page < 0, limit=0, limit > 500) -> 422 Unprocessable Entity"""
+    client, headers = auth_client
+
+    # 1. page=0
+    res_zero = client.get("/api/pos/transactions?page=0&limit=10", headers=headers)
+    assert res_zero.status_code == 422, f"Expected 422, got {res_zero.status_code}"
+
+    # 2. negative page
+    res_neg = client.get("/api/procurement/receipts?page=-1&limit=10", headers=headers)
+    assert res_neg.status_code == 422, f"Expected 422, got {res_neg.status_code}"
+
+    # 3. limit=0
+    res_lim_zero = client.get("/api/accounting/payables?page=1&limit=0", headers=headers)
+    assert res_lim_zero.status_code == 422, f"Expected 422, got {res_lim_zero.status_code}"
+
+    # 4. limit exceeding maximum (le=500)
+    res_lim_max = client.get("/api/accounting/receivables?page=1&limit=501", headers=headers)
+    assert res_lim_max.status_code == 422, f"Expected 422, got {res_lim_max.status_code}"
+
+
+def test_pagination_edge_cases_defaults_and_boundaries(auth_client):
+    """Memverifikasi perilaku default paginasi:
+    - page dikirim tanpa limit -> default limit=50 dan format envelope
+    - limit dikirim tanpa page -> flat list terpotong
+    - page melebihi total_pages -> items kosong [] dengan total_count & total_pages akurat
+    """
+    client, headers = auth_client
+
+    # 1. page dikirim tanpa limit -> default ke limit=50 & envelope
+    res_no_limit = client.get("/api/pos/transactions?store_id=173&page=1", headers=headers)
+    assert res_no_limit.status_code == 200
+    data = res_no_limit.json()
+    assert isinstance(data, dict)
+    assert data["page"] == 1
+    assert data["limit"] == 50
+    assert "total_count" in data
+    assert "total_pages" in data
+    assert isinstance(data["items"], list)
+
+    # 2. limit dikirim tanpa page -> format flat list
+    res_limit_only = client.get("/api/pos/transactions?store_id=173&limit=2", headers=headers)
+    assert res_limit_only.status_code == 200
+    data_list = res_limit_only.json()
+    assert isinstance(data_list, list)
+    assert len(data_list) <= 2
+
+    # 3. page jauh melebihi batas (misal page=999999) -> items=[]
+    res_out_bounds = client.get("/api/pos/transactions?store_id=173&page=999999&limit=10", headers=headers)
+    assert res_out_bounds.status_code == 200
+    data_oob = res_out_bounds.json()
+    assert data_oob["page"] == 999999
+    assert data_oob["items"] == []
+    assert data_oob["total_count"] >= 0
+
