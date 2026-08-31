@@ -14,7 +14,7 @@ from app.models import (
     Transaction, TransactionDetail
 )
 from app.schemas import (
-    ReplenishmentRequest, PurchaseReceiptRequest, StockOpnameRequest,
+    StockOpnameRequest,
     StockOpnameStartRequest, StockOpnameCountItemInput, StockOpnameCountBatchRequest,
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
@@ -23,78 +23,7 @@ from app.auth import get_current_user, get_current_user_optional, require_role
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
-# --- 1. REPLENISHMENT (DEPRECATED - DISATUKAN KE INVENTORI TUNGGAL TOKO) ---
-@router.post("/replenishment", deprecated=True)
-def load_to_display(
-    payload: Optional[ReplenishmentRequest] = None,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    return {
-        "message": "Fitur replenishment telah disatukan ke dalam manajemen stok toko tunggal (Single Store Stock).",
-        "status": "deprecated"
-    }
-
-# --- 2. PENERIMAAN BARANG DARI SUPPLIER (PURCHASE RECEIPT) ---
-@router.post("/purchase-receipt")
-def receive_purchase(
-    payload: PurchaseReceiptRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
-    db: Session = Depends(get_db)
-):
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="Daftar item penerimaan tidak boleh kosong!")
-
-    # Deterministic lock ordering
-    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, payload.target_rack_id or 0))
-
-    results = []
-    for item in sorted_items:
-        prod = db.query(Product).filter(Product.id == item.product_id).first()
-        if not prod:
-            continue
-
-        if item.buy_price and item.buy_price > 0:
-            prod.buy_price = item.buy_price
-
-        # Kunci dan tambah stok di Gudang atau Rak yang ditentukan
-        stock_rec = db.query(ProductStock).filter(
-            ProductStock.product_id == item.product_id,
-            ProductStock.warehouse_store_id == payload.store_id,
-            ProductStock.rack_shelf_id == payload.target_rack_id
-        ).with_for_update().first()
-
-        if stock_rec:
-            stock_rec.stock_qty += item.qty
-        else:
-            stock_rec = ProductStock(
-                product_id=item.product_id,
-                warehouse_store_id=payload.store_id,
-                rack_shelf_id=payload.target_rack_id,
-                stock_qty=item.qty
-            )
-            db.add(stock_rec)
-
-        # Log Movement - Audit Ledger Invariant
-        mov_no = f"PO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{item.product_id}"
-        movement = StockMovement(
-            movement_no=mov_no,
-            product_id=item.product_id,
-            to_store_id=payload.store_id,
-            to_rack_id=payload.target_rack_id,
-            qty=item.qty,
-            movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
-            reference_no=payload.reference_no,
-            notes=f"Penerimaan dari Supplier {payload.supplier_name}. {payload.notes or ''}",
-            created_by=current_user.id
-        )
-        db.add(movement)
-        results.append({"product_id": prod.id, "name": prod.name, "added_qty": item.qty})
-
-    db.commit()
-    return {"message": f"Penerimaan barang ({len(results)} items) berhasil diproses", "data": results}
-
-# --- 3. KERTAS KERJA STOCK OPNAME (KKSO) SISTEM ENTERPRISE ---
+# --- KERTAS KERJA STOCK OPNAME (KKSO) SISTEM ENTERPRISE ---
 
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
 def start_stock_opname_session(

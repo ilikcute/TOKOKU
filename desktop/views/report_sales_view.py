@@ -507,7 +507,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         # 5. Pagination Component (Selectable 15/25/50/100/Semua)
         self.paginator = TablePaginator(
-            table_card, on_page_changed_callback=self._render_table_page,
+            table_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
         self.paginator.pack(fill="x", padx=12, pady=(0, 6))
@@ -546,25 +546,43 @@ class ReportSalesView(ctk.CTkFrame):
         self.ent_end_date.insert(0, str(today))
         self.load_data()
 
-    def load_data(self):
-        """Memuat data transaksi dari API secara asinkron (Background Thread)"""
-        def _fetch():
-            sd = self.ent_start_date.get().strip()
-            ed = self.ent_end_date.get().strip()
-            store_id = client_config.get("store_id", 173)
+    def load_data(self, reset_page=True):
+        """Memuat data transaksi dari API secara asinkron dengan server-side pagination"""
+        if reset_page:
+            self.paginator.current_page = 1
 
-            trxs = api_client.get_pos_transactions(
-                store_id=store_id, start_date=sd or None, end_date=ed or None
-            ) or []
+        self.paginator.set_loading(True)
+
+        sd = self.ent_start_date.get().strip()
+        ed = self.ent_end_date.get().strip()
+        store_id = client_config.get("store_id", 173)
+        page = self.paginator.current_page
+        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        q = self.ent_search.get().strip() or None
+
+        def _fetch():
+            trxs_res = api_client.get_pos_transactions(
+                store_id=store_id, start_date=sd or None, end_date=ed or None,
+                q=q, page=page, limit=limit
+            ) or {}
             customers = api_client.get_customers() or []
             shifts = api_client.get_shift_history(store_id=store_id, limit=50) or []
-            return trxs, customers, shifts
+            return trxs_res, customers, shifts
 
         def _update_ui(result):
             if not self.winfo_exists():
                 return
-            trxs, customers, shifts = result
-            self.transactions_data = trxs
+            trxs_res, customers, shifts = result
+
+            if isinstance(trxs_res, dict) and "items" in trxs_res:
+                items = trxs_res.get("items", [])
+                total_count = trxs_res.get("total_count", len(items))
+            else:
+                items = trxs_res if isinstance(trxs_res, list) else []
+                total_count = len(items)
+
+            self.transactions_data = items
+            self.filtered_data = items
             self.customers_list = customers
             self.shifts_list = shifts
 
@@ -586,12 +604,13 @@ class ReportSalesView(ctk.CTkFrame):
             else:
                 self.cb_shift.current(0)
 
+            self.paginator.update_pagination(total_count)
             self.apply_filters()
 
         run_in_background(_fetch, on_done=_update_ui, root=self.winfo_toplevel())
 
     def apply_filters(self):
-        """Menerapkan filter lokal pada data yang sudah dimuat ke memori"""
+        """Menerapkan filter lokal pada dataset dan merender halaman"""
         q = self.ent_search.get().strip().lower()
         sel_cust = self.cb_customer.get()
         sel_shift = self.cb_shift.get()
@@ -618,13 +637,13 @@ class ReportSalesView(ctk.CTkFrame):
 
         self.filtered_data = filtered
         self._sort_data()
-        self._update_kpi_cards()
-        self.paginator.current_page = 1
+        self._update_kpi_cards(len(filtered))
+        self.paginator.update_pagination(len(filtered))
         self._render_table_page()
 
-    def _update_kpi_cards(self):
+    def _update_kpi_cards(self, total_count=None):
         tot_sales = sum(t.get("grand_total", 0) for t in self.filtered_data)
-        tot_trxs = len(self.filtered_data)
+        tot_trxs = total_count if total_count is not None else len(self.filtered_data)
         tot_qty = sum(t.get("total_qty", 0) for t in self.filtered_data)
         unique_custs = len(set(t.get("customer_name", "Umum") for t in self.filtered_data if t.get("customer_name")))
 
@@ -651,7 +670,7 @@ class ReportSalesView(ctk.CTkFrame):
             if col in ("grand_total", "total_qty", "item_count"):
                 try:
                     return float(v)
-                except (ValueError, TypeError):
+                except Exception:
                     return 0.0
             return str(v).lower()
 
@@ -662,9 +681,10 @@ class ReportSalesView(ctk.CTkFrame):
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        sliced_data, offset = self.paginator.get_slice(self.filtered_data)
+        eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(self.filtered_data)
+        offset = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
 
-        for idx, t in enumerate(sliced_data, start=offset + 1):
+        for idx, t in enumerate(self.filtered_data, start=offset + 1):
             tag = get_zebra_tag(idx - 1)
             self.tree.insert("", "end", iid=str(t.get("id")), values=(
                 idx,

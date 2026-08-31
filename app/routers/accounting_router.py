@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Union
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 
@@ -16,7 +16,8 @@ from app.models import (
 
 from app.schemas import (
     AccountsPayableOut, PayableInstallmentCreate, PayableInstallmentOut,
-    AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut
+    AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut,
+    PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut
 )
 from app.auth import get_current_user, require_role
 
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/api/accounting", tags=["Accounting - Accounts Payabl
 # =============================================================================
 # 1. ACCOUNTS PAYABLE (UTANG USAHA KE SUPPLIER)
 # =============================================================================
-@router.get("/payables", response_model=List[AccountsPayableOut])
+@router.get("/payables", response_model=Union[PaginatedAccountsPayableOut, List[AccountsPayableOut]])
 def list_accounts_payable(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
@@ -34,14 +35,15 @@ def list_accounts_payable(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     q: Optional[str] = None,
-    limit: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh utang toko ke supplier dengan filter komprehensif"""
     query = db.query(AccountsPayable).options(
         joinedload(AccountsPayable.supplier),
-        joinedload(AccountsPayable.installments)
+        selectinload(AccountsPayable.installments)
     )
 
     if store_id:
@@ -86,7 +88,12 @@ def list_accounts_payable(
         )
 
     query = query.order_by(AccountsPayable.due_date.asc(), AccountsPayable.id.desc())
-    if limit:
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit:
         query = query.limit(limit)
 
     payables = query.all()
@@ -132,6 +139,16 @@ def list_accounts_payable(
                 ) for inst in ap.installments
             ]
         ))
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return PaginatedAccountsPayableOut(
+            total_count=total_count,
+            page=page,
+            limit=eff_limit,
+            total_pages=total_pages,
+            items=results
+        )
     return results
 
 
@@ -210,6 +227,9 @@ def pay_accounts_payable_installment(
     if payload.amount <= 0:
         raise HTTPException(status_code=400, detail="Nominal pembayaran cicilan harus lebih besar dari Rp 0!")
 
+    if payload.penalty_amount is not None and payload.penalty_amount < 0:
+        raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
+
     current_rem = float(ap.remaining_amount)
     total_reduction = payload.amount + (payload.discount_amount or 0.0)
     if total_reduction > current_rem + 0.01:
@@ -282,7 +302,7 @@ def pay_accounts_payable_installment(
 # =============================================================================
 # 2. ACCOUNTS RECEIVABLE (PIUTANG DAGANG PELANGGAN)
 # =============================================================================
-@router.get("/receivables", response_model=List[AccountsReceivableOut])
+@router.get("/receivables", response_model=Union[PaginatedAccountsReceivableOut, List[AccountsReceivableOut]])
 def list_accounts_receivable(
     store_id: Optional[int] = None,
     customer_id: Optional[int] = None,
@@ -291,14 +311,15 @@ def list_accounts_receivable(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     q: Optional[str] = None,
-    limit: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh piutang konsumen/pelanggan dengan filter komprehensif"""
     query = db.query(AccountsReceivable).options(
         joinedload(AccountsReceivable.customer),
-        joinedload(AccountsReceivable.installments)
+        selectinload(AccountsReceivable.installments)
     )
 
     if store_id:
@@ -342,7 +363,12 @@ def list_accounts_receivable(
         )
 
     query = query.order_by(AccountsReceivable.due_date.asc(), AccountsReceivable.id.desc())
-    if limit:
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit:
         query = query.limit(limit)
 
     receivables = query.all()
@@ -387,6 +413,16 @@ def list_accounts_receivable(
                 ) for inst in ar.installments
             ]
         ))
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return PaginatedAccountsReceivableOut(
+            total_count=total_count,
+            page=page,
+            limit=eff_limit,
+            total_pages=total_pages,
+            items=results
+        )
     return results
 
 
@@ -463,6 +499,9 @@ def pay_accounts_receivable_installment(
 
     if payload.amount <= 0:
         raise HTTPException(status_code=400, detail="Nominal setoran cicilan harus lebih besar dari Rp 0!")
+
+    if payload.penalty_amount is not None and payload.penalty_amount < 0:
+        raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
 
     current_rem = float(ar.remaining_amount)
     total_reduction = payload.amount + (payload.discount_amount or 0.0)

@@ -2,7 +2,7 @@ from datetime import datetime, date
 from enum import Enum
 from sqlalchemy import (
     Column, Integer, String, Numeric, DateTime, Date, 
-    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event
+    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event, desc
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -613,6 +613,7 @@ class Transaction(Base):
 
     __table_args__ = (
         Index("idx_trx_store_created", "store_id", "created_at"),
+        Index("idx_trx_created_id", desc("created_at"), desc("id")),
     )
 
 class TransactionDetail(Base):
@@ -629,6 +630,10 @@ class TransactionDetail(Base):
     transaction = relationship("Transaction", back_populates="details")
     product = relationship("Product", back_populates="transaction_details")
     rack = relationship("RackShelf")
+
+    __table_args__ = (
+        Index("idx_td_trx_prod", "transaction_id", "product_id"),
+    )
 
 # -----------------------------------------------------------------------------
 # CLOSE THE DAY / END OF DAY (Z-REPORT) MODEL

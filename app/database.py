@@ -306,6 +306,20 @@ def ensure_schema_migrations():
             except Exception:
                 pass
 
+            # DB-006: Composite Index on transactions(created_at DESC, id DESC)
+            try:
+                conn.execute(text("CREATE INDEX idx_trx_created_id ON transactions (created_at DESC, id DESC);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # DB-007: Composite Index on transaction_details(transaction_id, product_id)
+            try:
+                conn.execute(text("CREATE INDEX idx_td_trx_prod ON transaction_details (transaction_id, product_id);"))
+                conn.commit()
+            except Exception:
+                pass
+
             # DB-004: Drop redundant secondary indexes on clustered primary key (id) in MySQL
             if db_url.startswith("mysql"):
                 try:
@@ -313,8 +327,9 @@ def ensure_schema_migrations():
                         SELECT table_name, index_name 
                         FROM information_schema.statistics 
                         WHERE table_schema = DATABASE() 
-                          AND column_name = 'id' 
                           AND index_name != 'PRIMARY'
+                        GROUP BY table_name, index_name
+                        HAVING COUNT(*) = 1 AND MAX(column_name) = 'id'
                     """)).fetchall()
                     for tbl, idx in rows:
                         try:

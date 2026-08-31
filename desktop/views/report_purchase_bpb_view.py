@@ -618,7 +618,7 @@ class ReportPurchaseBPBView(tk.Frame):
         self.tree.bind("<Return>", lambda e: self._view_selected_detail())
 
         # Pagination Bar
-        self.paginator = TablePaginator(table_card, self._render_current_page, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.frame.pack(fill="x", padx=12, pady=(0, 8))
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_col, bg_col):
@@ -633,22 +633,42 @@ class ReportPurchaseBPBView(tk.Frame):
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
 
-    def load_data(self):
-        """Memuat data supplier dan data BPB dari backend API secara asinkron"""
-        def _fetch():
-            sd = self.ent_start_date.get().strip()
-            ed = self.ent_end_date.get().strip()
-            store_id = client_config.get("store_id", 1)
+    def load_data(self, reset_page=True):
+        """Memuat data supplier dan data BPB dari backend API secara asinkron dengan server-side pagination"""
+        if reset_page:
+            self.paginator.current_page = 1
 
-            receipts = api_client.get_goods_receipts(store_id=store_id, start_date=sd or None, end_date=ed or None) or []
+        self.paginator.set_loading(True)
+
+        sd = self.ent_start_date.get().strip()
+        ed = self.ent_end_date.get().strip()
+        store_id = client_config.get("store_id", 1)
+        page = self.paginator.current_page
+        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        q = self.ent_search.get().strip() or None
+
+        def _fetch():
+            receipts_res = api_client.get_goods_receipts(
+                store_id=store_id, start_date=sd or None, end_date=ed or None,
+                q=q, page=page, limit=limit
+            ) or {}
             suppliers = api_client.get_suppliers() or []
-            return receipts, suppliers
+            return receipts_res, suppliers
 
         def _update_ui(result):
             if not self.winfo_exists():
                 return
-            receipts, suppliers = result
-            self.receipts_data = receipts
+            receipts_res, suppliers = result
+
+            if isinstance(receipts_res, dict) and "items" in receipts_res:
+                items = receipts_res.get("items", [])
+                total_count = receipts_res.get("total_count", len(items))
+            else:
+                items = receipts_res if isinstance(receipts_res, list) else []
+                total_count = len(items)
+
+            self.receipts_data = items
+            self.filtered_data = items
             self.suppliers_list = suppliers
 
             # Update supplier combobox
@@ -660,12 +680,20 @@ class ReportPurchaseBPBView(tk.Frame):
             else:
                 self.cb_supplier.current(0)
 
+            # Update KPI Summary Cards
+            tot_amount = sum(r.get("total_amount", 0) for r in items)
+            tot_qty = sum(r.get("total_qty", 0) for r in items)
+            unique_supps = len(set(r.get("supplier_id") for r in items if r.get("supplier_id")))
+
+            self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
+            self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
+            self.paginator.update_pagination(total_count)
             self.apply_filters()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
 
     def apply_filters(self):
-        """Menerapkan filter pencarian teks dan supplier pada dataset"""
+        """Menerapkan filter pencarian teks dan supplier pada dataset yang ada di memori"""
         q = self.ent_search.get().strip().lower()
         selected_supp = self.cb_supplier.get()
 
@@ -701,24 +729,24 @@ class ReportPurchaseBPBView(tk.Frame):
         # Update KPI Summary Cards
         tot_amount = sum(r.get("total_amount", 0) for r in res)
         tot_qty = sum(r.get("total_qty", 0) for r in res)
-        tot_docs = len(res)
         unique_supps = len(set(r.get("supplier_id") for r in res if r.get("supplier_id")))
 
         self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
         self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
-        self.kpi_total_docs.configure(text=f"{tot_docs:,} Faktur")
+        self.kpi_total_docs.configure(text=f"{len(res):,} Faktur")
         self.kpi_total_supp.configure(text=f"{unique_supps:,} Supplier")
 
-        # Render Page Items with TablePaginator
+        self.paginator.update_pagination(len(res))
         self._render_current_page()
 
     def _render_current_page(self):
         for widget in self.tree.get_children():
             self.tree.delete(widget)
 
-        page_items, start_idx = self.paginator.get_slice(self.filtered_data)
+        eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(self.filtered_data)
+        start_idx = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
 
-        for idx, r in enumerate(page_items):
+        for idx, r in enumerate(self.filtered_data):
             self.tree.insert("", "end", iid=str(r.get("id")), values=(
                 start_idx + idx + 1,
                 r.get("receipt_no", "-"),

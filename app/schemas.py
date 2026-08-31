@@ -1055,4 +1055,27 @@ class AccountsReceivableOut(BaseModel):
         from_attributes = True
 
 
+class PaginatedAccountsPayableOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[AccountsPayableOut]
+
+    class Config:
+        from_attributes = True
+
+
+class PaginatedAccountsReceivableOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[AccountsReceivableOut]
+
+    class Config:
+        from_attributes = True
+
+
+
 
