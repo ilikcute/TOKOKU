@@ -49,7 +49,11 @@ from desktop.views.procurement_gr_view import ProcurementGRView
 from desktop.views.procurement_return_view import ProcurementReturnView
 from desktop.views.procurement_view import ProcurementView
 from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
+from desktop.views.report_sales_view import ReportSalesView
 from desktop.views.pos_sales_return_view import POSSalesReturnView
+
+
+
 
 class AutoNumberedMenuBar(tk.Menu):
     """
@@ -274,13 +278,14 @@ class MainWindow(tk.Tk):
 
         # 9. Laporan-laporan
         self.menu_reports = AutoNumberedMenu(self.menubar)
-        self.menu_reports.add_action("📊", "Laporan Omset & Penjualan Harian", command=lambda: self.switch_to_tab("dashboard"))
+        self.menu_reports.add_action("📊", "Laporan Penjualan & Transaksi Kasir", command=lambda: self.switch_to_tab("report_sales"))
         self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"))
         self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
         self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
         self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
         self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
         self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
+
 
         # 10. About
         self.menu_about = AutoNumberedMenu(self.menubar)
@@ -539,6 +544,7 @@ class MainWindow(tk.Tk):
             "eom": EOMView(self.view_stack, self),
             "closing_archive": ClosingArchiveView(self.view_stack, self),
             "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self),
+            "report_sales": ReportSalesView(self.view_stack, self),
             "sales_return": POSSalesReturnView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
@@ -546,8 +552,11 @@ class MainWindow(tk.Tk):
         self.views["purchase_orders"] = self.views["procurement_po"]
         self.views["goods_receipts"] = self.views["procurement_gr"]
         self.views["purchase_returns"] = self.views["procurement_return"]
+        self.views["sales_report"] = self.views["report_sales"]
+        self.views["report_sales_view"] = self.views["report_sales"]
         self.views["pos_sales_return"] = self.views["sales_return"]
         self.views["pos_return"] = self.views["sales_return"]
+
 
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")
@@ -757,6 +766,8 @@ class MainWindow(tk.Tk):
             "eom": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
             "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
             "report_purchase_bpb": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
+            "report_sales": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
+            "sales_report": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
             "sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "pos_sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "pos_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)"
@@ -817,8 +828,11 @@ class MainWindow(tk.Tk):
             self.views["closing_archive"].load_data()
         elif tab_name == "report_purchase_bpb":
             self.views["report_purchase_bpb"].load_data()
+        elif tab_name in ("report_sales", "sales_report"):
+            self.views["report_sales"].load_data()
         elif tab_name in ("sales_return", "pos_sales_return", "pos_return"):
             self.views["sales_return"].load_data()
+
 
     def open_pos_sales_return(self):
         """⚡ UI-001: Membuka halaman resmi Retur Penjualan Kasir."""

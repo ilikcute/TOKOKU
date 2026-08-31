@@ -581,8 +581,9 @@ class Transaction(Base):
     daily_closing_id = Column(Integer, ForeignKey("daily_closings.id"), nullable=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
     customer_name = Column(String(100), default="Umum")
+
     subtotal = Column(Numeric(15, 2), nullable=False)
     discount_promo = Column(Numeric(15, 2), default=0.00)
     tax = Column(Numeric(15, 2), default=0.00)

@@ -496,34 +496,110 @@ def pos_checkout(
             db.rollback()
             raise HTTPException(status_code=500, detail=f"Gagal memproses checkout: {str(ex)}")
 
-# --- 3. LIHAT DAFTAR TRANSAKSI ---
+# --- 3. LIHAT DAFTAR TRANSAKSI & LAPORAN PENJUALAN ---
 @router.get("/transactions")
 def list_transactions(
     store_id: Optional[int] = None,
     shift_id: Optional[int] = None,
-    limit: int = 30,
+    customer_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    payment_method: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: Optional[int] = None,
     db: Session = Depends(get_db)
 ):
-    query = db.query(Transaction)
+    query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
+
     if store_id:
         query = query.filter(Transaction.store_id == store_id)
     if shift_id:
         query = query.filter(Transaction.shift_id == shift_id)
-    # APP-006: Eager load user to eliminate N+1 lazy loading queries
-    trxs = query.options(joinedload(Transaction.user)).order_by(Transaction.id.desc()).limit(limit).all()
+    if customer_id:
+        query = query.filter(Transaction.customer_id == customer_id)
+    if payment_method and payment_method != "ALL":
+        query = query.filter(Transaction.payment_method == payment_method)
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            pass
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Transaction.transaction_no.ilike(search_kw),
+                Transaction.customer_name.ilike(search_kw),
+                User.full_name.ilike(search_kw),
+                ShiftLog.shift_number.ilike(search_kw)
+            )
+        )
+
+    query = query.options(
+        joinedload(Transaction.user),
+        joinedload(Transaction.shift),
+        joinedload(Transaction.customer),
+        joinedload(Transaction.details).joinedload(TransactionDetail.product)
+    ).order_by(Transaction.created_at.desc(), Transaction.id.desc())
+
+    # User Safeguard: Jika tidak ada filter tanggal dan limit tidak ditentukan, pertahankan default limit 30
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+    elif not start_date and not end_date:
+        query = query.limit(30)
+
+    trxs = query.all()
     results = []
     for t in trxs:
+        items = []
+        tot_qty = 0
+        for d in t.details:
+            q_val = int(d.qty or 0)
+            tot_qty += q_val
+            items.append({
+                "product_id": d.product_id,
+                "name": d.product.name if d.product else "Produk",
+                "barcode": d.product.barcode if (d.product and d.product.barcode) else "-",
+                "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
+                "qty": q_val,
+                "sell_price": float(d.sell_price or 0.0),
+                "discount": float(d.discount_amount or 0.0),
+                "subtotal": float(d.subtotal or 0.0)
+            })
+
         results.append({
             "id": t.id,
             "transaction_no": t.transaction_no,
-            "created_at": t.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at": t.created_at.strftime("%Y-%m-%d %H:%M:%S") if t.created_at else "-",
             "cashier_name": t.user.full_name if t.user else "-",
-            "customer_name": t.customer_name,
-            "payment_method": t.payment_method.value,
-            "grand_total": float(t.grand_total),
-            "status": t.status
+            "shift_id": t.shift_id,
+            "shift_number": t.shift.shift_number if t.shift else "-",
+            "customer_id": t.customer_id,
+            "customer_name": t.customer.name if t.customer else (t.customer_name or "Umum"),
+            "item_count": len(items),
+            "total_qty": tot_qty,
+            "subtotal": float(t.subtotal or 0.0),
+            "discount_promo": float(t.discount_promo or 0.0),
+            "tax": float(t.tax or 0.0),
+            "grand_total": float(t.grand_total or 0.0),
+            "payment_method": t.payment_method.value if hasattr(t.payment_method, "value") else str(t.payment_method),
+            "pay_amount": float(t.pay_amount or 0.0),
+            "change_amount": float(t.change_amount or 0.0),
+            "status": t.status or "COMPLETED",
+            "items": items
         })
     return results
+
 
 # --- 4. STRUK TRANSAKSI SPESIFIK ---
 @router.get("/transactions/{transaction_no}")
