@@ -35,6 +35,7 @@ def setup_database():
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_require_admin
+    app.dependency_overrides[require_role(["Admin", "Supervisor", "Warehouse"])] = override_require_admin
     app.dependency_overrides[require_role(["Admin", "Supervisor"])] = override_require_admin
     app.dependency_overrides[require_role(["Admin"])] = override_require_admin
 

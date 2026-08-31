@@ -55,6 +55,7 @@ def list_customers(
     tier: Optional[str] = None,
     is_active: Optional[bool] = None,
     sort_by: Optional[str] = "name",
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """List all customers with multi-field search and tier filters."""
@@ -103,6 +104,7 @@ def list_customers(
 @router.get("/lookup/search", response_model=Optional[CustomerOut])
 def lookup_customer(
     query_str: str = Query(..., alias="q"),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Fast lookup for POS Cashier by phone number, member code, or NIK."""
@@ -127,7 +129,11 @@ def lookup_customer(
 
 
 @router.get("/{customer_id}", response_model=CustomerOut)
-def get_customer_detail(customer_id: int, db: Session = Depends(get_db)):
+def get_customer_detail(
+    customer_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     """Get single customer detail."""
     cust = db.query(Customer).filter(Customer.id == customer_id).first()
     if not cust:

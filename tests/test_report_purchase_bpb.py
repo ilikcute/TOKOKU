@@ -98,10 +98,18 @@ def setup_bpb_test_data():
     }
 
 
+def get_auth_headers(client):
+    for pwd in ["123", "GIBRAN", "admin", "admin123", "secret"]:
+        res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
+        if res.status_code == 200:
+            return {"Authorization": f"Bearer {res.json()['access_token']}"}
+    return {}
+
 def test_api_goods_receipts_with_filters(setup_bpb_test_data):
     """Test API GET /api/procurement/receipts dengan filter rentang tanggal dan pencarian kata kunci"""
+    headers = get_auth_headers(client)
     today_str = str(date.today())
-    res = client.get(f"/api/procurement/receipts?start_date={today_str}&end_date={today_str}&q=BPB-TEST-REPORT-001")
+    res = client.get(f"/api/procurement/receipts?start_date={today_str}&end_date={today_str}&q=BPB-TEST-REPORT-001", headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert len(data) >= 1

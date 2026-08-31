@@ -342,6 +342,7 @@ def get_x_report(
 def list_shifts(
     store_id: Optional[int] = None,
     limit: int = 200,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(ShiftLog)

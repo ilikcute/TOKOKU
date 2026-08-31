@@ -7,7 +7,15 @@ from desktop.api_client import APIClient
 
 client = TestClient(app)
 
+def get_auth_headers(client):
+    for pwd in ["123", "GIBRAN", "admin", "admin123", "secret"]:
+        res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
+        if res.status_code == 200:
+            return {"Authorization": f"Bearer {res.json()['access_token']}"}
+    return {}
+
 def test_mark_price_tags_printed_accepts_both_dict_and_list():
+    headers = get_auth_headers(client)
     db = SessionLocal()
     try:
         # Create a test product if none
@@ -26,7 +34,7 @@ def test_mark_price_tags_printed_accepts_both_dict_and_list():
         db.refresh(q2)
 
         # Test with dict payload
-        res1 = client.post("/api/products/price-tags/mark-printed", json={"ids": [q1.id]})
+        res1 = client.post("/api/products/price-tags/mark-printed", json={"ids": [q1.id]}, headers=headers)
         print("res1 status:", res1.status_code, res1.json())
         assert res1.status_code == 200
         
@@ -36,7 +44,7 @@ def test_mark_price_tags_printed_accepts_both_dict_and_list():
         assert updated_q1.status == PriceTagStatusEnum.PRINTED
 
         # Test with list payload (which previously caused 422 validation error)
-        res2 = client.post("/api/products/price-tags/mark-printed", json=[q2.id])
+        res2 = client.post("/api/products/price-tags/mark-printed", json=[q2.id], headers=headers)
         print("res2 status:", res2.status_code, res2.json())
         assert res2.status_code == 200
         

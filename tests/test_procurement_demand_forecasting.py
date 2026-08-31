@@ -176,6 +176,8 @@ def db_session():
         Base.metadata.drop_all(bind=engine)
 
 
+from app.auth import get_current_user
+
 @pytest.fixture(scope="function")
 def client(db_session):
     def override_get_db():
@@ -184,7 +186,9 @@ def client(db_session):
         finally:
             pass
 
+    admin_user = db_session.query(User).filter(User.username == "admin_proc").first()
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: admin_user
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

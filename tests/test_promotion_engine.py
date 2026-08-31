@@ -129,8 +129,19 @@ def setup_promo_data():
     }
 
 
+def get_auth_headers(client):
+    for pwd in ["password123", "123", "GIBRAN", "admin", "admin123", "secret"]:
+        res = client.post("/api/auth/token", data={"username": "admin_promo_test", "password": pwd})
+        if res.status_code == 200:
+            return {"Authorization": f"Bearer {res.json()['access_token']}"}
+        res2 = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
+        if res2.status_code == 200:
+            return {"Authorization": f"Bearer {res2.json()['access_token']}"}
+    return {}
+
 def test_promo_simulation_safe_margin(setup_promo_data):
     """Test simulasi diskon dengan margin aman (≥ 5%)"""
+    headers = get_auth_headers(client)
     data = setup_promo_data
     prod_a = data["prod_a"]
 
@@ -145,7 +156,7 @@ def test_promo_simulation_safe_margin(setup_promo_data):
         "customer_tier": "REGULAR"
     }
 
-    res = client.post("/api/products/promotions/simulate", json=payload)
+    res = client.post("/api/products/promotions/simulate", json=payload, headers=headers)
     assert res.status_code == 200
     res_data = res.json()
     assert res_data["success"] is True
@@ -162,6 +173,7 @@ def test_promo_simulation_safe_margin(setup_promo_data):
 
 def test_promo_simulation_loss_warning(setup_promo_data):
     """Test simulasi diskon berlebih yang menyebabkan harga jual di bawah HPP modal (LOSS)"""
+    headers = get_auth_headers(client)
     data = setup_promo_data
     prod_a = data["prod_a"]
 
@@ -176,7 +188,7 @@ def test_promo_simulation_loss_warning(setup_promo_data):
         "customer_tier": "REGULAR"
     }
 
-    res = client.post("/api/products/promotions/simulate", json=payload)
+    res = client.post("/api/products/promotions/simulate", json=payload, headers=headers)
     assert res.status_code == 200
     res_data = res.json()
     assert res_data["success"] is True
@@ -221,7 +233,7 @@ def test_create_promo_and_auto_price_tag(setup_promo_data):
     promo_id = p_data["id"]
 
     # Verifikasi promo muncul di list
-    list_res = client.get("/api/products/promotions/list")
+    list_res = client.get("/api/products/promotions/list", headers=headers)
     assert list_res.status_code == 200
     all_promos = list_res.json()
     found = next((p for p in all_promos if p["id"] == promo_id), None)

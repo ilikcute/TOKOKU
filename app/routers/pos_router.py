@@ -64,6 +64,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
 def scan_product(
     code: str,
     store_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     code_str = code.strip()
@@ -544,6 +545,7 @@ def list_transactions(
     payment_method: Optional[str] = None,
     q: Optional[str] = None,
     limit: Optional[int] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
@@ -640,7 +642,11 @@ def list_transactions(
 
 # --- 4. STRUK TRANSAKSI SPESIFIK ---
 @router.get("/transactions/{transaction_no}")
-def get_transaction_receipt(transaction_no: str, db: Session = Depends(get_db)):
+def get_transaction_receipt(
+    transaction_no: str,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    db: Session = Depends(get_db)
+):
     t = db.query(Transaction).filter(Transaction.transaction_no == transaction_no).first()
     if not t:
         raise HTTPException(status_code=404, detail="Transaksi tidak ditemukan")
@@ -816,6 +822,7 @@ def list_sales_returns(
     refund_method: Optional[str] = None,
     q: Optional[str] = None,
     limit: Optional[int] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     """

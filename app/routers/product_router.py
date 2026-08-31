@@ -20,7 +20,10 @@ router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
 # 1. CATEGORIES (STATIC SUBROUTES)
 # =============================================================================
 @router.get("/categories", response_model=List[CategoryOut])
-def list_categories(db: Session = Depends(get_db)):
+def list_categories(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     return db.query(Category).filter(Category.is_active == True).all()
 
 @router.post("/categories", response_model=CategoryOut)
@@ -82,7 +85,10 @@ def delete_category(
 # 1.5. UNITS (SATUAN PRODUK CRUD DENGAN KODE UNIK)
 # =============================================================================
 @router.get("/units", response_model=List[UnitOut])
-def list_units(db: Session = Depends(get_db)):
+def list_units(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     return db.query(Unit).filter(Unit.is_active == True).order_by(Unit.code.asc()).all()
 
 @router.post("/units", response_model=UnitOut)
@@ -171,7 +177,11 @@ def delete_unit(
 # 2. PRICE TAG QUEUE (LABEL HARGA RAK)
 # =============================================================================
 @router.get("/price-tags/queue", response_model=List[PriceTagQueueOut])
-def get_price_tag_queue(status: Optional[str] = None, db: Session = Depends(get_db)):
+def get_price_tag_queue(
+    status: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    db: Session = Depends(get_db)
+):
     query = db.query(PriceTagQueue)
     if status and status != "ALL":
         query = query.filter(PriceTagQueue.status == status)
@@ -192,7 +202,11 @@ def get_price_tag_queue(status: Optional[str] = None, db: Session = Depends(get_
     return result
 
 @router.post("/price-tags/queue")
-def add_to_price_tag_queue(payload: dict, db: Session = Depends(get_db)):
+def add_to_price_tag_queue(
+    payload: dict,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    db: Session = Depends(get_db)
+):
     product_id = payload.get("product_id")
     prod = db.query(Product).filter(Product.id == product_id).first()
     if not prod:
@@ -213,7 +227,11 @@ def add_to_price_tag_queue(payload: dict, db: Session = Depends(get_db)):
     return {"message": f"Produk '{prod.name}' berhasil ditambahkan ke antrean cetak label rak", "id": queue_item.id}
 
 @router.post("/price-tags/mark-printed")
-def mark_price_tags_printed(payload: Any = Body(...), db: Session = Depends(get_db)):
+def mark_price_tags_printed(
+    payload: Any = Body(...),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    db: Session = Depends(get_db)
+):
     if isinstance(payload, list):
         ids = payload
     elif isinstance(payload, dict):
@@ -230,7 +248,11 @@ def mark_price_tags_printed(payload: Any = Body(...), db: Session = Depends(get_
     return {"message": f"{len(ids)} label harga berhasil ditandai telah dicetak"}
 
 @router.delete("/price-tags/queue/{queue_id}")
-def delete_price_tag_queue(queue_id: int, db: Session = Depends(get_db)):
+def delete_price_tag_queue(
+    queue_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
     q = db.query(PriceTagQueue).filter(PriceTagQueue.id == queue_id).first()
     if q:
         db.delete(q)
@@ -238,7 +260,10 @@ def delete_price_tag_queue(queue_id: int, db: Session = Depends(get_db)):
     return {"message": "Antrean label harga berhasil dihapus"}
 
 @router.delete("/price-tags/clear-completed")
-def clear_completed_price_tags(db: Session = Depends(get_db)):
+def clear_completed_price_tags(
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    db: Session = Depends(get_db)
+):
     deleted = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED).delete()
     db.commit()
     return {"message": f"{deleted} riwayat antrean selesai telah dibersihkan"}
@@ -248,11 +273,14 @@ def clear_completed_price_tags(db: Session = Depends(get_db)):
 # 3. UNITS & PROMOTIONS (STATIC SUBROUTES)
 # =============================================================================
 @router.get("/units/list")
-def list_standard_units():
+def list_standard_units(current_user: User = Depends(get_current_user)):
     return ["PCS", "BKS", "BTL", "KOTAK", "SAK", "POUCH", "KG", "GRAM", "LTR", "PACK", "DUS", "RENCENG", "CUP", "TUBE", "ROLL"]
 
 @router.get("/promotions/list")
-def list_promotions(db: Session = Depends(get_db)):
+def list_promotions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     promos = db.query(Promotion).filter(Promotion.is_active == True).order_by(Promotion.id.desc()).all()
     results = []
     for pr in promos:
@@ -287,6 +315,7 @@ def list_promotions(db: Session = Depends(get_db)):
 @router.post("/promotions/simulate")
 def simulate_promotion(
     payload: dict,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     product_id = payload.get("product_id")
@@ -612,6 +641,7 @@ def list_products(
     limit: Optional[int] = None,
     offset: Optional[int] = None,
     include_forecasting: bool = Query(True),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     from sqlalchemy import case
@@ -880,7 +910,12 @@ def list_products(
     return results
 
 @router.get("/{product_id}", response_model=ProductOut)
-def get_product(product_id: int, store_id: Optional[int] = None, db: Session = Depends(get_db)):
+def get_product(
+    product_id: int,
+    store_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
     import math
     from datetime import datetime, timedelta
 

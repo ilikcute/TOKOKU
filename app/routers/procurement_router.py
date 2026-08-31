@@ -33,6 +33,7 @@ router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain 
 def list_suppliers(
     q: Optional[str] = None,
     is_pkp: Optional[bool] = None,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(Supplier).filter(Supplier.is_active == True)
@@ -106,6 +107,7 @@ def list_suppliers(
 @router.get("/suppliers/{supplier_id}", response_model=SupplierOut)
 def get_supplier(
     supplier_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     s = db.query(Supplier).filter(Supplier.id == supplier_id).first()
@@ -258,6 +260,7 @@ def list_purchase_requests(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseRequest)
@@ -451,6 +454,7 @@ def list_purchase_orders(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseOrder)
@@ -595,6 +599,7 @@ def list_goods_receipts(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     q: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(GoodsReceipt).outerjoin(Supplier).outerjoin(PurchaseOrder)
@@ -885,6 +890,7 @@ def list_purchase_returns(
     end_date: Optional[str] = None,
     q: Optional[str] = None,
     limit: Optional[int] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseReturn).outerjoin(PurchaseReturn.supplier).outerjoin(PurchaseReturn.user)

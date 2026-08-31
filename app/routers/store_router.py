@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
 def list_racks(
     store_id: Optional[int] = None,
     is_display_rack: Optional[bool] = None,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(RackShelf)
@@ -48,6 +49,7 @@ def list_racks(
 @router.get("/racks/{rack_id}/planogram", response_model=RackPlanogramOut)
 def get_rack_planogram(
     rack_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
@@ -187,6 +189,7 @@ def create_store(
 @router.get("/{store_id}", response_model=StoreOut)
 def get_store(
     store_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
