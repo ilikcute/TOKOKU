@@ -157,7 +157,8 @@ class ProcurementReturnView(tk.Frame):
         self.tree_ret.bind("<Double-1>", lambda e: self.view_selected_ret_details())
 
         # Pagination
-        self.paginator_ret = TablePaginator(f, self._render_ret, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_ret = TablePaginator(f, self._render_ret, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator_ret.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
 
     def _reset_ret_filters(self):

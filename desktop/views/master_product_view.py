@@ -183,7 +183,8 @@ class MasterProductView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
     def _update_tree_headings(self):

@@ -159,7 +159,8 @@ class ProcurementPOView(tk.Frame):
         self.tree_po.bind("<Double-1>", lambda e: self.view_selected_po_details())
 
         # Pagination
-        self.paginator_po = TablePaginator(f, self._render_po, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_po = TablePaginator(f, self._render_po, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator_po.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
 
     def _reset_po_filters(self):

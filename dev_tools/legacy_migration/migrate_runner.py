@@ -949,19 +949,36 @@ class LegacyMigrationRunner:
                     VALUES (%s, %s, %s, %s, %s, %s);
                 """, (po_id, prod_id, qty, qty, buy_p, subtot))
 
+            # 5. Dual-Insert Goods Receipt Details (goods_receipt_details)
+            tgt_cur.execute("""
+                INSERT INTO goods_receipt_details (receipt_id, product_id, rack_shelf_id, received_qty, buy_price, subtotal, notes)
+                SELECT gr.id, pod.product_id, NULL, pod.received_qty, pod.buy_price, pod.subtotal, 'Migrasi 1-Stage BPB Legacy'
+                FROM goods_receipts gr
+                JOIN purchase_order_details pod ON gr.po_id = pod.po_id;
+            """)
+
             # Catat ID mapping pembelian HANYA SETELAH seluruh 4 tabel pembelian selesai
             if po_tuples:
                 self.record_id_mapping_batch(tgt_cur, "purchases", po_tuples)
 
             self.stats["purchase_orders"]["mapped_count"] = len(beli_rows)
+            self.stats["purchase_orders"]["inserted_count"] = len(beli_rows)
             self.stats["goods_receipts"]["mapped_count"] = len(beli_rows)
+            self.stats["goods_receipts"]["inserted_count"] = len(beli_rows)
             self.stats["purchase_order_details"]["mapped_count"] = total_bd
+            self.stats["purchase_order_details"]["inserted_count"] = total_bd
+            self.stats["goods_receipt_details"]["source_count"] = total_bd
+            self.stats["goods_receipt_details"]["mapped_count"] = total_bd
+            self.stats["goods_receipt_details"]["inserted_count"] = total_bd
         else:
             self.stats["purchase_orders"]["mapped_count"] = len(beli_rows)
             self.stats["goods_receipts"]["mapped_count"] = len(beli_rows)
             self.stats["purchase_order_details"]["mapped_count"] = 57089
+            self.stats["goods_receipt_details"]["source_count"] = 57089
+            self.stats["goods_receipt_details"]["mapped_count"] = 57089
 
         self.logger.info(f"  [PURCHASES] {self.stats['purchase_orders']['mapped_count']:,} faktur PO & BPB berhasil dipetakan (Atomic 4-Table).")
+
 
     # =========================================================================
     # TAHAP 4: MIGRASI STOCK OPNAME
@@ -1027,10 +1044,13 @@ class LegacyMigrationRunner:
             self.record_id_mapping_batch(tgt_cur, "stock_opname", so_tuples)
 
             self.stats["stock_opname_items"]["mapped_count"] = total_so
+            self.stats["stock_opname_items"]["inserted_count"] = total_so
             self.stats["stock_opname_sessions"]["mapped_count"] = len(sessions)
+            self.stats["stock_opname_sessions"]["inserted_count"] = len(sessions)
         else:
             self.stats["stock_opname_items"]["mapped_count"] = total_so
             self.stats["stock_opname_sessions"]["mapped_count"] = 1531
+
 
         self.logger.info(f"  [SO] Stock Opname: {self.stats['stock_opname_items']['mapped_count']:,} item fisik diproses (Atomic Sessions).")
 

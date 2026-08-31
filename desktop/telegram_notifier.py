@@ -430,6 +430,14 @@ def send_backup_notification(backup_result: dict):
     sq_status = sq_info.get("status", "SKIPPED")
     my_file = my_info.get("backup_file", "-")
     sq_file = sq_info.get("backup_file", "-")
+    my_error = my_info.get("error")
+    sq_error = sq_info.get("error")
+
+    extra_warnings = ""
+    if my_status == "FAILED":
+        extra_warnings += f"\n\n🚨 <b>PERINGATAN MYSQL GAGAL:</b>\n<i>{my_error or 'Koneksi database terputus.'}</i>\n👉 <i>Harap periksa apakah server Laragon / MySQL aktif dan lakukan backup manual!</i>"
+    if sq_status == "FAILED":
+        extra_warnings += f"\n\n🚨 <b>PERINGATAN SQLITE GAGAL:</b>\n<i>{sq_error}</i>"
 
     msg = (
         f"{icon} <b>LAPORAN BACKUP DATABASE OTOMATIS</b>\n"
@@ -437,12 +445,13 @@ def send_backup_notification(backup_result: dict):
         f"📊 <b>Status Keseluruhan</b> : <b>{status}</b>\n"
         f"⏱️ <b>Waktu Eksekusi</b>     : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🐬 <b>MySQL Backup</b>      : {my_status}\n"
+        f"🐬 <b>MySQL Backup</b>      : <b>{my_status}</b>\n"
         f"📁 <i>File</i> : <code>{my_file}</code>\n\n"
-        f"📦 <b>SQLite Backup</b>     : {sq_status}\n"
+        f"📦 <b>SQLite Backup</b>     : <b>{sq_status}</b>\n"
         f"📁 <i>File</i> : <code>{sq_file}</code>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "🛡️ <i>Sistem TOKOKU menjamin integritas & checksum SHA-256 data Anda.</i>"
+        "━━━━━━━━━━━━━━━━━━━━━━━"
+        f"{extra_warnings}\n\n"
+        "🛡️ <i>Sistem TOKOKU menjamin keamanan & integritas data operasional Anda.</i>"
     )
     send_telegram_broadcast(msg)
 

@@ -162,7 +162,8 @@ class ProcurementGRView(tk.Frame):
         self.tree_gr.bind("<Double-1>", lambda e: self.view_selected_gr_details())
 
         # Pagination
-        self.paginator_gr = TablePaginator(f, self._render_gr, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_gr = TablePaginator(f, self._render_gr, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator_gr.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
 
     def _reset_gr_filters(self):

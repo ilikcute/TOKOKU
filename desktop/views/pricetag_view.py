@@ -138,7 +138,8 @@ class PriceTagView(tk.Frame):
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
         # Pagination Bar
-        self.paginator = TablePaginator(left_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(left_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
         # Bottom Selection Controls

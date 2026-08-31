@@ -156,7 +156,8 @@ class InventoryView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
 
-        self.paginator = TablePaginator(table_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=15, pady=(0, 8))
 
     def load_data(self):

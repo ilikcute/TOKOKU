@@ -162,7 +162,8 @@ class ProcurementPRView(tk.Frame):
         self.tree_pr.bind("<<TreeviewSelect>>", lambda e: self._update_pr_action_buttons())
 
         # Pagination
-        self.paginator_pr = TablePaginator(f, self._render_pr, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_pr = TablePaginator(f, self._render_pr, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator_pr.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
 
     def _reset_pr_filters(self):

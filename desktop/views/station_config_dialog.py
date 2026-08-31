@@ -360,7 +360,8 @@ class StationConfigDialog(StandardModal):
 
         # Pagination Control (15 Baris / Halaman)
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=15, bg="#ffffff")
+        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg="#ffffff")
+
         self.paginator.pack(fill="x", side="bottom", pady=(6, 0))
 
     def _redetect_hardware(self):

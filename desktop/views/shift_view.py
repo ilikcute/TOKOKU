@@ -136,7 +136,8 @@ class ShiftView(tk.Frame):
         setup_treeview_zebra_striping(self.tree_history)
 
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(history_card, self._render_history, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(history_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=14, pady=(2, 6))
 
         self.shift_history = []

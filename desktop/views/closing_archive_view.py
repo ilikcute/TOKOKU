@@ -135,7 +135,8 @@ class ClosingArchiveView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_report())
 
-        self.paginator = TablePaginator(table_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=16, pady=(0, 6))
 
     def _configure_tree_headings_daily(self):

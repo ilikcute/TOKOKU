@@ -128,7 +128,8 @@ class MasterUnitView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_unit_dialog())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=15, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
     def _reset_filters(self):

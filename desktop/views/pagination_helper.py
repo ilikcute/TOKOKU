@@ -4,9 +4,9 @@ from desktop.styles import FONT_NAME
 
 class TablePaginator:
     """
-    Komponen Paginasi Standar 15 Baris per Halaman untuk Semua Tabel Treeview TOKOKU POS
+    Komponen Paginasi Standar 25 Baris per Halaman untuk Semua Tabel Treeview TOKOKU POS
     """
-    def __init__(self, parent_frame, on_page_changed_callback, page_size=15, bg="#ffffff", fg="#0f172a"):
+    def __init__(self, parent_frame, on_page_changed_callback, page_size=25, bg="#ffffff", fg="#0f172a"):
         self.on_page_changed = on_page_changed_callback
         self.page_size = page_size
         self.current_page = 1
@@ -78,7 +78,8 @@ class TablePaginator:
         start_idx = (self.current_page - 1) * self.page_size + 1 if total_items > 0 else 0
         end_idx = min(self.current_page * self.page_size, total_items)
 
-        self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items} data (15 baris/hal)")
+        self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items} data ({self.page_size} baris/hal)")
+
         self.lbl_page.configure(text=f"Hal {self.current_page} / {self.total_pages}")
 
         # Update button states
