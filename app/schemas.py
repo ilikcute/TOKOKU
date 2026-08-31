@@ -645,6 +645,7 @@ class CustomerCreate(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
     discount_percent: Optional[float] = 0.0
+    payment_terms_days: Optional[int] = 14
     points_balance: Optional[int] = 0
     notes: Optional[str] = None
 
@@ -676,6 +677,7 @@ class CustomerUpdate(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = None
     discount_percent: Optional[float] = None
+    payment_terms_days: Optional[int] = None
     points_balance: Optional[int] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
@@ -713,6 +715,7 @@ class CustomerOut(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
     discount_percent: Optional[float] = 0.0
+    payment_terms_days: Optional[int] = 14
     points_balance: Optional[int] = 0
     lifetime_points: Optional[int] = 0
     total_spent: Optional[float] = 0.0
@@ -723,6 +726,7 @@ class CustomerOut(BaseModel):
     is_active: bool = True
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
 
     class Config:
         from_attributes = True
@@ -939,5 +943,114 @@ class PromoSimulationResult(BaseModel):
     success: bool
     summary: str
     items: List[PromoSimulationItemResult]
+
+
+# =============================================================================
+# ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE SCHEMAS
+# =============================================================================
+class PayableInstallmentCreate(BaseModel):
+    amount: float
+    discount_amount: Optional[float] = 0.0
+    penalty_amount: Optional[float] = 0.0
+    payment_method: Optional[str] = "CASH"
+    bank_name: Optional[str] = None
+    reference_no: Optional[str] = None
+    notes: Optional[str] = None
+
+class PayableInstallmentOut(BaseModel):
+    id: int
+    installment_no: str
+    payable_id: int
+    payment_date: datetime
+    amount: float
+    discount_amount: float = 0.0
+    penalty_amount: float = 0.0
+    payment_method: str = "CASH"
+    bank_name: Optional[str] = None
+    reference_no: Optional[str] = None
+    notes: Optional[str] = None
+    created_by: int
+    shift_id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class AccountsPayableOut(BaseModel):
+    id: int
+    payable_no: str
+    store_id: int
+    supplier_id: int
+    supplier_name: Optional[str] = None
+    purchase_order_id: Optional[int] = None
+    goods_receipt_id: Optional[int] = None
+    invoice_date: date
+    due_date: date
+    days_until_due: Optional[int] = None
+    total_amount: float
+    paid_amount: float
+    discount_amount: float
+    remaining_amount: float
+    status: str
+    notes: Optional[str] = None
+    created_by: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    installments: List[PayableInstallmentOut] = []
+
+    class Config:
+        from_attributes = True
+
+class ReceivableInstallmentCreate(BaseModel):
+    amount: float
+    discount_amount: Optional[float] = 0.0
+    penalty_amount: Optional[float] = 0.0
+    payment_method: Optional[str] = "CASH"
+    reference_no: Optional[str] = None
+    notes: Optional[str] = None
+
+class ReceivableInstallmentOut(BaseModel):
+    id: int
+    installment_no: str
+    receivable_id: int
+    payment_date: datetime
+    amount: float
+    discount_amount: float = 0.0
+    penalty_amount: float = 0.0
+    payment_method: str = "CASH"
+    reference_no: Optional[str] = None
+    notes: Optional[str] = None
+    created_by: int
+    shift_id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class AccountsReceivableOut(BaseModel):
+    id: int
+    receivable_no: str
+    store_id: int
+    customer_id: Optional[int] = None
+    customer_name: str
+    transaction_id: Optional[int] = None
+    transaction_date: date
+    due_date: date
+    days_until_due: Optional[int] = None
+    total_amount: float
+    paid_amount: float
+    discount_amount: float
+    penalty_amount: float
+    remaining_amount: float
+    status: str
+    notes: Optional[str] = None
+    created_by: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    installments: List[ReceivableInstallmentOut] = []
+
+    class Config:
+        from_attributes = True
+
 
 

@@ -71,6 +71,13 @@ class CustomerTierEnum(str, Enum):
     GOLD = "GOLD"             # Member Gold (Diskon 5% + Poin x1.5)
     PLATINUM = "PLATINUM"     # Member Platinum (Diskon 10% + Poin x2.0)
 
+class DebtStatusEnum(str, Enum):
+    UNPAID = "BELUM_LUNAS"    # Belum ada pembayaran sama sekali
+    PARTIAL = "SEBAGIAN"      # Sudah dicicil sebagian, masih ada sisa
+    PAID = "LUNAS"            # Sudah lunas penuh
+    CANCELLED = "DIBATALKAN"  # Dibatalkan / Dihapuskan (Write-off)
+
+
 # -----------------------------------------------------------------------------
 # MASTER MODELS
 # -----------------------------------------------------------------------------
@@ -274,6 +281,8 @@ class Customer(Base):
     
     tier = Column(SQLEnum(CustomerTierEnum), default=CustomerTierEnum.REGULAR)
     discount_percent = Column(Float, default=0.0) # Diskon khusus member (misal 2.0%)
+    payment_terms_days = Column(Integer, default=14) # Default termin kredit pelanggan (14 hari)
+
     
     # Loyalty & Achievements
     points_balance = Column(Integer, default=0) # Saldo poin saat ini
@@ -909,4 +918,138 @@ class PurchaseReturnDetail(Base):
     purchase_return = relationship("PurchaseReturn", back_populates="details")
     product = relationship("Product")
     rack = relationship("RackShelf")
+
+
+# -----------------------------------------------------------------------------
+# ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE (HUTANG & PIUTANG USAHA)
+# -----------------------------------------------------------------------------
+class AccountsPayable(Base):
+    __tablename__ = "accounts_payable"
+    id = Column(Integer, primary_key=True, index=True)
+    payable_no = Column(String(50), unique=True, nullable=False, index=True) # AP-YYYYMMDD-XXXX
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+    purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True, index=True)
+    goods_receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=True, index=True)
+    invoice_date = Column(Date, default=date.today, nullable=False)
+    due_date = Column(Date, nullable=False, index=True)
+    total_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    remaining_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    store = relationship("WarehouseStore")
+    supplier = relationship("Supplier")
+    purchase_order = relationship("PurchaseOrder")
+    goods_receipt = relationship("GoodsReceipt")
+    creator = relationship("User", foreign_keys=[created_by])
+    installments = relationship("PayableInstallment", back_populates="payable", cascade="all, delete-orphan")
+
+    def recalculate_status(self):
+        """Menghitung ulang remaining_amount dan status berdasarkan cicilan"""
+        total = float(self.total_amount or 0.0)
+        paid = float(self.paid_amount or 0.0)
+        disc = float(self.discount_amount or 0.0)
+        rem = max(0.0, total - paid - disc)
+        self.remaining_amount = rem
+        if rem <= 0.0:
+            self.status = DebtStatusEnum.PAID
+        elif paid > 0.0 or disc > 0.0:
+            self.status = DebtStatusEnum.PARTIAL
+        else:
+            self.status = DebtStatusEnum.UNPAID
+        return self.status
+
+
+class PayableInstallment(Base):
+    __tablename__ = "payable_installments"
+    id = Column(Integer, primary_key=True, index=True)
+    installment_no = Column(String(50), unique=True, nullable=False, index=True) # PAY-AP-YYYYMMDD-XXXX
+    payable_id = Column(Integer, ForeignKey("accounts_payable.id"), nullable=False, index=True)
+    payment_date = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    payment_method = Column(SQLEnum(PaymentMethodEnum), default=PaymentMethodEnum.CASH, nullable=False)
+    bank_name = Column(String(50), nullable=True)
+    reference_no = Column(String(100), nullable=True)
+    notes = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    payable = relationship("AccountsPayable", back_populates="installments")
+    user = relationship("User", foreign_keys=[created_by])
+    shift = relationship("ShiftLog")
+
+
+class AccountsReceivable(Base):
+    __tablename__ = "accounts_receivable"
+    id = Column(Integer, primary_key=True, index=True)
+    receivable_no = Column(String(50), unique=True, nullable=False, index=True) # AR-YYYYMMDD-XXXX
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
+    customer_name = Column(String(100), default="Umum", nullable=False)
+    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
+    transaction_date = Column(Date, default=date.today, nullable=False)
+    due_date = Column(Date, nullable=False, index=True)
+    total_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    remaining_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    store = relationship("WarehouseStore")
+    customer = relationship("Customer")
+    transaction = relationship("Transaction")
+    creator = relationship("User", foreign_keys=[created_by])
+    installments = relationship("ReceivableInstallment", back_populates="receivable", cascade="all, delete-orphan")
+
+    def recalculate_status(self):
+        """Menghitung ulang remaining_amount dan status berdasarkan cicilan"""
+        total = float(self.total_amount or 0.0)
+        penalty = float(self.penalty_amount or 0.0)
+        paid = float(self.paid_amount or 0.0)
+        disc = float(self.discount_amount or 0.0)
+        rem = max(0.0, (total + penalty) - (paid + disc))
+        self.remaining_amount = rem
+        if rem <= 0.0:
+            self.status = DebtStatusEnum.PAID
+        elif paid > 0.0 or disc > 0.0:
+            self.status = DebtStatusEnum.PARTIAL
+        else:
+            self.status = DebtStatusEnum.UNPAID
+        return self.status
+
+
+class ReceivableInstallment(Base):
+    __tablename__ = "receivable_installments"
+    id = Column(Integer, primary_key=True, index=True)
+    installment_no = Column(String(50), unique=True, nullable=False, index=True) # PAY-AR-YYYYMMDD-XXXX
+    receivable_id = Column(Integer, ForeignKey("accounts_receivable.id"), nullable=False, index=True)
+    payment_date = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    payment_method = Column(SQLEnum(PaymentMethodEnum), default=PaymentMethodEnum.CASH, nullable=False)
+    reference_no = Column(String(100), nullable=True)
+    notes = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    receivable = relationship("AccountsReceivable", back_populates="installments")
+    user = relationship("User", foreign_keys=[created_by])
+    shift = relationship("ShiftLog")
+
 
