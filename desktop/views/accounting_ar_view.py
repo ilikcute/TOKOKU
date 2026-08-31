@@ -364,7 +364,7 @@ class AccountingARView(tk.Frame):
         self.btn_export.pack(side="left")
 
         # Pagination on Right
-        self.paginator = TablePaginator(bottom_frame, self._render_table, page_size=25, bg=BG_MAIN, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(bottom_frame, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_MAIN, fg=TEXT_PRIMARY)
         self.paginator.pack(side="right")
 
     def _create_kpi_card(self, parent, title: str, default_val: str, color: str):
@@ -387,18 +387,29 @@ class AccountingARView(tk.Frame):
         self.ent_end_date.delete(0, "end")
         self.load_data()
 
-    def load_data(self):
-        """Memuat data piutang pelanggan dan KPI metrik secara asinkron"""
+    def load_data(self, reset_page=True):
+        """Memuat data piutang pelanggan dan KPI metrik secara asinkron dengan server-side pagination"""
+        if reset_page:
+            self.paginator.current_page = 1
+
+        self.paginator.set_loading(True)
+
         store_id = client_config.get("store_id", 1)
         st_date = self.ent_start_date.get().strip() or None
         end_dt = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+        page = self.paginator.current_page
+        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _task():
             ar_data = api_client.get_accounts_receivable(
                 store_id=store_id,
                 start_date=st_date,
-                end_date=end_dt
-            ) or []
+                end_date=end_dt,
+                q=q,
+                page=page,
+                limit=limit
+            ) or {}
             cust_data = api_client.get_customers() or []
             summary = api_client.get_accounting_summary(store_id=store_id) or {}
             return ar_data, cust_data, summary
@@ -407,7 +418,15 @@ class AccountingARView(tk.Frame):
             if not self.winfo_exists():
                 return
             ar_data, cust_data, summary = result
-            self.receivables_list = ar_data
+
+            if isinstance(ar_data, dict) and "items" in ar_data:
+                items = ar_data.get("items", [])
+                total_count = ar_data.get("total_count", len(items))
+            else:
+                items = ar_data if isinstance(ar_data, list) else []
+                total_count = len(items)
+
+            self.receivables_list = items
             self.customers_list = cust_data
             self.summary_data = summary
 
@@ -420,6 +439,7 @@ class AccountingARView(tk.Frame):
             self.card_unpaid.configure(text=format_rupiah(ar_summary.get("total_remaining", 0)))
             self.card_count.configure(text=f"{ar_summary.get('unpaid_count', 0)} Debitur")
 
+            self.paginator.update_pagination(total_count)
             self._render_table()
 
         def _on_err(err):
@@ -432,48 +452,10 @@ class AccountingARView(tk.Frame):
         for r in self.tree.get_children():
             self.tree.delete(r)
 
-        sts_flt = self.cb_status.get()
-        cust_flt = self.cb_cust.get()
-        q = self.ent_search.get().strip().lower()
-        today_val = date.today()
+        eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(self.receivables_list)
+        start_idx = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
 
-        filtered = []
-        for ar in self.receivables_list:
-            # Filter Status
-            cur_sts = ar.get("status", "UNPAID")
-            due_str = ar.get("due_date")
-            is_overdue = False
-            if due_str and cur_sts != "PAID":
-                try:
-                    d_obj = datetime.strptime(str(due_str)[:10], "%Y-%m-%d").date()
-                    if d_obj < today_val:
-                        is_overdue = True
-                except Exception:
-                    pass
-
-            if sts_flt == "JATUH TEMPO" and not is_overdue:
-                continue
-            elif sts_flt == "BELUM LUNAS" and cur_sts != "UNPAID":
-                continue
-            elif sts_flt == "SEBAGIAN" and cur_sts != "PARTIAL":
-                continue
-            elif sts_flt == "LUNAS" and cur_sts != "PAID":
-                continue
-
-            if cust_flt != "Semua Pelanggan" and ar.get("customer_name") != cust_flt:
-                continue
-
-            if q:
-                r_no = str(ar.get("receivable_no", "")).lower()
-                c_name = str(ar.get("customer_name", "")).lower()
-                notes = str(ar.get("notes", "")).lower()
-                if q not in r_no and q not in c_name and q not in notes:
-                    continue
-
-            filtered.append(ar)
-
-        page_items, start_idx = self.paginator.get_slice(filtered)
-        for idx, ar in enumerate(page_items):
+        for idx, ar in enumerate(self.receivables_list):
             cur_sts = ar.get("status", "UNPAID")
             due_str = ar.get("due_date", "-")
             days_left = ar.get("days_until_due")

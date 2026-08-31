@@ -599,6 +599,8 @@ def list_goods_receipts(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
@@ -631,7 +633,16 @@ def list_goods_receipts(
             )
         )
 
-    receipts = query.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.created_at)).all()
+    query = query.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.created_at))
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
+        query = query.limit(limit)
+
+    receipts = query.all()
     results = []
     for gr in receipts:
         items = []
@@ -670,6 +681,16 @@ def list_goods_receipts(
             "notes": gr.notes or "-",
             "items": items
         })
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 @router.post("/receipts")

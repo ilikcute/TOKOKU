@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func
 from typing import List, Optional
 from datetime import datetime, date, timedelta
@@ -544,7 +544,8 @@ def list_transactions(
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
     q: Optional[str] = None,
-    limit: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
@@ -588,11 +589,15 @@ def list_transactions(
         joinedload(Transaction.user),
         joinedload(Transaction.shift),
         joinedload(Transaction.customer),
-        joinedload(Transaction.details).joinedload(TransactionDetail.product)
+        selectinload(Transaction.details).joinedload(TransactionDetail.product)
     ).order_by(Transaction.created_at.desc(), Transaction.id.desc())
 
-    # User Safeguard: Jika tidak ada filter tanggal dan limit tidak ditentukan, pertahankan default limit 30
-    if limit is not None and limit > 0:
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
         query = query.limit(limit)
     elif not start_date and not end_date:
         query = query.limit(30)
@@ -637,6 +642,16 @@ def list_transactions(
             "status": t.status or "COMPLETED",
             "items": items
         })
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 
