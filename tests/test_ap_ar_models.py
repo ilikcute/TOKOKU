@@ -11,11 +11,14 @@ from app.models import (
     DebtStatusEnum, PaymentMethodEnum
 )
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def db():
     session = SessionLocal()
-    yield session
-    session.close()
+    try:
+        yield session
+    finally:
+        session.close()
+
 
 def test_customer_payment_terms_field(db: Session):
     # Verify Customer has payment_terms_days with default

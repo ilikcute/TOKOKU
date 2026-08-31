@@ -1,0 +1,496 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import customtkinter as ctk
+import csv
+from datetime import date, datetime, timedelta
+
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    HAS_OPENPYXL = True
+except ImportError:
+    openpyxl = None
+    HAS_OPENPYXL = False
+
+from desktop.styles import (
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
+    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    format_rupiah, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
+)
+from desktop.api_client import api_client, run_in_background
+from desktop.config import client_config
+from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+)
+
+
+class ReportStockCardView(tk.Frame):
+    """
+    📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)
+    Terbuka di kanvas utama (bukan dialog modal), memuat pergerakan saldo awal,
+    mutasi masuk/keluar, dan saldo akhir berjalan untuk setiap barang persediaan.
+    """
+    def __init__(self, parent, main_app):
+        super().__init__(parent, bg=BG_MAIN)
+        self.main_app = main_app
+
+        self.products = []
+        self.card_data = None
+        self.is_loading = False
+
+        self._build_ui()
+        self._init_defaults()
+
+    def _build_ui(self):
+        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container.pack(fill="both", expand=True)
+
+        # 1. Header Card
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        header_card.pack(fill="x", pady=(0, 10))
+
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row.pack(fill="x")
+
+        head_left = tk.Frame(head_row, bg=BG_SURFACE)
+        head_left.pack(side="left")
+
+        tk.Label(
+            head_left,
+            text="📋 LAPORAN KARTU STOK PERSEDIAAN BARANG",
+            font=(FONT_NAME, 13, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE
+        ).pack(anchor="w")
+
+        tk.Label(
+            head_left,
+            text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
+            font=(FONT_NAME, 9),
+            fg=TEXT_SECONDARY,
+            bg=BG_SURFACE
+        ).pack(anchor="w")
+
+        btn_refresh = create_btn_secondary(
+            head_row, text="🔄 Refresh Data", command=self.load_products_and_card, size="sm"
+        )
+        btn_refresh.pack(side="right")
+
+        # 2. Main Content Card
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
+
+        # Filter Section Box
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        filter_frame.pack(fill="x")
+
+        # Row 1: Product Selector
+        row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
+        row1.pack(fill="x", pady=(0, 8))
+
+        tk.Label(row1, text="📦 Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+
+        self.cb_prod = ttk.Combobox(row1, values=["Pilih Produk..."], font=(FONT_NAME, 9), width=50, state="readonly")
+        self.cb_prod.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_prod.bind("<<ComboboxSelected>>", lambda e: self.load_stock_card())
+
+        # Row 2: Date Filters & Preset Buttons
+        row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
+        row2.pack(fill="x")
+
+        tk.Label(row2, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_start = ctk.CTkEntry(
+            row2, font=(FONT_NAME, 10), width=95, height=28,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        )
+        self.ent_start.pack(side="left", padx=(0, 2))
+
+        btn_start_cal = create_btn_outline(
+            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start)
+        )
+        btn_start_cal.pack(side="left", padx=(0, 6))
+
+        tk.Label(row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+
+        self.ent_end = ctk.CTkEntry(
+            row2, font=(FONT_NAME, 10), width=95, height=28,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        )
+        self.ent_end.pack(side="left", padx=(0, 2))
+
+        btn_end_cal = create_btn_outline(
+            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end)
+        )
+        btn_end_cal.pack(side="left", padx=(0, 10))
+
+        btn_query = create_btn_primary(
+            row2, text="🔍 Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
+        )
+        btn_query.pack(side="left", padx=(0, 12))
+
+        # Presets
+        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(6, 4))
+        for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
+            create_btn_outline(
+                row2, text=label, size="sm", command=lambda d=days: self._set_date_preset(d)
+            ).pack(side="left", padx=2)
+
+        # Export Buttons
+        btn_export_excel = create_btn_success(
+            row2, text="📊 Export Excel", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right", padx=(4, 0))
+
+        btn_export_csv = create_btn_outline(
+            row2, text="📄 CSV", command=self._export_csv, size="sm"
+        )
+        btn_export_csv.pack(side="right", padx=(0, 4))
+
+        # Product Profile Info Banner
+        self.info_banner = tk.Frame(main_card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6, highlightbackground=BORDER_DEFAULT)
+        self.info_banner.pack(fill="x", padx=14, pady=(6, 8))
+        self.lbl_prod_info = tk.Label(
+            self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
+            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
+        )
+        self.lbl_prod_info.pack(side="left")
+
+        # 4 KPI Summary Cards
+        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
+        kpi_row.pack(fill="x", pady=(0, 8))
+        for i in range(4):
+            kpi_row.columnconfigure(i, weight=1)
+
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", COLOR_PRIMARY, COLOR_CYAN)
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", COLOR_GREEN, COLOR_GREEN)
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", COLOR_RED, COLOR_RED)
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", COLOR_BLUE, COLOR_BLUE)
+
+        # Treeview Table Box
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
+        table_frame.pack(fill="both", expand=True, pady=(0, 10))
+
+        cols = ("no", "datetime", "doc_no", "type", "qty_in", "qty_out", "running_balance", "user", "notes")
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
+        self.tree.heading("no", text="No.")
+        self.tree.heading("datetime", text="Waktu & Tanggal")
+        self.tree.heading("doc_no", text="No. Dokumen / Referensi")
+        self.tree.heading("type", text="Jenis Transaksi / Mutasi")
+        self.tree.heading("qty_in", text="Masuk (+)")
+        self.tree.heading("qty_out", text="Keluar (-)")
+        self.tree.heading("running_balance", text="Saldo Berjalan")
+        self.tree.heading("user", text="Petugas")
+        self.tree.heading("notes", text="Catatan Transaksi")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("datetime", width=130, anchor="center")
+        self.tree.column("doc_no", width=160, anchor="w")
+        self.tree.column("type", width=180, anchor="w")
+        self.tree.column("qty_in", width=90, anchor="center")
+        self.tree.column("qty_out", width=90, anchor="center")
+        self.tree.column("running_balance", width=110, anchor="center")
+        self.tree.column("user", width=120, anchor="w")
+        self.tree.column("notes", width=240, anchor="w")
+
+        setup_treeview_zebra_striping(self.tree)
+
+        scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        scroll_x.pack(side="bottom", fill="x")
+
+    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, border_color):
+        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=3)
+
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        inner.pack(fill="both", expand=True)
+
+        tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
+        lbl_val.pack(anchor="w", pady=(3, 0))
+        return lbl_val
+
+    def _open_datepicker(self, target_entry):
+        try:
+            curr_str = target_entry.get().strip()
+            curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
+        except Exception:
+            curr_val = date.today()
+
+        def _on_select(chosen_date):
+            target_entry.delete(0, "end")
+            target_entry.insert(0, chosen_date.strftime("%Y-%m-%d"))
+
+        DatePickerModal(self, initial_date=curr_val, on_select=_on_select)
+
+    def _init_defaults(self):
+        today = date.today()
+        start_30 = today - timedelta(days=30)
+        self.ent_start.delete(0, "end")
+        self.ent_start.insert(0, str(start_30))
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(today))
+
+    def _set_date_preset(self, preset):
+        today = date.today()
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(today))
+        self.ent_start.delete(0, "end")
+
+        if preset == 0:
+            self.ent_start.insert(0, str(today))
+        elif preset == "month":
+            self.ent_start.insert(0, str(date(today.year, today.month, 1)))
+        else:
+            self.ent_start.insert(0, str(today - timedelta(days=preset)))
+        self.load_stock_card()
+
+    def load_products_and_card(self):
+        if self.is_loading:
+            return
+        self.is_loading = True
+
+        store_id = client_config.get("store_id", 1)
+
+        def _task():
+            return api_client.get_products(store_id=store_id) or []
+
+        def _on_success(prods):
+            self.is_loading = False
+            self.products = prods or []
+            prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
+            curr = self.cb_prod.get()
+            self.cb_prod["values"] = prod_options
+            if prod_options:
+                if curr in prod_options:
+                    self.cb_prod.set(curr)
+                else:
+                    self.cb_prod.current(0)
+                self.load_stock_card()
+
+        def _on_error(err):
+            self.is_loading = False
+            messagebox.showerror("Error", f"Gagal memuat daftar produk: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_success, on_error=_on_error)
+
+    def _get_selected_product_id(self):
+        val = self.cb_prod.get().strip()
+        if not val or val == "Pilih Produk...":
+            return None
+        bc = val.split(" - ")[0].strip()
+        for p in self.products:
+            if str(p.get("barcode")) == bc or str(p.get("id")) == bc:
+                return p["id"]
+        return None
+
+    def load_stock_card(self):
+        if not self.products:
+            self.load_products_and_card()
+            return
+
+        p_id = self._get_selected_product_id()
+        if not p_id:
+            messagebox.showwarning("Pilih Produk", "Silakan pilih salah satu produk dari daftar combobox.", parent=self)
+            return
+
+        store_id = client_config.get("store_id", 1)
+        s_date = self.ent_start.get().strip()
+        e_date = self.ent_end.get().strip()
+
+        def _task():
+            return api_client.get_stock_card(product_id=p_id, store_id=store_id, start_date=s_date, end_date=e_date)
+
+        def _on_done(res):
+            self.card_data = res
+            self._render_card()
+
+        def _on_err(err):
+            messagebox.showerror("Gagal Memuat Kartu Stok", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+
+    def _render_card(self):
+        if not self.card_data:
+            return
+
+        prod = self.card_data.get("product", {})
+        unit = prod.get("unit") if (prod and prod.get("unit")) else None
+        if not unit and self.products:
+            p_id = self._get_selected_product_id()
+            found_p = next((p for p in self.products if p.get("id") == p_id), None)
+            if found_p and found_p.get("unit"):
+                unit = found_p.get("unit")
+        if not unit:
+            unit = "PCS"
+
+        op_bal = self.card_data.get("opening_balance", 0)
+        tot_in = self.card_data.get("total_in", 0)
+        tot_out = self.card_data.get("total_out", 0)
+        cl_bal = self.card_data.get("closing_balance", 0)
+        cost_val = self.card_data.get("total_cost_value", 0.0)
+
+        # Update Info Banner
+        info_txt = (
+            f"📦 [{prod.get('barcode', '-')}] {prod.get('name', '-')}  |  "
+            f"Kategori: {prod.get('category_name', '-')}  |  "
+            f"Harga Beli: {format_rupiah(prod.get('buy_price', 0))}  |  "
+            f"Harga Jual: {format_rupiah(prod.get('sell_price', 0))}  |  "
+            f"Total Nilai Aset: {format_rupiah(cost_val)}"
+        )
+        self.lbl_prod_info.configure(text=info_txt)
+
+        # Update KPI Badges
+        self.kpi_opening.configure(text=f"{op_bal:,} {unit}".replace(",", "."))
+        self.kpi_in.configure(text=f"+{tot_in:,} {unit}".replace(",", "."))
+        self.kpi_out.configure(text=f"-{tot_out:,} {unit}".replace(",", "."))
+        self.kpi_closing.configure(text=f"{cl_bal:,} {unit}".replace(",", "."))
+
+        # Clear Tree
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        movements = self.card_data.get("movements", [])
+        for idx, m in enumerate(movements, start=1):
+            qty_in_str = f"+{m['qty_in']}" if m.get('qty_in', 0) > 0 else "-"
+            qty_out_str = f"-{m['qty_out']}" if m.get('qty_out', 0) > 0 else "-"
+
+            tag = get_zebra_tag(idx - 1)
+            self.tree.insert("", "end", values=(
+                idx,
+                m.get("created_at", "-"),
+                m.get("reference_no", "-"),
+                m.get("movement_type_display", m.get("movement_type", "-")),
+                qty_in_str,
+                qty_out_str,
+                f"{m.get('running_balance', 0):,}".replace(",", "."),
+                m.get("processed_by", "-"),
+                m.get("notes", "-")
+            ), tags=(tag,))
+
+    def _export_excel(self):
+        if not self.card_data or not self.card_data.get("movements"):
+            messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
+            return
+
+        if not HAS_OPENPYXL:
+            messagebox.showwarning("Info", "Library openpyxl tidak tersedia, beralih ke CSV.", parent=self)
+            self._export_csv()
+            return
+
+        prod = self.card_data.get("product", {})
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Laporan Kartu Stok",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook", "*.xlsx")],
+            initialfile=f"Kartu_Stok_{prod.get('barcode', 'Barang')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+        )
+        if not filename:
+            return
+
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Kartu Stok"
+
+            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
+            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+            thin_border = Border(
+                left=Side(style='thin', color='CCCCCC'), right=Side(style='thin', color='CCCCCC'),
+                top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
+            )
+
+            ws["A1"] = f"LAPORAN KARTU STOK: [{prod.get('barcode')}] {prod.get('name')}"
+            ws["A1"].font = title_font
+            ws["A2"] = f"Periode: {self.ent_start.get()} s/d {self.ent_end.get()} | Saldo Awal: {self.card_data.get('opening_balance', 0)} | Saldo Akhir: {self.card_data.get('closing_balance', 0)}"
+            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
+
+            headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
+            ws.append([])
+            ws.append(headers)
+
+            for col_num in range(1, len(headers) + 1):
+                cell = ws.cell(row=4, column=col_num)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+            movements = self.card_data.get("movements", [])
+            for idx, m in enumerate(movements, start=1):
+                ws.append([
+                    idx,
+                    m.get("created_at", "-"),
+                    m.get("reference_no", "-"),
+                    m.get("movement_type_display", m.get("movement_type", "-")),
+                    m.get("qty_in", 0),
+                    m.get("qty_out", 0),
+                    m.get("running_balance", 0),
+                    m.get("processed_by", "-"),
+                    m.get("notes", "-")
+                ])
+                for col_num in range(1, len(headers) + 1):
+                    c = ws.cell(row=4 + idx, column=col_num)
+                    c.border = thin_border
+                    if col_num in (5, 6, 7):
+                        c.alignment = Alignment(horizontal="right")
+                    elif col_num in (1, 2):
+                        c.alignment = Alignment(horizontal="center")
+
+            for col in ws.columns:
+                max_len = max(len(str(cell.value or '')) for cell in col)
+                col_letter = get_column_letter(col[0].column)
+                ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
+
+            wb.save(filename)
+            messagebox.showinfo("Export Sukses", f"Laporan Kartu Stok disimpan ke:\n{filename}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {e}", parent=self)
+
+    def _export_csv(self):
+        if not self.card_data or not self.card_data.get("movements"):
+            messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
+            return
+
+        prod = self.card_data.get("product", {})
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Laporan Kartu Stok (CSV)",
+            defaultextension=".csv",
+            filetypes=[("CSV Files", "*.csv")],
+            initialfile=f"Kartu_Stok_{prod.get('barcode', 'Barang')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        )
+        if not filename:
+            return
+
+        try:
+            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f)
+                writer.writerow(["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"])
+                movements = self.card_data.get("movements", [])
+                for idx, m in enumerate(movements, start=1):
+                    writer.writerow([
+                        idx,
+                        m.get("created_at", "-"),
+                        m.get("reference_no", "-"),
+                        m.get("movement_type_display", m.get("movement_type", "-")),
+                        m.get("qty_in", 0),
+                        m.get("qty_out", 0),
+                        m.get("running_balance", 0),
+                        m.get("processed_by", "-"),
+                        m.get("notes", "-")
+                    ])
+            messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)

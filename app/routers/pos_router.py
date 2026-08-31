@@ -2,13 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from typing import List, Optional
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
-    StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User
+    StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
+    Customer, AccountsReceivable, DebtStatusEnum
 )
+
 from app.schemas import POSCheckoutSchema, POSReturnSchema
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
@@ -323,6 +325,7 @@ def pos_checkout(
                 shift_id=payload.shift_id,
                 store_id=payload.store_id,
                 user_id=current_user.id,
+                customer_id=payload.customer_id,
                 customer_name=payload.customer_name or "Umum",
                 subtotal=canonical_subtotal,
                 discount_promo=total_discount,
@@ -333,6 +336,7 @@ def pos_checkout(
                 change_amount=change_amount,
                 status="COMPLETED"
             )
+
             db.add(transaction)
             db.flush()
 
@@ -406,17 +410,50 @@ def pos_checkout(
                     "subtotal": float(item["subtotal"])
                 })
 
-            # Akumulasi omset di Shift Log
-            if payload.payment_method == PaymentMethodEnum.CASH:
-                shift.total_cash_sales = float(shift.total_cash_sales) + grand_total
-            elif payload.payment_method == PaymentMethodEnum.QRIS:
-                shift.total_qris_sales = float(shift.total_qris_sales) + grand_total
-            elif payload.payment_method == PaymentMethodEnum.DEBIT:
-                shift.total_debit_sales = float(shift.total_debit_sales) + grand_total
-            elif payload.payment_method == PaymentMethodEnum.CREDIT:
-                shift.total_credit_sales = float(shift.total_credit_sales) + grand_total
+            # Akumulasi omset di Shift Log & Hook Piutang
+            pay_method_str = getattr(payload.payment_method, "value", str(payload.payment_method)).upper()
+
+            if pay_method_str == PaymentMethodEnum.CASH:
+                shift.total_cash_sales = float(shift.total_cash_sales or 0.0) + grand_total
+            elif pay_method_str == PaymentMethodEnum.QRIS:
+                shift.total_qris_sales = float(shift.total_qris_sales or 0.0) + grand_total
+            elif pay_method_str == PaymentMethodEnum.DEBIT:
+                shift.total_debit_sales = float(shift.total_debit_sales or 0.0) + grand_total
+            elif pay_method_str == PaymentMethodEnum.CREDIT:
+                shift.total_credit_sales = float(shift.total_credit_sales or 0.0) + grand_total
+
+
+                # Hook Atomik: Catat Piutang Pelanggan (Accounts Receivable)
+                cust_id = getattr(payload, "customer_id", None)
+                cust_terms = 14
+                if cust_id:
+                    cust_obj = db.query(Customer).filter(Customer.id == cust_id).first()
+                    if cust_obj and cust_obj.payment_terms_days:
+                        cust_terms = cust_obj.payment_terms_days
+
+                due_dt = date.today() + timedelta(days=cust_terms)
+
+                ar_record = AccountsReceivable(
+                    receivable_no=f"AR-{trx_no}",
+                    store_id=payload.store_id,
+                    customer_id=cust_id,
+                    customer_name=payload.customer_name or "Umum",
+                    transaction_id=transaction.id,
+                    transaction_date=date.today(),
+                    due_date=due_dt,
+                    total_amount=grand_total,
+                    paid_amount=0.00,
+                    discount_amount=0.00,
+                    penalty_amount=0.00,
+                    remaining_amount=grand_total,
+                    status=DebtStatusEnum.UNPAID,
+                    notes=f"Piutang otomatis dari transaksi kasir kredit No. {trx_no}",
+                    created_by=current_user.id
+                )
+                db.add(ar_record)
 
             # POS-001: Pre-cache receipt fields to prevent post-commit lazy query reloads
+
             resp_created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             resp_cashier_name = current_user.full_name or "-"
             resp_register_no = shift.register_no or "-"
@@ -768,3 +805,121 @@ def pos_sales_return(
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         }
     }
+
+
+@router.get("/returns")
+def list_sales_returns(
+    store_id: Optional[int] = None,
+    shift_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    refund_method: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ Endpoint Laporan Retur Penjualan Konsumen (Sales Return Report)
+    Mengambil data riwayat retur penjualan dari StockMovement bertipe SALES_RETURN
+    lengkap dengan relasi produk, petugas, dan transaksi penjualan asal.
+    """
+    query = db.query(StockMovement).filter(
+        StockMovement.movement_type == MovementTypeEnum.SALES_RETURN
+    ).outerjoin(StockMovement.product).outerjoin(StockMovement.user)
+
+    if store_id:
+        query = query.filter(StockMovement.to_store_id == store_id)
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            query = query.filter(StockMovement.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            query = query.filter(StockMovement.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            pass
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                StockMovement.reference_no.ilike(search_kw),
+                StockMovement.movement_no.ilike(search_kw),
+                StockMovement.notes.ilike(search_kw),
+                Product.name.ilike(search_kw),
+                Product.barcode.ilike(search_kw),
+                Product.code.ilike(search_kw),
+                User.full_name.ilike(search_kw)
+            )
+        )
+
+    query = query.order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
+
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+    elif not start_date and not end_date:
+        query = query.limit(100)
+
+    movements = query.all()
+
+    # Preload unique transaction reference_no to obtain original sales prices and customers
+    ref_trx_nos = list({m.reference_no for m in movements if m.reference_no})
+    trx_map = {}
+    if ref_trx_nos:
+        trxs = db.query(Transaction).options(
+            joinedload(Transaction.customer),
+            joinedload(Transaction.user),
+            joinedload(Transaction.details)
+        ).filter(Transaction.transaction_no.in_(ref_trx_nos)).all()
+        for t in trxs:
+            trx_map[t.transaction_no] = t
+
+    results = []
+    for m in movements:
+        t = trx_map.get(m.reference_no)
+        prod = m.product
+        
+        # Cari harga jual produk di transaksi asli
+        sell_price = float(prod.sell_price) if prod else 0.0
+        if t and prod:
+            td = next((d for d in t.details if d.product_id == prod.id), None)
+            if td:
+                sell_price = float(td.sell_price)
+
+        refund_subtotal = float(m.qty) * sell_price
+        
+        # Ekstrak alasan dari notes jika ada format "Alasan: ..."
+        reason = "-"
+        if m.notes and "Alasan:" in m.notes:
+            reason = m.notes.split("Alasan:")[-1].strip()
+        elif m.notes:
+            reason = m.notes
+
+        results.append({
+            "id": m.id,
+            "movement_no": m.movement_no,
+            "transaction_no": m.reference_no or "-",
+            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else "-",
+            "return_date": m.created_at.strftime("%Y-%m-%d") if m.created_at else "-",
+            "store_id": m.to_store_id,
+            "product_id": m.product_id,
+            "product_name": prod.name if prod else "-",
+            "barcode": prod.barcode if prod and prod.barcode else (prod.code if prod else "-"),
+            "unit": prod.unit if prod and prod.unit else "PCS",
+            "return_qty": m.qty,
+            "unit_price": sell_price,
+            "refund_subtotal": refund_subtotal,
+            "customer_name": t.customer_name if t else (t.customer.name if t and t.customer else "Umum"),
+            "cashier_name": m.user.full_name if m.user else (t.user.full_name if t and t.user else "-"),
+            "payment_method": t.payment_method.value if (t and hasattr(t.payment_method, "value")) else (str(t.payment_method) if t else "CASH"),
+            "reason": reason,
+            "notes": m.notes or "-"
+        })
+
+    return results
+

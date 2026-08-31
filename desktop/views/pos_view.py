@@ -706,7 +706,7 @@ class POSView(tk.Frame):
             ("CASH", "💵 TUNAI [F4]"),
             ("QRIS", "📱 QRIS [F8]"),
             ("DEBIT", "💳 KARTU [F7]"),
-            ("TRANSFER", "🏦 TRANSFER [Alt+T]")
+            ("CREDIT", "🤝 KREDIT [Alt+K]")
         ]
         for idx, (m_code, m_lbl) in enumerate(methods):
             col = idx % 2
@@ -841,6 +841,8 @@ class POSView(tk.Frame):
         self.bind_all("<Delete>", lambda e: self._remove_selected_cart())
         self.bind_all("<Alt-t>", lambda e: self.set_payment_method("TRANSFER"))
         self.bind_all("<Alt-T>", lambda e: self.set_payment_method("TRANSFER"))
+        self.bind_all("<Alt-k>", lambda e: self.set_payment_method("CREDIT"))
+        self.bind_all("<Alt-K>", lambda e: self.set_payment_method("CREDIT"))
         self.bind_all("<Control-z>", lambda e: self._undo_remove_cart())
         self.bind_all("<Control-Z>", lambda e: self._undo_remove_cart())
 
@@ -1277,11 +1279,22 @@ class POSView(tk.Frame):
         else:
             self.frame_cash_input.pack_forget()
             self.frame_noncash_input.pack(fill="x", padx=10, pady=(0, 6))
-            lbl_titles = {"QRIS": "📱 PEMBAYARAN QRIS", "DEBIT": "💳 PEMBAYARAN KARTU DEBIT/KREDIT", "TRANSFER": "🏦 TRANSFER BANK"}
+            lbl_titles = {
+                "QRIS": "📱 PEMBAYARAN QRIS",
+                "DEBIT": "💳 PEMBAYARAN KARTU DEBIT (EDC)",
+                "CREDIT": "🤝 PEMBAYARAN KREDIT / PIUTANG KONSUMEN",
+                "TRANSFER": "🏦 TRANSFER BANK"
+            }
             self.lbl_settle_title.configure(text=lbl_titles.get(method, "💳 PEMBAYARAN NON-TUNAI"))
             grand_total = self._get_grand_total()
-            self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}")
-            self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=COLOR_GREEN)
+            if method == "CREDIT":
+                cust_name = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() or "Umum")
+                terms_d = self.selected_customer.get("payment_terms_days", 14) if self.selected_customer else 14
+                self.lbl_noncash_info.configure(text=f"Piutang Member ({cust_name}) - Tagihan: {format_rupiah(grand_total)} (Tempo: {terms_d} Hari)")
+                self.lbl_change.configure(text="Rp 0 (TEMPO)", fg=COLOR_CYAN)
+            else:
+                self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}")
+                self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=COLOR_GREEN)
 
     def _apply_quick_cash(self, val):
         grand_total = self._get_grand_total()
@@ -1513,6 +1526,21 @@ class POSView(tk.Frame):
             self.lbl_catalog_status.configure(text="⏳ Sedang memproses transaksi pembayaran...")
 
         cust_name = self.ent_customer.get().strip() or "Umum"
+        cust_id = self.selected_customer.get("id") if self.selected_customer else None
+
+        # Guard: Transaksi Kredit / Piutang wajib memilih member terdaftar (bukan pelanggan 'Umum')
+        if payment_method == "CREDIT" and (not cust_id and cust_name.lower() in ("umum", "")):
+            messagebox.showwarning(
+                "Pilih Member / Pelanggan",
+                "Transaksi KREDIT / PIUTANG wajib dikaitkan dengan Member / Pelanggan terdaftar.\nSilakan cari atau pilih member terlebih dahulu [F9]!",
+                parent=self
+            )
+            self.ent_customer.focus_set()
+            self.is_checking_out = False
+            if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
+                self.btn_execute_pay.configure(state="normal")
+            return
+
         shift_id = self.main_app.active_shift["id"]
         store_id = client_config.get("store_id", 1)
 
@@ -1531,6 +1559,7 @@ class POSView(tk.Frame):
             res = api_client.checkout(
                 shift_id=shift_id,
                 store_id=store_id,
+                customer_id=cust_id,
                 customer_name=cust_name,
                 payment_method=payment_method,
                 pay_amount=pay_amount,

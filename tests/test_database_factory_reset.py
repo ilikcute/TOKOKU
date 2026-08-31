@@ -81,6 +81,7 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
 
     token = create_access_token(data={"sub": admin_user.username})
     headers = {"Authorization": f"Bearer {token}"}
+    db_session.close()
 
     res = client.post(
         "/api/settings/factory-reset",
@@ -92,11 +93,12 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
     assert data["status"] == "success"
 
     # Verifikasi User Default direstore
-    db_session.rollback()
-    restored_admin = db_session.query(User).filter(User.username == "admin").first()
-    restored_kasir = db_session.query(User).filter(User.username == "kasir1").first()
-    restored_spv = db_session.query(User).filter(User.username == "spv1").first()
-    restored_gudang = db_session.query(User).filter(User.username == "gudang1").first()
+    db_new = SessionLocal()
+    restored_admin = db_new.query(User).filter(User.username == "admin").first()
+    restored_kasir = db_new.query(User).filter(User.username == "kasir1").first()
+    restored_spv = db_new.query(User).filter(User.username == "spv1").first()
+    restored_gudang = db_new.query(User).filter(User.username == "gudang1").first()
+
 
     assert restored_admin is not None
     assert restored_kasir is not None
@@ -112,18 +114,20 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
     assert res_login_kasir.status_code == 200
 
     # Verifikasi Master Data terestore
-    stores = db_session.query(WarehouseStore).all()
+    stores = db_new.query(WarehouseStore).all()
     assert len(stores) >= 1
     assert any("EMS SOFT" in s.name for s in stores)
 
-    units = db_session.query(Unit).all()
+    units = db_new.query(Unit).all()
     assert len(units) >= 10
 
-    categories = db_session.query(Category).all()
+    categories = db_new.query(Category).all()
     assert len(categories) >= 4
 
-    products = db_session.query(Product).all()
+    products = db_new.query(Product).all()
     assert len(products) >= 9
+    db_new.close()
+
 
 
 def test_database_reset_dialog_gui():

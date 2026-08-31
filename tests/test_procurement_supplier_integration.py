@@ -42,10 +42,8 @@ mock_admin = User(
 def override_get_current_user():
     return mock_admin
 
-app.dependency_overrides[get_db] = override_get_db
-app.dependency_overrides[get_current_user] = override_get_current_user
-
 client = TestClient(app)
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_db():

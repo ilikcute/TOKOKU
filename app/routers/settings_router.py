@@ -15,8 +15,10 @@ from app.models import (
     DailyClosing, MonthlyClosing, POSTerminal, Supplier,
     PurchaseRequest, PurchaseRequestDetail, PurchaseOrder,
     PurchaseOrderDetail, GoodsReceipt, GoodsReceiptDetail,
-    PurchaseReturn, PurchaseReturnDetail
+    PurchaseReturn, PurchaseReturnDetail,
+    AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment
 )
+
 from app.auth import get_current_user, require_role, verify_password
 from app.seed_data import seed_initial_data
 
@@ -63,44 +65,70 @@ def execute_database_factory_reset(
             db.execute(text("PRAGMA foreign_keys = OFF;"))
 
         # 3. Hapus seluruh record dari semua tabel operasional, transaksi, dan master data
-        # Urutan terencana dari transaksi anak hingga master induk
-        db.query(PurchaseReturnDetail).delete()
-        db.query(PurchaseReturn).delete()
-        db.query(GoodsReceiptDetail).delete()
-        db.query(GoodsReceipt).delete()
-        db.query(PurchaseOrderDetail).delete()
-        db.query(PurchaseOrder).delete()
-        db.query(PurchaseRequestDetail).delete()
-        db.query(PurchaseRequest).delete()
+        if is_mysql:
+            table_names = [
+                "payable_installments", "accounts_payable",
+                "receivable_installments", "accounts_receivable",
+                "purchase_return_details", "purchase_returns",
+                "goods_receipt_details", "goods_receipts",
+                "purchase_order_details", "purchase_orders",
+                "purchase_request_details", "purchase_requests",
+                "transaction_details", "transactions",
+                "cash_movements", "shift_logs",
+                "daily_closings", "monthly_closings",
+                "stock_opname_revisions", "stock_opname_items", "stock_opname_sessions",
+                "price_tag_queues", "daily_stock_balances", "monthly_stock_balances",
+                "stock_movements", "product_stocks",
+                "promotions", "customers", "products", "suppliers",
+                "pos_terminals", "racks_shelves", "units", "categories",
+                "users", "warehouses_stores", "roles"
+            ]
+            for tbl in table_names:
+                try:
+                    db.execute(text(f"TRUNCATE TABLE `{tbl}`;"))
+                except Exception as ex_t:
+                    logger.debug(f"Truncate {tbl} fallback: {ex_t}")
+                    db.execute(text(f"DELETE FROM `{tbl}`;"))
+        else:
+            db.query(PayableInstallment).delete(synchronize_session=False)
+            db.query(AccountsPayable).delete(synchronize_session=False)
+            db.query(ReceivableInstallment).delete(synchronize_session=False)
+            db.query(AccountsReceivable).delete(synchronize_session=False)
+            db.query(PurchaseReturnDetail).delete(synchronize_session=False)
+            db.query(PurchaseReturn).delete(synchronize_session=False)
+            db.query(GoodsReceiptDetail).delete(synchronize_session=False)
+            db.query(GoodsReceipt).delete(synchronize_session=False)
+            db.query(PurchaseOrderDetail).delete(synchronize_session=False)
+            db.query(PurchaseOrder).delete(synchronize_session=False)
+            db.query(PurchaseRequestDetail).delete(synchronize_session=False)
+            db.query(PurchaseRequest).delete(synchronize_session=False)
+            db.query(TransactionDetail).delete(synchronize_session=False)
+            db.query(Transaction).delete(synchronize_session=False)
+            db.query(CashMovement).delete(synchronize_session=False)
+            db.query(ShiftLog).delete(synchronize_session=False)
+            db.query(DailyClosing).delete(synchronize_session=False)
+            db.query(MonthlyClosing).delete(synchronize_session=False)
+            db.query(StockOpnameRevision).delete(synchronize_session=False)
+            db.query(StockOpnameItem).delete(synchronize_session=False)
+            db.query(StockOpnameSession).delete(synchronize_session=False)
+            db.query(PriceTagQueue).delete(synchronize_session=False)
+            db.query(DailyStockBalance).delete(synchronize_session=False)
+            db.query(MonthlyStockBalance).delete(synchronize_session=False)
+            db.query(StockMovement).delete(synchronize_session=False)
+            db.query(ProductStock).delete(synchronize_session=False)
+            db.query(Promotion).delete(synchronize_session=False)
+            db.query(Customer).delete(synchronize_session=False)
+            db.query(Product).delete(synchronize_session=False)
+            db.query(Supplier).delete(synchronize_session=False)
+            db.query(POSTerminal).delete(synchronize_session=False)
+            db.query(RackShelf).delete(synchronize_session=False)
+            db.query(Unit).delete(synchronize_session=False)
+            db.query(Category).delete(synchronize_session=False)
+            db.query(User).delete(synchronize_session=False)
+            db.query(WarehouseStore).delete(synchronize_session=False)
+            db.query(Role).delete(synchronize_session=False)
 
-        db.query(TransactionDetail).delete()
-        db.query(Transaction).delete()
-        db.query(CashMovement).delete()
-        db.query(ShiftLog).delete()
-        db.query(DailyClosing).delete()
-        db.query(MonthlyClosing).delete()
 
-        db.query(StockOpnameRevision).delete()
-        db.query(StockOpnameItem).delete()
-        db.query(StockOpnameSession).delete()
-
-        db.query(PriceTagQueue).delete()
-        db.query(DailyStockBalance).delete()
-        db.query(MonthlyStockBalance).delete()
-        db.query(StockMovement).delete()
-        db.query(ProductStock).delete()
-
-        db.query(Promotion).delete()
-        db.query(Customer).delete()
-        db.query(Product).delete()
-        db.query(Supplier).delete()
-        db.query(POSTerminal).delete()
-        db.query(RackShelf).delete()
-        db.query(Unit).delete()
-        db.query(Category).delete()
-        db.query(User).delete()
-        db.query(WarehouseStore).delete()
-        db.query(Role).delete()
 
         # 4. Aktifkan kembali Foreign Key Checks
         if is_mysql:
@@ -108,18 +136,24 @@ def execute_database_factory_reset(
         else:
             db.execute(text("PRAGMA foreign_keys = ON;"))
 
+        db.expunge_all()
         db.commit()
         logger.info("Pembersihan tabel database selesai. Memulai restore data default...")
 
         # 5. Restore User, Role, Store, Racks, Units, Categories, & Sample Products
         seed_initial_data(db, include_sample_products=payload.include_sample_products)
+        db.commit()
+        db.expunge_all()
+
 
         # 6. Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif
+
         if is_mysql:
             try:
                 from app.sync_service import sync_mysql_to_sqlite_mirror
-                sync_mysql_to_sqlite_mirror()
+                sync_mysql_to_sqlite_mirror(mysql_session=db)
             except Exception as sync_err:
+
                 logger.warning(f"Mirror sync post-reset warning: {sync_err}")
 
         logger.info("Factory reset & database restore sukses 100%!")

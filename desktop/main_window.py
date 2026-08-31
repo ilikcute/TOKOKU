@@ -50,7 +50,15 @@ from desktop.views.procurement_return_view import ProcurementReturnView
 from desktop.views.procurement_view import ProcurementView
 from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
 from desktop.views.report_sales_view import ReportSalesView
+from desktop.views.report_sales_return_view import ReportSalesReturnView
+from desktop.views.report_purchase_return_view import ReportPurchaseReturnView
+from desktop.views.report_stock_card_view import ReportStockCardView
+from desktop.views.report_movement_summary_view import ReportMovementSummaryView
+from desktop.views.report_kkso_view import ReportKKSOView
 from desktop.views.pos_sales_return_view import POSSalesReturnView
+from desktop.views.accounting_ap_view import AccountingAPView
+from desktop.views.accounting_ar_view import AccountingARView
+
 
 
 
@@ -256,13 +264,19 @@ class MainWindow(tk.Tk):
         self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("procurement_return"))
         self.menubar.add_cascade_menu("Pembelian", menu=self.menu_buy)
 
-        # 6. Penjualan
+        # 6. Keuangan & Utang-Piutang
+        self.menu_accounting = AutoNumberedMenu(self.menubar)
+        self.menu_accounting.add_action("📑", "Buku Utang Usaha (Accounts Payable)", command=lambda: self.switch_to_tab("accounting_ap"))
+        self.menu_accounting.add_action("💳", "Buku Piutang Dagang (Accounts Receivable)", command=lambda: self.switch_to_tab("accounting_ar"))
+        self.menubar.add_cascade_menu("Keuangan", menu=self.menu_accounting)
+
+        # 7. Penjualan
         self.menu_pos = AutoNumberedMenu(self.menubar)
         self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
         self.menu_pos.add_action("🔄", "Retur Penjualan Kasir [F6]", command=lambda: self.switch_to_tab("pos_sales_return"))
         self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
 
-        # 7. Tutup Periode & Tutup Buku
+        # 8. Tutup Periode & Tutup Buku
         self.menu_period = AutoNumberedMenu(self.menubar)
         self.menu_period.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
         self.menu_period.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
@@ -271,20 +285,25 @@ class MainWindow(tk.Tk):
         self.menu_period.add_action("📑", "Arsip Riwayat Penutupan Periode", command=lambda: self.switch_to_tab("closing_archive"))
         self.menubar.add_cascade_menu("Tutup Periode", menu=self.menu_period)
 
-        # 8. Transaksi Lain-lain
+        # 9. Transaksi Lain-lain
         self.menu_trx_lain = AutoNumberedMenu(self.menubar)
         self.menu_trx_lain.add_action("💰", "Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
         self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
 
-        # 9. Laporan-laporan
+        # 10. Laporan-laporan
         self.menu_reports = AutoNumberedMenu(self.menubar)
         self.menu_reports.add_action("📊", "Laporan Penjualan & Transaksi Kasir", command=lambda: self.switch_to_tab("report_sales"))
+        self.menu_reports.add_action("🔄", "Laporan Retur Penjualan Konsumen", command=lambda: self.switch_to_tab("report_sales_return"))
         self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"))
+        self.menu_reports.add_action("↩️", "Laporan Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("report_purchase_return"))
+        self.menu_reports.add_action("📑", "Laporan Utang Usaha ke Supplier (AP)", command=lambda: self.switch_to_tab("accounting_ap"))
+        self.menu_reports.add_action("💳", "Laporan Piutang Dagang Konsumen (AR)", command=lambda: self.switch_to_tab("accounting_ar"))
         self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
-        self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=self._open_stock_card_dialog)
-        self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=self._open_movement_summary_dialog)
-        self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=self._open_kkso_report_dialog)
+        self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=lambda: self.switch_to_tab("report_stock_card"))
+        self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=lambda: self.switch_to_tab("report_movement_summary"))
+        self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=lambda: self.switch_to_tab("report_kkso"))
         self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
+
 
 
         # 10. About
@@ -545,7 +564,14 @@ class MainWindow(tk.Tk):
             "closing_archive": ClosingArchiveView(self.view_stack, self),
             "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self),
             "report_sales": ReportSalesView(self.view_stack, self),
-            "sales_return": POSSalesReturnView(self.view_stack, self)
+            "report_sales_return": ReportSalesReturnView(self.view_stack, self),
+            "report_purchase_return": ReportPurchaseReturnView(self.view_stack, self),
+            "report_stock_card": ReportStockCardView(self.view_stack, self),
+            "report_movement_summary": ReportMovementSummaryView(self.view_stack, self),
+            "report_kkso": ReportKKSOView(self.view_stack, self),
+            "sales_return": POSSalesReturnView(self.view_stack, self),
+            "accounting_ap": AccountingAPView(self.view_stack, self),
+            "accounting_ar": AccountingARView(self.view_stack, self)
         }
         self.views["master_data"] = self.views["master_products"]
         self.views["purchase_requests"] = self.views["procurement_pr"]
@@ -554,8 +580,24 @@ class MainWindow(tk.Tk):
         self.views["purchase_returns"] = self.views["procurement_return"]
         self.views["sales_report"] = self.views["report_sales"]
         self.views["report_sales_view"] = self.views["report_sales"]
+        self.views["sales_return_report"] = self.views["report_sales_return"]
+        self.views["report_sales_return_view"] = self.views["report_sales_return"]
+        self.views["purchase_return_report"] = self.views["report_purchase_return"]
+        self.views["report_purchase_return_view"] = self.views["report_purchase_return"]
+        self.views["stock_card"] = self.views["report_stock_card"]
+        self.views["stock_card_report"] = self.views["report_stock_card"]
+        self.views["report_stock_card_view"] = self.views["report_stock_card"]
+        self.views["movement_summary"] = self.views["report_movement_summary"]
+        self.views["movement_summary_report"] = self.views["report_movement_summary"]
+        self.views["report_movement_summary_view"] = self.views["report_movement_summary"]
+        self.views["kkso"] = self.views["report_kkso"]
+        self.views["kkso_report"] = self.views["report_kkso"]
+        self.views["report_kkso_view"] = self.views["report_kkso"]
         self.views["pos_sales_return"] = self.views["sales_return"]
         self.views["pos_return"] = self.views["sales_return"]
+        self.views["accounts_payable"] = self.views["accounting_ap"]
+        self.views["accounts_receivable"] = self.views["accounting_ar"]
+
 
 
         for view in self.views.values():
@@ -770,7 +812,11 @@ class MainWindow(tk.Tk):
             "sales_report": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
             "sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "pos_sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            "pos_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)"
+            "pos_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            "accounting_ap": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
+            "accounting_ar": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
+            "accounts_payable": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
+            "accounts_receivable": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)"
         }
         self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
 
@@ -832,6 +878,11 @@ class MainWindow(tk.Tk):
             self.views["report_sales"].load_data()
         elif tab_name in ("sales_return", "pos_sales_return", "pos_return"):
             self.views["sales_return"].load_data()
+        elif tab_name in ("accounting_ap", "accounts_payable"):
+            self.views["accounting_ap"].load_data()
+        elif tab_name in ("accounting_ar", "accounts_receivable"):
+            self.views["accounting_ar"].load_data()
+
 
 
     def open_pos_sales_return(self):

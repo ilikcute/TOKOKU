@@ -424,7 +424,7 @@ class APIClient:
         return self.request("GET", "/api/shifts", params=params)
 
     # --- POS CHECKOUT ---
-    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None):
+    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None, customer_id=None):
         payload = {
             "shift_id": shift_id,
             "store_id": store_id,
@@ -433,9 +433,12 @@ class APIClient:
             "pay_amount": float(pay_amount),
             "items": items
         }
+        if customer_id is not None:
+            payload["customer_id"] = customer_id
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
         return self.request("POST", "/api/pos/checkout", data=payload)
+
 
     def get_pos_transactions(self, store_id=None, start_date=None, end_date=None, customer_id=None, shift_id=None, payment_method=None, q=None, limit=None):
         params = {}
@@ -709,14 +712,31 @@ class APIClient:
         return self.request("POST", "/api/procurement/receipts", data=data)
 
     # Purchase Returns
-    def get_purchase_returns(self, store_id=None, supplier_id=None):
-        return self.request("GET", "/api/procurement/returns", params={
-            "store_id": store_id,
-            "supplier_id": supplier_id
-        })
+    def get_purchase_returns(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if supplier_id is not None: params["supplier_id"] = supplier_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if q: params["q"] = q
+        if limit: params["limit"] = limit
+        return self.request("GET", "/api/procurement/returns", params=params or None)
 
     def create_purchase_return(self, data):
         return self.request("POST", "/api/procurement/returns", data=data)
+
+    # Sales Returns (Retur Penjualan Konsumen)
+    def get_sales_returns(self, store_id=None, shift_id=None, start_date=None, end_date=None, refund_method=None, q=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if shift_id is not None: params["shift_id"] = shift_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if refund_method and refund_method != "SEMUA": params["refund_method"] = refund_method
+        if q: params["q"] = q
+        if limit: params["limit"] = limit
+        return self.request("GET", "/api/pos/returns", params=params or None)
+
 
     # --- END OF DAY (EOD / Z-REPORT) & END OF MONTH (EOM) CLOSING ---
     def close_the_day(self, store_id, closing_date, notes=""):
@@ -769,6 +789,49 @@ class APIClient:
             "include_sample_products": include_sample_products,
             "reset_store_profile": reset_store_profile
         })
+
+    # --- ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE (HUTANG & PIUTANG) ---
+    def get_accounts_payable(self, store_id=None, supplier_id=None, status=None, is_overdue=None, start_date=None, end_date=None, q=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if supplier_id is not None: params["supplier_id"] = supplier_id
+        if status: params["status"] = status
+        if is_overdue is not None: params["is_overdue"] = is_overdue
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if q: params["q"] = q
+        if limit: params["limit"] = limit
+        return self.request("GET", "/api/accounting/payables", params=params)
+
+    def get_accounts_payable_detail(self, payable_id: int):
+        return self.request("GET", f"/api/accounting/payables/{payable_id}")
+
+    def pay_accounts_payable_installment(self, payable_id: int, payload: dict):
+        return self.request("POST", f"/api/accounting/payables/{payable_id}/installments", data=payload)
+
+    def get_accounts_receivable(self, store_id=None, customer_id=None, status=None, is_overdue=None, start_date=None, end_date=None, q=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if customer_id is not None: params["customer_id"] = customer_id
+        if status: params["status"] = status
+        if is_overdue is not None: params["is_overdue"] = is_overdue
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if q: params["q"] = q
+        if limit: params["limit"] = limit
+        return self.request("GET", "/api/accounting/receivables", params=params)
+
+    def get_accounts_receivable_detail(self, receivable_id: int):
+        return self.request("GET", f"/api/accounting/receivables/{receivable_id}")
+
+    def pay_accounts_receivable_installment(self, receivable_id: int, payload: dict):
+        return self.request("POST", f"/api/accounting/receivables/{receivable_id}/installments", data=payload)
+
+    def get_accounting_summary(self, store_id=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        return self.request("GET", "/api/accounting/summary", params=params)
+
 
 api_client = APIClient()
 

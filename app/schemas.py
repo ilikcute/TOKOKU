@@ -479,10 +479,12 @@ class POSCheckoutSchema(BaseModel):
     idempotency_key: Optional[str] = None
     shift_id: int
     store_id: int
+    customer_id: Optional[int] = None
     customer_name: Optional[str] = "Umum"
     payment_method: PaymentMethodEnum
     pay_amount: float
     items: List[CartItemSchema]
+
 
 class POSReturnItemSchema(BaseModel):
     product_id: int

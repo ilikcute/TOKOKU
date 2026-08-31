@@ -10,8 +10,10 @@ from app.models import (
     Supplier, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum,
     PurchaseOrder, PurchaseOrderDetail, POStatusEnum, PaymentTermEnum,
     GoodsReceipt, GoodsReceiptDetail, PurchaseReturn, PurchaseReturnDetail,
-    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, User
+    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, User,
+    AccountsPayable, DebtStatusEnum
 )
+
 from app.schemas import (
     SupplierCreate, SupplierUpdate, SupplierOut,
     PRCreateSchema, PRApprovalSchema,
@@ -803,8 +805,10 @@ def create_goods_receipt(
                 po_det.received_qty += itm.received_qty
 
     # 4. Update status PO jika seluruh item telah diterima
+    po = None
     if payload.po_id:
         po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+
         if po:
             all_received = True
             has_received = False
@@ -819,8 +823,42 @@ def create_goods_receipt(
             elif has_received:
                 po.status = POStatusEnum.PARTIAL_RECEIVED
 
+    # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin PO adalah TEMPO
+    is_tempo = False
+    if po and po.payment_term:
+        term_str = getattr(po.payment_term, "value", str(po.payment_term)).upper()
+        if term_str == "TEMPO" or po.payment_term == PaymentTermEnum.TEMPO:
+            is_tempo = True
+
+    if is_tempo:
+        supp = po.supplier
+
+        due_dt = po.payment_due_date
+        if not due_dt:
+            terms_days = supp.payment_terms_days if (supp and supp.payment_terms_days) else 30
+            due_dt = rec_date + timedelta(days=terms_days)
+
+        ap_record = AccountsPayable(
+            payable_no=f"AP-{receipt_no}",
+            store_id=payload.store_id,
+            supplier_id=supplier_id,
+            purchase_order_id=po.id,
+            goods_receipt_id=new_gr.id,
+            invoice_date=rec_date,
+            due_date=due_dt,
+            total_amount=total_amt,
+            paid_amount=0.00,
+            discount_amount=0.00,
+            remaining_amount=total_amt,
+            status=DebtStatusEnum.UNPAID,
+            notes=f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po.po_no})",
+            created_by=current_user.id
+        )
+        db.add(ap_record)
+
     try:
         db.commit()
+
     except IntegrityError as ie:
         db.rollback()
         if payload.idempotency_key and "idempotency_key" in str(ie).lower():
@@ -843,15 +881,50 @@ def create_goods_receipt(
 def list_purchase_returns(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: Optional[int] = None,
     db: Session = Depends(get_db)
 ):
-    query = db.query(PurchaseReturn)
+    query = db.query(PurchaseReturn).outerjoin(PurchaseReturn.supplier).outerjoin(PurchaseReturn.user)
     if store_id:
         query = query.filter(PurchaseReturn.store_id == store_id)
     if supplier_id:
         query = query.filter(PurchaseReturn.supplier_id == supplier_id)
 
-    returns = query.order_by(desc(PurchaseReturn.created_at)).all()
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(PurchaseReturn.return_date >= sd)
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(PurchaseReturn.return_date <= ed)
+        except ValueError:
+            pass
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                PurchaseReturn.return_no.ilike(search_kw),
+                PurchaseReturn.notes.ilike(search_kw),
+                PurchaseReturn.reason.ilike(search_kw),
+                Supplier.name.ilike(search_kw),
+                Supplier.code.ilike(search_kw),
+                User.full_name.ilike(search_kw)
+            )
+        )
+
+    query = query.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id))
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+
+    returns = query.all()
     results = []
     for ret in returns:
         items = []
@@ -871,6 +944,7 @@ def list_purchase_returns(
             "id": ret.id,
             "return_no": ret.return_no,
             "receipt_id": ret.receipt_id,
+            "receipt_no": ret.goods_receipt.receipt_no if ret.goods_receipt else "-",
             "po_id": ret.po_id,
             "supplier_id": ret.supplier_id,
             "supplier_code": ret.supplier.code if ret.supplier else "-",

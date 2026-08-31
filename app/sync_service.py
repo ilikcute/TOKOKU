@@ -19,14 +19,18 @@ SQLITE_DB_PATH = os.path.abspath("tokoku.db")
 SQLITE_URL = f"sqlite:///{SQLITE_DB_PATH}"
 SYNC_METADATA_FILE = os.path.abspath("sync_metadata.json")
 
+from sqlalchemy.pool import NullPool
+
 def get_sqlite_engine():
-    return create_engine(SQLITE_URL, connect_args={"check_same_thread": False})
+    return create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 30}, poolclass=NullPool)
+
 
 def get_mysql_engine():
-    mysql_url = settings.DATABASE_URL
-    if mysql_url.startswith("mysql"):
-        return create_engine(mysql_url, pool_pre_ping=True)
+    from app.database import engine
+    if "mysql" in str(engine.url):
+        return engine
     return None
+
 
 def get_last_sync_info():
     if os.path.exists(SYNC_METADATA_FILE):
@@ -103,10 +107,10 @@ def ensure_sqlite_schema_migrations(sqlite_engine):
     """
     try:
         Base.metadata.create_all(bind=sqlite_engine)
-        inspector = inspect(sqlite_engine)
-        existing_tables = set(inspector.get_table_names())
 
         with sqlite_engine.connect() as conn:
+            inspector = inspect(conn)
+            existing_tables = set(inspector.get_table_names())
             for table_name, table in Base.metadata.tables.items():
                 if table_name in existing_tables:
                     existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
@@ -114,6 +118,7 @@ def ensure_sqlite_schema_migrations(sqlite_engine):
                         if col.name not in existing_cols:
                             try:
                                 col_type = col.type.compile(dialect=sqlite_engine.dialect)
+
                                 default_clause = ""
                                 if col.default is not None and hasattr(col.default, "arg") and col.default.arg is not None:
                                     if isinstance(col.default.arg, bool):
@@ -132,21 +137,15 @@ def ensure_sqlite_schema_migrations(sqlite_engine):
     except Exception as e:
         logger.warning(f"Error ensuring SQLite schema migrations: {e}")
 
-def sync_mysql_to_sqlite_mirror():
+def sync_mysql_to_sqlite_mirror(mysql_session=None):
     """
     Menyalin seluruh Master Data dari MySQL Server ke Database SQLite Lokal (tokoku.db).
     Sehingga saat koneksi MySQL terputus, seluruh data user, produk, harga, dan stok
     sudah tersedia secara offline.
     """
-    mysql_engine = get_mysql_engine()
-    if not mysql_engine:
+    mysql_engine = None if mysql_session else get_mysql_engine()
+    if not mysql_session and not mysql_engine:
         return {"success": False, "message": "URL Database MySQL tidak dikonfigurasi."}
-
-    try:
-        with mysql_engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-    except Exception as e:
-        return {"success": False, "message": f"Koneksi ke MySQL Server gagal: {e}"}
 
     sqlite_engine = get_sqlite_engine()
 
@@ -155,11 +154,17 @@ def sync_mysql_to_sqlite_mirror():
         Base.metadata.create_all(bind=sqlite_engine)
         ensure_sqlite_schema_migrations(sqlite_engine)
 
-        MySQLSession = sessionmaker(bind=mysql_engine)
-        SQLiteSession = sessionmaker(bind=sqlite_engine)
+        if mysql_session is not None:
+            mysql_db = mysql_session
+            should_close_mysql = False
+        else:
+            MySQLSession = sessionmaker(bind=mysql_engine)
+            mysql_db = MySQLSession()
+            should_close_mysql = True
 
-        mysql_db = MySQLSession()
+        SQLiteSession = sessionmaker(bind=sqlite_engine)
         sqlite_db = SQLiteSession()
+
 
         synced_counts = {}
 
@@ -185,26 +190,30 @@ def sync_mysql_to_sqlite_mirror():
             src_rows = mysql_db.query(model_cls).all()
             
             # Bersihkan tabel SQLite lama untuk master data agar 100% konsisten
-            sqlite_db.query(model_cls).delete()
+            sqlite_db.query(model_cls).delete(synchronize_session=False)
+
             
+            bulk_dicts = []
             for row in src_rows:
                 # Salin attribute dict bersih (kecuali relationship instance)
                 row_dict = {}
                 for col in model_cls.__table__.columns:
                     val = getattr(row, col.name, None)
                     row_dict[col.name] = val
-                
-                # Buat objek baru untuk SQLite
-                new_obj = model_cls(**row_dict)
-                sqlite_db.add(new_obj)
+                bulk_dicts.append(row_dict)
 
+            if bulk_dicts:
+                sqlite_db.bulk_insert_mappings(model_cls, bulk_dicts)
             sqlite_db.commit()
             synced_counts[table_name] = len(src_rows)
             logger.info(f"Synced {len(src_rows)} records into SQLite `{table_name}`.")
 
+
         # Tutup sesi
-        mysql_db.close()
+        if should_close_mysql:
+            mysql_db.close()
         sqlite_db.close()
+
 
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         total_records = sum(synced_counts.values())
@@ -228,8 +237,12 @@ def sync_mysql_to_sqlite_mirror():
         logger.error(f"Error during MySQL to SQLite sync: {e}")
         return {"success": False, "message": f"Terjadi kesalahan saat sinkronisasi: {e}"}
     finally:
-        mysql_engine.dispose()
-        sqlite_engine.dispose()
+        from app.database import engine
+        if mysql_engine and mysql_engine is not engine:
+            mysql_engine.dispose()
+        if sqlite_engine:
+            sqlite_engine.dispose()
+
 
 def sync_offline_trxs_to_mysql():
     """

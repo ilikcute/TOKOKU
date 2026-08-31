@@ -22,13 +22,13 @@ def root():
 @pytest.fixture(scope="module")
 def client_with_token():
     client = TestClient(app)
-    login_res = client.post("/api/auth/token", data={"username": "admin", "password": "123"})
-    if login_res.status_code != 200:
-        login_res = client.post("/api/auth/token", data={"username": "admin", "password": "GIBRAN"})
-    assert login_res.status_code == 200
-    token = login_res.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
-    return client, headers
+    for pwd in ["123", "GIBRAN", "admin", "admin123", "secret"]:
+        login_res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
+        if login_res.status_code == 200:
+            token = login_res.json()["access_token"]
+            return client, {"Authorization": f"Bearer {token}"}
+    raise RuntimeError("Failed to obtain admin auth token in test_report_sales fixture")
+
 
 def test_api_transactions_default_and_filters(client_with_token):
     client, headers = client_with_token

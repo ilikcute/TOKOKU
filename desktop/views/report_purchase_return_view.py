@@ -1,0 +1,678 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import customtkinter as ctk
+import csv
+from datetime import date, datetime, timedelta
+
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    HAS_OPENPYXL = True
+except ImportError:
+    openpyxl = None
+    HAS_OPENPYXL = False
+
+from desktop.styles import (
+    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT, BORDER_FOCUS,
+    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    format_rupiah, center_window, attach_focus_lifecycle,
+    setup_treeview_zebra_striping, get_zebra_tag
+)
+from desktop.api_client import api_client, run_in_background
+from desktop.config import client_config
+from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.pagination_helper import TablePaginator
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+)
+
+
+class PurchaseReturnDetailModal(tk.Toplevel):
+    """
+    Modal Dialog Rincian Dokumen Retur Pembelian ke Supplier (Read-Only).
+    Menampilkan detail surat jalan retur, supplier tujuan, dan rincian produk yang dikembalikan.
+    """
+    def __init__(self, parent, ret_data):
+        super().__init__(parent)
+        self.ret_data = ret_data
+        self.title(f"Rincian Retur Pembelian: {ret_data.get('return_no', '-')}")
+        self.geometry("960x620")
+        self.minsize(850, 520)
+        self.configure(bg=BG_MAIN)
+        self.transient(parent)
+        try:
+            self.grab_set()
+        except Exception:
+            pass
+
+        self._build_ui()
+        center_window(self, 960, 620, parent)
+
+    def _build_ui(self):
+        # 1. Header Bar
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=18, pady=12)
+        header.pack(fill="x", side="top")
+
+        tk.Label(
+            header, text="↩️ RINCIAN RETUR PEMBELIAN KE SUPPLIER",
+            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+        ).pack(side="left")
+
+        lbl_no = tk.Label(
+            header, text=f"No. {self.ret_data.get('return_no', '-')}",
+            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
+            padx=12, pady=4, relief="solid", bd=1
+        )
+        lbl_no.pack(side="right")
+
+        # Bottom Action Bar
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=18, pady=12)
+        bottom_bar.pack(fill="x", side="bottom")
+
+        btn_close = create_btn_secondary(
+            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=16, pady=6
+        )
+        btn_close.pack(side="right")
+
+        btn_export = create_btn_outline(
+            bottom_bar, text="📊 Export Detail ke Excel", command=self._export_detail_excel, padx=14, pady=6
+        )
+        btn_export.pack(side="right", padx=(0, 10))
+
+        # Main Container
+        main_frame = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        main_frame.pack(fill="both", expand=True)
+
+        # Meta Info Card
+        meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        meta_card.pack(fill="x", pady=(0, 12))
+
+        meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        meta_grid.pack(fill="x")
+        meta_grid.columnconfigure(1, weight=1)
+        meta_grid.columnconfigure(3, weight=1)
+
+        # Row 1
+        tk.Label(meta_grid, text="Nomor Dokumen Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=8, pady=3)
+
+        tk.Label(meta_grid, text="Tanggal Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("return_date", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=8, pady=3)
+
+        # Row 2
+        tk.Label(meta_grid, text="Supplier Tujuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(meta_grid, text=f"{self.ret_data.get('supplier_name', '-')} ({self.ret_data.get('supplier_code', '-')})", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=8, pady=3)
+
+        tk.Label(meta_grid, text="Rujukan Penerimaan (BPB):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("receipt_no", "-"), font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=8, pady=3)
+
+        # Row 3
+        tk.Label(meta_grid, text="Petugas Input:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("processed_by", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=8, pady=3)
+
+        tk.Label(meta_grid, text="Alasan Utama:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=(FONT_NAME, 9, "italic"), fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=8, pady=3)
+
+        # Product Table Card
+        prod_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        prod_card.pack(fill="both", expand=True)
+
+        p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        p_inner.pack(fill="both", expand=True)
+
+        tk.Label(p_inner, text="📦 DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
+
+        cols = ("no", "name", "barcode", "qty", "unit", "price", "subtotal", "reason")
+        tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=7)
+        tree.heading("no", text="No")
+        tree.heading("name", text="Deskripsi Produk")
+        tree.heading("barcode", text="Barcode / SKU")
+        tree.heading("qty", text="Qty Retur")
+        tree.heading("unit", text="Satuan")
+        tree.heading("price", text="Harga Beli (Rp)")
+        tree.heading("subtotal", text="Subtotal Retur (Rp)")
+        tree.heading("reason", text="Alasan Item")
+
+        tree.column("no", width=35, anchor="center")
+        tree.column("name", width=220, anchor="w")
+        tree.column("barcode", width=110, anchor="center")
+        tree.column("qty", width=70, anchor="center")
+        tree.column("unit", width=65, anchor="center")
+        tree.column("price", width=115, anchor="e")
+        tree.column("subtotal", width=125, anchor="e")
+        tree.column("reason", width=130, anchor="w")
+
+        setup_treeview_zebra_striping(tree)
+        tree.pack(fill="both", expand=True)
+
+        items = self.ret_data.get("items", [])
+        for idx, item in enumerate(items, start=1):
+            tree.insert("", "end", values=(
+                idx,
+                item.get("product_name", "-"),
+                item.get("barcode", "-"),
+                f"{item.get('return_qty', 0):,.0f}".replace(",", "."),
+                item.get("unit", "PCS"),
+                format_rupiah(item.get("buy_price", 0.0)),
+                format_rupiah(item.get("subtotal", 0.0)),
+                item.get("reason", "-")
+            ), tags=(get_zebra_tag(idx - 1),))
+
+        # Total Card
+        tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1)
+        tot_card.pack(fill="x", pady=(10, 0))
+
+        tot_amount = self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items))
+        tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 13, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+
+    def _export_detail_excel(self):
+        items = self.ret_data.get("items", [])
+        if not items:
+            messagebox.showinfo("Export", "Daftar barang retur kosong!", parent=self)
+            return
+
+        if not HAS_OPENPYXL:
+            messagebox.showwarning("Info", "Library openpyxl tidak tersedia.", parent=self)
+            return
+
+        ret_no = self.ret_data.get("return_no", "RET")
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Detail Retur Pembelian",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook", "*.xlsx")],
+            initialfile=f"Detail_Retur_{ret_no}_{datetime.now().strftime('%Y%m%d')}.xlsx"
+        )
+        if not filename:
+            return
+
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Detail Retur"
+
+            ws["A1"] = f"DOKUMEN RETUR PEMBELIAN: {ret_no}"
+            ws["A1"].font = Font(name="Segoe UI", size=13, bold=True, color="004D40")
+            ws["A2"] = f"Supplier: {self.ret_data.get('supplier_name', '-')} | Tgl: {self.ret_data.get('return_date', '-')}"
+
+            headers = ["No", "Deskripsi Produk", "Barcode", "Qty Retur", "Satuan", "Harga Beli (Rp)", "Subtotal Retur (Rp)", "Alasan"]
+            ws.append([])
+            ws.append(headers)
+
+            for idx, item in enumerate(items, start=1):
+                ws.append([
+                    idx,
+                    item.get("product_name", "-"),
+                    item.get("barcode", "-"),
+                    item.get("return_qty", 0),
+                    item.get("unit", "PCS"),
+                    item.get("buy_price", 0.0),
+                    item.get("subtotal", 0.0),
+                    item.get("reason", "-")
+                ])
+
+            wb.save(filename)
+            messagebox.showinfo("Export Sukses", f"File berhasil disimpan ke:\n{filename}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {e}", parent=self)
+
+
+class ReportPurchaseReturnView(tk.Frame):
+    """
+    📊 View Laporan Retur Pembelian ke Supplier (Purchase Return Report)
+    Fitur:
+    - 3 KPI Ringkasan: Total Dokumen Retur, Total Barang Diretur, Total Nilai Retur (Rp).
+    - Filter Rentang Tanggal dengan DatePickerModal.
+    - Filter Supplier & Pencarian Cepat.
+    - Tabel Interaktif dengan Zebra Striping & Pagination.
+    - Double Click untuk Membuka PurchaseReturnDetailModal.
+    - Ekspor Laporan Resmi ke Excel (.xlsx) dan CSV.
+    """
+    def __init__(self, parent, main_app):
+        super().__init__(parent, bg=BG_MAIN)
+        self.main_app = main_app
+
+        self.returns_data = []
+        self.filtered_data = []
+        self.suppliers = []
+        self.is_loading = False
+
+        self._build_ui()
+
+    def _build_ui(self):
+        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container.pack(fill="both", expand=True)
+
+        # 1. Header Card
+        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        header_card.pack(fill="x", pady=(0, 10))
+
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row.pack(fill="x")
+
+        tk.Label(
+            head_row,
+            text="↩️ LAPORAN RETUR PEMBELIAN KE SUPPLIER",
+            font=(FONT_NAME, 13, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE
+        ).pack(side="left")
+
+        btn_refresh = create_btn_secondary(
+            head_row, text="🔄 Refresh Data", command=self.load_data, size="sm"
+        )
+        btn_refresh.pack(side="right")
+
+        # 2. KPI Cards Frame (3 Kolom Ringkasan)
+        kpi_frame = tk.Frame(container, bg=BG_MAIN)
+        kpi_frame.pack(fill="x", pady=(0, 10))
+        for i in range(3):
+            kpi_frame.columnconfigure(i, weight=1)
+
+        self.kpi_cards = {}
+        cards_cfg = [
+            ("total_count", "📑 TOTAL DOKUMEN RETUR", "0 Dokumen", "#7f1d1d", COLOR_RED),
+            ("total_qty", "📦 TOTAL KUANTITAS DIRETUR", "0 Unit / PCS", "#1e3a8a", COLOR_CYAN),
+            ("total_amount", "💵 TOTAL NILAI RETUR PEMBELIAN", "Rp 0", "#064e3b", COLOR_GREEN),
+        ]
+        for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
+            card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+            card.grid(row=0, column=col_idx, sticky="ew", padx=4 if col_idx == 1 else 0)
+
+            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+            inner.pack(fill="both", expand=True)
+
+            tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 14, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
+            lbl_val.pack(anchor="w", pady=(4, 0))
+            self.kpi_cards[key] = lbl_val
+
+        # 3. Main Content Card
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
+
+        # 4. Toolbar Filter
+        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        tb.pack(fill="x")
+
+        # Start Date
+        tk.Label(tb, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_start_date = ctk.CTkEntry(
+            tb, font=(FONT_NAME, 10), width=95, height=28,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        )
+        self.ent_start_date.pack(side="left", padx=(0, 2))
+        self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
+
+        btn_start_cal = create_btn_outline(
+            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date)
+        )
+        btn_start_cal.pack(side="left", padx=(0, 6))
+
+        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+
+        # End Date
+        self.ent_end_date = ctk.CTkEntry(
+            tb, font=(FONT_NAME, 10), width=95, height=28,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        )
+        self.ent_end_date.pack(side="left", padx=(0, 2))
+        self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
+
+        btn_end_cal = create_btn_outline(
+            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date)
+        )
+        btn_end_cal.pack(side="left", padx=(0, 10))
+
+        # Supplier Filter
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_supplier = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
+        self.cb_supplier.current(0)
+        self.cb_supplier.pack(side="left", padx=(0, 10), ipady=2)
+        self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.apply_filter())
+
+        # Search Query
+        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.ent_search = ctk.CTkEntry(
+            tb, placeholder_text="No. Retur / BPB / Supplier...", font=(FONT_NAME, 10), width=180, height=28,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
+            border_color=BORDER_DEFAULT, corner_radius=4
+        )
+        self.ent_search.pack(side="left", padx=(0, 8))
+        self.ent_search.bind("<Return>", lambda e: self.apply_filter())
+        attach_focus_lifecycle(self.ent_search)
+
+        btn_filter = create_btn_primary(
+            tb, text="Terapkan Filter", command=self.load_data, size="sm"
+        )
+        btn_filter.pack(side="left", padx=2)
+
+        btn_reset = create_btn_secondary(
+            tb, text="Reset", command=self._reset_filters, size="sm"
+        )
+        btn_reset.pack(side="left", padx=2)
+
+        # Export Buttons
+        btn_export_excel = create_btn_success(
+            tb, text="📊 Export Excel", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right", padx=(4, 0))
+
+        btn_export_csv = create_btn_outline(
+            tb, text="📄 CSV", command=self._export_csv, size="sm"
+        )
+        btn_export_csv.pack(side="right", padx=(0, 4))
+
+        # 5. Treeview Table & Scrollbars
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=12)
+        table_frame.pack(fill="both", expand=True, pady=(0, 6))
+
+
+        columns = (
+            "no", "return_no", "date", "receipt_no", "supplier_name", "total_qty",
+            "total_amount", "reason", "processed_by"
+        )
+        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", selectmode="browse")
+
+        self.tree.heading("no", text="No")
+        self.tree.heading("return_no", text="No. Retur Pembelian")
+        self.tree.heading("date", text="Tanggal Retur")
+        self.tree.heading("receipt_no", text="Ref. BPB / LPB")
+        self.tree.heading("supplier_name", text="Nama Supplier")
+        self.tree.heading("total_qty", text="Total Qty")
+        self.tree.heading("total_amount", text="Total Nilai Retur (Rp)")
+        self.tree.heading("reason", text="Alasan Retur")
+        self.tree.heading("processed_by", text="Petugas")
+
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("return_no", width=150, anchor="w")
+        self.tree.column("date", width=110, anchor="center")
+        self.tree.column("receipt_no", width=130, anchor="center")
+        self.tree.column("supplier_name", width=220, anchor="w")
+        self.tree.column("total_qty", width=80, anchor="center")
+        self.tree.column("total_amount", width=140, anchor="e")
+        self.tree.column("reason", width=160, anchor="w")
+        self.tree.column("processed_by", width=110, anchor="w")
+
+        setup_treeview_zebra_striping(self.tree)
+
+        v_scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        h_scroll = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        v_scroll.pack(side="right", fill="y")
+        self.tree.bind("<Double-1>", lambda e: self._on_row_double_click())
+
+        # 6. Pagination Footer
+        self.paginator = TablePaginator(
+            main_card, on_page_changed_callback=self._render_table_page,
+            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
+        )
+        self.paginator.pack(fill="x", padx=12, pady=6)
+
+    def _open_datepicker(self, target_entry):
+        try:
+            curr_str = target_entry.get().strip()
+            curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
+        except Exception:
+            curr_val = date.today()
+
+        def _on_select(chosen_date):
+            target_entry.delete(0, "end")
+            target_entry.insert(0, chosen_date.strftime("%Y-%m-%d"))
+
+        DatePickerModal(self, initial_date=curr_val, on_select=_on_select)
+
+    def _reset_filters(self):
+        self.ent_start_date.delete(0, "end")
+        self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.ent_end_date.delete(0, "end")
+        self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.cb_supplier.current(0)
+        self.ent_search.delete(0, "end")
+        self.load_data()
+
+    def load_data(self):
+        if self.is_loading:
+            return
+        self.is_loading = True
+
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+
+        def _task():
+            supps = api_client.get_suppliers()
+            returns = api_client.get_purchase_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d, q=q, limit=500
+            )
+            return supps, returns
+
+        def _on_success(res):
+            self.is_loading = False
+            supps, returns = res
+            self.suppliers = supps or []
+            self.returns_data = returns or []
+
+            # Populate supplier combobox if needed
+            s_vals = ["Semua Supplier"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
+            curr_supp = self.cb_supplier.get()
+            self.cb_supplier["values"] = s_vals
+            if curr_supp in s_vals:
+                self.cb_supplier.set(curr_supp)
+            else:
+                self.cb_supplier.current(0)
+
+            self.apply_filter()
+
+        def _on_error(err):
+            self.is_loading = False
+            messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_success, on_error=_on_error)
+
+    def apply_filter(self):
+        q = self.ent_search.get().strip().lower()
+        sel_supp = self.cb_supplier.get()
+        supp_id = None
+        if sel_supp and sel_supp != "Semua Supplier":
+            try:
+                supp_id = int(sel_supp.split("-")[0].strip())
+            except Exception:
+                supp_id = None
+
+        filtered = list(self.returns_data)
+
+        if supp_id is not None:
+            filtered = [r for r in filtered if r.get("supplier_id") == supp_id]
+
+        if q:
+            filtered = [
+                r for r in filtered
+                if q in str(r.get("return_no", "")).lower()
+                or q in str(r.get("receipt_no", "")).lower()
+                or q in str(r.get("supplier_name", "")).lower()
+                or q in str(r.get("reason", "")).lower()
+                or any(q in str(item.get("product_name", "")).lower() for item in r.get("items", []))
+            ]
+
+        self.filtered_data = filtered
+        self._update_kpi()
+        self.paginator.current_page = 1
+        self._render_table_page()
+
+    def _update_kpi(self):
+        tot_count = len(self.filtered_data)
+        tot_qty = sum(sum(float(it.get("return_qty", 0)) for it in r.get("items", [])) for r in self.filtered_data)
+        tot_amount = sum(float(r.get("total_amount", 0.0)) for r in self.filtered_data)
+
+        self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Dokumen".replace(",", "."))
+        self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
+        self.kpi_cards["total_amount"].configure(text=format_rupiah(tot_amount))
+
+    def _render_table_page(self):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        sliced_data, offset = self.paginator.get_slice(self.filtered_data)
+        for idx, ret in enumerate(sliced_data, start=offset + 1):
+            items = ret.get("items", [])
+            total_qty = sum(float(it.get("return_qty", 0)) for it in items)
+
+            self.tree.insert("", "end", iid=str(ret.get("id")), values=(
+                idx,
+                ret.get("return_no", "-"),
+                ret.get("return_date", "-"),
+                ret.get("receipt_no", "-"),
+                ret.get("supplier_name", "-"),
+                f"{total_qty:,.0f}".replace(",", "."),
+                format_rupiah(ret.get("total_amount", 0.0)),
+                ret.get("reason", "-"),
+                ret.get("processed_by", "-")
+            ), tags=(get_zebra_tag(idx - 1),))
+
+
+    def _on_row_double_click(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        row_id = sel[0]
+        ret_obj = next((r for r in self.filtered_data if str(r.get("id")) == str(row_id)), None)
+        if ret_obj:
+            PurchaseReturnDetailModal(self, ret_obj)
+
+    def _export_excel(self):
+        if not self.filtered_data:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            return
+
+        if not HAS_OPENPYXL:
+            messagebox.showwarning(
+                "Info", "Library openpyxl tidak tersedia, beralih ke format CSV.", parent=self
+            )
+            self._export_csv()
+            return
+
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Laporan Retur Pembelian",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook", "*.xlsx")],
+            initialfile=f"Laporan_Retur_Pembelian_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+        )
+        if not filename:
+            return
+
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Retur Pembelian"
+
+            # Header Styling
+            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
+            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+            thin_border = Border(
+                left=Side(style='thin', color='CCCCCC'), right=Side(style='thin', color='CCCCCC'),
+                top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
+            )
+
+            # Title Block
+            ws["A1"] = "LAPORAN RETUR PEMBELIAN KE SUPPLIER"
+            ws["A1"].font = title_font
+            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Dokumen: {len(self.filtered_data)}"
+            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
+
+            headers = [
+                "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
+                "Total Qty", "Total Nilai Retur (Rp)", "Alasan Retur", "Petugas"
+            ]
+            ws.append([])
+            ws.append(headers)
+
+            for col_num in range(1, len(headers) + 1):
+                cell = ws.cell(row=4, column=col_num)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+            for idx, r in enumerate(self.filtered_data, start=1):
+                items = r.get("items", [])
+                tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
+                row_vals = [
+                    idx,
+                    r.get("return_no", "-"),
+                    r.get("return_date", "-"),
+                    r.get("receipt_no", "-"),
+                    r.get("supplier_name", "-"),
+                    tot_qty,
+                    r.get("total_amount", 0.0),
+                    r.get("reason", "-"),
+                    r.get("processed_by", "-")
+                ]
+                ws.append(row_vals)
+                for col_num in range(1, len(headers) + 1):
+                    c = ws.cell(row=4 + idx, column=col_num)
+                    c.border = thin_border
+                    if col_num in (6, 7):
+                        c.alignment = Alignment(horizontal="right")
+                    elif col_num in (1, 3, 4):
+                        c.alignment = Alignment(horizontal="center")
+
+            for col in ws.columns:
+                max_len = max(len(str(cell.value or '')) for cell in col)
+                col_letter = get_column_letter(col[0].column)
+                ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
+
+            wb.save(filename)
+            messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{filename}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {e}", parent=self)
+
+    def _export_csv(self):
+        if not self.filtered_data:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            return
+
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Laporan Retur Pembelian (CSV)",
+            defaultextension=".csv",
+            filetypes=[("CSV Files", "*.csv")],
+            initialfile=f"Laporan_Retur_Pembelian_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        )
+        if not filename:
+            return
+
+        try:
+            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
+                    "Total Qty", "Total Nilai Retur (Rp)", "Alasan Retur", "Petugas"
+                ])
+                for idx, r in enumerate(self.filtered_data, start=1):
+                    items = r.get("items", [])
+                    tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
+                    writer.writerow([
+                        idx,
+                        r.get("return_no", "-"),
+                        r.get("return_date", "-"),
+                        r.get("receipt_no", "-"),
+                        r.get("supplier_name", "-"),
+                        tot_qty,
+                        r.get("total_amount", 0.0),
+                        r.get("reason", "-"),
+                        r.get("processed_by", "-")
+                    ])
+            messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)

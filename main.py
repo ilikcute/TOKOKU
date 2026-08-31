@@ -23,8 +23,10 @@ from app.routers import (
     eod_router,
     dashboard_router,
     sync_router,
-    settings_router
+    settings_router,
+    accounting_router
 )
+
 
 logger = logging.getLogger("tokoku")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -192,6 +194,8 @@ app.include_router(eod_router.router)
 app.include_router(dashboard_router.router)
 app.include_router(sync_router.router)
 app.include_router(settings_router.router)
+app.include_router(accounting_router.router)
+
 
 @app.get("/mobile/opname")
 def mobile_opname_direct():

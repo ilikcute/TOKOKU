@@ -153,7 +153,15 @@ def test_license_key_generator_app_ui_lifecycle():
         assert app.tree_history is not None
 
         # Clean up
-        app.destroy()
+        try:
+            app.destroy()
+            del app
+            import gc
+            gc.collect()
+        except Exception:
+            pass
     except tk.TclError as e:
         pytest.skip(f"Tkinter environment not available: {e}")
+
+
 

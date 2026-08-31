@@ -28,12 +28,12 @@ def normalize_phone(phone_str: str) -> str:
 def generate_customer_code(db: Session) -> str:
     """Generate next unique customer code in format CUST-XXXX (4 digits)."""
     prefix = "CUST-"
-    last_cust = db.query(Customer).filter(Customer.code.like(f"{prefix}%")).order_by(Customer.id.desc()).first()
-    if last_cust and last_cust.code:
+    last_code_row = db.query(Customer.code).filter(Customer.code.like(f"{prefix}%")).order_by(Customer.id.desc()).first()
+    if last_code_row and last_code_row[0]:
         try:
-            seq = int(last_cust.code.split("-")[-1]) + 1
+            seq = int(str(last_code_row[0]).split("-")[-1]) + 1
         except Exception:
-            seq = db.query(Customer).count() + 1
+            seq = db.query(Customer.id).count() + 1
     else:
         seq = 1
     
@@ -43,6 +43,7 @@ def generate_customer_code(db: Session) -> str:
         if not exists:
             return code_candidate
         seq += 1
+
 
 # =============================================================================
 # 1. CUSTOMERS CRUD
