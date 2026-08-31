@@ -1125,7 +1125,7 @@ def get_low_stock_alerts(
 
 # --- 6. MOBILE WEB STOCK OPNAME & LAN NETWORK DISCOVERY ---
 @router.get("/mobile/opname", response_class=HTMLResponse)
-def get_mobile_opname_page():
+def get_mobile_opname_page(current_user: User = Depends(get_current_user)):
     template_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates", "mobile_opname.html")
     if os.path.exists(template_path):
         with open(template_path, "r", encoding="utf-8") as f:
