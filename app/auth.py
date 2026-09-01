@@ -12,19 +12,6 @@ from app.models import User, Role
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
 
-def validate_password_strength(password: str) -> None:
-    if not password or len(password) < 8:
-        raise HTTPException(
-            status_code=400,
-            detail="Password tidak memenuhi syarat keamanan. Minimal 8 karakter."
-        )
-    pw_bytes = password.encode("utf-8") if isinstance(password, str) else password
-    if len(pw_bytes) > 72:
-        raise HTTPException(
-            status_code=400,
-            detail="Password melebihi batas panjang keamanan. Maksimal 72 byte UTF-8."
-        )
-
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
         return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
@@ -86,9 +73,12 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
         return None
 
 def require_role(roles: List[str]):
+    allowed = set(roles)
     def role_checker(current_user: User = Depends(get_current_user)):
         user_role = current_user.role.name if current_user.role else ""
-        if user_role not in roles and "Admin" not in user_role:
+        # "Admin" diizinkan secara eksplisit untuk semua endpoint (exact match,
+        # bukan cek substring yang rawan bypass via role seperti "Sub-Admin").
+        if user_role != "Admin" and user_role not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Akses ditolak. Fitur ini memerlukan hak akses: {', '.join(roles)}"
