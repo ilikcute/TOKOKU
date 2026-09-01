@@ -514,6 +514,8 @@ class ReceiptTemplateDialog(StandardModal):
         if target_p == "Default Windows Printer":
             target_p = None
 
+        from desktop.thermal_printer import print_receipt_silent
+
         success, msg = print_receipt_silent(
             receipt_text,
             printer_name=target_p,
