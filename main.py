@@ -33,7 +33,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ⚡ SEC-003: JWT Production Secret Hardening
-    if not settings.DEBUG and settings.SECRET_KEY == "tokoku_super_secure_key_2026_default":
+    # Fail-fast utama dilakukan saat import app.config (Settings.SECRET_KEY).
+    # Ini pertahanan berlapis tambahan untuk mode non-DEBUG: pastikan secret
+    # bukan nilai default yang pernah terekspos di riwayat kode.
+    if not settings.DEBUG and settings.SECRET_KEY in (
+        "tokoku_super_secure_key_2026_default",
+        "tokoku_retail_super_secret_jwt_key_2026_tokoku_retail",
+    ):
         raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
 
     # Startup: Pastikan Skema Tabel Terbentuk (Langsung baca database riil tanpa seeder)

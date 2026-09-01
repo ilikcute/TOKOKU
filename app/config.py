@@ -3,9 +3,27 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Nilai default/kunci yang TAMPAK di source code maupun riwayat git mana pun
+# TIDAK PERNAH sah dipakai sebagai SECRET_KEY produksi.
+_INSECURE_SECRET_KEYS = {
+    "",
+    "your_secret_key_here",
+    "tokoku_super_secure_key_2026_default",
+}
+
+def _load_secret_key() -> str:
+    secret = os.getenv("SECRET_KEY", "").strip()
+    if secret in _INSECURE_SECRET_KEYS:
+        raise RuntimeError(
+            "FATAL SECURITY CONFIGURATION: SECRET_KEY tidak di-set atau memakai "
+            "nilai default yang tidak aman. Tetapkan SECRET_KEY acak yang kuat "
+            "di file .env (mis. via: python -c \"import secrets;print(secrets.token_urlsafe(64))\")."
+        )
+    return secret
+
 class Settings:
     DATABASE_URL: str = os.getenv("DATABASE_URL", "mysql+pymysql://root:@localhost:3306/pos_inventory_db")
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "tokoku_super_secure_key_2026_default")
+    SECRET_KEY: str = _load_secret_key()
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
     APP_NAME: str = os.getenv("APP_NAME", "TOKOKU POS & Retail Inventory")
