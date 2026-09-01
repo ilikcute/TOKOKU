@@ -48,11 +48,12 @@ os.makedirs(REPORTS_DIR, exist_ok=True)
 
 
 class LegacyMigrationRunner:
-    def __init__(self, source_config: dict, target_config: dict, is_dry_run: bool = True, batch_size: int = 1000):
+    def __init__(self, source_config: dict, target_config: dict, is_dry_run: bool = True, batch_size: int = 1000, progress_callback=None):
         self.source_config = source_config
         self.target_config = target_config
         self.is_dry_run = is_dry_run
         self.batch_size = batch_size
+        self.progress_callback = progress_callback
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         # Setup Logging
@@ -98,6 +99,13 @@ class LegacyMigrationRunner:
             "errors": 0
         })
         self.quality_issues = []
+
+    def report_progress(self, percent: float, stage_name: str):
+        if self.progress_callback:
+            try:
+                self.progress_callback(percent, stage_name)
+            except Exception:
+                pass
 
 
     def get_source_connection(self):
@@ -291,6 +299,15 @@ class LegacyMigrationRunner:
 
         self.stats["warehouses_stores"]["mapped_count"] = 1
         self.logger.info(f"  [STORE] Store Utama: ID={store_id} ({store_name})")
+
+        # 1.5. POS Terminal Default untuk Toko Utama
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("SELECT id FROM pos_terminals WHERE store_id = %s LIMIT 1;", (store_id,))
+            if not tgt_cur.fetchone():
+                tgt_cur.execute("""
+                    INSERT INTO pos_terminals (code, name, store_id, type, printer_name, scanner_port, is_active, notes, created_at)
+                    VALUES ('POS-01', 'Kasir Station 1', %s, 'KASIR_STANDALONE', 'POS-58/80 Thermal USB', 'USB HID (Keyboard Wedge - Plug & Play Automatis)', 1, 'Station Kasir Utama', NOW());
+                """, (store_id,))
 
         # 2. Roles (Admin, Supervisor, Cashier, Warehouse)
         if not self.is_dry_run and tgt_cur:
@@ -860,7 +877,9 @@ class LegacyMigrationRunner:
                     inserted += len(insert_batch)
 
                 offset += self.batch_size
-                if offset % 50000 == 0 or offset >= total_jd:
+                if offset % 25000 == 0 or offset >= total_jd:
+                    pct = 60.0 + (float(min(offset, total_jd)) / max(float(total_jd), 1.0)) * 25.0
+                    self.report_progress(pct, f"Item Penjualan: {min(offset, total_jd):,} / {total_jd:,} baris...")
                     self.logger.info(f"    Progress Detail Penjualan: {min(offset, total_jd):,} / {total_jd:,} baris...")
 
             # Persist sales mapping HANYA SETELAH seluruh detail penjualan selesai
@@ -1173,6 +1192,7 @@ class LegacyMigrationRunner:
 
         # Safety Automated Enterprise Backup Before Live Writes
         if not self.is_dry_run:
+            self.report_progress(3.0, "Menjalankan Enterprise Backup database...")
             self.logger.info("[SAFETY] Menjalankan Enterprise Backup otomatis sebelum menulis data...")
             try:
                 target_db = self.target_config.get("database", "pos_inventory_db")
@@ -1188,6 +1208,7 @@ class LegacyMigrationRunner:
 
 
         try:
+            self.report_progress(10.0, "Menghubungkan ke database sumber dan target...")
             src_conn = self.get_source_connection()
             tgt_conn = None if self.is_dry_run else self.get_target_connection()
             tgt_cur = tgt_conn.cursor() if tgt_conn else None
@@ -1197,21 +1218,30 @@ class LegacyMigrationRunner:
                 self.load_db_id_mappings(tgt_cur)
 
             with src_conn.cursor() as src_cur:
+                self.report_progress(15.0, "Menjalankan Pre-Flight Quality Audit...")
                 self.run_preflight_audit(src_cur)
+                self.report_progress(25.0, "Memigrasikan Master Data (Toko, Kategori, Satuan, Rak, Supplier, Pelanggan, User)...")
                 self.migrate_master_data(src_cur, tgt_cur)
+                self.report_progress(40.0, "Memigrasikan Data Operasional (Katalog Produk & Stok Fisik)...")
                 self.migrate_operational_data(src_cur, tgt_cur)
+                self.report_progress(55.0, "Memigrasikan Transaksi Pembelian & Penjualan Kasir...")
                 self.migrate_transaction_data(src_cur, tgt_cur)
+                self.report_progress(88.0, "Memigrasikan Rekonsiliasi Fisik Stock Opname...")
                 self.migrate_stock_opname(src_cur, tgt_cur)
+                self.report_progress(94.0, "Memigrasikan Arsip Data Anomali...")
                 self.migrate_non_final_archive(src_cur, tgt_cur)
 
             if tgt_conn:
+                self.report_progress(97.0, "Menyimpan seluruh perubahan (Commit)...")
                 tgt_conn.commit()
                 tgt_cur.close()
                 tgt_conn.close()
 
             src_conn.close()
+            self.report_progress(99.0, "Mengekspor Laporan JSON & Excel...")
             self.export_reports()
 
+            self.report_progress(100.0, "Migrasi selesai dengan sukses 100%!")
             self.logger.info("==================================================")
             self.logger.info(f"[FINISH] EKSEKUSI {mode_label} SELESAI DENGAN SUKSES!")
             self.logger.info("==================================================")

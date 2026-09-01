@@ -89,7 +89,9 @@ def start_ui_pump(root, interval_ms=30):
                 if cb:
                     cb(*args)
             except Exception as err:
+                import traceback
                 print(f"[UI Callback Error]: {err}")
+                traceback.print_exc()
 
         # Check if root is still alive before re-scheduling
         try:
@@ -105,11 +107,14 @@ def start_ui_pump(root, interval_ms=30):
     except Exception:
         pass
 
-def run_in_background(task_fn, on_done=None, on_error=None, root=None):
+def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
     """
     Menjalankan proses I/O network di background thread.
     Callback dikirimkan ke UI thread melalui thread-safe Queue tanpa memanggil Tkinter dari worker thread.
     """
+    if on_done is None and on_complete is not None:
+        on_done = on_complete
+
     if root:
         try:
             start_ui_pump(root)

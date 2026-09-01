@@ -80,7 +80,7 @@ class ARDetailModal(tk.Toplevel):
         )
         btn_close.pack(side="right")
 
-        if self.ar_data.get("status") != "PAID" and float(self.ar_data.get("remaining_amount", 0)) > 0:
+        if self.ar_data.get("status") != "PAID" and float(self.ar_data.get("remaining_amount") or 0) > 0:
             btn_pay = create_btn_success(
                 bottom_bar, text="💵 Terima Setoran Cicilan",
                 command=self._open_pay_modal, padx=14, pady=6
@@ -506,7 +506,7 @@ class AccountingARView(tk.Frame):
         if not ar:
             return
 
-        if ar.get("status") == "PAID" or float(ar.get("remaining_amount", 0)) <= 0:
+        if ar.get("status") == "PAID" or float(ar.get("remaining_amount") or 0) <= 0:
             messagebox.showinfo("Sudah Lunas", f"Piutang '{ar.get('receivable_no')}' sudah lunas penuh!", parent=self)
             return
 

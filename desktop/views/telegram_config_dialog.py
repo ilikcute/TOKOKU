@@ -126,7 +126,7 @@ class TelegramConfigDialog(StandardModal):
             relief="solid", bd=1, show="*"
         )
         self.ent_bot_token.grid(row=0, column=0, sticky="ew", padx=(0, 6), ipady=3)
-        self.ent_bot_token.insert(0, DEFAULT_BOT_TOKEN)
+        self.ent_bot_token.insert(0, get_active_bot_token())
         self.ent_bot_token.configure(state="readonly")
 
         self.var_show_token = tk.BooleanVar(value=False)
@@ -377,7 +377,7 @@ class TelegramConfigDialog(StandardModal):
     def _test_bot_connection(self):
         def _task():
             from desktop.telegram_notifier import test_telegram_bot_connection
-            return test_telegram_bot_connection(DEFAULT_BOT_TOKEN)
+            return test_telegram_bot_connection(get_active_bot_token())
 
         def _on_done(result):
             if not self.winfo_exists(): return
@@ -562,7 +562,7 @@ class TelegramConfigDialog(StandardModal):
     def _send_test_message_to_current(self):
         chat_id = self.ent_chat_id.get().strip()
         name = self.ent_recipient_name.get().strip() or "User"
-        token = DEFAULT_BOT_TOKEN
+        token = get_active_bot_token()
 
         if not chat_id:
             messagebox.showwarning("Peringatan", "Masukkan Telegram Chat ID terlebih dahulu!", parent=self)
@@ -632,7 +632,7 @@ class TelegramConfigDialog(StandardModal):
             self._fill_form(self.recipients_list[0])
 
     def _do_save_all(self):
-        client_config["telegram_bot_token"] = DEFAULT_BOT_TOKEN
+        client_config["telegram_bot_token"] = get_active_bot_token()
         client_config["telegram_recipients"] = self.recipients_list
         save_client_config(client_config)
 

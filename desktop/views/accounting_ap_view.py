@@ -80,7 +80,7 @@ class APDetailModal(tk.Toplevel):
         )
         btn_close.pack(side="right")
 
-        if self.ap_data.get("status") != "PAID" and float(self.ap_data.get("remaining_amount", 0)) > 0:
+        if self.ap_data.get("status") != "PAID" and float(self.ap_data.get("remaining_amount") or 0) > 0:
             btn_pay = create_btn_success(
                 bottom_bar, text="💳 Bayar Cicilan / Pelunasan",
                 command=self._open_pay_modal, padx=14, pady=6
@@ -506,7 +506,7 @@ class AccountingAPView(tk.Frame):
         if not ap:
             return
 
-        if ap.get("status") == "PAID" or float(ap.get("remaining_amount", 0)) <= 0:
+        if ap.get("status") == "PAID" or float(ap.get("remaining_amount") or 0) <= 0:
             messagebox.showinfo("Sudah Lunas", f"Utang '{ap.get('payable_no')}' sudah lunas penuh!", parent=self)
             return
 

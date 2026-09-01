@@ -362,8 +362,10 @@ class ReportStockCardView(tk.Frame):
 
         movements = self.card_data.get("movements", [])
         for idx, m in enumerate(movements, start=1):
-            qty_in_str = f"+{m['qty_in']}" if m.get('qty_in', 0) > 0 else "-"
-            qty_out_str = f"-{m['qty_out']}" if m.get('qty_out', 0) > 0 else "-"
+            qty_in = m.get('qty_in') or 0
+            qty_out = m.get('qty_out') or 0
+            qty_in_str = f"+{qty_in}" if qty_in > 0 else "-"
+            qty_out_str = f"-{qty_out}" if qty_out > 0 else "-"
 
             tag = get_zebra_tag(idx - 1)
             self.tree.insert("", "end", values=(

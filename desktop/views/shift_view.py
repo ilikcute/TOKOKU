@@ -438,7 +438,8 @@ class ShiftView(tk.Frame):
         # Actual Physical Cash
         tk.Label(card, text="Jumlah Fisik Uang Dihitung (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
         ent_actual = tk.Entry(card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_actual.insert(0, str(int(shift["expected_cash_drawer"])))
+        exp_drawer = float(shift.get("expected_cash_drawer") or 0.0)
+        ent_actual.insert(0, str(int(exp_drawer)))
         ent_actual.pack(fill="x", pady=(0, 6), ipady=5)
 
         lbl_diff = tk.Label(card, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg="#ffffff")
@@ -447,7 +448,7 @@ class ShiftView(tk.Frame):
         def _calc_diff(e=None):
             try:
                 act = float(ent_actual.get().strip() or "0")
-                diff = act - shift["expected_cash_drawer"]
+                diff = act - exp_drawer
                 if diff < 0:
                     lbl_diff.configure(text=f"Selisih Kurang: -{format_rupiah(abs(diff))}", fg=COLOR_RED)
                 elif diff > 0:

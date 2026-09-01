@@ -250,9 +250,9 @@ class ReportKKSOView(tk.Frame):
             cnt_it = s.get("counted_items", 0)
             items_str = f"{cnt_it} / {tot_it}"
 
-            diff_q = s.get("total_diff_qty", 0)
+            diff_q = s.get("total_diff_qty") or 0
             diff_q_str = f"{'+' if diff_q > 0 else ''}{diff_q} Unit"
-            diff_amt = s.get("total_diff_amount", 0.0)
+            diff_amt = float(s.get("total_diff_amount") or 0.0)
 
             cakupan_str = f"Rak {s.get('target_rack_name')}" if s.get('opname_type') == 'BY_RACK' else "Full Store"
 

@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.config import settings
 from app.database import engine, Base, SessionLocal, ensure_schema_migrations
-from app.seed_data import seed_initial_data
 from app.routers import (
     auth_router,
     store_router,
@@ -37,18 +36,10 @@ async def lifespan(app: FastAPI):
     if not settings.DEBUG and settings.SECRET_KEY == "tokoku_super_secure_key_2026_default":
         raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
 
-    # Startup: Inisialisasi Tabel & Seeding Data Awal
-    logger.info("Menginisialisasi skema tabel database...")
+    # Startup: Pastikan Skema Tabel Terbentuk (Langsung baca database riil tanpa seeder)
+    logger.info("Memeriksa skema tabel database...")
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
-    
-    db = SessionLocal()
-    try:
-        seed_initial_data(db)
-    except Exception as e:
-        logger.warning(f"Seeding info: {e}")
-    finally:
-        db.close()
 
     # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif
     if "mysql" in str(engine.url):

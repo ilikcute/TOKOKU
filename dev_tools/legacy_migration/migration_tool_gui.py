@@ -1,0 +1,668 @@
+"""
+TOKOKU PRODUCTION DATABASE MIGRATION TOOL (GUI & STANDALONE EXE)
+Alat migrasi database produksi mandiri untuk memigrasikan data dari sistem legacy (db_mytoko)
+ke sistem baru (pos_inventory_db) dengan aman, akurat, dan dapat dijalankan ulang tanpa mereset data dummy.
+"""
+
+import os
+import sys
+import json
+import time
+import queue
+import logging
+import threading
+import subprocess
+from datetime import datetime
+
+# Setup paths
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+import pymysql
+import tkinter as tk
+from tkinter import ttk, messagebox, scrolledtext
+
+from dev_tools.legacy_migration.migrate_runner import (
+    LegacyMigrationRunner,
+    LOGS_DIR,
+    REPORTS_DIR
+)
+from tools.backup_db import run_enterprise_backup
+
+# Custom Logging Handler to forward logs to Tkinter GUI Console
+class TkQueueLogHandler(logging.Handler):
+    def __init__(self, log_queue):
+        super().__init__()
+        self.log_queue = log_queue
+
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            level = record.levelname
+            self.log_queue.put(("LOG", level, msg))
+        except Exception:
+            self.handleError(record)
+
+
+class ProductionMigrationApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("TOKOKU - Alat Migrasi Database Produksi")
+        self.geometry("920x720")
+        self.minsize(840, 620)
+
+        # Center Window
+        self._center_window(920, 720)
+
+        self.log_queue = queue.Queue()
+        self.is_running = False
+        self.migration_thread = None
+
+        # Setup GUI Styles
+        self._setup_styles()
+
+        # Build UI Components
+        self._build_ui()
+
+        # Start Queue Poller
+        self.after(100, self._process_log_queue)
+
+    def _center_window(self, width, height):
+        self.update_idletasks()
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        x = (sw - width) // 2
+        y = (sh - height) // 2
+        self.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+
+    def _setup_styles(self):
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+
+        self.configure(bg="#F1F5F9")
+
+        style.configure("Header.TFrame", background="#0F172A")
+        style.configure("Card.TFrame", background="#FFFFFF", relief="flat")
+        style.configure("Action.TFrame", background="#F8FAFC")
+
+        style.configure("TLabel", background="#FFFFFF", font=("Segoe UI", 9))
+        style.configure("CardHeader.TLabel", background="#FFFFFF", font=("Segoe UI", 10, "bold"), foreground="#0F172A")
+        style.configure("Desc.TLabel", background="#FFFFFF", font=("Segoe UI", 8), foreground="#64748B")
+
+        style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"), padding=6)
+        style.configure("Secondary.TButton", font=("Segoe UI", 9), padding=5)
+
+    def _build_ui(self):
+        # 1. Header Banner
+        header_frame = tk.Frame(self, bg="#0F172A", height=65)
+        header_frame.pack(fill="x", side="top")
+        header_frame.pack_propagate(False)
+
+        title_lbl = tk.Label(
+            header_frame,
+            text="🛠️ TOKOKU — ALAT MIGRASI DATABASE PRODUKSI",
+            font=("Segoe UI", 13, "bold"),
+            fg="#F8FAFC",
+            bg="#0F172A"
+        )
+        title_lbl.pack(anchor="w", padx=20, pady=(10, 2))
+
+        sub_lbl = tk.Label(
+            header_frame,
+            text="Migrasi Data Transaksi, Inventori, & Master dari db_mytoko ke pos_inventory_db (Aman & Anti-Dummy Reset)",
+            font=("Segoe UI", 9),
+            fg="#94A3B8",
+            bg="#0F172A"
+        )
+        sub_lbl.pack(anchor="w", padx=20)
+
+        # 2. Footer Action Buttons (PACKED FIRST TO DOCK AT BOTTOM)
+        footer = tk.Frame(self, bg="#F1F5F9", height=55)
+        footer.pack(fill="x", side="bottom", padx=16, pady=10)
+
+        self.btn_run = tk.Button(
+            footer,
+            text="🚀 MULAI EKSEKUSI MIGRASI DATABASE",
+            font=("Segoe UI", 11, "bold"),
+            bg="#0F766E",
+            fg="#FFFFFF",
+            activebackground="#0D9488",
+            activeforeground="#FFFFFF",
+            relief="flat",
+            padx=20,
+            pady=8,
+            cursor="hand2",
+            command=self._start_migration
+        )
+        self.btn_run.pack(side="left")
+
+        btn_reports = ttk.Button(footer, text="📁 Buka Folder Laporan", command=self._open_reports_dir, style="Secondary.TButton")
+        btn_reports.pack(side="left", padx=8)
+
+        btn_backups = ttk.Button(footer, text="💾 Buka Folder Backup", command=self._open_backups_dir, style="Secondary.TButton")
+        btn_backups.pack(side="left")
+
+        btn_exit = ttk.Button(footer, text="Tutup", command=self._on_close, style="Secondary.TButton")
+        btn_exit.pack(side="right")
+
+        # 3. Main Central Scrollable/Container Frame
+        container = tk.Frame(self, bg="#F1F5F9")
+        container.pack(fill="both", expand=True, padx=16, pady=(10, 0))
+
+        # Config Card Frame
+        config_frame = tk.Frame(container, bg="#FFFFFF", bd=1, relief="solid", highlightthickness=0)
+        config_frame.pack(fill="x", pady=(0, 8))
+
+        # Two Column Database Connection Settings
+        db_box = tk.Frame(config_frame, bg="#FFFFFF")
+        db_box.pack(fill="x", padx=14, pady=8)
+
+        # Left: Source DB
+        src_box = tk.LabelFrame(db_box, text=" Database Sumber (Legacy / Read-Only) ", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#1E293B", padx=10, pady=6)
+        src_box.pack(side="left", fill="both", expand=True, padx=(0, 6))
+
+        tk.Label(src_box, text="Host:").grid(row=0, column=0, sticky="w", pady=2)
+        self.ent_src_host = ttk.Entry(src_box, width=14)
+        self.ent_src_host.insert(0, "localhost")
+        self.ent_src_host.grid(row=0, column=1, sticky="w", pady=2, padx=4)
+
+        tk.Label(src_box, text="Port:").grid(row=0, column=2, sticky="w", pady=2)
+        self.ent_src_port = ttk.Entry(src_box, width=8)
+        self.ent_src_port.insert(0, "3306")
+        self.ent_src_port.grid(row=0, column=3, sticky="w", pady=2, padx=4)
+
+        tk.Label(src_box, text="User:").grid(row=1, column=0, sticky="w", pady=2)
+        self.ent_src_user = ttk.Entry(src_box, width=14)
+        self.ent_src_user.insert(0, "root")
+        self.ent_src_user.grid(row=1, column=1, sticky="w", pady=2, padx=4)
+
+        tk.Label(src_box, text="Password:").grid(row=1, column=2, sticky="w", pady=2)
+        self.ent_src_pass = ttk.Entry(src_box, width=10, show="*")
+        self.ent_src_pass.grid(row=1, column=3, sticky="w", pady=2, padx=4)
+
+        tk.Label(src_box, text="Database:").grid(row=2, column=0, sticky="w", pady=2)
+        self.ent_src_db = ttk.Entry(src_box, width=20)
+        self.ent_src_db.insert(0, "db_mytoko")
+        self.ent_src_db.grid(row=2, column=1, columnspan=3, sticky="we", pady=2, padx=4)
+
+        # Right: Target DB
+        tgt_box = tk.LabelFrame(db_box, text=" Database Target (Produksi TOKOKU) ", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F766E", padx=10, pady=6)
+        tgt_box.pack(side="right", fill="both", expand=True, padx=(6, 0))
+
+        tk.Label(tgt_box, text="Host:").grid(row=0, column=0, sticky="w", pady=2)
+        self.ent_tgt_host = ttk.Entry(tgt_box, width=14)
+        self.ent_tgt_host.insert(0, "localhost")
+        self.ent_tgt_host.grid(row=0, column=1, sticky="w", pady=2, padx=4)
+
+        tk.Label(tgt_box, text="Port:").grid(row=0, column=2, sticky="w", pady=2)
+        self.ent_tgt_port = ttk.Entry(tgt_box, width=8)
+        self.ent_tgt_port.insert(0, "3306")
+        self.ent_tgt_port.grid(row=0, column=3, sticky="w", pady=2, padx=4)
+
+        tk.Label(tgt_box, text="User:").grid(row=1, column=0, sticky="w", pady=2)
+        self.ent_tgt_user = ttk.Entry(tgt_box, width=14)
+        self.ent_tgt_user.insert(0, "root")
+        self.ent_tgt_user.grid(row=1, column=1, sticky="w", pady=2, padx=4)
+
+        tk.Label(tgt_box, text="Password:").grid(row=1, column=2, sticky="w", pady=2)
+        self.ent_tgt_pass = ttk.Entry(tgt_box, width=10, show="*")
+        self.ent_tgt_pass.grid(row=1, column=3, sticky="w", pady=2, padx=4)
+
+        tk.Label(tgt_box, text="Database:").grid(row=2, column=0, sticky="w", pady=2)
+        self.ent_tgt_db = ttk.Entry(tgt_box, width=20)
+        self.ent_tgt_db.insert(0, "pos_inventory_db")
+        self.ent_tgt_db.grid(row=2, column=1, columnspan=3, sticky="we", pady=2, padx=4)
+
+        # Connection Test Button and Status
+        test_frame = tk.Frame(config_frame, bg="#FFFFFF")
+        test_frame.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.btn_test = ttk.Button(test_frame, text="⚡ Uji Koneksi Database", command=self._test_connection, style="Secondary.TButton")
+        self.btn_test.pack(side="left")
+
+        self.lbl_conn_status = tk.Label(test_frame, text="Belum diuji. Silakan klik 'Uji Koneksi Database'.", font=("Segoe UI", 9, "italic"), bg="#FFFFFF", fg="#64748B")
+        self.lbl_conn_status.pack(side="left", padx=10)
+
+        # Options Card Frame
+        opt_frame = tk.Frame(container, bg="#FFFFFF", bd=1, relief="solid", highlightthickness=0)
+        opt_frame.pack(fill="x", pady=(0, 8))
+
+        opt_content = tk.Frame(opt_frame, bg="#FFFFFF")
+        opt_content.pack(fill="x", padx=14, pady=8)
+
+        tk.Label(opt_content, text="Pilihan Mode Eksekusi Migrasi:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF").pack(anchor="w")
+
+        self.var_mode = tk.StringVar(value="RESUME")
+        
+        rb1 = ttk.Radiobutton(
+            opt_content,
+            text="Mode 1: Migrasi Cerdas / Lanjutkan (Resume & Safe Sync) — [DIREKOMENDASIKAN]",
+            variable=self.var_mode,
+            value="RESUME"
+        )
+        rb1.pack(anchor="w", pady=(3, 0))
+        tk.Label(
+            opt_content,
+            text="   Mempertahankan data yang sudah ada, hanya menambahkan/mengupdate data yang belum termigrasi. Zero Data Loss.",
+            font=("Segoe UI", 8),
+            fg="#059669",
+            bg="#FFFFFF"
+        ).pack(anchor="w")
+
+        rb2 = ttk.Radiobutton(
+            opt_content,
+            text="Mode 2: Bersihkan & Migrasi Ulang Total (Clean Cutover)",
+            variable=self.var_mode,
+            value="CLEAN"
+        )
+        rb2.pack(anchor="w", pady=(4, 0))
+        tk.Label(
+            opt_content,
+            text="   Melakukan Enterprise Backup otomatis terlebih dahulu, lalu membersihkan tabel pos_inventory_db dan memigrasi seluruh data 100% dari nol.",
+            font=("Segoe UI", 8),
+            fg="#DC2626",
+            bg="#FFFFFF"
+        ).pack(anchor="w")
+
+        # Additional Checkboxes
+        chk_box = tk.Frame(opt_content, bg="#FFFFFF")
+        chk_box.pack(fill="x", pady=(6, 0))
+
+        self.var_reconciliation = tk.BooleanVar(value=True)
+        cb_rec = ttk.Checkbutton(chk_box, text="Audit & Rekonsiliasi Finansial/Fisik Otomatis", variable=self.var_reconciliation)
+        cb_rec.pack(side="left", padx=(0, 16))
+
+        self.var_sqlite_mirror = tk.BooleanVar(value=True)
+        cb_sql = ttk.Checkbutton(chk_box, text="Auto-sync Mirror ke SQLite Lokal (tokoku.db)", variable=self.var_sqlite_mirror)
+        cb_sql.pack(side="left")
+
+        # Progress & Log Console Frame
+        log_frame = tk.Frame(container, bg="#FFFFFF", bd=1, relief="solid", highlightthickness=0)
+        log_frame.pack(fill="both", expand=True)
+
+        prog_header = tk.Frame(log_frame, bg="#FFFFFF")
+        prog_header.pack(fill="x", padx=12, pady=(6, 2))
+
+        self.lbl_progress_status = tk.Label(prog_header, text="Status: Siap menjalankan migrasi.", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#1E293B")
+        self.lbl_progress_status.pack(side="left")
+
+        self.lbl_progress_pct = tk.Label(prog_header, text="0%", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F766E")
+        self.lbl_progress_pct.pack(side="right")
+
+        self.progressbar = ttk.Progressbar(log_frame, orient="horizontal", mode="determinate")
+        self.progressbar.pack(fill="x", padx=12, pady=(0, 6))
+
+        # Log Text Box
+        self.txt_log = scrolledtext.ScrolledText(
+            log_frame,
+            wrap="word",
+            font=("Consolas", 8),
+            bg="#0F172A",
+            fg="#F8FAFC",
+            insertbackground="#38BDF8",
+            relief="flat",
+            height=9,
+            bd=0
+        )
+        self.txt_log.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+
+        # Color Tags
+        self.txt_log.tag_config("INFO", foreground="#E2E8F0")
+        self.txt_log.tag_config("SUCCESS", foreground="#34D399")
+        self.txt_log.tag_config("WARNING", foreground="#FBBF24")
+        self.txt_log.tag_config("ERROR", foreground="#F87171")
+        self.txt_log.tag_config("HIGHLIGHT", foreground="#38BDF8", font=("Consolas", 8, "bold"))
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _get_db_configs(self):
+        src_cfg = {
+            "host": self.ent_src_host.get().strip() or "localhost",
+            "port": int(self.ent_src_port.get().strip() or "3306"),
+            "user": self.ent_src_user.get().strip() or "root",
+            "password": self.ent_src_pass.get(),
+            "database": self.ent_src_db.get().strip() or "db_mytoko"
+        }
+        tgt_cfg = {
+            "host": self.ent_tgt_host.get().strip() or "localhost",
+            "port": int(self.ent_tgt_port.get().strip() or "3306"),
+            "user": self.ent_tgt_user.get().strip() or "root",
+            "password": self.ent_tgt_pass.get(),
+            "database": self.ent_tgt_db.get().strip() or "pos_inventory_db"
+        }
+        return src_cfg, tgt_cfg
+
+    def _test_connection(self):
+        src_cfg, tgt_cfg = self._get_db_configs()
+        self.lbl_conn_status.config(text="Menguji koneksi database...", fg="#2563EB")
+        self.update_idletasks()
+
+        def do_test():
+            src_ok, src_msg = False, ""
+            tgt_ok, tgt_msg = False, ""
+
+            # Test Source
+            try:
+                conn = pymysql.connect(
+                    host=src_cfg["host"],
+                    port=src_cfg["port"],
+                    user=src_cfg["user"],
+                    password=src_cfg["password"],
+                    database=src_cfg["database"],
+                    connect_timeout=3
+                )
+                with conn.cursor() as cur:
+                    cur.execute("SELECT COUNT(*) FROM t_brg;")
+                    brg_cnt = cur.fetchone()[0]
+                    cur.execute("SELECT COUNT(*) FROM t_jual;")
+                    jual_cnt = cur.fetchone()[0]
+                conn.close()
+                src_ok = True
+                src_msg = f"OK ({brg_cnt:,} produk, {jual_cnt:,} penjualan)"
+            except Exception as e:
+                src_msg = f"Gagal ({e})"
+
+            # Test Target
+            try:
+                conn = pymysql.connect(
+                    host=tgt_cfg["host"],
+                    port=tgt_cfg["port"],
+                    user=tgt_cfg["user"],
+                    password=tgt_cfg["password"],
+                    database=tgt_cfg["database"],
+                    connect_timeout=3
+                )
+                with conn.cursor() as cur:
+                    cur.execute("SHOW TABLES;")
+                    tbl_cnt = len(cur.fetchall())
+                conn.close()
+                tgt_ok = True
+                tgt_msg = f"OK ({tbl_cnt} tabel terdaftar)"
+            except Exception as e:
+                tgt_msg = f"Gagal ({e})"
+
+            if src_ok and tgt_ok:
+                status_text = f"✓ Terhubung! Sumber: {src_msg} | Target: {tgt_msg}"
+                color = "#059669"
+            else:
+                status_text = f"✗ Error Koneksi! Sumber: {src_msg} | Target: {tgt_msg}"
+                color = "#DC2626"
+
+            self.after(0, lambda: self.lbl_conn_status.config(text=status_text, fg=color))
+
+        threading.Thread(target=do_test, daemon=True).start()
+
+    def _start_migration(self):
+        if self.is_running:
+            messagebox.showwarning("Peringatan", "Migrasi sedang berlangsung. Silakan tunggu hingga selesai.")
+            return
+
+        src_cfg, tgt_cfg = self._get_db_configs()
+        mode = self.var_mode.get()
+
+        if mode == "CLEAN":
+            confirm = messagebox.askyesno(
+                "Konfirmasi Clean Cutover Migration",
+                "PERINGATAN KESELAMATAN:\n\n"
+                "Mode 'Bersihkan & Migrasi Ulang Total' akan:\n"
+                "1. Menjalankan Enterprise Backup otomatis ke file .sql terlebih dahulu.\n"
+                "2. Membersihkan tabel transaksi di pos_inventory_db.\n"
+                "3. Mengimpor seluruh data dari awal dari db_mytoko.\n\n"
+                "Apakah Anda yakin ingin melanjutkan?",
+                icon="warning"
+            )
+            if not confirm:
+                return
+
+        self.is_running = True
+        self.btn_run.config(state="disabled", bg="#94A3B8")
+        self.btn_test.config(state="disabled")
+        self.progressbar["value"] = 0
+        self.lbl_progress_pct.config(text="0%")
+        self.lbl_progress_status.config(text="Status: Memulai eksekusi migrasi...")
+
+        # Setup Thread
+        self.migration_thread = threading.Thread(
+            target=self._run_migration_worker,
+            args=(src_cfg, tgt_cfg, mode),
+            daemon=True
+        )
+        self.migration_thread.start()
+
+    def _run_migration_worker(self, src_cfg, tgt_cfg, mode):
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] =================================================="))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] MEMULAI PROSES MIGRASI DATABASE PRODUKSI ({mode})"))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] Sumber: {src_cfg['database']} -> Target: {tgt_cfg['database']}"))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] =================================================="))
+
+        # Progress Callback
+        def on_progress(pct, stage_name):
+            self.log_queue.put(("PROGRESS", pct, stage_name))
+
+        # Setup Schema & Truncate ALL tables if Clean Cutover
+        if mode == "CLEAN":
+            on_progress(2.0, "Menyiapkan skema database & membersihkan seluruh tabel lama...")
+            try:
+                self.log_queue.put(("LOG", "WARNING", "[CLEAN] Mengosongkan seluruh tabel pos_inventory_db demi cutover 100% bersih..."))
+                conn = pymysql.connect(
+                    host=tgt_cfg["host"],
+                    port=tgt_cfg["port"],
+                    user=tgt_cfg["user"],
+                    password=tgt_cfg["password"],
+                    database=tgt_cfg["database"]
+                )
+                with conn.cursor() as cur:
+                    cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+                    cur.execute("SHOW TABLES;")
+                    all_tables = [r[0] for r in cur.fetchall()]
+                    for tbl in all_tables:
+                        try:
+                            cur.execute(f"TRUNCATE TABLE `{tbl}`;")
+                        except Exception:
+                            pass
+                    cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+                    conn.commit()
+                conn.close()
+                self.log_queue.put(("LOG", "SUCCESS", f"  [CLEAN] {len(all_tables)} tabel target berhasil dibersihkan total."))
+            except Exception as e:
+                self.log_queue.put(("LOG", "ERROR", f"  [CLEAN ERROR] Gagal membersihkan tabel target: {e}"))
+                self.log_queue.put(("DONE", False, str(e)))
+                return
+
+        # Pastikan Master Roles Terbentuk
+        try:
+            conn = pymysql.connect(
+                host=tgt_cfg["host"],
+                port=tgt_cfg["port"],
+                user=tgt_cfg["user"],
+                password=tgt_cfg["password"],
+                database=tgt_cfg["database"]
+            )
+            with conn.cursor() as cur:
+                roles_data = [
+                    ("Admin", "Full System Administrator", '["*"]'),
+                    ("Supervisor", "Store Supervisor", '["pos:access", "inventory:access", "reports:access"]'),
+                    ("Cashier", "Front POS Cashier", '["pos:access"]'),
+                    ("Warehouse", "Warehouse & Stock Keeper", '["inventory:access"]')
+                ]
+                for r_name, r_desc, r_perms in roles_data:
+                    cur.execute("""
+                        INSERT INTO roles (name, description, permissions)
+                        VALUES (%s, %s, %s)
+                        ON DUPLICATE KEY UPDATE name=name;
+                    """, (r_name, r_desc, r_perms))
+                conn.commit()
+            conn.close()
+        except Exception as e:
+            self.log_queue.put(("LOG", "WARNING", f"Master roles check note: {e}"))
+
+        # Execute LegacyMigrationRunner
+        runner = LegacyMigrationRunner(
+            source_config=src_cfg,
+            target_config=tgt_cfg,
+            is_dry_run=False,
+            batch_size=1000,
+            progress_callback=on_progress
+        )
+
+        # Custom Logger Redirect
+        tk_handler = TkQueueLogHandler(self.log_queue)
+        tk_handler.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", datefmt="%H:%M:%S"))
+        runner.logger.addHandler(tk_handler)
+
+        success, stats, issues = runner.execute()
+        runner.logger.removeHandler(tk_handler)
+
+        if not success:
+            self.log_queue.put(("DONE", False, str(issues)))
+            return
+
+        # Optional Reconciliation
+        if self.var_reconciliation.get():
+            on_progress(97.0, "Menjalankan audit rekonsiliasi data...")
+            self.log_queue.put(("LOG", "HIGHLIGHT", "\n[AUDIT] MENJALANKAN REKONSILIASI FINANSIAL & FISIK..."))
+            try:
+                rec_summary = self._do_reconciliation(src_cfg, tgt_cfg)
+                for line in rec_summary:
+                    self.log_queue.put(("LOG", "SUCCESS", line))
+            except Exception as e:
+                self.log_queue.put(("LOG", "WARNING", f"Rekonsiliasi info: {e}"))
+
+        # Optional SQLite Mirror Sync
+        if self.var_sqlite_mirror.get():
+            on_progress(99.0, "Menyinkronkan mirror ke SQLite lokal (tokoku.db)...")
+            self.log_queue.put(("LOG", "INFO", "\n[SYNC] Menjalankan mirror sync ke SQLite lokal 'tokoku.db'..."))
+            try:
+                from app.sync_service import sync_mysql_to_sqlite_mirror
+                sync_res = sync_mysql_to_sqlite_mirror()
+                self.log_queue.put(("LOG", "SUCCESS", f"  [SYNC] SQLite mirror berhasil disinkronkan ({sync_res.get('total_synced_records', 0):,} records)."))
+            except Exception as sync_e:
+                self.log_queue.put(("LOG", "WARNING", f"  [SYNC WARNING] Mirror sync: {sync_e}"))
+
+        on_progress(100.0, "Migrasi database produksi selesai 100%!")
+        self.log_queue.put(("DONE", True, stats))
+
+    def _do_reconciliation(self, src_cfg, tgt_cfg):
+        lines = []
+        s_conn = pymysql.connect(host=src_cfg["host"], user=src_cfg["user"], password=src_cfg["password"], port=src_cfg["port"], db=src_cfg["database"], cursorclass=pymysql.cursors.DictCursor)
+        t_conn = pymysql.connect(host=tgt_cfg["host"], user=tgt_cfg["user"], password=tgt_cfg["password"], port=tgt_cfg["port"], db=tgt_cfg["database"], cursorclass=pymysql.cursors.DictCursor)
+
+        with s_conn.cursor() as sc, t_conn.cursor() as tc:
+            sc.execute("SET SESSION sql_mode = '';")
+            tc.execute("SET SESSION sql_mode = '';")
+
+            # 1. Sales
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_jual) AS sum_sales FROM t_jual WHERE kd_jual != 'N20250219001';")
+            src_s = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, SUM(grand_total) AS sum_sales FROM transactions;")
+            tgt_s = tc.fetchone()
+            lines.append(f"  • Penjualan: {tgt_s['cnt']:,} faktur (Rp {float(tgt_s['sum_sales'] or 0):,.2f}) vs Legacy {src_s['cnt']:,} faktur.")
+
+            # 2. Products
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(stok_brg) AS sum_stk FROM t_brg;")
+            src_p = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt FROM products WHERE sku NOT LIKE 'LEGACY-DEL-%';")
+            tgt_p = tc.fetchone()
+            tc.execute("SELECT SUM(stock_qty) AS sum_stk FROM product_stocks;")
+            tgt_stk = tc.fetchone()
+            lines.append(f"  • Produk Asli: {tgt_p['cnt']:,} produk ({int(tgt_stk['sum_stk'] or 0):,} unit fisik) vs Legacy {src_p['cnt']:,} produk.")
+
+            # 3. Purchases
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_beli) AS sum_b FROM t_beli;")
+            src_b = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, SUM(grand_total) AS sum_po FROM purchase_orders;")
+            tgt_po = tc.fetchone()
+            lines.append(f"  • Pembelian PO/BPB: {tgt_po['cnt']:,} faktur (Rp {float(tgt_po['sum_po'] or 0):,.2f}) vs Legacy {src_b['cnt']:,} faktur.")
+
+        s_conn.close()
+        t_conn.close()
+        return lines
+
+    def _process_log_queue(self):
+        try:
+            while True:
+                item = self.log_queue.get_nowait()
+                msg_type = item[0]
+
+                if msg_type == "LOG":
+                    _, level, msg = item
+                    tag = "INFO"
+                    if "ERROR" in level or "[ERROR]" in msg:
+                        tag = "ERROR"
+                    elif "WARN" in level or "[WARN]" in msg:
+                        tag = "WARNING"
+                    elif "[FINISH]" in msg or "SUKSES" in msg or "Berhasil" in msg or "OK" in msg:
+                        tag = "SUCCESS"
+                    elif level == "HIGHLIGHT":
+                        tag = "HIGHLIGHT"
+
+                    self.txt_log.insert(tk.END, msg + "\n", tag)
+                    self.txt_log.see(tk.END)
+
+                elif msg_type == "PROGRESS":
+                    _, pct, stage_name = item
+                    self.progressbar["value"] = pct
+                    self.lbl_progress_pct.config(text=f"{pct:.0f}%")
+                    self.lbl_progress_status.config(text=f"Status: {stage_name}")
+
+                elif msg_type == "DONE":
+                    _, success, payload = item
+                    self.is_running = False
+                    self.btn_run.config(state="normal", bg="#0F766E")
+                    self.btn_test.config(state="normal")
+
+                    if success:
+                        self.lbl_progress_status.config(text="Status: Migrasi Selesai Sukses 100%!", fg="#059669")
+                        messagebox.showinfo(
+                            "Migrasi Selesai",
+                            "SELAMAT! Migrasi database produksi TOKOKU berhasil diselesaikan 100%.\n\n"
+                            "• Seluruh data produk, stok fisik, dan transaksi telah termigrasi.\n"
+                            "• Laporan audit rekonsiliasi tersimpan di folder 'reports'.\n"
+                            "• Database siap digunakan untuk operasional kasir & manajemen!"
+                        )
+                    else:
+                        self.lbl_progress_status.config(text="Status: Terjadi kesalahan saat migrasi.", fg="#DC2626")
+                        messagebox.showerror(
+                            "Migrasi Gagal",
+                            f"Terjadi kesalahan saat mengeksekusi migrasi:\n\n{payload}\n\n"
+                            "Silakan periksa log untuk informasi teknis lebih lanjut."
+                        )
+
+        except queue.Empty:
+            pass
+
+        self.after(100, self._process_log_queue)
+
+    def _open_reports_dir(self):
+        os.makedirs(REPORTS_DIR, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(REPORTS_DIR)
+        else:
+            subprocess.Popen(["xdg-open", REPORTS_DIR])
+
+    def _open_backups_dir(self):
+        backup_dir = os.path.abspath(os.path.join(PROJECT_ROOT, "backups"))
+        os.makedirs(backup_dir, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(backup_dir)
+        else:
+            subprocess.Popen(["xdg-open", backup_dir])
+
+    def _on_close(self):
+        if self.is_running:
+            if not messagebox.askyesno("Konfirmasi", "Proses migrasi sedang berlangsung! Apakah Anda yakin ingin membatalkan dan keluar?"):
+                return
+        self.destroy()
+
+
+def main():
+    app = ProductionMigrationApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

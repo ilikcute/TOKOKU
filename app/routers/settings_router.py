@@ -56,7 +56,8 @@ def execute_database_factory_reset(
     logger.warning(f"Memulai Database Factory Reset oleh Admin '{current_user.username}'...")
 
     try:
-        is_mysql = "mysql" in str(engine.url)
+        bind_engine = db.get_bind()
+        is_mysql = bind_engine.dialect.name == "mysql" if bind_engine else ("mysql" in str(engine.url))
 
         # 2. Nonaktifkan Foreign Key Checks sementara untuk memastikan penghapusan bersih
         if is_mysql:

@@ -362,20 +362,20 @@ class ReportMovementSummaryView(tk.Frame):
         tot_val = 0.0
 
         for idx, r in enumerate(self.filtered_data, 1):
-            op = r.get("opening_qty", 0)
-            p_q = r.get("purchase_qty", 0)
-            s_ret = r.get("sales_return_qty", 0)
-            op_surp = r.get("opname_surplus_qty", 0)
-            t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+            op = r.get("opening_qty") or 0
+            p_q = r.get("purchase_qty") or 0
+            s_ret = r.get("sales_return_qty") or 0
+            op_surp = r.get("opname_surplus_qty") or 0
+            t_in = r.get("total_in_qty") if r.get("total_in_qty") is not None else (p_q + s_ret + op_surp)
 
-            s_q = r.get("sales_qty", 0)
-            p_ret = r.get("purchase_return_qty", 0)
-            dmg = r.get("damage_loss_qty", 0)
-            op_def = r.get("opname_deficit_qty", 0)
-            t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+            s_q = r.get("sales_qty") or 0
+            p_ret = r.get("purchase_return_qty") or 0
+            dmg = r.get("damage_loss_qty") or 0
+            op_def = r.get("opname_deficit_qty") or 0
+            t_out = r.get("total_out_qty") if r.get("total_out_qty") is not None else (s_q + p_ret + dmg + op_def)
 
-            cl = r.get("closing_qty", 0)
-            c_val = r.get("total_cost_value", 0.0)
+            cl = r.get("closing_qty") or 0
+            c_val = float(r.get("total_cost_value") or 0.0)
             unit = r.get("unit", "PCS")
 
             tot_op += op

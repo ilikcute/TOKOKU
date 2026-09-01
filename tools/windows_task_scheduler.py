@@ -22,7 +22,7 @@ def build_schtasks_command(
     time_str: str = "23:00",
     python_path: str = None,
     script_path: str = None,
-    run_level: str = "HIGHEST",
+    run_level: str = "LIMITED",
     user_account: str = None
 ) -> dict:
     """
@@ -50,7 +50,7 @@ def build_schtasks_command(
         "/TR", action_str,     # Task Run action
         "/SC", frequency,      # Schedule: DAILY, WEEKLY, HOURLY, MINUTE
         "/ST", clean_time,     # Start Time: 23:00
-        "/RL", run_level       # Run Level: HIGHEST / LIMITED
+        "/RL", run_level       # Run Level: LIMITED (default) / HIGHEST
     ]
 
     if user_account:
@@ -126,11 +126,12 @@ def register_scheduled_task(
     time_str: str = "23:00",
     python_path: str = None,
     script_path: str = None,
-    run_level: str = "HIGHEST",
+    run_level: str = "LIMITED",
     user_account: str = None
 ) -> dict:
     """
     Mendaftarkan atau memperbarui Task di Windows Task Scheduler.
+    Default run_level adalah 'LIMITED' agar dapat dijalankan tanpa elevasi UAC Administrator.
     """
     cmd_info = build_schtasks_command(
         task_name=task_name,
@@ -151,9 +152,35 @@ def register_scheduled_task(
         )
 
         if proc.returncode != 0:
+            err_msg = proc.stderr or proc.stdout
+            # Fallback otomatis jika HIGHEST gagal karena access denied
+            if run_level == "HIGHEST" and ("access is denied" in err_msg.lower() or "denied" in err_msg.lower()):
+                fallback_info = build_schtasks_command(
+                    task_name=task_name,
+                    frequency=frequency,
+                    time_str=time_str,
+                    python_path=python_path,
+                    script_path=script_path,
+                    run_level="LIMITED",
+                    user_account=user_account
+                )
+                proc_fb = subprocess.run(
+                    fallback_info["cli_args"],
+                    capture_output=True,
+                    text=True,
+                    shell=False
+                )
+                if proc_fb.returncode == 0:
+                    return {
+                        "status": "SUCCESS",
+                        "message": proc_fb.stdout.strip(),
+                        "task_info": get_scheduler_status(task_name),
+                        "command": fallback_info["command_string"]
+                    }
+
             return {
                 "status": "FAILED",
-                "error": proc.stderr or proc.stdout,
+                "error": err_msg.strip(),
                 "command": cmd_info["command_string"]
             }
 

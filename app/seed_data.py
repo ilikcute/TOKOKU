@@ -1,3 +1,4 @@
+import os
 import logging
 from sqlalchemy.orm import Session
 from datetime import datetime
@@ -11,10 +12,10 @@ from app.auth import get_password_hash
 
 logger = logging.getLogger(__name__)
 
-def seed_initial_data(db: Session, include_sample_products: bool = True):
+def seed_initial_data(db: Session, include_sample_products: bool = False):
     logger.info("Memulai pengecekan & seeding data awal ritel...")
 
-    # 1. ROLES
+    # 1. ROLES (Master data yang selalu dibutuhkan sistem)
     roles_data = [
         {"name": "Admin", "description": "Administrator Sistem & Pemilik Toko"},
         {"name": "Supervisor", "description": "Supervisor Toko & Otorisasi Transaksi/EOD"},
@@ -26,93 +27,97 @@ def seed_initial_data(db: Session, include_sample_products: bool = True):
             db.add(Role(name=r["name"], description=r["description"]))
     db.commit()
 
-    # 2. STORES & WAREHOUSES
-    stores_data = [
-        {
-            "code": "TKO-01",
-            "name": "EMS SOFT",
-            "type": StoreTypeEnum.STORE,
-            "address": "GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
-            "phone": "Telp. 082243311441"
-        },
-        {
-            "code": "TKO-02",
-            "name": "EMS SOFT - Cabang 2",
-            "type": StoreTypeEnum.STORE,
-            "address": "Jl. Jendral Sudirman Kav. 20, Semarang",
-            "phone": "Telp. 024-5558899"
-        },
-        {
-            "code": "GDG-01",
-            "name": "Gudang Distribusi Pusat (DC)",
-            "type": StoreTypeEnum.WAREHOUSE,
-            "address": "Kawasan Industri Pulo Gadung Blok B-12",
-            "phone": "021-4601122"
-        }
-    ]
-    for s in stores_data:
-        existing_store = db.query(WarehouseStore).filter(WarehouseStore.code == s["code"]).first()
-        if not existing_store:
-            db.add(WarehouseStore(
-                code=s["code"],
-                name=s["name"],
-                type=s["type"],
-                address=s["address"],
-                phone=s["phone"]
-            ))
-        else:
-            existing_store.name = s["name"]
-            existing_store.address = s["address"]
-            existing_store.phone = s["phone"]
-    db.commit()
+    # 2. STORES & WAREHOUSES (Hanya diisi jika belum ada toko terdaftar)
+    has_stores = db.query(WarehouseStore).first() is not None
+    if not has_stores:
+        stores_data = [
+            {
+                "code": "TKO-01",
+                "name": "EMS SOFT",
+                "type": StoreTypeEnum.STORE,
+                "address": "GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
+                "phone": "Telp. 082243311441"
+            },
+            {
+                "code": "TKO-02",
+                "name": "EMS SOFT - Cabang 2",
+                "type": StoreTypeEnum.STORE,
+                "address": "Jl. Jendral Sudirman Kav. 20, Semarang",
+                "phone": "Telp. 024-5558899"
+            },
+            {
+                "code": "GDG-01",
+                "name": "Gudang Distribusi Pusat (DC)",
+                "type": StoreTypeEnum.WAREHOUSE,
+                "address": "Kawasan Industri Pulo Gadung Blok B-12",
+                "phone": "021-4601122"
+            }
+        ]
+        for s in stores_data:
+            existing_store = db.query(WarehouseStore).filter(WarehouseStore.code == s["code"]).first()
+            if not existing_store:
+                db.add(WarehouseStore(
+                    code=s["code"],
+                    name=s["name"],
+                    type=s["type"],
+                    address=s["address"],
+                    phone=s["phone"]
+                ))
+        db.commit()
 
-    main_store = db.query(WarehouseStore).filter(WarehouseStore.code == "TKO-01").first()
+    main_store = db.query(WarehouseStore).filter(WarehouseStore.type == StoreTypeEnum.STORE).first()
+    if not main_store:
+        main_store = db.query(WarehouseStore).first()
 
-    # 3. RACKS & SHELVES (UNTUK CABANG UTAMA)
-    racks_data = [
-        {"code": "RAK-SNACK-01", "name": "Rak Display A1 - Makanan & Snack", "is_display": True, "desc": "Lorong 1 Sisi Kiri"},
-        {"code": "RAK-DRINK-01", "name": "Rak Display B1 - Minuman & Cooler", "is_display": True, "desc": "Chiller & Rak Minuman"},
-        {"code": "RAK-GROCERY-01", "name": "Rak Display C1 - Sembako & Dapur", "is_display": True, "desc": "Lorong 2 Sisi Kanan"},
-        {"code": "RAK-CARE-01", "name": "Rak Display D1 - Sabun & Perawatan", "is_display": True, "desc": "Lorong 3"},
-        {"code": "RAK-GDG-BACK", "name": "Rak Gudang Belakang Toko", "is_display": False, "desc": "Stok Cadangan Belakang Kasir"}
-    ]
-    for r in racks_data:
-        if not db.query(RackShelf).filter(RackShelf.warehouse_store_id == main_store.id, RackShelf.code == r["code"]).first():
-            db.add(RackShelf(
-                warehouse_store_id=main_store.id,
-                code=r["code"],
-                name=r["name"],
-                is_display_rack=r["is_display"],
-                description=r["desc"]
-            ))
-    db.commit()
+    # 3. RACKS & SHELVES (Hanya jika belum ada rak di database)
+    has_racks = db.query(RackShelf).first() is not None
+    if main_store and not has_racks:
+        racks_data = [
+            {"code": "RAK-SNACK-01", "name": "Rak Display A1 - Makanan & Snack", "is_display": True, "desc": "Lorong 1 Sisi Kiri"},
+            {"code": "RAK-DRINK-01", "name": "Rak Display B1 - Minuman & Cooler", "is_display": True, "desc": "Chiller & Rak Minuman"},
+            {"code": "RAK-GROCERY-01", "name": "Rak Display C1 - Sembako & Dapur", "is_display": True, "desc": "Lorong 2 Sisi Kanan"},
+            {"code": "RAK-CARE-01", "name": "Rak Display D1 - Sabun & Perawatan", "is_display": True, "desc": "Lorong 3"},
+            {"code": "RAK-GDG-BACK", "name": "Rak Gudang Belakang Toko", "is_display": False, "desc": "Stok Cadangan Belakang Kasir"}
+        ]
+        for r in racks_data:
+            if not db.query(RackShelf).filter(RackShelf.warehouse_store_id == main_store.id, RackShelf.code == r["code"]).first():
+                db.add(RackShelf(
+                    warehouse_store_id=main_store.id,
+                    code=r["code"],
+                    name=r["name"],
+                    is_display_rack=r["is_display"],
+                    description=r["desc"]
+                ))
+        db.commit()
 
-    # 4. DEFAULT USERS
-    admin_role = db.query(Role).filter(Role.name == "Admin").first()
-    spv_role = db.query(Role).filter(Role.name == "Supervisor").first()
-    cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
-    wh_role = db.query(Role).filter(Role.name == "Warehouse").first()
+    # 4. DEFAULT USERS (Hanya jika belum ada user di database sama sekali)
+    has_users = db.query(User).first() is not None
+    if not has_users and main_store:
+        admin_role = db.query(Role).filter(Role.name == "Admin").first()
+        spv_role = db.query(Role).filter(Role.name == "Supervisor").first()
+        cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
+        wh_role = db.query(Role).filter(Role.name == "Warehouse").first()
 
-    users_data = [
-        {"username": "admin", "password": "admin123", "name": "Super Administrator", "role_id": admin_role.id, "store_id": main_store.id, "email": "admin@tokoku.local"},
-        {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id, "store_id": main_store.id, "email": "kasir1@tokoku.local"},
-        {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id, "store_id": main_store.id, "email": "spv1@tokoku.local"},
-        {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id, "store_id": main_store.id, "email": "gudang@tokoku.local"}
-    ]
-    for u in users_data:
-        if not db.query(User).filter(User.username == u["username"]).first():
-            db.add(User(
-                username=u["username"],
-                password_hash=get_password_hash(u["password"]),
-                full_name=u["name"],
-                role_id=u["role_id"],
-                warehouse_store_id=u["store_id"],
-                email=u["email"],
-                is_active=True
-            ))
-    db.commit()
+        users_data = [
+            {"username": "admin", "password": "admin123", "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local"},
+            {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id if cashier_role else 1, "store_id": main_store.id, "email": "kasir1@tokoku.local"},
+            {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local"},
+            {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local"}
+        ]
+        for u in users_data:
+            if not db.query(User).filter(User.username == u["username"]).first():
+                db.add(User(
+                    username=u["username"],
+                    password_hash=get_password_hash(u["password"]),
+                    full_name=u["name"],
+                    role_id=u["role_id"],
+                    warehouse_store_id=u["store_id"],
+                    email=u["email"],
+                    is_active=True
+                ))
+        db.commit()
 
-    # 4.5. UNITS (SATUAN PRODUK STANDAR RETAIL)
+    # 4.5. UNITS (SATUAN PRODUK STANDAR RETAIL - Reference Data)
     units_data = [
         {"code": "PCS", "name": "Pieces (Buah/Satuan)", "symbol": "pcs", "description": "Satuan eceran per buah / piece"},
         {"code": "BKS", "name": "Bungkus", "symbol": "bks", "description": "Satuan bungkus / sachet"},
@@ -165,9 +170,10 @@ def seed_initial_data(db: Session, include_sample_products: bool = True):
         db.add(cat_care)
     db.commit()
 
-    # 6. PRODUCTS & INITIAL STOCKS
-    if not include_sample_products or db.query(Product).first():
-        logger.info("Pilihan Seeding: Sample products dilewati (katalog produk sudah ada di database).")
+    # 6. PRODUCTS & INITIAL STOCKS (Hanya jika secara eksplisit diminta via env atau parameter)
+    force_sample = os.getenv("SEED_SAMPLE_PRODUCTS", "0").lower() in ("1", "true", "yes")
+    if not (include_sample_products or force_sample) or db.query(Product).first():
+        logger.info("Pilihan Seeding: Sample dummy products dilewati (produksi aman, katalog terlindungi).")
         return
 
 

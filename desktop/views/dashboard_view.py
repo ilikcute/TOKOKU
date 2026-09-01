@@ -298,7 +298,7 @@ class DashboardView(tk.Frame):
         chart_w = w - pad_left - pad_right
         chart_h = h - pad_top - pad_bottom
 
-        max_sales = max([d.get("sales", 0.0) for d in hourly_data] + [100000.0])
+        max_sales = max([float(d.get("sales") or 0.0) for d in hourly_data] + [100000.0])
 
         # Draw Grid lines (3 horizontal dashed lines)
         for i in range(3):
@@ -323,7 +323,7 @@ class DashboardView(tk.Frame):
         line_coords = []
 
         for i, item in enumerate(hourly_data):
-            sales = item.get("sales", 0.0)
+            sales = float(item.get("sales") or 0.0)
             cx = pad_left + i * slot_w
             cy = pad_top + chart_h - (sales / max_sales * chart_h if max_sales > 0 else 0)
             
@@ -349,7 +349,7 @@ class DashboardView(tk.Frame):
 
         # Circular Node Points on each hour
         for cx, cy, item in self.chart_points:
-            sales = item.get("sales", 0.0)
+            sales = float(item.get("sales") or 0.0)
             node_fill = "#059669" if sales > 0 else "#cbd5e1"
             ix, iy = int(cx), int(cy)
             self.chart_canvas.create_oval(ix - 3, iy - 3, ix + 3, iy + 3, fill="#ffffff", outline=node_fill, width=2)
@@ -377,8 +377,8 @@ class DashboardView(tk.Frame):
                 fill="#38bdf8", outline="#004d40", width=2, tags="active_node"
             )
 
-            sales_txt = format_rupiah(hovered_item.get("sales", 0))
-            count_txt = f"{hovered_item.get('count', 0)} trx"
+            sales_txt = format_rupiah(hovered_item.get("sales") or 0)
+            count_txt = f"{hovered_item.get('count') or 0} trx"
             text = f"Jam {hovered_item.get('hour')}: {sales_txt} ({count_txt})"
             
             box_x = int(min(max(active_cx, 65), self.chart_canvas.winfo_width() - 80))
@@ -407,15 +407,16 @@ class DashboardView(tk.Frame):
             ).pack(pady=20)
             return
 
-        total_base = sum(item.get("revenue", 0.0) for item in category_sales)
+        total_base = sum(float(item.get("revenue") or 0.0) for item in category_sales)
+        today_sales_f = float(today_sales or 0.0)
         if total_base <= 0:
-            total_base = today_sales if today_sales > 0 else 1.0
+            total_base = today_sales_f if today_sales_f > 0 else 1.0
 
         cat_colors = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
 
         for i, item in enumerate(category_sales[:4]):
             cat_name = item.get("category", "Umum")
-            rev = item.get("revenue", 0.0)
+            rev = float(item.get("revenue") or 0.0)
             pct = (rev / total_base * 100) if total_base > 0 else 0.0
             color = cat_colors[i % len(cat_colors)]
 

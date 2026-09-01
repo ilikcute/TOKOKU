@@ -1,0 +1,39 @@
+{
+  "server_url": "http://localhost:8000",
+  "station_id": "POS-01",
+  "station_name": "Kasir Utama 01",
+  "store_id": 1,
+  "store_name": "TOKOKU POS & RETAIL",
+  "store_address": "Jl. Contoh Alamat Toko No. 1, Kota",
+  "store_phone": "081234567890",
+  "auto_print_receipt": true,
+  "db_host": "localhost",
+  "db_name": "pos_inventory_db",
+  "db_user": "root",
+  "db_password": "",
+  "db_port": 3306,
+  "theme": "litera",
+  "receipt_paper_size": "80mm",
+  "printer_name": "Default Windows Printer",
+  "telegram_bot_token": "YOUR_TELEGRAM_BOT_TOKEN_HERE",
+  "telegram_recipients": [
+    {
+      "id": 1,
+      "chat_id": "YOUR_TELEGRAM_CHAT_ID",
+      "name": "Administrator",
+      "username": "@admin",
+      "is_developer": true,
+      "notify_activation": true,
+      "notify_sales": true,
+      "notify_shift_open": true,
+      "notify_shift_close": true,
+      "notify_eod": true,
+      "notify_eom": true,
+      "notify_goods_receipt": true,
+      "notify_sales_return": true,
+      "notify_purchase_return": true,
+      "notify_low_stock": true,
+      "is_active": true
+    }
+  ]
+}

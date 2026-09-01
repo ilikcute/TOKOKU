@@ -21,7 +21,7 @@ def main():
 
     db = SessionLocal()
     try:
-        seed_initial_data(db)
+        seed_initial_data(db, include_sample_products=False)
         logger.info("Inisialisasi database & seeding data sukses 100%!")
     except Exception as e:
         logger.error(f"Terjadi kesalahan saat seeding data: {e}")

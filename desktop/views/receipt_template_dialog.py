@@ -15,6 +15,7 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary, create_btn_success
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
 from desktop.utils.barcode_generator import Code128Generator
+from desktop.thermal_printer import get_installed_windows_printers, get_default_windows_printer, print_receipt_silent
 
 # Default Template Settings
 DEFAULT_RECEIPT_TEMPLATES = {
@@ -192,6 +193,21 @@ class ReceiptTemplateDialog(StandardModal):
             padx=8, pady=1, cursor="hand2", command=lambda: [self.var_left_margin.set(0), self._update_preview()]
         )
         btn_zero.pack(side="left")
+
+        # Row 2: Target Printer Kasir
+        tk.Label(grp_paper, text="Printer Thermal POS:", font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#ffffff").grid(row=2, column=0, sticky="w", pady=3)
+        self.cb_printer_name = ttk.Combobox(grp_paper, state="readonly", font=(FONT_NAME, 9))
+        installed_printers = get_installed_windows_printers()
+        self.cb_printer_name["values"] = installed_printers if installed_printers else ["Default Windows Printer"]
+        curr_p = client_config.get("printer_name")
+        def_p = get_default_windows_printer()
+        if curr_p and curr_p in self.cb_printer_name["values"]:
+            self.cb_printer_name.set(curr_p)
+        elif def_p and def_p in self.cb_printer_name["values"]:
+            self.cb_printer_name.set(def_p)
+        elif self.cb_printer_name["values"]:
+            self.cb_printer_name.current(0)
+        self.cb_printer_name.grid(row=2, column=1, sticky="ew", padx=8, pady=3, ipady=2)
 
         # Section 1: Header Nota
         grp_header = tk.LabelFrame(
@@ -468,6 +484,10 @@ class ReceiptTemplateDialog(StandardModal):
         client_config["receipt_paper_size"] = size_key
         client_config["active_receipt_template"] = form_data
         client_config["receipt_templates"] = self.saved_templates
+        if hasattr(self, "cb_printer_name"):
+            selected_printer = self.cb_printer_name.get().strip()
+            if selected_printer and selected_printer != "Default Windows Printer":
+                client_config["printer_name"] = selected_printer
         save_client_config(client_config)
 
         messagebox.showinfo(
@@ -476,6 +496,7 @@ class ReceiptTemplateDialog(StandardModal):
             f"• Format Kertas: {size_key} ({form_data['col_width']} Kolom Karakter)\n"
             f"• Spasi Margin Kiri: {form_data['left_margin']} Spasi\n"
             f"• Barcode Transaksi: {'Code-128 Standar (Scannable)' if form_data['show_barcode'] else 'Nonaktif'}\n"
+            f"• Printer Aktif: {client_config.get('printer_name', 'Default Windows')}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
             parent=self
@@ -488,9 +509,11 @@ class ReceiptTemplateDialog(StandardModal):
     def _do_test_print(self):
         form_data = self._get_current_form_data()
         receipt_text = self._generate_receipt_text_from_form()
-        from desktop.thermal_printer import print_receipt_silent
 
-        target_p = client_config.get("printer_name")
+        target_p = self.cb_printer_name.get().strip() if hasattr(self, "cb_printer_name") else client_config.get("printer_name")
+        if target_p == "Default Windows Printer":
+            target_p = None
+
         success, msg = print_receipt_silent(
             receipt_text,
             printer_name=target_p,
@@ -504,7 +527,7 @@ class ReceiptTemplateDialog(StandardModal):
                 f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
                 f"• Status: {msg}\n"
                 f"• Ukuran Kertas: {form_data['paper_size']} ({form_data['col_width']} Kolom)\n"
-                f"• Printer Tujuan: {target_p or 'Default Windows Printer'}\n\n"
+                f"• Printer Tujuan: {target_p or get_default_windows_printer() or 'Default Windows Printer'}\n\n"
                 "Silakan periksa kertas struk yang keluar dari printer fisik kasir Anda.",
                 parent=self
             )

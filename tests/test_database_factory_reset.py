@@ -1,23 +1,50 @@
+import os
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
 
 from main import app
-from app.database import SessionLocal
+from app.database import get_db, Base
 from app.models import User, Role, WarehouseStore, Unit, Category, Product, Transaction
 from app.auth import get_password_hash, create_access_token
 from app.seed_data import seed_initial_data
 
+TEST_DB_PATH = "test_factory_reset.db"
+TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
+
+test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 client = TestClient(app)
 
+@pytest.fixture(autouse=True)
+def setup_teardown_test_db():
+    app.dependency_overrides[get_db] = override_get_db
+    Base.metadata.create_all(bind=test_engine)
+    db = TestingSessionLocal()
+    seed_initial_data(db, include_sample_products=True)
+    db.close()
+    yield
+    Base.metadata.drop_all(bind=test_engine)
+    app.dependency_overrides.pop(get_db, None)
+    if os.path.exists(TEST_DB_PATH):
+        try:
+            os.remove(TEST_DB_PATH)
+        except Exception:
+            pass
 
 @pytest.fixture
 def db_session():
-    db = SessionLocal()
+    db = TestingSessionLocal()
     try:
-        admin_user = db.query(User).filter(User.username == "admin").first()
-        if not admin_user:
-            seed_initial_data(db)
         yield db
     finally:
         db.close()
@@ -93,7 +120,7 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
     assert data["status"] == "success"
 
     # Verifikasi User Default direstore
-    db_new = SessionLocal()
+    db_new = TestingSessionLocal()
     restored_admin = db_new.query(User).filter(User.username == "admin").first()
     restored_kasir = db_new.query(User).filter(User.username == "kasir1").first()
     restored_spv = db_new.query(User).filter(User.username == "spv1").first()

@@ -266,25 +266,27 @@ class BackupRestoreDialog(StandardModal):
                 verify_mysql=vf_my
             )
 
-        def _on_done(res, err):
+        def _on_done(res):
             self.is_processing = False
             self.btn_run_backup.configure(state="normal", text="⚡ Jalankan Backup Sekarang")
 
-            if err:
-                self.lbl_backup_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
-                messagebox.showerror("Backup Gagal", f"Terjadi kesalahan saat mem-backup:\n{err}", parent=self)
+            st = res.get("status") if isinstance(res, dict) else None
+            if st == "SUCCESS":
+                self.lbl_backup_status.config(text="✅ Backup berhasil diselesaikan 100%!", fg=COLOR_GREEN)
+                messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
             else:
-                st = res.get("status")
-                if st == "SUCCESS":
-                    self.lbl_backup_status.config(text="✅ Backup berhasil diselesaikan 100%!", fg=COLOR_GREEN)
-                    messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
-                else:
-                    self.lbl_backup_status.config(text=f"⚠️ Status Backup: {st}", fg=COLOR_YELLOW)
-                    messagebox.showwarning("Status Backup", f"Hasil Backup: {st}\nDetail: {res}", parent=self)
+                self.lbl_backup_status.config(text=f"⚠️ Status Backup: {st}", fg=COLOR_YELLOW)
+                messagebox.showwarning("Status Backup", f"Hasil Backup: {st}\nDetail: {res}", parent=self)
 
-                self._load_history_list()
+            self._load_history_list()
 
-        run_in_background(_task, on_complete=_on_done)
+        def _on_error(err):
+            self.is_processing = False
+            self.btn_run_backup.configure(state="normal", text="⚡ Jalankan Backup Sekarang")
+            self.lbl_backup_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
+            messagebox.showerror("Backup Gagal", f"Terjadi kesalahan saat mem-backup:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     # =========================================================================
     # TAB 2: RESTORE DATABASE (RBAC PROTECTED)
@@ -517,37 +519,39 @@ class BackupRestoreDialog(StandardModal):
         def _task():
             return run_database_restore(fpath)
 
-        def _on_done(res, err):
+        def _on_done(res):
             self.is_processing = False
             self.btn_run_restore.configure(state="normal", text="⚠️ Mulai Restore Database...")
 
-            if err:
-                self.lbl_restore_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
-                messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
+            st = res.get("status") if isinstance(res, dict) else None
+            if st == "SUCCESS":
+                self.lbl_restore_status.config(text="✅ Restore database berhasil 100%!", fg=COLOR_GREEN)
+                tbl_cnt = res.get("restored_tables_count", "-")
+                prod_cnt = res.get("products_count", "-")
+                user_cnt = res.get("users_count", "-")
+                safety_f = res.get("safety_backup_file", "-")
+
+                msg = (
+                    "✅ RESTORE DATABASE BERHASIL LENGKAP!\n\n"
+                    f"• Tipe Database : {res.get('db_type', '').upper()}\n"
+                    f"• Tabel Terbentuk: {tbl_cnt} tabel\n"
+                    f"• Total Produk  : {prod_cnt} SKU\n"
+                    f"• Total User    : {user_cnt} akun\n"
+                    f"• Safety Net    : {safety_f}\n\n"
+                    "Data operasional telah diperbarui sesuai file backup."
+                )
+                messagebox.showinfo("Restore Sukses", msg, parent=self)
             else:
-                st = res.get("status")
-                if st == "SUCCESS":
-                    self.lbl_restore_status.config(text="✅ Restore database berhasil 100%!", fg=COLOR_GREEN)
-                    tbl_cnt = res.get("restored_tables_count", "-")
-                    prod_cnt = res.get("products_count", "-")
-                    user_cnt = res.get("users_count", "-")
-                    safety_f = res.get("safety_backup_file", "-")
+                self.lbl_restore_status.config(text=f"⚠️ Status Restore: {st}", fg=COLOR_YELLOW)
+                messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
 
-                    msg = (
-                        "✅ RESTORE DATABASE BERHASIL LENGKAP!\n\n"
-                        f"• Tipe Database : {res.get('db_type', '').upper()}\n"
-                        f"• Tabel Terbentuk: {tbl_cnt} tabel\n"
-                        f"• Total Produk  : {prod_cnt} SKU\n"
-                        f"• Total User    : {user_cnt} akun\n"
-                        f"• Safety Net    : {safety_f}\n\n"
-                        "Data operasional telah diperbarui sesuai file backup."
-                    )
-                    messagebox.showinfo("Restore Sukses", msg, parent=self)
-                else:
-                    self.lbl_restore_status.config(text=f"⚠️ Status Restore: {st}", fg=COLOR_YELLOW)
-                    messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
+        def _on_error(err):
+            self.is_processing = False
+            self.btn_run_restore.configure(state="normal", text="⚠️ Mulai Restore Database...")
+            self.lbl_restore_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
+            messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
 
-        run_in_background(_task, on_complete=_on_done)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     # =========================================================================
     # TAB 3: PENJADWALAN OTOMATIS (TASK SCHEDULER)
@@ -711,7 +715,10 @@ class BackupRestoreDialog(StandardModal):
         save_schedule_config(cfg)
 
         if cfg["enabled"]:
-            res = register_scheduled_task(
+            import importlib
+            import tools.windows_task_scheduler as wts
+            importlib.reload(wts)
+            res = wts.register_scheduled_task(
                 frequency=cfg["frequency"],
                 time_str=cfg["time"]
             )
@@ -720,7 +727,10 @@ class BackupRestoreDialog(StandardModal):
             else:
                 messagebox.showwarning("Peringatan Jadwal", f"Konfigurasi JSON tersimpan, namun registrasi OS:\n{res.get('error')}", parent=self)
         else:
-            delete_scheduled_task()
+            import importlib
+            import tools.windows_task_scheduler as wts
+            importlib.reload(wts)
+            wts.delete_scheduled_task()
             messagebox.showinfo("Jadwal Dinonaktifkan", "Penjadwalan backup otomatis berhasil dinonaktifkan di Windows Task Scheduler.", parent=self)
 
         self._load_scheduler_ui_status()

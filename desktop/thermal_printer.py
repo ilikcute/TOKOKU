@@ -187,17 +187,12 @@ def print_receipt_silent(
     installed = get_installed_windows_printers()
     default_p = get_default_windows_printer()
 
-    if target_printer and "SA4" in target_printer:
-        non_sa4 = target_printer.replace("SA4", "").strip()
-        if non_sa4 in installed:
-            target_printer = non_sa4
-
     if not target_printer or target_printer not in installed or target_printer == "POS-58/80 Thermal USB":
-        if default_p and ("SA4" not in default_p or default_p.replace("SA4", "").strip() in installed):
-            target_printer = default_p.replace("SA4", "").strip() if "SA4" in default_p and default_p.replace("SA4", "").strip() in installed else default_p
+        if default_p and default_p in installed:
+            target_printer = default_p
         elif installed:
-            # Utamakan printer receipt/POS/USB asli tanpa ekstensi SA4
-            pos_printers = [p for p in installed if ("Receipt" in p or "POS" in p or "Thermal" in p or "USB" in p) and "SA4" not in p]
+            # Utamakan printer receipt/POS/Thermal/USB
+            pos_printers = [p for p in installed if ("Receipt" in p or "POS" in p or "Thermal" in p or "TM-T" in p)]
             target_printer = pos_printers[0] if pos_printers else installed[0]
 
     if not target_printer:

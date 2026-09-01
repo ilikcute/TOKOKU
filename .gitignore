@@ -97,7 +97,10 @@ dev_tools/legacy_migration/reports/
 dev_tools/legacy_migration/logs/
 dev_tools/legacy_migration/id_mapping.json
 dev_tools/legacy_migration/*.xlsx
-dev_tools/legacy_migration/*.json
-
-
-
+# Sensitive Station Configuration & Credentials
+station_config.json
+backup_schedule_config.json
+.env
+.env.*
+.env.local
+*.credentials.json

@@ -1,11 +1,14 @@
+import os
 import pytest
 from decimal import Decimal
 from datetime import date, datetime
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from main import app
-from app.database import SessionLocal, engine, ensure_schema_migrations
+from app.database import Base, engine, get_db, ensure_schema_migrations
 from app.models import (
     User, StoreTypeEnum, WarehouseStore, Supplier, Customer, Product, ProductStock,
     AccountsPayable, AccountsReceivable, DebtStatusEnum, PaymentMethodEnum
@@ -13,24 +16,41 @@ from app.models import (
 from app.auth import get_password_hash
 from app.seed_data import seed_initial_data
 
+test_engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 @pytest.fixture(scope="module")
 def auth_client():
-    ensure_schema_migrations()
-    client = TestClient(app)
-    with SessionLocal() as db:
+    app.dependency_overrides[get_db] = override_get_db
+    Base.metadata.create_all(bind=test_engine)
+    with TestingSessionLocal() as db:
+        seed_initial_data(db, include_sample_products=True)
         admin_user = db.query(User).filter(User.username == "admin").first()
         if admin_user:
             admin_user.password_hash = get_password_hash("admin123")
             db.commit()
-        else:
-            seed_initial_data(db)
 
-    for pwd in ["admin123", "123", "GIBRAN", "admin"]:
-        login_res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
-        if login_res.status_code == 200:
-            token = login_res.json()["access_token"]
-            return client, {"Authorization": f"Bearer {token}"}
-    raise RuntimeError("Failed to obtain admin auth token in fixture")
+    client = TestClient(app)
+    login_res = client.post("/api/auth/token", data={"username": "admin", "password": "admin123"})
+    if login_res.status_code == 200:
+        token = login_res.json()["access_token"]
+        yield client, {"Authorization": f"Bearer {token}"}
+    else:
+        raise RuntimeError(f"Failed to obtain admin auth token in fixture: {login_res.text}")
+
+    Base.metadata.drop_all(bind=test_engine)
+    app.dependency_overrides.pop(get_db, None)
 
 
 def test_composite_indexes_exist():
@@ -58,7 +78,7 @@ def test_dead_code_endpoints_removed(auth_client):
 def test_negative_penalty_amount_rejected_on_ap_and_ar(auth_client):
     """Memverifikasi bahwa penalty_amount bernilai negatif ditolak dengan HTTP 400 Bad Request"""
     client, headers = auth_client
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         # Setup AP
         store = db.query(WarehouseStore).first()
         supp = db.query(Supplier).first()

@@ -1,3 +1,4 @@
+import os
 import threading
 import requests
 import json
@@ -7,12 +8,12 @@ from desktop.config import client_config, save_client_config
 from desktop.locale_id import get_now_wib, format_datetime_id, format_rupiah
 
 # =============================================================================
-# HARDCODED DEVELOPER TELEGRAM CREDENTIALS
+# DEVELOPER TELEGRAM CREDENTIALS (LOADED DYNAMICALLY / CONFIGURED VIA GUI)
 # =============================================================================
-DEFAULT_BOT_TOKEN = "YOUR_TELEGRAM_BOT_TOKEN_HERE"
-DEV_CHAT_ID = "000000000"
-DEV_USERNAME = "@rahmadsolikin"
-DEV_ROLE_NAME = "Developer & System Administrator (Hardcoded)"
+DEFAULT_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_TELEGRAM_BOT_TOKEN_HERE")
+DEV_CHAT_ID = os.getenv("TELEGRAM_DEV_CHAT_ID", "000000000")
+DEV_USERNAME = os.getenv("TELEGRAM_DEV_USERNAME", "@developer")
+DEV_ROLE_NAME = "Developer & System Administrator"
 
 DEFAULT_RECIPIENTS = [
     {
@@ -36,7 +37,7 @@ DEFAULT_RECIPIENTS = [
 ]
 
 def get_active_bot_token() -> str:
-    """Mengembalikan Bot Token aktif dari konfigurasi atau default hardcoded."""
+    """Mengembalikan Bot Token aktif dari konfigurasi lokal atau environment."""
     return client_config.get("telegram_bot_token") or DEFAULT_BOT_TOKEN
 
 def get_telegram_recipients() -> list:

@@ -220,8 +220,8 @@ class InventoryView(tk.Frame):
         page_items, start_idx = self.paginator.get_slice(filtered)
 
         for idx, p in enumerate(page_items):
-            tot_stock = int(p.get("total_stock", 0))
-            min_stk = int(p.get("min_warehouse_stock", p.get("min_stock", 5)))
+            tot_stock = int(p.get("total_stock") or 0)
+            min_stk = int(p.get("min_warehouse_stock") or p.get("min_stock") or 5)
 
             if tot_stock <= 0:
                 status_str = "⛔ Habis (0)"
@@ -1968,15 +1968,15 @@ def generate_berita_acara_text(recon_data, is_final=False):
     for idx, it in enumerate(items, 1):
         p_name = str(it.get("product_name", "-"))[:26]
         p_bc = str(it.get("product_barcode", "-"))[:14]
-        cap = int(it.get("captured_system_stock", 0))
-        sales = int(it.get("sales_out_qty", 0))
-        rcvd = int(it.get("received_in_qty", 0))
-        f_disp = int(it.get("physical_qty_display", 0))
-        f_wh = int(it.get("physical_qty_warehouse", 0))
-        f_tot = int(it.get("total_physical_qty", 0))
-        diff_q = int(it.get("difference_qty", 0))
+        cap = int(it.get("captured_system_stock") or 0)
+        sales = int(it.get("sales_out_qty") or 0)
+        rcvd = int(it.get("received_in_qty") or 0)
+        f_disp = int(it.get("physical_qty_display") or 0)
+        f_wh = int(it.get("physical_qty_warehouse") or 0)
+        f_tot = int(it.get("total_physical_qty") or 0)
+        diff_q = int(it.get("difference_qty") or 0)
         diff_str = f"{'+' + str(diff_q) if diff_q > 0 else str(diff_q)}"
-        diff_rp = format_rupiah(it.get("difference_amount", 0))
+        diff_rp = format_rupiah(it.get("difference_amount") or 0)
 
         lines.append(col_fmt.format(
             no=idx, bc=p_bc, name=p_name, cap=cap, sales=sales, rcvd=rcvd,
@@ -1986,14 +1986,14 @@ def generate_berita_acara_text(recon_data, is_final=False):
     lines.append(sep_double)
     lines.append(" RINGKASAN & ANALISIS KETELITIAN STOCK OPNAME:")
     lines.append(f" • Total Produk Diaudit          : {summary.get('total_items', 0)} Item")
-    lines.append(f" • Akurasi Hitung Pertama        : {acc_info.get('first_count_accuracy_pct', 100.0):.1f}% ({acc_info.get('initial_matched_items', 0)} Item Match Sejak Awal)")
+    lines.append(f" • Akurasi Hitung Pertama        : {float(acc_info.get('first_count_accuracy_pct') or 100.0):.1f}% ({acc_info.get('initial_matched_items', 0)} Item Match Sejak Awal)")
     lines.append(f" • Item Dikoreksi (Revisi Ulang) : {acc_info.get('revised_items_count', 0)} Item")
     lines.append(f" • Varian Lebih Akhir (+)        : {summary.get('surplus_items', 0)} Item")
     lines.append(f" • Varian Kurang Akhir (-)       : {summary.get('deficit_items', 0)} Item")
-    net_qty = summary.get('net_difference_qty', 0)
+    net_qty = int(summary.get('net_difference_qty') or 0)
     net_qty_str = f"{'+' + str(net_qty) if net_qty > 0 else str(net_qty)}"
     lines.append(f" • Total Selisih Fisik Final     : {net_qty_str} Unit")
-    lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount', 0.0))}")
+    lines.append(f" • Total Nilai Varian Final      : {format_rupiah(summary.get('net_difference_amount') or 0.0)}")
     if is_final:
         lines.append(" • Catatan Penyesuaian Database  : Saldo stok toko telah disesuaikan dan mutasi audit STOCK_OPNAME dicatat.")
     lines.append(sep_double)
@@ -2758,11 +2758,13 @@ class StockCardDialog(tk.Toplevel):
 
         movements = self.card_data.get("movements", [])
         for idx, m in enumerate(movements, 1):
-            q_in = f"+{m['qty_in']}" if m['qty_in'] > 0 else "-"
-            q_out = f"-{m['qty_out']}" if m['qty_out'] > 0 else "-"
+            m_in = m.get('qty_in') or 0
+            m_out = m.get('qty_out') or 0
+            q_in = f"+{m_in}" if m_in > 0 else "-"
+            q_out = f"-{m_out}" if m_out > 0 else "-"
             m_type = m.get("movement_type", "")
 
-            tag = "IN" if m['qty_in'] > 0 else ("OUT" if m['qty_out'] > 0 else "OPNAME")
+            tag = "IN" if m_in > 0 else ("OUT" if m_out > 0 else "OPNAME")
 
             self.tree.insert("", "end", iid=str(idx), values=(
                 idx,
@@ -2813,8 +2815,10 @@ class StockCardDialog(tk.Toplevel):
         ))
 
         for idx, m in enumerate(movements, 1):
-            q_in = f"+{m['qty_in']}" if m['qty_in'] > 0 else "-"
-            q_out = f"-{m['qty_out']}" if m['qty_out'] > 0 else "-"
+            m_in = m.get('qty_in') or 0
+            m_out = m.get('qty_out') or 0
+            q_in = f"+{m_in}" if m_in > 0 else "-"
+            q_out = f"-{m_out}" if m_out > 0 else "-"
             lines.append(col_fmt.format(
                 no=idx, dt=m.get("datetime", "-")[:16], doc=m.get("reference_no", "-")[:22],
                 type=m.get("type_label", "-")[:28], qin=q_in, qout=q_out,

@@ -2,10 +2,12 @@ import pytest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.pool import StaticPool
 
 from main import app
-from app.database import SessionLocal, Base, engine, ensure_schema_migrations
+from app.database import Base, get_db, ensure_schema_migrations
 from app.models import (
     Customer, Supplier, WarehouseStore, User, Product, ProductStock, ShiftLog,
     Transaction, PurchaseOrder, GoodsReceipt,
@@ -16,26 +18,41 @@ from app.models import (
 from app.auth import get_password_hash
 from app.seed_data import seed_initial_data
 
+test_engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
 @pytest.fixture(scope="module")
 def client_and_token():
-    ensure_schema_migrations()
-    client = TestClient(app)
-    with SessionLocal() as db:
+    app.dependency_overrides[get_db] = override_get_db
+    Base.metadata.create_all(bind=test_engine)
+    with TestingSessionLocal() as db:
+        seed_initial_data(db, include_sample_products=True)
         admin_user = db.query(User).filter(User.username == "admin").first()
         if admin_user:
             admin_user.password_hash = get_password_hash("admin123")
             db.commit()
-        else:
-            seed_initial_data(db)
 
+    client = TestClient(app)
+    login_res = client.post("/api/auth/token", data={"username": "admin", "password": "admin123"})
+    if login_res.status_code == 200:
+        token = login_res.json()["access_token"]
+        yield client, {"Authorization": f"Bearer {token}"}
+    else:
+        raise RuntimeError(f"Failed to obtain admin auth token in test fixture: {login_res.text}")
 
-    for pwd in ["admin123", "123", "GIBRAN", "admin", "secret"]:
-        login_res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
-        if login_res.status_code == 200:
-            token = login_res.json()["access_token"]
-            return client, {"Authorization": f"Bearer {token}"}
-    raise RuntimeError("Failed to obtain admin auth token in test fixture")
+    Base.metadata.drop_all(bind=test_engine)
+    app.dependency_overrides.pop(get_db, None)
 
 
 
@@ -43,7 +60,7 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
     client, headers = client_and_token
 
     # 1. Setup Active Shift, Store, Product with Stock, and Customer
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         store = db.query(WarehouseStore).first()
         user = db.query(User).filter(User.username == "admin").first()
         cust = db.query(Customer).first()
@@ -118,7 +135,7 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
     trx_no = data["receipt"]["transaction_no"]
 
     # 3. Verifikasi AccountsReceivable dibuat otomatis secara atomik
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ar = db.query(AccountsReceivable).filter(AccountsReceivable.receivable_no == f"AR-{trx_no}").first()
         assert ar is not None
         assert ar.total_amount == Decimal(str(data["receipt"]["grand_total"]))
@@ -142,7 +159,7 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
     )
     assert pay_res.status_code == 200, pay_res.text
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ar = db.query(AccountsReceivable).filter(AccountsReceivable.id == ar_id).first()
         assert ar.status == DebtStatusEnum.PARTIAL
         assert ar.paid_amount == Decimal(str(float(data["receipt"]["grand_total"]) / 2))
@@ -159,7 +176,7 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
     )
     assert pay_res2.status_code == 200, pay_res2.text
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ar = db.query(AccountsReceivable).filter(AccountsReceivable.id == ar_id).first()
         assert ar.status == DebtStatusEnum.PAID
         assert ar.remaining_amount == Decimal("0.00")
@@ -168,7 +185,7 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
 def test_procurement_tempo_bpb_creates_accounts_payable_atomically(client_and_token):
     client, headers = client_and_token
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         store = db.query(WarehouseStore).first()
         supp = db.query(Supplier).first()
         user = db.query(User).filter(User.username == "admin").first()
@@ -220,7 +237,7 @@ def test_procurement_tempo_bpb_creates_accounts_payable_atomically(client_and_to
     receipt_no = gr_res.json()["receipt_no"]
 
     # 3. Verifikasi AccountsPayable tercipta tepat senilai barang yang diterima (5 x 50.000 = 250.000)
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ap = db.query(AccountsPayable).filter(AccountsPayable.payable_no == f"AP-{receipt_no}").first()
         assert ap is not None
         assert ap.total_amount == Decimal("250000.00")
@@ -243,7 +260,7 @@ def test_procurement_tempo_bpb_creates_accounts_payable_atomically(client_and_to
     )
     assert ap_pay_res.status_code == 200, ap_pay_res.text
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ap = db.query(AccountsPayable).filter(AccountsPayable.id == ap_id).first()
         assert ap.status == DebtStatusEnum.PAID
         assert ap.remaining_amount == Decimal("0.00")
@@ -264,7 +281,7 @@ def test_pos_checkout_cash_and_non_credit_does_not_create_accounts_receivable(cl
     """Negative test: Pastikan transaksi CASH, QRIS, DEBIT TIDAK memicu pembuatan AccountsReceivable."""
     client, headers = client_and_token
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         store = db.query(WarehouseStore).first()
         user = db.query(User).filter(User.username == "admin").first()
         prod = db.query(Product).filter(Product.is_active == True).first()
@@ -313,12 +330,12 @@ def test_pos_checkout_cash_and_non_credit_does_not_create_accounts_receivable(cl
         assert res.status_code == 200, res.text
         trx_no = res.json()["receipt"]["transaction_no"]
 
-        with SessionLocal() as db:
+        with TestingSessionLocal() as db:
             # Pastikan tidak ada AR dengan nomor transaksi ini
             ar = db.query(AccountsReceivable).filter(AccountsReceivable.receivable_no == f"AR-{trx_no}").first()
             assert ar is None, f"FATAL: Transaksi {method} seharusnya TIDAK membuat baris AccountsReceivable!"
 
-    with SessionLocal() as db:
+    with TestingSessionLocal() as db:
         ar_count_after = db.query(AccountsReceivable).count()
         # Jumlah baris AR harus PERSIS sama (nol pertambahan)
         assert ar_count_after == ar_count_before, f"Jumlah AR bertambah dari {ar_count_before} menjadi {ar_count_after}!"

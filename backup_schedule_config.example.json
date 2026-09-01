@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "frequency": "DAILY",
+  "time": "23:00",
+  "backup_mysql": true,
+  "backup_sqlite": true,
+  "verify_mysql": true,
+  "destination_dir": "backups",
+  "retention_enabled": true,
+  "retention_max_files": 14,
+  "retention_days": 30,
+  "telegram_notification": true,
+  "last_run": null,
+  "last_status": null,
+  "last_error": null
+}

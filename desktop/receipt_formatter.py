@@ -181,12 +181,12 @@ class ReceiptFormatter:
         lines.append(dash_line)
 
         # 4. Totals & Payment Breakdown
-        subtotal_val = Decimal(str(receipt_data.get("subtotal", 0)))
-        total_discount = Decimal(str(receipt_data.get("discount_promo", receipt_data.get("total_discount", 0))))
-        tax_val = Decimal(str(receipt_data.get("tax", 0)))
-        grand_total = Decimal(str(receipt_data.get("grand_total", receipt_data.get("final_amount", 0))))
-        pay_amount = Decimal(str(receipt_data.get("pay_amount", grand_total)))
-        change_amount = Decimal(str(receipt_data.get("change_amount", 0)))
+        subtotal_val = Decimal(str(receipt_data.get("subtotal") or 0))
+        total_discount = Decimal(str(receipt_data.get("discount_promo") or receipt_data.get("total_discount") or 0))
+        tax_val = Decimal(str(receipt_data.get("tax") or 0))
+        grand_total = Decimal(str(receipt_data.get("grand_total") or receipt_data.get("final_amount") or 0))
+        pay_amount = Decimal(str(receipt_data.get("pay_amount") or grand_total))
+        change_amount = Decimal(str(receipt_data.get("change_amount") or 0))
         payment_method = receipt_data.get("payment_method", "CASH")
 
         def _format_row(label, val_dec, is_minus=False):

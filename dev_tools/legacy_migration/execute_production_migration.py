@@ -12,34 +12,34 @@ from app.database import Base, engine
 import app.models
 from dev_tools.legacy_migration.migrate_runner import LegacyMigrationRunner
 
-def setup_production_database_schema():
+def setup_production_database_schema(clean_tables: bool = False):
     print("="*70)
     print("🛠️ STEP 1: MEMASTIKAN STRUKTUR TABEL & DATA REFERENSI DATABASE PRODUKSI")
     print("="*70)
     
-    # 1. Bersihkan dummy data test development di pos_inventory_db agar cutover bersih 100%
-    conn = pymysql.connect(host="localhost", user="root", password="", port=3306, db="pos_inventory_db")
-    with conn.cursor() as cur:
-        cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
-        tables_to_clean = [
-            "transaction_details", "transactions", "purchase_order_details", "purchase_orders",
-            "goods_receipt_details", "goods_receipts", "stock_opname_items", "stock_opname_sessions",
-            "stock_movements", "daily_stock_balances", "product_stocks", "products", "shift_logs",
-            "cash_movements", "daily_closings", "customers", "suppliers", "racks_shelves",
-            "categories", "units", "users", "_legacy_id_mapping", "legacy_migration_archive"
-        ]
-        for tbl in tables_to_clean:
-            try:
-                cur.execute(f"TRUNCATE TABLE {tbl};")
-            except Exception:
-                pass
-        cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
-        conn.commit()
-    conn.close()
+    # 1. Bersihkan tabel HANYA jika clean_tables=True secara eksplisit
+    if clean_tables:
+        print("  [CLEAN] Membersihkan seluruh tabel data lama di pos_inventory_db demi cutover 100% bersih...")
+        conn = pymysql.connect(host="localhost", user="root", password="", port=3306, db="pos_inventory_db")
+        with conn.cursor() as cur:
+            cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+            cur.execute("SHOW TABLES;")
+            all_tables = [r[0] for r in cur.fetchall()]
+            for tbl in all_tables:
+                try:
+                    cur.execute(f"TRUNCATE TABLE `{tbl}`;")
+                except Exception:
+                    pass
+            cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+            conn.commit()
+        conn.close()
+        print(f"  ✅ Seluruh {len(all_tables)} tabel pos_inventory_db berhasil dibersihkan untuk clean cutover.")
+    else:
+        print("  [SAFE] Mode aman aktif: Struktur tabel dipertahankan, tanpa pembersihan data lama.")
 
     # 2. Pastikan seluruh tabel terbentuk di pos_inventory_db via SQLAlchemy Base.metadata
     Base.metadata.create_all(engine)
-    print("  ✅ Skema tabel database produksi `pos_inventory_db` siap & bersih.")
+    print("  ✅ Skema tabel database produksi `pos_inventory_db` siap & terverifikasi.")
 
     # 3. Seed Master Roles
     conn = pymysql.connect(host="localhost", user="root", password="", port=3306, db="pos_inventory_db")
@@ -204,6 +204,6 @@ def perform_production_reconciliation():
     tgt_conn.close()
 
 if __name__ == "__main__":
-    setup_production_database_schema()
+    setup_production_database_schema(clean_tables=True)
     run_production_migration()
     perform_production_reconciliation()
