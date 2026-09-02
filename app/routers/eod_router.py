@@ -2,17 +2,57 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List, Optional
-from datetime import datetime, date
+from datetime import datetime, date, time
 
 from app.database import get_db
 from app.models import (
     DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
-    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance
+    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
+
+def _auto_close_open_shift(db: Session, shift: ShiftLog, end_at: datetime) -> None:
+    """F4-OP1: Menutup shift kasir yang masih OPEN secara otomatis saat Tutup Hari (EOD).
+
+    Memakai formula kas yang sama dengan close_shift (X-Report) agar konsisten:
+    expected_cash = initial_float + total_cash_sales + float_adds - cash_drops - paid_outs.
+    Selisih dianggap 0 karena tidak ada penghitungan fisik kasir.
+    """
+    from decimal import Decimal
+    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or Decimal("0.00")
+
+    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.PAID_OUT
+    ).scalar() or Decimal("0.00")
+
+    float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or Decimal("0.00")
+
+    expected_cash = (
+        Decimal(str(shift.initial_cash_float or 0))
+        + Decimal(str(shift.total_cash_sales or 0))
+        + Decimal(str(float_adds))
+        - Decimal(str(cash_drops))
+        - Decimal(str(paid_outs))
+    )
+
+    shift.end_time = end_at
+    shift.expected_cash_end = float(expected_cash)
+    shift.actual_cash_counted = float(expected_cash)
+    shift.discrepancy_amount = 0.00
+    shift.discrepancy_note = (
+        f"Ditutup otomatis saat Tutup Hari (EOD) {end_at.date()} karena sesi tidak ditutup manual oleh kasir."
+    )
+    shift.status = ShiftStatusEnum.CLOSED
 
 @router.post("/close-day")
 def close_the_day(
@@ -55,12 +95,14 @@ def close_the_day(
     ).with_for_update().all()
 
     open_shifts = [s for s in all_shifts if s.status == ShiftStatusEnum.OPEN]
+
+    # ⚡ F4-OP1: Shift kasir yang masih OPEN pada tanggal target ditutup otomatis
+    # (proses Tutup Hari tidak lagi gagal akibat sesi yang lupa ditutup manual).
     if open_shifts:
-        db.rollback()
-        raise HTTPException(
-            status_code=400,
-            detail=f"Masih terdapat {len(open_shifts)} shift kasir yang berstatus OPEN. Harap selesaikan dan tutup semua shift kasir terlebih dahulu!"
-        )
+        end_of_day = datetime.combine(target_date, time(23, 59, 59))
+        for s in open_shifts:
+            _auto_close_open_shift(db, s, end_of_day)
+        db.flush()
 
     closed_shifts = [s for s in all_shifts if s.status == ShiftStatusEnum.CLOSED]
     if not closed_shifts:

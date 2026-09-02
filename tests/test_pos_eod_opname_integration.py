@@ -1,6 +1,6 @@
 import pytest
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -330,8 +330,8 @@ def test_eod_close_day_and_z_report_and_duplicate_rejection(client_and_token):
     assert any(c["closing_no"] == closing_no for c in hist.json())
 
 
-def test_eod_close_day_requires_closed_shift(client_and_token):
-    """Memverifikasi validasi: close-day ditolak bila masih ada shift OPEN pada tanggal target."""
+def test_eod_close_day_auto_closes_open_shift(client_and_token):
+    """F4-OP1: close-day kini MENUTUP OTOMATIS shift OPEN pada tanggal target (tidak lagi menolak)."""
     client, headers = client_and_token
     target_date = date.today() - timedelta(days=4)
 
@@ -339,24 +339,97 @@ def test_eod_close_day_requires_closed_shift(client_and_token):
         store = db.query(WarehouseStore).first()
         user = db.query(User).filter(User.username == "admin").first()
 
-        # Shift OPEN yang start-nya jatuh pada tanggal target agar pemicu error OPEN aktif
+        # Shift OPEN yang start-nya jatuh pada tanggal target; harus ditutup otomatis saat EOD
         open_shift = ShiftLog(
-            shift_number="Shift OPEN-Blokir",
+            shift_number="Shift OPEN-AutoClose",
             user_id=user.id,
             store_id=store.id,
             initial_cash_float=100000.0,
             status=ShiftStatusEnum.OPEN,
-            start_time=datetime.combine(target_date, datetime.min.time())
+            start_time=datetime.combine(target_date, time(10, 0))
         )
         db.add(open_shift)
         db.commit()
+        open_shift_id = open_shift.id
         store_id = store.id
 
     res = client.post("/api/eod/close-day",
                       json={"store_id": store_id, "closing_date": target_date.strftime("%Y-%m-%d")},
                       headers=headers)
-    assert res.status_code == 400, res.text
-    assert "OPEN" in _err_msg(res)
+    assert res.status_code == 200, res.text
+    z = res.json()["z_report"]
+    assert z["total_shifts_processed"] >= 1
+    assert z["status"] == "LOCKED"
+
+    with TestingSessionLocal() as db:
+        s = db.query(ShiftLog).filter(ShiftLog.id == open_shift_id).first()
+        assert s is not None
+        assert s.status == ShiftStatusEnum.CLOSED
+        assert s.end_time == datetime.combine(target_date, time(23, 59, 59))
+        assert "otomatis" in (s.discrepancy_note or "")
+        assert s.actual_cash_counted == s.expected_cash_end
+
+
+def test_open_shift_auto_closes_cross_day_stale(client_and_token):
+    """F4-OP2: open_shift menutup otomatis shift OPEN lintas hari; shift OPEN hari yang sama tetap ditolak."""
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+        store_id = store.id
+        user_id = user.id
+        db.query(ShiftLog).filter(
+            ShiftLog.user_id == user_id, ShiftLog.status == ShiftStatusEnum.OPEN
+        ).delete()
+        db.commit()
+
+        stale = ShiftLog(
+            shift_number="UJI-STALE", register_no="POS-01", user_id=user_id, store_id=store_id,
+            initial_cash_float=100000.0, total_cash_sales=25000.0,
+            status=ShiftStatusEnum.OPEN,
+            start_time=datetime.combine(date.today() - timedelta(days=1), time(9, 0))
+        )
+        db.add(stale)
+        db.commit()
+        stale_id = stale.id
+
+    res = client.post(
+        "/api/shifts/open",
+        json={"store_id": store_id, "shift_number": "UJI-NEW", "register_no": "POS-01", "initial_cash_float": 50000.0},
+        headers=headers
+    )
+    assert res.status_code == 200, res.text
+    new_id = res.json()["shift_id"]
+
+    with TestingSessionLocal() as db:
+        s = db.query(ShiftLog).filter(ShiftLog.id == stale_id).first()
+        assert s.status == ShiftStatusEnum.CLOSED
+        assert s.end_time == datetime.combine(date.today() - timedelta(days=1), time(23, 59, 59))
+        assert float(s.expected_cash_end) == 125000.0
+        assert "otomatis" in (s.discrepancy_note or "")
+
+    # Shift OPEN pada hari yang sama tetap ditolak (wajib tutup manual / via EOD)
+    with TestingSessionLocal() as db:
+        s_same = ShiftLog(
+            shift_number="UJI-SAME", register_no="POS-01", user_id=user_id, store_id=store_id,
+            initial_cash_float=0, status=ShiftStatusEnum.OPEN, start_time=datetime.now()
+        )
+        db.add(s_same)
+        db.commit()
+        s_same_id = s_same.id
+
+    res2 = client.post(
+        "/api/shifts/open",
+        json={"store_id": store_id, "shift_number": "UJI-NEW2", "register_no": "POS-01", "initial_cash_float": 50000.0},
+        headers=headers
+    )
+    assert res2.status_code == 400, res2.text
+
+    # Bersihkan shift uji agar tidak mengganggu test lain
+    with TestingSessionLocal() as db:
+        db.query(ShiftLog).filter(ShiftLog.id.in_([stale_id, s_same_id, new_id])).delete()
+        db.commit()
 
 
 def test_eod_close_month_consolidates_daily_closings(client_and_token):

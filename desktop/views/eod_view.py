@@ -250,6 +250,11 @@ class EODView(tk.Frame):
             self.main_app.refresh_active_shift()
             self.load_data()
 
+            # F4-GUI: Ekstrak z_report dari respons API (perbaikan NameError z_data/z_txt)
+            res_dict = res if isinstance(res, dict) else {}
+            z_report = res_dict.get("z_report") or {}
+            z_txt = format_z_report_text(z_report) if z_report else "-"
+
             # Kirim Notifikasi Telegram Tutup Hari (EOD Z-Report)
             try:
                 from desktop.telegram_notifier import send_eod_notification
@@ -257,17 +262,17 @@ class EODView(tk.Frame):
                 proc_by = "-"
                 if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
                     proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Admin / Petugas")
-                
+
                 send_eod_notification(
                     store_name=store_name,
-                    closing_no=str(z_data.get("closing_no", "-")),
-                    closing_date=str(target_date),
+                    closing_no=str(z_report.get("closing_no", "-")),
+                    closing_date=str(z_report.get("closing_date") or target_date),
                     processed_by=proc_by,
-                    total_sales=float(z_data.get("grand_total_sales") or z_data.get("total_sales", 0.0)),
-                    total_trx=int(z_data.get("total_transactions", 0)),
-                    total_shifts=int(z_data.get("total_shifts", 1)),
-                    cash_sales=float(z_data.get("total_cash_sales", 0.0)),
-                    non_cash_sales=float(z_data.get("total_qris_sales", 0.0)) + float(z_data.get("total_debit_sales", 0.0)) + float(z_data.get("total_credit_sales", 0.0))
+                    total_sales=float(z_report.get("grand_total_sales") or 0.0),
+                    total_trx=int(z_report.get("total_transactions", 0)),
+                    total_shifts=int(z_report.get("total_shifts_processed") or z_report.get("total_shifts") or 1),
+                    cash_sales=float(z_report.get("total_cash", 0.0)),
+                    non_cash_sales=float(z_report.get("total_qris", 0.0)) + float(z_report.get("total_debit", 0.0)) + float(z_report.get("total_credit", 0.0))
                 )
             except Exception as tg_err:
                 print(f"[Telegram EOD Error]: {tg_err}")

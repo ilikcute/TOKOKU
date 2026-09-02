@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List, Optional
-from datetime import datetime, date
+from datetime import datetime, date, time
 from decimal import Decimal
 
 from app.database import get_db
@@ -130,11 +130,49 @@ def open_shift(
     ).with_for_update().first()
 
     if active_shift:
-        db.rollback()
-        raise HTTPException(
-            status_code=400,
-            detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"
+        # ⚡ F4-OP2: Auto-close shift OPEN lintas hari saat kasir membuka shift baru.
+        # Shift yang masih OPEN di hari yang sama tetap ditolak (wajib ditutup manual,
+        # atau melalui proses EOD yang menutup otomatis sesi harian).
+        if active_shift.start_time and active_shift.start_time.date() == today_dt:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"
+            )
+
+        cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+            CashMovement.shift_id == active_shift.id,
+            CashMovement.movement_type == CashMovementEnum.CASH_DROP
+        ).scalar() or Decimal("0.00")
+
+        paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+            CashMovement.shift_id == active_shift.id,
+            CashMovement.movement_type == CashMovementEnum.PAID_OUT
+        ).scalar() or Decimal("0.00")
+
+        float_adds = db.query(func.sum(CashMovement.amount)).filter(
+            CashMovement.shift_id == active_shift.id,
+            CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+        ).scalar() or Decimal("0.00")
+
+        stale_date = active_shift.start_time.date() if active_shift.start_time else today_dt
+        stale_end = datetime.combine(stale_date, time(23, 59, 59))
+        expected_cash = (
+            Decimal(str(active_shift.initial_cash_float or 0))
+            + Decimal(str(active_shift.total_cash_sales or 0))
+            + Decimal(str(float_adds))
+            - Decimal(str(cash_drops))
+            - Decimal(str(paid_outs))
         )
+        active_shift.end_time = stale_end
+        active_shift.expected_cash_end = float(expected_cash)
+        active_shift.actual_cash_counted = float(expected_cash)
+        active_shift.discrepancy_amount = 0.00
+        active_shift.discrepancy_note = (
+            f"Shift lintas hari: ditutup otomatis pada {today_dt} karena kasir membuka "
+            f"shift baru tanpa menutup shift {active_shift.shift_number} ({active_shift.register_no})."
+        )
+        active_shift.status = ShiftStatusEnum.CLOSED
 
     new_shift = ShiftLog(
         shift_number=payload.shift_number,

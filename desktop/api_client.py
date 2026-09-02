@@ -601,20 +601,6 @@ class APIClient:
             params["start_date"] = str(start_date)
         return self.request("POST", "/api/inventory/recalculate", params=params)
 
-    # --- EOD & Z-REPORT ---
-    def close_the_day(self, store_id, closing_date, notes=""):
-        return self.request("POST", "/api/eod/close-the-day", data={
-            "store_id": store_id,
-            "closing_date": closing_date,
-            "notes": notes
-        })
-
-    def get_eod_history(self, store_id=None):
-        return self.request("GET", "/api/eod/history", params={"store_id": store_id})
-
-    def get_z_report(self, closing_no):
-        return self.request("GET", f"/api/eod/z-report/{closing_no}")
-
     # --- DASHBOARD SUMMARY ---
     def get_dashboard_summary(self, store_id=None):
         return self.request("GET", "/api/dashboard/summary", params={"store_id": store_id})

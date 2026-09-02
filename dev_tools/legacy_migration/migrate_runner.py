@@ -786,7 +786,8 @@ class LegacyMigrationRunner:
             tot_komp = clean_decimal(row.get("total_komputer"))
             inp_kas = clean_decimal(row.get("input_kasir"))
             selisih = clean_decimal(row.get("selisih"))
-            status = "CLOSED" if str(row.get("sts_shift", "0")).strip() == "1" else "OPEN"
+            sts_shift = str(row.get("status_shift", row.get("sts_shift", "0"))).strip().upper()
+            status = "CLOSED" if sts_shift in ("T", "1", "Y", "TUTUP", "CLOSED") else "OPEN"
 
             if not self.is_dry_run and tgt_cur:
                 if kd_shift in self.id_map["shifts"]:

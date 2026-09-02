@@ -66,10 +66,10 @@ def close_legacy_shifts(apply_changes: bool = False):
                 shift.status = ShiftStatusEnum.CLOSED
                 shift.end_time = end_time
                 shift.total_cash_sales = cash_sales
-                shift.total_non_cash_sales = non_cash_sales
-                shift.expected_cash_drawer = expected_cash
+                shift.total_qris_sales = non_cash_sales
+                shift.expected_cash_end = expected_cash
                 shift.actual_cash_counted = expected_cash
-                shift.cash_difference = 0.0
+                shift.discrepancy_amount = 0.0
                 shift.discrepancy_note = "Auto-closed via legacy shift maintenance tool"
             
             closed_count += 1
