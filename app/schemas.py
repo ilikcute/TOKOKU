@@ -452,17 +452,17 @@ class OpenShiftSchema(BaseModel):
     store_id: int
     shift_number: str
     register_no: str = "POS-01"
-    initial_cash_float: float
+    initial_cash_float: float = Field(..., ge=0, description="Modal kas awal kasir (wajib >= 0)")
 
 class CloseShiftSchema(BaseModel):
     shift_id: int
-    actual_cash_counted: float
+    actual_cash_counted: float = Field(..., ge=0, description="Hitungan fisik kas akhir (wajib >= 0)")
     discrepancy_note: Optional[str] = None
 
 class CashMovementSchema(BaseModel):
     shift_id: int
     movement_type: CashMovementEnum
-    amount: float
+    amount: float = Field(..., gt=0, description="Nominal pergerakan kas (wajib > 0)")
     notes: Optional[str] = None
 
 # -----------------------------------------------------------------------------
@@ -471,9 +471,9 @@ class CashMovementSchema(BaseModel):
 class CartItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    qty: int
-    sell_price: float
-    discount_amount: float = 0.0
+    qty: int = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0)")
+    sell_price: float = Field(..., ge=0, description="Harga jual satuan (wajib >= 0)")
+    discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")
 
 class POSCheckoutSchema(BaseModel):
     idempotency_key: Optional[str] = None
@@ -482,13 +482,13 @@ class POSCheckoutSchema(BaseModel):
     customer_id: Optional[int] = None
     customer_name: Optional[str] = "Umum"
     payment_method: PaymentMethodEnum
-    pay_amount: float
-    items: List[CartItemSchema]
+    pay_amount: float = Field(..., ge=0, description="Nominal uang yang dibayarkan (wajib >= 0)")
+    items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja (wajib minimal 1 item)")
 
 
 class POSReturnItemSchema(BaseModel):
     product_id: int
-    qty: int
+    qty: int = Field(..., gt=0, description="Kuantitas barang yang diretur (wajib > 0)")
     rack_shelf_id: Optional[int] = None
     reason: Optional[str] = "Retur Pembeli"
 
@@ -497,7 +497,7 @@ class POSReturnSchema(BaseModel):
     transaction_no: str
     shift_id: int
     store_id: int
-    items: List[POSReturnItemSchema]
+    items: List[POSReturnItemSchema] = Field(..., min_length=1, description="Daftar item retur (wajib minimal 1 item)")
     refund_method: Optional[PaymentMethodEnum] = PaymentMethodEnum.CASH
     notes: Optional[str] = None
 
@@ -762,7 +762,7 @@ class CustomerOut(BaseModel):
 # 1. Purchase Request (PR)
 class PRItemSchema(BaseModel):
     product_id: int
-    requested_qty: int
+    requested_qty: int = Field(..., gt=0, description="Kuantitas permintaan barang (wajib > 0)")
     notes: Optional[str] = None
 
 class PRCreateSchema(BaseModel):
@@ -770,7 +770,7 @@ class PRCreateSchema(BaseModel):
     supplier_id: Optional[int] = None
     required_date: Optional[str] = None # YYYY-MM-DD
     notes: Optional[str] = None
-    items: List[PRItemSchema]
+    items: List[PRItemSchema] = Field(..., min_length=1, description="Daftar item PR (wajib minimal 1 item)")
 
 class PRApprovalSchema(BaseModel):
     status: str # APPROVED, REJECTED
@@ -780,8 +780,8 @@ class PRApprovalSchema(BaseModel):
 # 2. Purchase Order (PO)
 class POItemSchema(BaseModel):
     product_id: int
-    ordered_qty: int
-    buy_price: float
+    ordered_qty: int = Field(..., gt=0, description="Kuantitas pemesanan (wajib > 0)")
+    buy_price: float = Field(..., ge=0, description="Harga beli satuan (wajib >= 0)")
 
 class POCreateSchema(BaseModel):
     request_id: Optional[int] = None
@@ -790,16 +790,16 @@ class POCreateSchema(BaseModel):
     expected_delivery_date: Optional[str] = None
     payment_term: Optional[str] = "CASH" # CASH, TEMPO
     payment_due_date: Optional[str] = None
-    tax_percent: Optional[float] = 0.0
+    tax_percent: Optional[float] = Field(0.0, ge=0)
     notes: Optional[str] = None
-    items: List[POItemSchema]
+    items: List[POItemSchema] = Field(..., min_length=1, description="Daftar item PO (wajib minimal 1 item)")
 
 # 3. Goods Receipt / BPB
 class ReceiptItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    received_qty: int = Field(..., gt=0)
-    buy_price: Optional[float] = Field(None, ge=0)
+    received_qty: int = Field(..., gt=0, description="Kuantitas barang diterima (wajib > 0)")
+    buy_price: Optional[float] = Field(None, ge=0, description="Harga beli per unit (wajib >= 0)")
     notes: Optional[str] = None
 
 class GoodsReceiptCreateSchema(BaseModel):
@@ -810,14 +810,14 @@ class GoodsReceiptCreateSchema(BaseModel):
     delivery_note_no: Optional[str] = None
     receipt_date: Optional[str] = None
     notes: Optional[str] = None
-    items: List[ReceiptItemSchema]
+    items: List[ReceiptItemSchema] = Field(..., min_length=1, description="Daftar item BPB (wajib minimal 1 item)")
 
 # 4. Purchase Return
 class ReturnItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    return_qty: int
-    buy_price: float
+    return_qty: int = Field(..., gt=0, description="Kuantitas retur pembelian (wajib > 0)")
+    buy_price: float = Field(..., ge=0, description="Harga beli unit (wajib >= 0)")
     reason: Optional[str] = None
 
 class PurchaseReturnCreateSchema(BaseModel):
@@ -828,7 +828,7 @@ class PurchaseReturnCreateSchema(BaseModel):
     supplier_id: int
     reason: Optional[str] = None
     notes: Optional[str] = None
-    items: List[ReturnItemSchema]
+    items: List[ReturnItemSchema] = Field(..., min_length=1, description="Daftar item retur pembelian (wajib minimal 1 item)")
 
 # -----------------------------------------------------------------------------
 # 5. PROMOTIONS & SIMULATION SCHEMAS
@@ -976,9 +976,9 @@ class PromoSimulationResult(BaseModel):
 # ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE SCHEMAS
 # =============================================================================
 class PayableInstallmentCreate(BaseModel):
-    amount: float
+    amount: float = Field(..., gt=0, description="Nominal pembayaran cicilan hutang (wajib > 0)")
     discount_amount: Optional[float] = Field(0.0, ge=0)
-    penalty_amount: Optional[float] = 0.0
+    penalty_amount: Optional[float] = Field(0.0, ge=0)
     payment_method: Optional[str] = "CASH"
     bank_name: Optional[str] = None
     reference_no: Optional[str] = None
@@ -1029,9 +1029,9 @@ class AccountsPayableOut(BaseModel):
         from_attributes = True
 
 class ReceivableInstallmentCreate(BaseModel):
-    amount: float
+    amount: float = Field(..., gt=0, description="Nominal penerimaan cicilan piutang (wajib > 0)")
     discount_amount: Optional[float] = Field(0.0, ge=0)
-    penalty_amount: Optional[float] = 0.0
+    penalty_amount: Optional[float] = Field(0.0, ge=0)
     payment_method: Optional[str] = "CASH"
     reference_no: Optional[str] = None
     notes: Optional[str] = None

@@ -532,7 +532,10 @@ def create_purchase_order(
         try:
             exp_date = datetime.strptime(payload.expected_delivery_date, "%Y-%m-%d").date()
         except Exception:
-            pass
+            raise HTTPException(
+                status_code=400,
+                detail="Format expected_delivery_date tidak valid. Gunakan format YYYY-MM-DD."
+            )
 
     # Hitung Jatuh Tempo jika tempo
     p_term = PaymentTermEnum.TEMPO if payload.payment_term == "TEMPO" else PaymentTermEnum.CASH

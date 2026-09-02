@@ -22,6 +22,11 @@ router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 _ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
 _ACTIVE_PROMO_TTL = 30.0  # seconds
 
+def invalidate_promo_cache():
+    global _ACTIVE_PROMO_CACHE
+    _ACTIVE_PROMO_CACHE["data"] = None
+    _ACTIVE_PROMO_CACHE["timestamp"] = 0.0
+
 def _get_active_promotions_snapshot(db: Session) -> List[dict]:
     import time
     global _ACTIVE_PROMO_CACHE

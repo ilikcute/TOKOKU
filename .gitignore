@@ -108,3 +108,4 @@ station_secrets.enc
 station_secrets.enc.tmp
 station_config.json.bak*
 integrity_reports/
+audit_reports/

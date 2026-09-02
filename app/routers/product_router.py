@@ -13,6 +13,7 @@ from app.models import (
 )
 from app.schemas import CategoryCreate, CategoryUpdate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
 from app.auth import get_current_user, require_role
+from app.routers.pos_router import invalidate_promo_cache
 
 router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
 
@@ -541,6 +542,7 @@ def create_promotion(
             db.add(pt)
             db.commit()
 
+    invalidate_promo_cache()
     return {"message": "Promosi berhasil dibuat", "id": new_promo.id, "code": new_promo.code}
 
 @router.put("/promotions/{promo_id}")
@@ -612,6 +614,7 @@ def update_promotion(
     pr.updated_at = datetime.now()
     db.commit()
     db.refresh(pr)
+    invalidate_promo_cache()
     return {"message": f"Data promosi '{pr.name}' berhasil diperbarui", "id": pr.id}
 
 @router.delete("/promotions/{promo_id}")
@@ -626,6 +629,7 @@ def delete_promotion(
     pr.is_active = False
     pr.updated_at = datetime.now()
     db.commit()
+    invalidate_promo_cache()
     return {"message": f"Promosi '{pr.name}' dinonaktifkan"}
 
 

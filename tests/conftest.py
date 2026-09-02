@@ -17,6 +17,11 @@ except ImportError:
 
 @pytest.fixture(autouse=True)
 def clean_memory_and_gc():
+    try:
+        from app.routers.pos_router import invalidate_promo_cache
+        invalidate_promo_cache()
+    except Exception:
+        pass
     yield
     gc.collect()
 
