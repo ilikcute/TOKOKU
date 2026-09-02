@@ -17,8 +17,6 @@
 
 Dokumen ini memetakan **relasi antar tabel** sistem TOKOKU di aplikasi di `app/models.py`. Skema dibentuk lewat `Base.metadata.create_all()`, dilengkapi migrasi idempoten `ensure_schema_migrations()` (penambahan kolom, enum, dan indeks).
 
-> ⚠️ **Penting**: file `skema_database_mysql_pos_inventory.sql` di root **bukan** skema runtime — itu desain **legacy** (31 tabel) dengan penamaan & rancangan berbeda (lihat **Bab 6**). Seluruh diagram di dokumen ini bersumber dari **models.py (39 tabel)**.
-
 Statistik cepat:
 
 | Aspek | Nilai |

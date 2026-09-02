@@ -107,6 +107,13 @@ def main():
 
 
     # Jalankan GUI Desktop Tkinter
+    # FIX-DPI-01: Nonaktifkan auto-DPI-awareness CustomTkinter sebelum window dibuat.
+    # Pada Windows dengan display scaling non-100% (mis. 125%), CustomTkinter 5.2.x
+    # menghitung widget-scaling per monitor (mis. 1.25) sehingga lebar awal frame
+    # menjadi float (cth 200 * 1.25 = 250.0) yang ditolak Tk -> "bad screen distance".
+    import customtkinter as ctk
+    ctk.deactivate_automatic_dpi_awareness()
+
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")
     app = MainWindow()
     app.mainloop()
