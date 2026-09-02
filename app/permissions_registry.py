@@ -100,6 +100,18 @@ APP_MODULE_PERMISSIONS = [
         "group": "Master Data",
         "default_roles": ["Admin", "Supervisor"]
     },
+    {
+        "key": "pricetag_manage",
+        "label": "Antrean & Cetak Label Rak (Price Tag)",
+        "group": "Master Data",
+        "default_roles": ["Admin", "Supervisor", "Warehouse"]
+    },
+    {
+        "key": "barcode_print",
+        "label": "Cetak Barcode Label Produk & Handbook Kasir",
+        "group": "Master Data",
+        "default_roles": ["Admin", "Supervisor", "Warehouse"]
+    },
 
     # -------------------------------------------------------------------------
     # 4. PEMBELIAN & PENGADAAN (SUPPLY CHAIN)
@@ -118,7 +130,7 @@ APP_MODULE_PERMISSIONS = [
     },
     {
         "key": "purchase_receipt",
-        "label": "Penerimaan Barang Supplier (Purchase)",
+        "label": "Penerimaan Barang Supplier (BPB / LPB)",
         "group": "Pembelian & Pengadaan",
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
@@ -139,30 +151,6 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
     {
-        "key": "inventory_kkso_report",
-        "label": "Laporan Hasil Stock Opname (KKSO)",
-        "group": "Inventori & Gudang",
-        "default_roles": ["Admin", "Supervisor"]
-    },
-    {
-        "key": "inventory_stock_card",
-        "label": "Kartu Stok Persediaan Barang",
-        "group": "Inventori & Gudang",
-        "default_roles": ["Admin", "Supervisor", "Warehouse"]
-    },
-    {
-        "key": "inventory_movement_summary",
-        "label": "Laporan Rekapitulasi Mutasi Stok",
-        "group": "Inventori & Gudang",
-        "default_roles": ["Admin", "Supervisor", "Warehouse"]
-    },
-    {
-        "key": "pricetag_manage",
-        "label": "Antrean & Cetak Label Harga (Price Tag)",
-        "group": "Inventori & Gudang",
-        "default_roles": ["Admin", "Supervisor", "Warehouse"]
-    },
-    {
         "key": "inventory_recalculation",
         "label": "Rekalkulasi & Sinkronisasi Saldo Persediaan",
         "group": "Inventori & Gudang",
@@ -170,48 +158,116 @@ APP_MODULE_PERMISSIONS = [
     },
 
     # -------------------------------------------------------------------------
-    # 6. LAPORAN & TUTUP PERIODE
+    # 6. AKUNTANSI & KEUANGAN
+    # -------------------------------------------------------------------------
+    {
+        "key": "accounting_ap",
+        "label": "Buku Utang Usaha (Accounts Payable / AP)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "accounting_ar",
+        "label": "Buku Piutang Dagang (Accounts Receivable / AR)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+
+    # -------------------------------------------------------------------------
+    # 7. LAPORAN-LAPORAN (REPORTING)
     # -------------------------------------------------------------------------
     {
         "key": "dashboard_analytics",
         "label": "Dashboard Ringkasan Omset & Analisis",
-        "group": "Laporan & Tutup Periode",
+        "group": "Laporan-Laporan",
         "default_roles": ["Admin", "Supervisor"]
     },
     {
         "key": "report_sales",
-        "label": "Laporan Omset & Penjualan Harian",
-        "group": "Laporan & Tutup Periode",
+        "label": "Laporan Transaksi Penjualan Kasir",
+        "group": "Laporan-Laporan",
         "default_roles": ["Admin", "Supervisor"]
     },
     {
-        "key": "report_inventory",
-        "label": "Laporan Saldo & Mutasi Stok Barang",
-        "group": "Laporan & Tutup Periode",
+        "key": "report_sales_return",
+        "label": "Laporan Retur Penjualan Konsumen",
+        "group": "Laporan-Laporan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "report_purchase_bpb",
+        "label": "Laporan Pembelian & Penerimaan Barang (BPB / LPB)",
+        "group": "Laporan-Laporan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "report_purchase_return",
+        "label": "Laporan Retur Pembelian ke Supplier",
+        "group": "Laporan-Laporan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "report_stock_card",
+        "label": "Laporan Kartu Riwayat Stok Persediaan",
+        "group": "Laporan-Laporan",
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
     {
+        "key": "report_movement_summary",
+        "label": "Laporan Rekapitulasi Mutasi Stok",
+        "group": "Laporan-Laporan",
+        "default_roles": ["Admin", "Supervisor", "Warehouse"]
+    },
+    {
+        "key": "inventory_kkso_report",
+        "label": "Laporan Hasil Kertas Kerja Stock Opname (KKSO)",
+        "group": "Laporan-Laporan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+
+    # -------------------------------------------------------------------------
+    # 8. TUTUP PERIODE & AUDIT
+    # -------------------------------------------------------------------------
+    {
         "key": "eod_z_report",
         "label": "Tutup Hari / End of Day (Z-Report)",
-        "group": "Laporan & Tutup Periode",
+        "group": "Tutup Periode & Audit",
         "default_roles": ["Admin", "Supervisor"]
     },
     {
         "key": "eom_closing",
         "label": "Tutup Bulan / Month End (EOM Report)",
-        "group": "Laporan & Tutup Periode",
+        "group": "Tutup Periode & Audit",
         "default_roles": ["Admin", "Supervisor"]
     },
     {
         "key": "period_archive",
-        "label": "Arsip Laporan & Riwayat Tutup Periode",
-        "group": "Laporan & Tutup Periode",
+        "label": "Arsip & Riwayat Laporan Penutupan Periode",
+        "group": "Tutup Periode & Audit",
         "default_roles": ["Admin", "Supervisor"]
     },
 
     # -------------------------------------------------------------------------
-    # 7. PENGATURAN SISTEM
+    # 9. PENGATURAN SISTEM
     # -------------------------------------------------------------------------
+    {
+        "key": "settings_profile",
+        "label": "Pengaturan Profil & Identitas Toko",
+        "group": "Pengaturan Sistem",
+        "default_roles": ["Admin"]
+    },
+    {
+        "key": "settings_station",
+        "label": "Konfigurasi Station & Terminal Kasir POS",
+        "group": "Pengaturan Sistem",
+        "default_roles": ["Admin"]
+    },
+    {
+        "key": "settings_receipt",
+        "label": "Pengaturan Format Tampilan Nota Struk",
+        "group": "Pengaturan Sistem",
+        "default_roles": ["Admin"]
+    },
     {
         "key": "settings_db",
         "label": "Pengaturan Koneksi Database MySQL & Offline Sync",
@@ -225,20 +281,14 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin"]
     },
     {
-        "key": "settings_profile",
-        "label": "Pengaturan Profil Toko & Station POS",
-        "group": "Pengaturan Sistem",
-        "default_roles": ["Admin"]
-    },
-    {
-        "key": "settings_receipt",
-        "label": "Pengaturan Format Tampilan Nota Struk",
-        "group": "Pengaturan Sistem",
-        "default_roles": ["Admin"]
-    },
-    {
         "key": "settings_telegram",
         "label": "Konfigurasi Notifikasi API Telegram",
+        "group": "Pengaturan Sistem",
+        "default_roles": ["Admin"]
+    },
+    {
+        "key": "settings_database_reset",
+        "label": "Reset Database Toko (Khusus Super Admin)",
         "group": "Pengaturan Sistem",
         "default_roles": ["Admin"]
     },
