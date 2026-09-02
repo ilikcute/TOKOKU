@@ -1217,6 +1217,21 @@ class MainWindow(tk.Tk):
 
     def _load_stores(self):
         def _fetch():
+            if not api_client.token:
+                # Jika belum login, ambil profil toko dari SQLite mirror lokal 'tokoku.db'
+                try:
+                    import sqlite3
+                    conn = sqlite3.connect("tokoku.db")
+                    conn.row_factory = sqlite3.Row
+                    cur = conn.cursor()
+                    cur.execute("SELECT id, code, name, address, phone FROM warehouses_stores WHERE is_active = 1;")
+                    rows = [dict(r) for r in cur.fetchall()]
+                    conn.close()
+                    if rows:
+                        return rows
+                except Exception:
+                    pass
+                return []
             return api_client.get_stores()
 
         def _update_ui(stores):
@@ -1235,14 +1250,14 @@ class MainWindow(tk.Tk):
                 client_config["store_name"] = selected_store["name"]
                 save_client_config(client_config)
 
-                # SET HEADER SECARA DINAMIS DARI DATABASE MYSQL!
+                # SET HEADER SECARA DINAMIS DARI DATABASE!
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
                 if selected_store.get("address"):
                     self.lbl_store_addr.configure(text=selected_store["address"].upper())
                 if selected_store.get("phone"):
                     self.lbl_store_phone.configure(text=selected_store["phone"])
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self)
 
     def _on_store_change(self, event):
         selected_txt = self.cb_store.get()
