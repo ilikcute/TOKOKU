@@ -466,16 +466,29 @@ class LegacyMigrationRunner:
                         """, (norm_code, norm_code, norm_code.lower()[:20]))
                         u_id = tgt_cur.lastrowid
                         self.stats["units"]["inserted_count"] += 1
-                    self.record_id_mapping(tgt_cur, "units", norm_code, u_id)
-                    self.record_id_mapping(tgt_cur, "units", raw_u, u_id)
+                self.id_map["units"][norm_code] = u_id
+                self.id_map["units"][raw_u] = u_id
+                self.record_id_mapping(tgt_cur, "units", norm_code, u_id)
+                self.record_id_mapping(tgt_cur, "units", raw_u, u_id)
+
+                if str(raw_u).strip().upper() != norm_code:
+                    self.quality_issues.append({
+                        "entity": "units",
+                        "legacy_id": raw_u,
+                        "issue": f"Standarisasi Typo Satuan: '{raw_u}' dinormalisasi menjadi '{norm_code}'",
+                        "resolution": f"Mapped to canonical unit '{norm_code}' (ID {u_id})"
+                    })
+                    self.logger.info(f"  [UNIT TYPO STANDARDIZE] Typo '{raw_u}' -> Standar '{norm_code}' (ID {u_id})")
             else:
                 if norm_code not in self.id_map["units"]:
                     self.id_map["units"][norm_code] = unit_id_counter
                     self.id_map["units"][raw_u] = unit_id_counter
                     unit_id_counter += 1
+                else:
+                    self.id_map["units"][raw_u] = self.id_map["units"][norm_code]
             self.stats["units"]["mapped_count"] += 1
 
-        self.logger.info(f"  [UNIT] Satuan: {len(all_raw_units)} satuan berhasil diekstraksi & distandardisasi.")
+        self.logger.info(f"  [UNIT] Satuan: {self.stats['units']['mapped_count']} variasi diekstraksi ({self.stats['units']['inserted_count']} satuan baku disimpan, typo distandarkan).")
 
         # 5. Rak Display (racks_shelves)
         src_cur.execute("SELECT * FROM t_rak;")

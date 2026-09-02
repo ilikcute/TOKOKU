@@ -75,14 +75,53 @@ def hash_legacy_password(plain_pass: str) -> str:
     return bcrypt.hashpw(pwd.encode("utf-8"), salt).decode("utf-8")
 
 
+UNIT_CANONICAL_MAP = {
+    # Typos & variasi penulisan untuk PCS
+    "PC": "PCS",
+    "PS": "PCS",
+    "PCD": "PCS",
+    "PCA": "PCS",
+    "CS": "PCS",
+    "PCAS": "PCS",
+    "OCS": "PCS",
+    "PVS": "PCS",
+    "PSC": "PCS",
+    "PCSD": "PCS",
+    "PCVS": "PCS",
+    "PCSA": "PCS",
+    "PCSP": "PCS",
+    "PCS.": "PCS",
+    "PCS / PACK": "PCS",
+    "PCS/PACK": "PCS",
+    "PCSSSSS": "PCS",
+    "8888826016557": "PCS",
+    "SATUAN": "PCS",
+    
+    # Standarisasi ejaan umum
+    "PAK": "PACK",
+    "RENCENG": "RENTENG",
+    "RTG": "RENTENG",
+}
+
+
 def normalize_unit_code(unit_str: str) -> str:
     """
-    Menstandarkan kode satuan: di-trim, uppercase, buang spasi ganda.
+    Menstandarkan kode satuan: di-trim, uppercase, memetakan typo variasi (PCD, PS, PCA, CS, PCAS, dll)
+    ke satuan baku standar (PCS, PACK, RENTENG, BOX, KARTON, DUS, SACHET, LEMBAR, PAKET).
     """
     if not unit_str:
         return "PCS"
     s = str(unit_str).strip().upper()
     s = re.sub(r"\s+", " ", s)
+    if s in UNIT_CANONICAL_MAP:
+        return UNIT_CANONICAL_MAP[s]
+    if s.isdigit():
+        return "PCS"
+    cleaned = re.sub(r"[^A-Z]", "", s)
+    if cleaned in UNIT_CANONICAL_MAP:
+        return UNIT_CANONICAL_MAP[cleaned]
+    if cleaned in ("PC", "PS", "PSC", "PCC", "PCS"):
+        return "PCS"
     return s[:30] if s else "PCS"
 
 
