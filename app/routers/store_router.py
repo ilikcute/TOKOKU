@@ -156,6 +156,7 @@ def delete_rack(
 @router.get("", response_model=List[StoreOut])
 def list_stores(
     type: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(WarehouseStore).filter(WarehouseStore.is_active == True)

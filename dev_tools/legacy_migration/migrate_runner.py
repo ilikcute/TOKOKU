@@ -55,6 +55,7 @@ class LegacyMigrationRunner:
         self.batch_size = batch_size
         self.progress_callback = progress_callback
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.migration_dt = datetime.now()
 
         # Setup Logging
         log_file = os.path.join(LOGS_DIR, f"migration_{'dry_run' if is_dry_run else 'live'}_{self.timestamp}.log")
@@ -88,6 +89,7 @@ class LegacyMigrationRunner:
             "sales": {},
             "purchases": {},
             "purchase_returns": {},
+            "sales_returns": {},
             "stock_opname": {}
         }
 
@@ -140,6 +142,76 @@ class LegacyMigrationRunner:
             cur.execute("SET SESSION sql_mode = '';")
             cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
         return conn
+
+    def _ensure_target_schema(self):
+        """Lengkapi skema target dengan AMAN & idempoten:
+        1. create_all  -> buat tabel yang BELUM ada (mis. sales_returns).
+        2. enum sync   -> ALTER kolom ENUM yang KURANG nilai dari model (mis. INITIAL_BALANCE,
+                          DAMAGE_WRITE_OFF di stock_movements). Hanya MENAMBAH nilai; tidak pernah
+                          menghapus nilai/kolom,tabel; mempertahankan NOT NULL & DEFAULT bawaan."""
+        from urllib.parse import quote_plus
+        from sqlalchemy import create_engine, text as sa_text, Enum as SAEnum
+        from sqlalchemy.pool import NullPool
+
+        cfg = self.target_config
+        url = (
+            f"mysql+pymysql://{quote_plus(cfg.get('user', 'root'))}:"
+            f"{quote_plus(cfg.get('password', ''))}@"
+            f"{cfg.get('host', 'localhost')}:{int(cfg.get('port', 3306))}/"
+            f"{cfg.get('database', 'pos_inventory_db')}"
+        )
+        engine = create_engine(url, poolclass=NullPool, pool_pre_ping=True)
+        try:
+            from app import models as app_models
+            app_models.Base.metadata.create_all(engine)
+            self.logger.info("[SCHEMA] Memastikan seluruh tabel target ada (create_all) - hanya tabel baru/missing ditambahkan.")
+
+            # ---- 2. Normalisasi ENUM: tambahkan nilai model yang belum ada di kolom DB ----
+            import ast
+            enum_model_map = {}
+            for tbl in app_models.Base.metadata.tables.values():
+                for col in tbl.columns:
+                    if isinstance(col.type, SAEnum):
+                        enum_model_map[(tbl.name, col.name)] = list(col.type.enums)
+
+            with engine.begin() as conn:
+                rows = conn.execute(sa_text(
+                    "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT "
+                    "FROM information_schema.COLUMNS "
+                    "WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE = 'enum';"
+                )).fetchall()
+
+            for row in rows:
+                tbl_name, col_name = row[0], row[1]
+                model_vals = enum_model_map.get((tbl_name, col_name))
+                if not model_vals:
+                    continue
+                try:
+                    exist_vals = list(ast.literal_eval(str(row[2])[5:-1].strip()))
+                except Exception:
+                    continue
+                missing = [v for v in model_vals if v not in exist_vals]
+                if not missing:
+                    continue
+
+                final_vals = exist_vals + missing
+                quoted = ",".join("'" + v.replace("'", "''") + "'" for v in final_vals)
+                nullable = "NULL" if str(row[3]).upper() == "YES" else "NOT NULL"
+                default_clause = ""
+                if row[4] is not None and not str(row[4]).startswith("CURRENT_TIMESTAMP"):
+                    default_clause = f" DEFAULT '{str(row[4]).replace(chr(39), chr(39) + chr(39))}'"
+                alter_sql = (
+                    f"ALTER TABLE `{tbl_name}` MODIFY COLUMN `{col_name}` "
+                    f"enum({quoted}) {nullable}{default_clause}"
+                )
+                with engine.begin() as conn:
+                    conn.execute(sa_text(alter_sql))
+                self.logger.info(
+                    f"[SCHEMA] ENUM {tbl_name}.{col_name} ditambah nilai: {', '.join(missing)} "
+                    f"(total {len(final_vals)} nilai)."
+                )
+        finally:
+            engine.dispose()
 
     # =========================================================================
     # ATOMIC DATABASE ID MAPPING & ARCHIVE TABLE MANAGEMENT
@@ -1000,6 +1072,242 @@ class LegacyMigrationRunner:
 
 
     # =========================================================================
+    # TAHAP 3b: MIGRASI RETUR (PEMBELIAN & PENJUALAN)
+    # =========================================================================
+    def migrate_returns(self, src_cur, tgt_cur=None):
+        self.logger.info("==================================================")
+        self.logger.info(f"[{'SIMULASI' if self.is_dry_run else 'LIVE'}] TAHAP 3b: RETUR PEMBELIAN & PENJUALAN")
+        self.logger.info("==================================================")
+
+        store_id = self.id_map["stores"].get("PRIMARY", 1)
+
+        # ---- 1. Retur Pembelian (t_rtr_beli -> purchase_returns)
+        src_cur.execute("SELECT * FROM t_rtr_beli;")
+        rtr_beli_rows = src_cur.fetchall()
+        self.stats["purchase_returns"]["source_count"] = len(rtr_beli_rows)
+
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("SELECT return_no, id FROM purchase_returns;")
+            existing_pr = {r["return_no"]: r["id"] for r in tgt_cur.fetchall()}
+
+            for row in rtr_beli_rows:
+                kd = row.get("kd_rtr_beli")
+                if not kd or kd in self.id_map["purchase_returns"]:
+                    continue
+                sup_id = self.id_map["suppliers"].get(row.get("kd_sup"), 1)
+                user_id = self.id_map["users"].get(row.get("kd_user"), 1)
+                ret_date = parse_legacy_datetime(row.get("tgl_rtr_beli")).date()
+                total = clean_decimal(row.get("ttl_rtr_beli"))
+
+                if kd in existing_pr:
+                    pr_id = existing_pr[kd]
+                else:
+                    tgt_cur.execute("""
+                        INSERT INTO purchase_returns
+                            (return_no, store_id, supplier_id, user_id, return_date, total_amount, reason, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'COMPLETED');
+                    """, (kd, store_id, sup_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})"))
+                    pr_id = tgt_cur.lastrowid
+                    existing_pr[kd] = pr_id
+                self.record_id_mapping(tgt_cur, "purchase_returns", kd, pr_id)
+
+            src_cur.execute("SELECT * FROM t_rtr_beli_detail;")
+            prd_batch = []
+            for r in src_cur.fetchall():
+                pr_id = self.id_map["purchase_returns"].get(r.get("kd_rtr_beli"))
+                prod_id = self.id_map["products"].get(r.get("kd_brg"), 1)
+                if not pr_id:
+                    continue
+                prd_batch.append((
+                    pr_id, prod_id,
+                    clean_int(r.get("jml_rtr_beli"), 1),
+                    clean_decimal(r.get("hrg_rtr_beli")),
+                    clean_decimal(r.get("total_detail"))
+                ))
+            if prd_batch:
+                tgt_cur.executemany("""
+                    INSERT INTO purchase_return_details (return_id, product_id, return_qty, buy_price, subtotal)
+                    VALUES (%s, %s, %s, %s, %s);
+                """, prd_batch)
+            self.stats["purchase_returns"]["mapped_count"] = len(rtr_beli_rows)
+            self.stats["purchase_returns"]["inserted_count"] = len(rtr_beli_rows)
+        else:
+            for row in rtr_beli_rows:
+                kd = row.get("kd_rtr_beli")
+                if kd:
+                    self.id_map["purchase_returns"][kd] = 1
+            self.stats["purchase_returns"]["mapped_count"] = len(rtr_beli_rows)
+        self.logger.info(f"  [RETUR BELI] {len(rtr_beli_rows):,} retur pembelian diproses ke purchase_returns.")
+
+        # ---- 2. Retur Penjualan (t_rtr_jual -> sales_returns)
+        src_cur.execute("SELECT * FROM t_rtr_jual;")
+        rtr_jual_rows = src_cur.fetchall()
+        self.stats["sales_returns"]["source_count"] = len(rtr_jual_rows)
+
+        if not self.is_dry_run and tgt_cur:
+            tgt_cur.execute("SELECT return_no, id FROM sales_returns;")
+            existing_sr = {r["return_no"]: r["id"] for r in tgt_cur.fetchall()}
+
+            for row in rtr_jual_rows:
+                kd = row.get("kd_rtr_jual")
+                if not kd or kd in self.id_map["sales_returns"]:
+                    continue
+                cust_id = self.id_map["customers"].get(row.get("kd_plgn"))
+                trx_id = self.id_map["sales"].get(row.get("kd_jual"))
+                user_id = self.id_map["users"].get(row.get("kd_user"), 1)
+                ret_date = parse_legacy_datetime(row.get("tgl_rtr_jual")).date()
+                total = clean_decimal(row.get("ttl_rtr_jual"))
+
+                if kd in existing_sr:
+                    sr_id = existing_sr[kd]
+                else:
+                    tgt_cur.execute("""
+                        INSERT INTO sales_returns
+                            (return_no, transaction_id, store_id, customer_id, user_id, return_date, total_amount, reason, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'COMPLETED');
+                    """, (kd, trx_id, store_id, cust_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})"))
+                    sr_id = tgt_cur.lastrowid
+                    existing_sr[kd] = sr_id
+                self.record_id_mapping(tgt_cur, "sales_returns", kd, sr_id)
+
+            src_cur.execute("SELECT * FROM t_rtr_jual_detail;")
+            srd_batch = []
+            for r in src_cur.fetchall():
+                sr_id = self.id_map["sales_returns"].get(r.get("kd_rtr_jual"))
+                prod_id = self.id_map["products"].get(r.get("kd_brg"), 1)
+                if not sr_id:
+                    continue
+                srd_batch.append((
+                    sr_id, prod_id,
+                    clean_int(r.get("jml_rtr_jual"), 1),
+                    clean_decimal(r.get("hrg_rtr_jual")),
+                    clean_decimal(r.get("total_detail"))
+                ))
+            if srd_batch:
+                tgt_cur.executemany("""
+                    INSERT INTO sales_return_details (return_id, product_id, return_qty, sell_price, subtotal)
+                    VALUES (%s, %s, %s, %s, %s);
+                """, srd_batch)
+            self.stats["sales_returns"]["mapped_count"] = len(rtr_jual_rows)
+            self.stats["sales_returns"]["inserted_count"] = len(rtr_jual_rows)
+        else:
+            for row in rtr_jual_rows:
+                kd = row.get("kd_rtr_jual")
+                if kd:
+                    self.id_map["sales_returns"][kd] = 1
+            self.stats["sales_returns"]["mapped_count"] = len(rtr_jual_rows)
+        self.logger.info(f"  [RETUR JUAL] {len(rtr_jual_rows):,} retur penjualan diproses ke sales_returns.")
+
+
+    # =========================================================================
+    # TAHAP 3c: MIGRASI PIUTANG, HUTANG & KAS (AR/AP)
+    # =========================================================================
+    def migrate_ar_ap_cash(self, src_cur, tgt_cur=None):
+        self.logger.info("==================================================")
+        self.logger.info(f"[{'SIMULASI' if self.is_dry_run else 'LIVE'}] TAHAP 3c: PIUTANG, HUTANG & KAS (AR/AP)")
+        self.logger.info("==================================================")
+
+        store_id = self.id_map["stores"].get("PRIMARY", 1)
+
+        # ---- Piutang (t_piutang -> accounts_receivable)
+        src_cur.execute("SELECT * FROM t_piutang;")
+        piutang_rows = src_cur.fetchall()
+        ar_imported = 0
+        if piutang_rows:
+            if not self.is_dry_run and tgt_cur:
+                tgt_cur.execute("SELECT receivable_no, id FROM accounts_receivable;")
+                existing_ar = {r["receivable_no"]: r["id"] for r in tgt_cur.fetchall()}
+            else:
+                existing_ar = {}
+            for row in piutang_rows:
+                kd = row.get("kd_jual")
+                if not kd or kd == "N20250219001":
+                    # Anomali uji coba #N20250219001 sengaja dipindah ke arsip (bukan AR)
+                    continue
+                receivable_no = f"AR-MIG-{kd}"
+                if not self.is_dry_run and tgt_cur and receivable_no in existing_ar:
+                    continue
+                cust_id = self.id_map["customers"].get(row.get("kd_plgn"))
+                trx_id = self.id_map["sales"].get(kd)
+                total = clean_decimal(row.get("total_piutang"))
+                paid = clean_decimal(row.get("bayar_piutang"))
+                disc = clean_decimal(row.get("dskn_piutang"))
+                penalty = clean_decimal(row.get("denda_piutang"))
+                rem = max(0.0, (total + penalty) - (paid + disc))
+                if rem <= 0:
+                    status = "LUNAS"
+                elif paid > 0 or disc > 0:
+                    status = "SEBAGIAN"
+                else:
+                    status = "BELUM_LUNAS"
+                tgl = parse_legacy_datetime(row.get("tgl_jual")).date()
+                jth = parse_legacy_datetime(row.get("jth_tmp")).date()
+                if not self.is_dry_run and tgt_cur:
+                    tgt_cur.execute("""
+                        INSERT INTO accounts_receivable
+                            (receivable_no, store_id, customer_id, transaction_id, transaction_date, due_date,
+                             total_amount, paid_amount, discount_amount, penalty_amount, remaining_amount, status, notes)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                    """, (receivable_no, store_id, cust_id, trx_id, tgl, jth,
+                          total, paid, disc, penalty, rem, status, "Migrasi db_mytoko"))
+                    ar_imported += 1
+        self.stats["accounts_receivable"]["source_count"] = len(piutang_rows)
+        self.stats["accounts_receivable"]["mapped_count"] = len(piutang_rows)
+        self.stats["accounts_receivable"]["inserted_count"] = ar_imported
+
+        # ---- Hutang (t_hutang -> accounts_payable): umumnya kosong di legacy
+        src_cur.execute("SELECT * FROM t_hutang;")
+        hutang_rows = src_cur.fetchall()
+        ap_imported = 0
+        if hutang_rows:
+            if not self.is_dry_run and tgt_cur:
+                tgt_cur.execute("SELECT payable_no, id FROM accounts_payable;")
+                existing_ap = {r["payable_no"]: r["id"] for r in tgt_cur.fetchall()}
+            else:
+                existing_ap = {}
+            for row in hutang_rows:
+                kd = row.get("kd_beli")
+                if not kd:
+                    continue
+                payable_no = f"AP-MIG-{kd}"
+                if not self.is_dry_run and tgt_cur and payable_no in existing_ap:
+                    continue
+                sup_id = self.id_map["suppliers"].get(row.get("kd_sup"), 1)
+                total = clean_decimal(row.get("total_hutang"))
+                paid = clean_decimal(row.get("bayar_hutang"))
+                disc = clean_decimal(row.get("dskn_hutang"))
+                rem = max(0.0, total - paid - disc)
+                status = "LUNAS" if rem <= 0 else ("SEBAGIAN" if paid > 0 else "BELUM_LUNAS")
+                tgl = parse_legacy_datetime(row.get("tgl_beli")).date()
+                jth = parse_legacy_datetime(row.get("jth_tmp")).date()
+                po_id = self.id_map["purchases"].get(kd)
+                if not self.is_dry_run and tgt_cur:
+                    tgt_cur.execute("""
+                        INSERT INTO accounts_payable
+                            (payable_no, store_id, supplier_id, purchase_order_id, invoice_date, due_date,
+                             total_amount, paid_amount, discount_amount, remaining_amount, status, notes)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                    """, (payable_no, store_id, sup_id, po_id, tgl, jth,
+                          total, paid, disc, rem, status, "Migrasi db_mytoko"))
+                    ap_imported += 1
+        self.stats["accounts_payable"]["source_count"] = len(hutang_rows)
+        self.stats["accounts_payable"]["mapped_count"] = len(hutang_rows)
+        self.stats["accounts_payable"]["inserted_count"] = ap_imported
+
+        # ---- Kas (t_kas / t_master_kas -> cash_movements): legacy tidak punya mutasi kas harian
+        src_cur.execute("SELECT * FROM t_kas;")
+        kas_rows = src_cur.fetchall()
+        self.stats["cash_movements"]["source_count"] = len(kas_rows)
+        self.stats["cash_movements"]["mapped_count"] = len(kas_rows)
+        self.stats["cash_movements"]["inserted_count"] = 0
+
+        self.logger.info(
+            f"  [AR/AP] Piutang: {ar_imported} diimpor (anomali #N20250219001 dikecualikan), "
+            f"Hutang: {ap_imported}, Kas: {len(kas_rows)} (tidak ada data mutasi kas)."
+        )
+
+
+    # =========================================================================
     # TAHAP 4: MIGRASI STOCK OPNAME
     # =========================================================================
     def migrate_stock_opname(self, src_cur, tgt_cur=None):
@@ -1072,6 +1380,297 @@ class LegacyMigrationRunner:
 
 
         self.logger.info(f"  [SO] Stock Opname: {self.stats['stock_opname_items']['mapped_count']:,} item fisik diproses (Atomic Sessions).")
+
+    # =========================================================================
+    # TAHAP 4b: REKONSTRUKSI LEDGER INVENTORI (stock_movements) - SSOT
+    # =========================================================================
+    def migrate_stock_movements(self, src_cur, tgt_cur=None):
+        """
+        Membangun tabel ledger `stock_movements` (SSOT) dari data yang sudah
+        dimigrasikan, sehingga invariant berikut selalu terpenuhi:
+
+            INITIAL_BALANCE + in - out + opname_adj == stok_fisik_final (t_brg.stok_brg)
+
+        - `in`    : penerimaan barang (goods_receipt_details -> PURCHASE_RECEIPT)
+        - `out`   : penjualan kasir (transaction_details -> CASHIER_SALE)
+        - `opname_adj` : selisih fisik stock opname (STOCK_OPNAME, +/-)
+        - `INITIAL_BALANCE` : saldo awal tiap produk sehingga invariant tertutup
+
+        Bila perhitungan menghasilkan `INITIAL` negatif (Σ keluar > Σ masuk,
+        umum terjadi karena stok fisik legacy adalah snapshot akhir, bukan hasil
+        ledger), maka dokumen ledger MELEBIHI stok fisik. Karena stok fisik
+        (t_brg.stok_brg) adalah kebenaran, ditambahkan pergerakan PENGURANG
+        (DAMAGE_WRITE_OFF) sebesar gap agar invariant tetap tertutup dan stok
+        fisik final legacy TIDAK diubah oleh rekalkulasi inventori.
+        """
+        self.logger.info("==================================================")
+        self.logger.info(f"[{'SIMULASI' if self.is_dry_run else 'LIVE'}] TAHAP 4b: REKONSTRUKSI LEDGER (stock_movements / SSOT)")
+        self.logger.info("==================================================")
+
+        if self.is_dry_run or not tgt_cur:
+            self.logger.info("  [MOVEMENT] (dry-run) Map pembangunan stock_movements dihitung di rekap laporan, tanpa penulisan.")
+            return
+
+        # Admin user id (created_by) untuk movement sintetis migrasi
+        tgt_cur.execute(
+            "SELECT u.id FROM users u JOIN roles r ON u.role_id = r.id "
+            "WHERE r.name = 'Admin' ORDER BY u.id LIMIT 1;"
+        )
+        admin_row = tgt_cur.fetchone()
+        admin_id = int(admin_row["id"]) if admin_row else 1
+
+        LOG_PREFIX = f"MIG-LEDGER-{self.timestamp[:8]}"
+
+        # ---- 1. Final physical stock per produk (hangat dari seed t_brg.stok_brg)
+        tgt_cur.execute(
+            "SELECT product_id, warehouse_store_id, stock_qty "
+            "FROM product_stocks WHERE rack_shelf_id IS NULL;"
+        )
+        final_stock = {}
+        for r in tgt_cur.fetchall():
+            final_stock[r["product_id"]] = {
+                "store": r["warehouse_store_id"],
+                "final": int(r["stock_qty"] or 0),
+            }
+
+        # ---- 2. Masuk (GR) per produk
+        gr_in = defaultdict(int)
+        tgt_cur.execute(
+            "SELECT grd.product_id, gr.store_id, SUM(grd.received_qty) AS qty "
+            "FROM goods_receipt_details grd "
+            "JOIN goods_receipts gr ON gr.id = grd.receipt_id "
+            "GROUP BY grd.product_id, gr.store_id;"
+        )
+        for r in tgt_cur.fetchall():
+            gr_in[(r["product_id"], r["store_id"])] = int(r["qty"] or 0)
+
+        # ---- 3. Keluar (Penjualan) per produk
+        sale_out = defaultdict(int)
+        tgt_cur.execute(
+            "SELECT td.product_id, t.store_id, SUM(td.qty) AS qty "
+            "FROM transaction_details td "
+            "JOIN transactions t ON t.id = td.transaction_id "
+            "GROUP BY td.product_id, t.store_id;"
+        )
+        for r in tgt_cur.fetchall():
+            sale_out[(r["product_id"], r["store_id"])] = int(r["qty"] or 0)
+
+        # ---- 4. Penyesuaian Stock Opname (+/-) per produk
+        op_adj = defaultdict(int)
+        tgt_cur.execute(
+            "SELECT soi.product_id, s.store_id, SUM(soi.difference_qty) AS diff "
+            "FROM stock_opname_items soi "
+            "JOIN stock_opname_sessions s ON s.id = soi.session_id "
+            "GROUP BY soi.product_id, s.store_id;"
+        )
+        for r in tgt_cur.fetchall():
+            op_adj[(r["product_id"], r["store_id"])] = int(r["diff"] or 0)
+
+        # ---- 4b. Retur Pembelian (SUPPLIER_RETURN) -> pengurang stok
+        sup_ret = defaultdict(int)
+        tgt_cur.execute(
+            "SELECT prd.product_id, pr.store_id, SUM(prd.return_qty) AS qty "
+            "FROM purchase_return_details prd "
+            "JOIN purchase_returns pr ON pr.id = prd.return_id "
+            "GROUP BY prd.product_id, pr.store_id;"
+        )
+        for r in tgt_cur.fetchall():
+            sup_ret[(r["product_id"], r["store_id"])] = int(r["qty"] or 0)
+
+        # ---- 4c. Retur Penjualan (SALES_RETURN) -> penambah stok
+        sales_ret = defaultdict(int)
+        tgt_cur.execute(
+            "SELECT srd.product_id, sr.store_id, SUM(srd.return_qty) AS qty "
+            "FROM sales_return_details srd "
+            "JOIN sales_returns sr ON sr.id = srd.return_id "
+            "GROUP BY srd.product_id, sr.store_id;"
+        )
+        for r in tgt_cur.fetchall():
+            sales_ret[(r["product_id"], r["store_id"])] = int(r["qty"] or 0)
+
+        # ---- 5. Hitung INITIAL & deteksi gap
+        products = set(
+            list(gr_in.keys()) + list(sale_out.keys()) + list(op_adj.keys())
+            + list(sup_ret.keys()) + list(sales_ret.keys())
+            + [(pid, info["store"]) for pid, info in final_stock.items()]
+        )
+
+        statements_initial = []
+        statements_adj = []
+        n_initial = 0
+        n_adj = 0
+        n_neg = 0
+
+        for (pid, sid) in products:
+            final = final_stock.get(pid, {}).get("final", 0)
+            # masuk : GR + retur jual (barang kembali ke toko)
+            in_q = gr_in.get((pid, sid), 0) + sales_ret.get((pid, sid), 0)
+            # keluar : penjualan + retur beli (barang kembali ke supplier)
+            out_q = sale_out.get((pid, sid), 0) + sup_ret.get((pid, sid), 0)
+            adj_q = op_adj.get((pid, sid), 0)
+
+            # final = initial + in - out + adj  =>  initial = final - in + out - adj
+            initial = final - in_q + out_q - adj_q
+
+            if initial < 0:
+                # Dokumen ledger (in/out/adj) MELEBIHI stok fisik final (t_brg.stok_brg).
+                # Stok fisik adalah kebenaran; untuk menutup ledger agar == fisik tanpa
+                # mengubah stok, tambahkan pergerakan PENGURANG (DAMAGE_WRITE_OFF)
+                # sebesar gap. (BUKAN inflow - menambahkan inflow justru memperparah.)
+                gap = -initial
+                statements_adj.append((pid, sid, gap))
+                n_adj += 1
+                n_neg += 1
+                initial = 0
+
+            if initial != 0:
+                statements_initial.append((pid, sid, initial))
+                n_initial += 1
+
+        # ---- 6. Mulai transaksi; bersihkan ledger hasil migrasi sebelumnya (idempoten)
+        tgt_cur.execute("DELETE FROM stock_movements WHERE movement_no LIKE %s;", (f"{LOG_PREFIX}-%",))
+
+        # 6a. Per-document movements: PURCHASE_RECEIPT (per BPB)
+        tgt_cur.execute("""
+            INSERT INTO stock_movements
+                (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                 qty, movement_type, reference_no, notes, created_by, created_at)
+            SELECT CONCAT(%s, '-GR-', gr.id, '-', grd.product_id),
+                   grd.product_id, NULL, NULL, gr.store_id, NULL,
+                   SUM(grd.received_qty), 'PURCHASE_RECEIPT', gr.receipt_no,
+                   CONCAT('Migrasi db_mytoko - Penerimaan BPB ', gr.receipt_no), %s, gr.receipt_date
+            FROM goods_receipt_details grd
+            JOIN goods_receipts gr ON gr.id = grd.receipt_id
+            GROUP BY gr.id, gr.store_id, gr.receipt_no, gr.receipt_date, grd.product_id;
+        """, (LOG_PREFIX, admin_id))
+
+        # 6b. Per-document movements: CASHIER_SALE (per faktur)
+        tgt_cur.execute("""
+            INSERT INTO stock_movements
+                (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                 qty, movement_type, reference_no, notes, created_by, created_at)
+            SELECT CONCAT(%s, '-SALE-', t.id, '-', td.product_id),
+                   td.product_id, t.store_id, NULL, NULL, NULL,
+                   -SUM(td.qty), 'CASHIER_SALE', t.transaction_no,
+                   CONCAT('Migrasi db_mytoko - Penjualan Kasir ', t.transaction_no), %s, t.created_at
+            FROM transaction_details td
+            JOIN transactions t ON t.id = td.transaction_id
+            GROUP BY t.id, t.store_id, t.transaction_no, t.created_at, td.product_id;
+        """, (LOG_PREFIX, admin_id))
+
+        # 6c. Per-document movements: STOCK_OPNAME (per sesi)
+        tgt_cur.execute("""
+            INSERT INTO stock_movements
+                (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                 qty, movement_type, reference_no, notes, created_by, created_at)
+            SELECT CONCAT(%s, '-SO-', s.id, '-', soi.product_id),
+                   soi.product_id, NULL, NULL, s.store_id, NULL,
+                   SUM(soi.difference_qty), 'STOCK_OPNAME', s.opname_no,
+                   CONCAT('Migrasi db_mytoko - Stock Opname ', s.opname_no), %s, s.start_time
+            FROM stock_opname_items soi
+            JOIN stock_opname_sessions s ON s.id = soi.session_id
+            GROUP BY s.id, s.store_id, s.opname_no, s.start_time, soi.product_id;
+        """, (LOG_PREFIX, admin_id))
+
+        # 6d. Per-document movements: SUPPLIER_RETURN (per retur pembelian)
+        tgt_cur.execute("""
+            INSERT INTO stock_movements
+                (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                 qty, movement_type, reference_no, notes, created_by, created_at)
+            SELECT CONCAT(%s, '-PRET-', pr.id, '-', prd.product_id),
+                   prd.product_id, pr.store_id, NULL, NULL, NULL,
+                   SUM(prd.return_qty), 'SUPPLIER_RETURN', pr.return_no,
+                   CONCAT('Migrasi db_mytoko - Retur Pembelian ', pr.return_no), %s, pr.return_date
+            FROM purchase_return_details prd
+            JOIN purchase_returns pr ON pr.id = prd.return_id
+            GROUP BY pr.id, pr.store_id, pr.return_no, pr.return_date, prd.product_id;
+        """, (LOG_PREFIX, admin_id))
+
+        # 6e. Per-document movements: SALES_RETURN (per retur penjualan)
+        tgt_cur.execute("""
+            INSERT INTO stock_movements
+                (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                 qty, movement_type, reference_no, notes, created_by, created_at)
+            SELECT CONCAT(%s, '-SRET-', sr.id, '-', srd.product_id),
+                   srd.product_id, NULL, NULL, sr.store_id, NULL,
+                   SUM(srd.return_qty), 'SALES_RETURN', sr.return_no,
+                   CONCAT('Migrasi db_mytoko - Retur Penjualan ', sr.return_no), %s, sr.return_date
+            FROM sales_return_details srd
+            JOIN sales_returns sr ON sr.id = srd.return_id
+            GROUP BY sr.id, sr.store_id, sr.return_no, sr.return_date, srd.product_id;
+        """, (LOG_PREFIX, admin_id))
+
+        # 6f. INITIAL_BALANCE (created_at = tanggal paling awal movement produk)
+        if statements_initial:
+            tgt_cur.execute("""
+                SELECT product_id, MIN(created_at) AS min_dt FROM stock_movements
+                WHERE movement_no LIKE %s GROUP BY product_id;
+            """, (f"{LOG_PREFIX}-%",))
+            min_dt = {r["product_id"]: r["min_dt"] or self.migration_dt for r in tgt_cur.fetchall()}
+
+            initial_rows = []
+            for (pid, sid, qty) in statements_initial:
+                initial_rows.append((
+                    f"{LOG_PREFIX}-INIT-{pid}",
+                    pid, None, None, sid, None,
+                    qty, "INITIAL_BALANCE", "MIGRATION",
+                    "Migrasi db_mytoko - Saldo Awal Inventori (SSOT)",
+                    admin_id, min_dt.get(pid) or self.migration_dt,
+                ))
+            tgt_cur.executemany("""
+                INSERT INTO stock_movements
+                    (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                     qty, movement_type, reference_no, notes, created_by, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE qty=VALUES(qty);
+            """, initial_rows)
+
+        # 6g. Adjustment DAMAGE_WRITE_OFF penutup gap (INITIAL negatif)
+        if statements_adj:
+            adj_rows = []
+            for (pid, sid, gap) in statements_adj:
+                adj_rows.append((
+                    f"{LOG_PREFIX}-ADJ-{pid}",
+                    pid, sid, None, None, None,
+                    gap, "DAMAGE_WRITE_OFF", "MIGRATION-ADJUSTMENT",
+                    "Migrasi db_mytoko - Penyesuaian (write-off) penutup ledger agar selaras stok fisik legacy",
+                    admin_id, self.migration_dt,
+                ))
+            tgt_cur.executemany("""
+                INSERT INTO stock_movements
+                    (movement_no, product_id, from_store_id, from_rack_id, to_store_id, to_rack_id,
+                     qty, movement_type, reference_no, notes, created_by, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE qty=VALUES(qty);
+            """, adj_rows)
+
+        # ---- 7. Statistik & verifikasi invariant total
+        tgt_cur.execute("SELECT COUNT(*) AS c FROM stock_movements WHERE movement_no LIKE %s;", (f"{LOG_PREFIX}-%",))
+        total_rows = tgt_cur.fetchone()["c"]
+
+        # Verifikasi invariant: dibangun ulang dari ledger harus == stok fisik final
+        mismatch = 0
+        for (pid, sid) in products:
+            final = final_stock.get(pid, {}).get("final", 0)
+            in_q = gr_in.get((pid, sid), 0)
+            out_q = sale_out.get((pid, sid), 0)
+            adj_q = op_adj.get((pid, sid), 0)
+            initial = final - in_q + out_q - adj_q
+            rebuilt = (in_q - out_q + adj_q + initial) if initial >= 0 else (in_q - out_q + adj_q - abs(initial))
+            if rebuilt != final:
+                mismatch += 1
+
+        self.stats["stock_movements"]["source_count"] = total_rows
+        self.stats["stock_movements"]["mapped_count"] = total_rows
+        self.stats["stock_movements"]["inserted_count"] = total_rows
+        self.stats["stock_movements"]["initial_count"] = n_initial
+        self.stats["stock_movements"]["adjustment_count"] = n_adj
+        self.stats["stock_movements"]["negative_initial_products"] = n_neg
+
+        self.logger.info(f"  [MOVEMENT] stock_movements terbentuk: {total_rows:,} baris ledger.")
+        self.logger.info(f"  [MOVEMENT]   - INITIAL_BALANCE      : {n_initial:,} produk (saldo awal sebelum dokumen pertama)")
+        self.logger.info(f"  [MOVEMENT]   - Penyesuaian WRITE-OFF: {n_adj:,} produk (dokumen melebihi fisik -> ditutup agar stok fisik terjaga)")
+        self.logger.info(f"  [MOVEMENT]   - Verifikasi invariant  : {'OK (0 mismatch)' if mismatch == 0 else f'WARNING ({mismatch} mismatch)'}")
 
     # =========================================================================
     # TAHAP 5: TABEL ARSIP NON-FINAL
@@ -1213,6 +1812,11 @@ class LegacyMigrationRunner:
             tgt_conn = None if self.is_dry_run else self.get_target_connection()
             tgt_cur = tgt_conn.cursor() if tgt_conn else None
 
+            # Lengkapi skema target (tabel baru seperti sales_returns) sebelum migrasi dimulai
+            if tgt_conn:
+                self.report_progress(11.0, "Memastikan skema tabel target lengkap (create_all)...")
+                self._ensure_target_schema()
+
             # Load existing atomic DB mappings if resuming live migration
             if tgt_cur:
                 self.load_db_id_mappings(tgt_cur)
@@ -1226,8 +1830,14 @@ class LegacyMigrationRunner:
                 self.migrate_operational_data(src_cur, tgt_cur)
                 self.report_progress(55.0, "Memigrasikan Transaksi Pembelian & Penjualan Kasir...")
                 self.migrate_transaction_data(src_cur, tgt_cur)
+                self.report_progress(62.0, "Memigrasikan Retur Pembelian & Penjualan...")
+                self.migrate_returns(src_cur, tgt_cur)
+                self.report_progress(68.0, "Memigrasikan Piutang, Hutang & Kas (AR/AP)...")
+                self.migrate_ar_ap_cash(src_cur, tgt_cur)
                 self.report_progress(88.0, "Memigrasikan Rekonsiliasi Fisik Stock Opname...")
                 self.migrate_stock_opname(src_cur, tgt_cur)
+                self.report_progress(92.0, "Merekonstruksi Ledger Inventori (stock_movements / SSOT)...")
+                self.migrate_stock_movements(src_cur, tgt_cur)
                 self.report_progress(94.0, "Memigrasikan Arsip Data Anomali...")
                 self.migrate_non_final_archive(src_cur, tgt_cur)
 

@@ -113,6 +113,13 @@ class SalesReturnDetailModal(tk.Toplevel):
         tk.Label(meta_grid, text="Alasan Pengembalian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=3)
         tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=(FONT_NAME, 9, "italic"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=8, pady=3)
 
+        # Meta Row 4
+        tk.Label(meta_grid, text="No. Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=8, pady=3)
+
+        tk.Label(meta_grid, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=3)
+        tk.Label(meta_grid, text=self.ret_data.get("status", "COMPLETED"), font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=8, pady=3)
+
         # Product Detail Card
         prod_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         prod_card.pack(fill="both", expand=True)

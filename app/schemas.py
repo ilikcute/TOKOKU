@@ -501,6 +501,31 @@ class POSReturnSchema(BaseModel):
     refund_method: Optional[PaymentMethodEnum] = PaymentMethodEnum.CASH
     notes: Optional[str] = None
 
+class SalesReturnOutSchema(BaseModel):
+    # Baris flat per item retur (SSOT: tabel sales_returns + sales_return_details).
+    # Kompatibel dengan kontrak laporan desktop (ReportSalesReturnView).
+    id: int
+    return_no: str = "-"
+    movement_no: str = "-"
+    status: str = "COMPLETED"
+    transaction_no: str = "-"
+    created_at: str = "-"
+    return_date: str = "-"
+    store_id: Optional[int] = None
+    product_id: int = 0
+    product_name: str = "-"
+    barcode: str = "-"
+    unit: str = "PCS"
+    return_qty: int = 0
+    unit_price: float = 0.0
+    refund_subtotal: float = 0.0
+    customer_id: Optional[int] = None
+    customer_name: str = "Umum"
+    cashier_name: str = "-"
+    payment_method: str = "CASH"
+    reason: str = "-"
+    notes: str = "-"
+
 # -----------------------------------------------------------------------------
 # EOD / CLOSE THE DAY SCHEMAS
 # -----------------------------------------------------------------------------
@@ -773,8 +798,8 @@ class POCreateSchema(BaseModel):
 class ReceiptItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    received_qty: int
-    buy_price: Optional[float] = None
+    received_qty: int = Field(..., gt=0)
+    buy_price: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
 
 class GoodsReceiptCreateSchema(BaseModel):
@@ -952,7 +977,7 @@ class PromoSimulationResult(BaseModel):
 # =============================================================================
 class PayableInstallmentCreate(BaseModel):
     amount: float
-    discount_amount: Optional[float] = 0.0
+    discount_amount: Optional[float] = Field(0.0, ge=0)
     penalty_amount: Optional[float] = 0.0
     payment_method: Optional[str] = "CASH"
     bank_name: Optional[str] = None
@@ -1005,7 +1030,7 @@ class AccountsPayableOut(BaseModel):
 
 class ReceivableInstallmentCreate(BaseModel):
     amount: float
-    discount_amount: Optional[float] = 0.0
+    discount_amount: Optional[float] = Field(0.0, ge=0)
     penalty_amount: Optional[float] = 0.0
     payment_method: Optional[str] = "CASH"
     reference_no: Optional[str] = None

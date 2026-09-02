@@ -11,7 +11,8 @@ from desktop.views.report_purchase_return_view import ReportPurchaseReturnView, 
 from app.database import SessionLocal
 from app.models import (
     WarehouseStore, User, Product, StockMovement, MovementTypeEnum,
-    PurchaseReturn, PurchaseReturnDetail, Supplier, GoodsReceipt
+    PurchaseReturn, PurchaseReturnDetail, Supplier, GoodsReceipt,
+    SalesReturn, SalesReturnDetail
 )
 
 
@@ -41,25 +42,37 @@ def test_api_sales_returns_endpoint(client_with_token):
     """Test endpoint GET /api/pos/returns."""
     client, headers = client_with_token
 
-    # 1. Pastikan minimal ada 1 pergerakan stok bertipe SALES_RETURN
+    # 1. Pastikan minimal ada 1 dokumen retur penjualan
     with SessionLocal() as db:
         store = db.query(WarehouseStore).first()
         user = db.query(User).filter(User.username == "admin").first()
         prod = db.query(Product).first()
 
-        mov = db.query(StockMovement).filter(StockMovement.movement_type == MovementTypeEnum.SALES_RETURN).first()
-        if not mov:
-            mov = StockMovement(
-                movement_no="RET-TEST-001",
-                product_id=prod.id,
-                to_store_id=store.id,
-                qty=2,
-                movement_type=MovementTypeEnum.SALES_RETURN,
-                reference_no="TRX-TEST-001",
+        ret = db.query(SalesReturn).first()
+        if not ret:
+            ret = SalesReturn(
+                return_no="SRET-20260831-0001",
+                store_id=store.id,
+                user_id=user.id,
+                return_date=date.today(),
+                total_amount=30000.0,
+                reason="Barang Cacat Fisik",
                 notes="Retur Penjualan Nota #TRX-TEST-001. Alasan: Barang Cacat Fisik",
-                created_by=user.id
+                status="COMPLETED"
             )
-            db.add(mov)
+            db.add(ret)
+            db.commit()
+            db.refresh(ret)
+
+            det = SalesReturnDetail(
+                return_id=ret.id,
+                product_id=prod.id,
+                return_qty=2,
+                sell_price=15000.0,
+                subtotal=30000.0,
+                reason="Barang Cacat Fisik"
+            )
+            db.add(det)
             db.commit()
 
         store_id = store.id

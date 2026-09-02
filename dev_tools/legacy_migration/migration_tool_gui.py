@@ -551,32 +551,151 @@ class ProductionMigrationApp(tk.Tk):
         s_conn = pymysql.connect(host=src_cfg["host"], user=src_cfg["user"], password=src_cfg["password"], port=src_cfg["port"], db=src_cfg["database"], cursorclass=pymysql.cursors.DictCursor)
         t_conn = pymysql.connect(host=tgt_cfg["host"], user=tgt_cfg["user"], password=tgt_cfg["password"], port=tgt_cfg["port"], db=tgt_cfg["database"], cursorclass=pymysql.cursors.DictCursor)
 
+        def _num(v):
+            return int(v or 0)
+
+        def _dec(v):
+            return float(v or 0)
+
+        def _check(label, ok, detail):
+            lines.append(f"  • [{('OK' if ok else 'WARN')}] {label}: {detail}")
+            return ok
+
         with s_conn.cursor() as sc, t_conn.cursor() as tc:
             sc.execute("SET SESSION sql_mode = '';")
             tc.execute("SET SESSION sql_mode = '';")
 
-            # 1. Sales
+            # 1. Sales (header)
             sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_jual) AS sum_sales FROM t_jual WHERE kd_jual != 'N20250219001';")
             src_s = sc.fetchone()
             tc.execute("SELECT COUNT(*) AS cnt, SUM(grand_total) AS sum_sales FROM transactions;")
             tgt_s = tc.fetchone()
-            lines.append(f"  • Penjualan: {tgt_s['cnt']:,} faktur (Rp {float(tgt_s['sum_sales'] or 0):,.2f}) vs Legacy {src_s['cnt']:,} faktur.")
+            ok1 = _num(src_s["cnt"]) == _num(tgt_s["cnt"]) and abs(_dec(src_s["sum_sales"]) - _dec(tgt_s["sum_sales"])) < 1
+            _check("Penjualan (header)", ok1,
+                   f"Target {tgt_s['cnt']:,} faktur / Rp {_dec(tgt_s['sum_sales']):,.2f} "
+                   f"vs Legacy {src_s['cnt']:,} faktur / Rp {_dec(src_s['sum_sales']):,.2f}")
 
-            # 2. Products
+            # 1b. Sales detail (item qty total)
+            sc.execute("SELECT COALESCE(SUM(jml_jual),0) AS qty FROM t_jual_detail;")
+            scr_qty = _num(sc.fetchone()["qty"])
+            tc.execute("SELECT COALESCE(SUM(qty),0) AS qty FROM transaction_details;")
+            tgt_qty = _num(tc.fetchone()["qty"])
+            _check("Penjualan (item qty)", scr_qty == tgt_qty,
+                   f"Target {tgt_qty:,} unit vs Legacy {scr_qty:,} unit")
+
+            # 2. Products & physical stock
             sc.execute("SELECT COUNT(*) AS cnt, SUM(stok_brg) AS sum_stk FROM t_brg;")
             src_p = sc.fetchone()
             tc.execute("SELECT COUNT(*) AS cnt FROM products WHERE sku NOT LIKE 'LEGACY-DEL-%';")
             tgt_p = tc.fetchone()
             tc.execute("SELECT SUM(stock_qty) AS sum_stk FROM product_stocks;")
             tgt_stk = tc.fetchone()
-            lines.append(f"  • Produk Asli: {tgt_p['cnt']:,} produk ({int(tgt_stk['sum_stk'] or 0):,} unit fisik) vs Legacy {src_p['cnt']:,} produk.")
+            ok2 = _num(src_p["cnt"]) == _num(tgt_p["cnt"]) and _num(src_p["sum_stk"]) == _num(tgt_stk["sum_stk"])
+            _check("Produk & Stok Fisik", ok2,
+                   f"Target {tgt_p['cnt']:,} produk / {_num(tgt_stk['sum_stk']):,} unit "
+                   f"vs Legacy {src_p['cnt']:,} produk / {_num(src_p['sum_stk']):,} unit")
 
-            # 3. Purchases
+            # 3. Purchases (PO/BPB)
             sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_beli) AS sum_b FROM t_beli;")
             src_b = sc.fetchone()
             tc.execute("SELECT COUNT(*) AS cnt, SUM(grand_total) AS sum_po FROM purchase_orders;")
             tgt_po = tc.fetchone()
-            lines.append(f"  • Pembelian PO/BPB: {tgt_po['cnt']:,} faktur (Rp {float(tgt_po['sum_po'] or 0):,.2f}) vs Legacy {src_b['cnt']:,} faktur.")
+            _check("Pembelian PO/BPB", _num(src_b["cnt"]) == _num(tgt_po["cnt"]) and abs(_dec(src_b["sum_b"]) - _dec(tgt_po["sum_po"])) < 1,
+                   f"Target {tgt_po['cnt']:,} faktur / Rp {_dec(tgt_po['sum_po']):,.2f} "
+                   f"vs Legacy {src_b['cnt']:,} faktur / Rp {_dec(src_b['sum_b']):,.2f}")
+
+            # 4. Purchase Returns (header + detail)
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_rtr_beli) AS sum_r FROM t_rtr_beli;")
+            src_pr = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, SUM(total_amount) AS sum_r FROM purchase_returns;")
+            tgt_pr = tc.fetchone()
+            _check("Retur Pembelian (header)", _num(src_pr["cnt"]) == _num(tgt_pr["cnt"]) and abs(_dec(src_pr["sum_r"]) - _dec(tgt_pr["sum_r"])) < 1,
+                   f"Target {tgt_pr['cnt']:,} / Rp {_dec(tgt_pr['sum_r']):,.2f} "
+                   f"vs Legacy {src_pr['cnt']:,} / Rp {_dec(src_pr['sum_r']):,.2f}")
+            sc.execute("SELECT COALESCE(SUM(jml_rtr_beli),0) AS qty FROM t_rtr_beli_detail;")
+            src_prq = _num(sc.fetchone()["qty"])
+            tc.execute("SELECT COALESCE(SUM(return_qty),0) AS qty FROM purchase_return_details;")
+            tgt_prq = _num(tc.fetchone()["qty"])
+            _check("Retur Pembelian (item qty)", src_prq == tgt_prq,
+                   f"Target {tgt_prq:,} unit vs Legacy {src_prq:,} unit")
+
+            # 5. Sales Returns (header + detail)
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_rtr_jual) AS sum_r FROM t_rtr_jual;")
+            src_sr = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, SUM(total_amount) AS sum_r FROM sales_returns;")
+            tgt_sr = tc.fetchone()
+            _check("Retur Penjualan (header)", _num(src_sr["cnt"]) == _num(tgt_sr["cnt"]) and abs(_dec(src_sr["sum_r"]) - _dec(tgt_sr["sum_r"])) < 1,
+                   f"Target {tgt_sr['cnt']:,} / Rp {_dec(tgt_sr['sum_r']):,.2f} "
+                   f"vs Legacy {src_sr['cnt']:,} / Rp {_dec(src_sr['sum_r']):,.2f}")
+            sc.execute("SELECT COALESCE(SUM(jml_rtr_jual),0) AS qty FROM t_rtr_jual_detail;")
+            src_srq = _num(sc.fetchone()["qty"])
+            tc.execute("SELECT COALESCE(SUM(return_qty),0) AS qty FROM sales_return_details;")
+            tgt_srq = _num(tc.fetchone()["qty"])
+            _check("Retur Penjualan (item qty)", src_srq == tgt_srq,
+                   f"Target {tgt_srq:,} unit vs Legacy {src_srq:,} unit")
+
+            # 6. Stock Opname (sessions + items)
+            sc.execute("SELECT COUNT(DISTINCT kd_so) AS cnt FROM t_so;")
+            src_so = _num(sc.fetchone()["cnt"])
+            sc.execute("SELECT COUNT(*) AS itm FROM t_so;")
+            src_so_itm = _num(sc.fetchone()["itm"])
+            tc.execute("SELECT COUNT(*) AS cnt FROM stock_opname_sessions;")
+            tgt_so = _num(tc.fetchone()["cnt"])
+            tc.execute("SELECT COUNT(*) AS itm FROM stock_opname_items;")
+            tgt_so_itm = _num(tc.fetchone()["itm"])
+            _check("Stock Opname", (src_so == tgt_so) and (src_so_itm == tgt_so_itm),
+                   f"Target {tgt_so:,} sesi / {tgt_so_itm:,} item vs Legacy {src_so:,} sesi / {src_so_itm:,} item")
+
+            # 7. AR / AP
+            sc.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_piutang),0) AS amt FROM t_piutang;")
+            src_ar = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_amount),0) AS amt, COALESCE(SUM(remaining_amount),0) AS rem FROM accounts_receivable;")
+            tgt_ar = tc.fetchone()
+            _check("Piutang (AR)", _num(tgt_ar["cnt"]) == 0 and _dec(tgt_ar["rem"]) == 0,
+                   f"Target {tgt_ar['cnt']:,} (sisa Rp {_dec(tgt_ar['rem']):,.2f}) vs Legacy {src_ar['cnt']:,} "
+                   f"(anomali #N20250219001 dialihkan ke arsip)")
+            sc.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_hutang),0) AS amt FROM t_hutang;")
+            src_ap = sc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(remaining_amount),0) AS rem FROM accounts_payable;")
+            tgt_ap = tc.fetchone()
+            _check("Hutang (AP)", _num(tgt_ap["cnt"]) == _num(src_ap["cnt"]) and _dec(tgt_ap["rem"]) == 0,
+                   f"Target {tgt_ap['cnt']:,} (sisa Rp {_dec(tgt_ap['rem']):,.2f}) vs Legacy {src_ap['cnt']:,}")
+
+            # 8. Ledger stock_movements vs Stok Fisik (INVARIANT SSOT)
+            tc.execute("""
+                SELECT COUNT(*) AS total,
+                       SUM(CASE WHEN (ps.stock_qty - COALESCE(m.balance, 0)) = 0 THEN 1 ELSE 0 END) AS ok,
+                       SUM(CASE WHEN (ps.stock_qty - COALESCE(m.balance, 0)) <> 0 THEN 1 ELSE 0 END) AS mismatch
+                FROM product_stocks ps
+                LEFT JOIN (
+                    SELECT product_id,
+                           SUM(CASE WHEN from_store_id IS NOT NULL AND to_store_id IS NULL THEN -(ABS(qty))
+                                    ELSE qty END) AS balance
+                    FROM stock_movements
+                    GROUP BY product_id
+                ) m ON m.product_id = ps.product_id;
+            """)
+            inv = tc.fetchone()
+            _check("Ledger Inventori (SSOT)", _num(inv["mismatch"]) == 0,
+                   f"{_num(inv['ok']):,} produk konsisten, {_num(inv['mismatch']):,} mismatch (dari {_num(inv['total']):,})")
+
+            # 8b. Sisa produk dengan movement tapi tanpa stok fisik tercatat
+            tc.execute("""
+                SELECT COUNT(*) AS cnt FROM (
+                    SELECT product_id FROM stock_movements
+                    GROUP BY product_id
+                    HAVING SUM(CASE WHEN from_store_id IS NOT NULL AND to_store_id IS NULL THEN -(ABS(qty)) ELSE qty END) <> 0
+                           AND product_id NOT IN (SELECT product_id FROM product_stocks)
+                ) x;
+            """)
+            solo = _num(tc.fetchone()["cnt"])
+            if solo:
+                lines.append(f"  • [WARN] {solo:,} produk punya movement ledger tanpa baris product_stocks.")
+
+            # 8c. Distribusi tipe movement (referensi)
+            tc.execute("SELECT movement_type, COUNT(*) AS cnt FROM stock_movements GROUP BY movement_type ORDER BY cnt DESC;")
+            dist = "; ".join(f"{r['movement_type']}={r['cnt']:,}" for r in tc.fetchall())
+            lines.append(f"  • [INFO] Distribusi stock_movements: {dist}")
 
         s_conn.close()
         t_conn.close()

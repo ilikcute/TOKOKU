@@ -632,7 +632,7 @@ def delete_promotion(
 # =============================================================================
 # 4. PRODUCTS CRUD & PARAMETERIZED ROUTES
 # =============================================================================
-@router.get("", response_model=List[ProductOut])
+@router.get("")
 def list_products(
     q: Optional[str] = None,
     category_id: Optional[int] = None,
@@ -640,6 +640,7 @@ def list_products(
     store_id: Optional[int] = None,
     limit: Optional[int] = None,
     offset: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman untuk server-side pagination"),
     include_forecasting: bool = Query(True),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -742,32 +743,42 @@ def list_products(
                  .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
                  .filter(Product.is_active == True)
 
+    filter_exprs = None
     if q:
         clean_q = q.strip()
         search_fmt = f"%{clean_q}%"
         # SQL-005: Fast B-Tree index range / exact lookup for codes & barcodes, partial search for name
         if clean_q.isdigit() and len(clean_q) in (8, 12, 13):
-            query = query.filter(
-                or_(
-                    Product.barcode == clean_q,
-                    Product.code == clean_q,
-                    Product.sku == clean_q,
-                    Product.name.ilike(search_fmt)
-                )
+            filter_exprs = or_(
+                Product.barcode == clean_q,
+                Product.code == clean_q,
+                Product.sku == clean_q,
+                Product.name.ilike(search_fmt)
             )
         else:
-            query = query.filter(
-                or_(
-                    Product.code.like(f"{clean_q}%"),
-                    Product.barcode.like(f"{clean_q}%"),
-                    Product.sku.like(f"{clean_q}%"),
-                    Product.name.ilike(search_fmt)
-                )
+            filter_exprs = or_(
+                Product.code.like(f"{clean_q}%"),
+                Product.barcode.like(f"{clean_q}%"),
+                Product.sku.like(f"{clean_q}%"),
+                Product.name.ilike(search_fmt)
             )
+    if filter_exprs is not None:
+        query = query.filter(filter_exprs)
     if category_id:
         query = query.filter(Product.category_id == category_id)
     if rack_id:
         query = query.filter(Product.rack_id == rack_id)
+
+    total_count = None
+    if page is not None:
+        count_query = db.query(func.count(func.distinct(Product.id))).filter(Product.is_active == True)
+        if filter_exprs is not None:
+            count_query = count_query.filter(filter_exprs)
+        if category_id:
+            count_query = count_query.filter(Product.category_id == category_id)
+        if rack_id:
+            count_query = count_query.filter(Product.rack_id == rack_id)
+        total_count = count_query.scalar() or 0
 
     group_cols = [
         Product.id,
@@ -805,10 +816,15 @@ def list_products(
 
     query = query.group_by(*group_cols).order_by(Product.name.asc())
 
-    if offset:
-        query = query.offset(offset)
-    if limit:
-        query = query.limit(limit)
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    else:
+        if offset:
+            query = query.offset(offset)
+        if limit:
+            query = query.limit(limit)
 
     rows = query.all()
     results = []
@@ -907,6 +923,14 @@ def list_products(
             is_active=r.is_active
         ))
 
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 @router.get("/{product_id}", response_model=ProductOut)

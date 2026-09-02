@@ -499,9 +499,12 @@ class ReportSalesView(ctk.CTkFrame):
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb_y.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(xscrollcommand=sb_x.set)
 
         self.tree.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
+        sb_x.pack(side="bottom", fill="x")
 
         setup_treeview_zebra_striping(self.tree)
         self.tree.bind("<Double-1>", self._on_row_double_click)

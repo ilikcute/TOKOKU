@@ -830,24 +830,43 @@ def finalize_stock_opname_session(
         # Jika ada selisih, posting penyesuaian stok toko
         if diff_qty != 0:
             # CONC-001: Kunci baris ProductStock toko dengan Pessimistic Row Lock (with_for_update) untuk cegah Lost Update
-            stock_rec = db.query(ProductStock).filter(
+            stock_rows = db.query(ProductStock).filter(
                 ProductStock.product_id == p_id,
                 ProductStock.warehouse_store_id == session.store_id
-            ).with_for_update().first()
+            ).order_by(ProductStock.id.asc()).with_for_update().all()
 
-            old_stk = stock_rec.stock_qty if stock_rec else 0
-            new_stk = old_stk + diff_qty
+            old_total = sum((r.stock_qty or 0) for r in stock_rows)
+            new_total = max(0, old_total + diff_qty)
 
-            if stock_rec:
-                stock_rec.stock_qty = max(0, new_stk)
-            else:
-                stock_rec = ProductStock(
+            if not stock_rows:
+                stock_items = [ProductStock(
                     product_id=p_id,
                     warehouse_store_id=session.store_id,
                     rack_shelf_id=session.target_rack_id,
-                    stock_qty=max(0, new_stk)
-                )
-                db.add(stock_rec)
+                    stock_qty=new_total
+                )]
+                db.add(stock_items[0])
+            elif old_total <= 0 or new_total == 0:
+                # Tidak bisa distribusi proporsional: tumpuk seluruh saldo di baris pertama
+                stock_rows[0].stock_qty = new_total
+                for extra_row in stock_rows[1:]:
+                    extra_row.stock_qty = 0
+            else:
+                # Distribusi proporsional (largest remainder) agar total baris == new_total,
+                # mengikuti snapshot stok gabungan (gudang + rak display) pada saat start.
+                raw_fractions = [(r.stock_qty or 0) / old_total * new_total for r in stock_rows]
+                shares = [int(v) for v in raw_fractions]
+                remainder = new_total - sum(shares)
+                if remainder > 0:
+                    order = sorted(
+                        range(len(raw_fractions)),
+                        key=lambda i: (raw_fractions[i] - shares[i], i),
+                        reverse=True
+                    )
+                    for k in range(remainder):
+                        shares[order[k]] += 1
+                for r, sh in zip(stock_rows, shares):
+                    r.stock_qty = sh
 
             # Catat mutasi audit STOCK_OPNAME
             mov_no = f"SO-{session.opname_no}-{p_id}-{now_time.strftime('%H%M%S%f')[:8]}"
@@ -1062,7 +1081,9 @@ def get_mobile_opname_page(current_user: User = Depends(get_current_user)):
     return HTMLResponse(content="<h1>Template Mobile KKSO tidak ditemukan</h1>", status_code=404)
 
 @router.get("/server-info")
-def get_server_network_info():
+def get_server_network_info(
+    current_user: User = Depends(get_current_user)
+):
     """
     Mengambil alamat IP lokal LAN / Wi-Fi server untuk keperluan QR code pairing HP.
     """
@@ -1246,7 +1267,7 @@ def get_monthly_stock_balances_api(
 def recalculate_inventory(
     store_id: int = 1,
     start_date: Optional[str] = None,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """

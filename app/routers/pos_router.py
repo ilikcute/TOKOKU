@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
@@ -8,10 +9,10 @@ from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
-    Customer, AccountsReceivable, DebtStatusEnum
+    Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail
 )
 
-from app.schemas import POSCheckoutSchema, POSReturnSchema
+from app.schemas import POSCheckoutSchema, POSReturnSchema, SalesReturnOutSchema
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
 
@@ -662,7 +663,11 @@ def get_transaction_receipt(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
-    t = db.query(Transaction).filter(Transaction.transaction_no == transaction_no).first()
+    t = db.query(Transaction).options(
+        selectinload(Transaction.details).joinedload(TransactionDetail.product),
+        joinedload(Transaction.user),
+        joinedload(Transaction.store)
+    ).filter(Transaction.transaction_no == transaction_no).first()
     if not t:
         raise HTTPException(status_code=404, detail="Transaksi tidak ditemukan")
 
@@ -705,14 +710,28 @@ def pos_sales_return(
     db: Session = Depends(get_db)
 ):
     """
-    ⚡ INV-006: Endpoint resmi retur penjualan konsumen POS dengan:
-    - Validasi nota transaksi asal
-    - Validasi batas kuantitas pembelian asli
+    ⚡ INV-006 / RET-002: Endpoint resmi retur penjualan konsumen POS dengan SSOT
+    dokumen `sales_returns` + `sales_return_details` (pola sama dengan purchase_returns):
+    - Validasi nota transaksi asal & batas kuantitas pembelian asli
+    - Persistensi dokumen SalesReturn (return_no SRET-YYYYMMDD-XXXX) + detail per item
     - Pessimistic Row-level lock ProductStock (with_for_update)
     - Penambahan kembali stok fisik toko
-    - Pencatatan StockMovement resmi (SALES_RETURN)
+    - Pencatatan StockMovement resmi (SALES_RETURN, reference_no = return_no)
     - Penyesuaian akumulasi omset Shift kasir secara atomik
+    - Proteksi Idempotency (single-writer koncurrent)
     """
+    # RET-002: Idempotency Protection (evaluasi awal sebelum validasi state)
+    if payload.idempotency_key:
+        existing_sr = db.query(SalesReturn).filter(
+            SalesReturn.idempotency_key == payload.idempotency_key
+        ).first()
+        if existing_sr:
+            return {
+                "message": f"Retur Penjualan '{existing_sr.return_no}' telah diproses sebelumnya (Idempotent Resolution).",
+                "id": existing_sr.id,
+                "return_no": existing_sr.return_no
+            }
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar item retur tidak boleh kosong!")
 
@@ -736,6 +755,29 @@ def pos_sales_return(
 
     # 3. Urutkan item untuk deterministic locking
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+
+    # 4. Nomor dokumen retur + header sales_returns (SSOT)
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(SalesReturn).filter(SalesReturn.return_no.like(f"SRET-{today_str}-%")).count() + 1
+    return_no = f"SRET-{today_str}-{count_today:04d}"
+
+    main_reason = "; ".join(sorted({itm.reason for itm in payload.items if itm and itm.reason})) or payload.notes or None
+
+    new_sr = SalesReturn(
+        return_no=return_no,
+        idempotency_key=payload.idempotency_key,
+        transaction_id=trx.id,
+        store_id=payload.store_id,
+        customer_id=trx.customer_id,
+        user_id=current_user.id,
+        return_date=date.today(),
+        total_amount=0.00,
+        reason=main_reason,
+        notes=payload.notes or None,
+        status="COMPLETED"
+    )
+    db.add(new_sr)
+    db.flush()
 
     total_refund_amount = 0.0
     returned_records = []
@@ -779,6 +821,17 @@ def pos_sales_return(
         line_refund = itm.qty * unit_price
         total_refund_amount += line_refund
 
+        # Detail dokumen SalesReturn (SSOT retur penjualan)
+        db.add(SalesReturnDetail(
+            return_id=new_sr.id,
+            product_id=itm.product_id,
+            rack_shelf_id=itm.rack_shelf_id,
+            return_qty=itm.qty,
+            sell_price=unit_price,
+            subtotal=line_refund,
+            reason=itm.reason or main_reason
+        ))
+
         # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
         mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
         movement = StockMovement(
@@ -788,8 +841,8 @@ def pos_sales_return(
             to_rack_id=itm.rack_shelf_id,
             qty=itm.qty,
             movement_type=MovementTypeEnum.SALES_RETURN,
-            reference_no=payload.transaction_no,
-            notes=f"Retur Penjualan Nota #{payload.transaction_no}. Alasan: {itm.reason or payload.notes or '-'}",
+            reference_no=return_no,
+            notes=f"Retur Penjualan #{return_no} (Nota #{payload.transaction_no}). Alasan: {itm.reason or payload.notes or '-'}",
             created_by=current_user.id
         )
         db.add(movement)
@@ -802,6 +855,8 @@ def pos_sales_return(
             "refund_subtotal": line_refund
         })
 
+    new_sr.total_amount = total_refund_amount
+
     # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
     refund_method = payload.refund_method or PaymentMethodEnum.CASH
     if refund_method == PaymentMethodEnum.CASH:
@@ -813,10 +868,24 @@ def pos_sales_return(
     elif refund_method == PaymentMethodEnum.CREDIT:
         shift.total_credit_sales = max(0.0, float(shift.total_credit_sales) - total_refund_amount)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as ie:
+        db.rollback()
+        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+            winning_sr = db.query(SalesReturn).filter(SalesReturn.idempotency_key == payload.idempotency_key).first()
+            if winning_sr:
+                return {
+                    "message": f"Retur Penjualan '{winning_sr.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                    "id": winning_sr.id,
+                    "return_no": winning_sr.return_no
+                }
+        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
 
     return {
         "message": f"Retur penjualan ({len(returned_records)} items) berhasil diproses.",
+        "id": new_sr.id,
+        "return_no": return_no,
         "return_summary": {
             "original_transaction_no": payload.transaction_no,
             "returned_items": returned_records,
@@ -828,120 +897,121 @@ def pos_sales_return(
     }
 
 
-@router.get("/returns")
+@router.get("/returns", response_model=List[SalesReturnOutSchema])
 def list_sales_returns(
     store_id: Optional[int] = None,
-    shift_id: Optional[int] = None,
+    shift_id: Optional[int] = None,       # kompatibilitas (filter berbasis shift tidak relevan untuk SSOT retur)
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    refund_method: Optional[str] = None,
+    refund_method: Optional[str] = None,  # kompatibilitas (metode bayar diambil dari transaksi asal)
     q: Optional[str] = None,
     limit: Optional[int] = None,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     """
-    ⚡ Endpoint Laporan Retur Penjualan Konsumen (Sales Return Report)
-    Mengambil data riwayat retur penjualan dari StockMovement bertipe SALES_RETURN
-    lengkap dengan relasi produk, petugas, dan transaksi penjualan asal.
+    ⚡ Endpoint Laporan Retur Penjualan Konsumen (SSOT: tabel sales_returns)
+    Membaca dokumen retur dari sales_returns/sales_return_details (pola sama dengan
+    laporan retur pembelian), dilengkapi relasi produk, kasir, dan transaksi penjualan asal.
+    Respons flat per item agar tetap kompatibel dengan laporan desktop.
     """
-    query = db.query(StockMovement).filter(
-        StockMovement.movement_type == MovementTypeEnum.SALES_RETURN
-    ).outerjoin(StockMovement.product).outerjoin(StockMovement.user)
+    query = db.query(SalesReturn).options(
+        selectinload(SalesReturn.details).selectinload(SalesReturnDetail.product),
+        joinedload(SalesReturn.transaction),
+        joinedload(SalesReturn.customer),
+        joinedload(SalesReturn.user)
+    )
 
     if store_id:
-        query = query.filter(StockMovement.to_store_id == store_id)
+        query = query.filter(SalesReturn.store_id == store_id)
 
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            query = query.filter(StockMovement.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            query = query.filter(SalesReturn.return_date >= sd.date())
         except ValueError:
             pass
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            query = query.filter(StockMovement.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            query = query.filter(SalesReturn.return_date <= ed.date())
         except ValueError:
             pass
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
-        query = query.filter(
+        matched_detail_returns = db.query(SalesReturnDetail.return_id).join(
+            SalesReturnDetail.product
+        ).filter(
             or_(
-                StockMovement.reference_no.ilike(search_kw),
-                StockMovement.movement_no.ilike(search_kw),
-                StockMovement.notes.ilike(search_kw),
                 Product.name.ilike(search_kw),
                 Product.barcode.ilike(search_kw),
-                Product.code.ilike(search_kw),
-                User.full_name.ilike(search_kw)
+                Product.code.ilike(search_kw)
+            )
+        )
+        matched_trx_returns = db.query(Transaction.id).filter(
+            Transaction.transaction_no.ilike(search_kw)
+        )
+        query = query.filter(
+            or_(
+                SalesReturn.return_no.ilike(search_kw),
+                SalesReturn.reason.ilike(search_kw),
+                SalesReturn.notes.ilike(search_kw),
+                User.full_name.ilike(search_kw),
+                SalesReturn.id.in_(matched_detail_returns),
+                SalesReturn.transaction_id.in_(matched_trx_returns)
             )
         )
 
-    query = query.order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
+    query = query.order_by(SalesReturn.created_at.desc(), SalesReturn.id.desc())
 
     if limit is not None and limit > 0:
         query = query.limit(limit)
     elif not start_date and not end_date:
         query = query.limit(100)
 
-    movements = query.all()
+    returns = query.all()
 
-    # Preload unique transaction reference_no to obtain original sales prices and customers
-    ref_trx_nos = list({m.reference_no for m in movements if m.reference_no})
-    trx_map = {}
-    if ref_trx_nos:
-        trxs = db.query(Transaction).options(
-            joinedload(Transaction.customer),
-            joinedload(Transaction.user),
-            joinedload(Transaction.details)
-        ).filter(Transaction.transaction_no.in_(ref_trx_nos)).all()
-        for t in trxs:
-            trx_map[t.transaction_no] = t
+    def _fmt_dt(dt_val):
+        return dt_val.strftime("%Y-%m-%d %H:%M:%S") if dt_val else "-"
 
     results = []
-    for m in movements:
-        t = trx_map.get(m.reference_no)
-        prod = m.product
-        
-        # Cari harga jual produk di transaksi asli
-        sell_price = float(prod.sell_price) if prod else 0.0
-        if t and prod:
-            td = next((d for d in t.details if d.product_id == prod.id), None)
-            if td:
-                sell_price = float(td.sell_price)
+    for sr in returns:
+        trx_ref = sr.transaction
+        payment_method = trx_ref.payment_method.value if (trx_ref and hasattr(trx_ref.payment_method, "value")) else "CASH"
+        for d in sr.details or []:
+            prod = d.product
+            customer_name = "-"
+            if sr.customer:
+                customer_name = sr.customer.name
+            elif trx_ref and trx_ref.customer_name:
+                customer_name = trx_ref.customer_name
+            cashier_name = sr.user.full_name if sr.user else (trx_ref.user.full_name if (trx_ref and trx_ref.user) else "-")
 
-        refund_subtotal = float(m.qty) * sell_price
-        
-        # Ekstrak alasan dari notes jika ada format "Alasan: ..."
-        reason = "-"
-        if m.notes and "Alasan:" in m.notes:
-            reason = m.notes.split("Alasan:")[-1].strip()
-        elif m.notes:
-            reason = m.notes
-
-        results.append({
-            "id": m.id,
-            "movement_no": m.movement_no,
-            "transaction_no": m.reference_no or "-",
-            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else "-",
-            "return_date": m.created_at.strftime("%Y-%m-%d") if m.created_at else "-",
-            "store_id": m.to_store_id,
-            "product_id": m.product_id,
-            "product_name": prod.name if prod else "-",
-            "barcode": prod.barcode if prod and prod.barcode else (prod.code if prod else "-"),
-            "unit": prod.unit if prod and prod.unit else "PCS",
-            "return_qty": m.qty,
-            "unit_price": sell_price,
-            "refund_subtotal": refund_subtotal,
-            "customer_name": t.customer_name if t else (t.customer.name if t and t.customer else "Umum"),
-            "cashier_name": m.user.full_name if m.user else (t.user.full_name if t and t.user else "-"),
-            "payment_method": t.payment_method.value if (t and hasattr(t.payment_method, "value")) else (str(t.payment_method) if t else "CASH"),
-            "reason": reason,
-            "notes": m.notes or "-"
-        })
+            results.append({
+                "id": d.id,
+                "return_no": sr.return_no,
+                "movement_no": sr.return_no,
+                "status": sr.status or "COMPLETED",
+                "transaction_no": trx_ref.transaction_no if trx_ref else "-",
+                "created_at": _fmt_dt(sr.created_at),
+                "return_date": _fmt_dt(sr.return_date) if sr.return_date else "-",
+                "store_id": sr.store_id,
+                "product_id": d.product_id,
+                "product_name": prod.name if prod else f"Produk #{d.product_id}",
+                "barcode": prod.barcode if prod and prod.barcode else (prod.code if prod else "-"),
+                "unit": prod.unit if prod and prod.unit else "PCS",
+                "return_qty": d.return_qty,
+                "unit_price": float(d.sell_price or 0.0),
+                "refund_subtotal": float(d.subtotal or 0.0),
+                "customer_id": sr.customer_id,
+                "customer_name": customer_name,
+                "cashier_name": cashier_name,
+                "payment_method": payment_method,
+                "reason": d.reason or sr.reason or "-",
+                "notes": sr.notes or "-"
+            })
 
     return results
 

@@ -105,20 +105,20 @@ class MasterProductView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=150
         )
         self.ent_search.pack(side="left", padx=(0, 6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", lambda e: self._schedule_search_refresh())
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="🏷️ Kategori:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 3))
         self.cb_filter_category = ttk.Combobox(r2, state="readonly", width=13)
         self.cb_filter_category.pack(side="left", padx=(0, 6))
         self.cb_filter_category.set("Semua Kategori")
-        self.cb_filter_category.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_category.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         tk.Label(r2, text="🏬 Rak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 3))
         self.cb_filter_rack = ttk.Combobox(r2, state="readonly", width=13)
         self.cb_filter_rack.pack(side="left", padx=(0, 6))
         self.cb_filter_rack.set("Semua Rak")
-        self.cb_filter_rack.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         tk.Label(r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 3))
         self.cb_filter_supplier = ttk.Combobox(r2, state="readonly", width=13)
@@ -178,10 +178,13 @@ class MasterProductView(tk.Frame):
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
+        scroll_x.pack(side="bottom", fill="x")
 
         self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
@@ -216,11 +219,49 @@ class MasterProductView(tk.Frame):
         self._update_tree_headings()
         self._render_table()
 
+    def _schedule_search_refresh(self):
+        if getattr(self, "_search_after_id", None):
+            try:
+                self.after_cancel(self._search_after_id)
+            except Exception:
+                pass
+        self._search_after_id = self.after(350, self.load_data)
+
+    def _resolve_category_id(self):
+        sel = self.cb_filter_category.get()
+        if not sel or sel == "Semua Kategori":
+            return None
+        for c in self.categories:
+            if isinstance(c, dict) and c.get("name") == sel:
+                return c.get("id")
+        return None
+
+    def _resolve_rack_id(self):
+        sel = self.cb_filter_rack.get()
+        if not sel or sel == "Semua Rak":
+            return None
+        code = sel.split(" (")[0].strip()
+        for r in self.racks:
+            if isinstance(r, dict) and r.get("code") == code:
+                return r.get("id")
+        return None
+
     def load_data(self):
         store_id = client_config.get("store_id", 1)
 
         def _fetch():
-            prods = api_client.get_products(store_id=store_id)
+            page = self.paginator.current_page
+            limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+            q = self.ent_search.get().strip() or None
+            prods = api_client.get_products(
+                store_id=store_id,
+                query=q,
+                category_id=self._resolve_category_id(),
+                rack_id=self._resolve_rack_id(),
+                page=page,
+                limit=limit,
+                include_forecasting=True
+            )
             try:
                 self.categories = api_client.get_categories() or []
             except Exception:
@@ -244,7 +285,15 @@ class MasterProductView(tk.Frame):
                 return
             if not self.winfo_exists():
                 return
-            self.products = prods
+
+            if isinstance(prods, dict) and "items" in prods:
+                items = prods.get("items", [])
+                total_count = prods.get("total_count", len(items))
+            else:
+                items = prods if isinstance(prods, list) else []
+                total_count = len(items)
+            self.products = items
+            self.paginator.update_pagination(total_count)
 
             # Populate category filter values
             cat_names = sorted(list(set([c.get("name") for c in self.categories if isinstance(c, dict) and c.get("name")])))
@@ -374,9 +423,10 @@ class MasterProductView(tk.Frame):
         sort_dir = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
         col_name = self.cols_title.get(self.sort_col, self.sort_col)
         self.lbl_sort_info.configure(text=f"🔀 Diurutkan: {col_name} ({sort_dir}) [Klik judul kolom tabel untuk mengubah]")
-        self.lbl_filter_count.configure(text=f"Menampilkan {len(filtered)} dari {len(self.products)} produk")
+        self.lbl_filter_count.configure(text=f"Menampilkan {len(filtered)} dari {self.paginator.total_items} produk")
 
-        page_items, start_idx = self.paginator.get_slice(filtered)
+        page_items = filtered
+        start_idx = (self.paginator.current_page - 1) * self.paginator.page_size
 
         for idx, p in enumerate(page_items):
             min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))

@@ -427,13 +427,44 @@ class POSSalesReturnView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+
+            ret_label = res.get("return_no") if isinstance(res, dict) else None
+            ret_no_txt = f" ({ret_label})" if ret_label else ""
+
             messagebox.showinfo(
                 "Retur Sukses",
-                f"✓ Retur penjualan berhasil diproses!\n\n"
+                f"✓ Retur penjualan berhasil diproses{ret_no_txt}!\n\n"
                 f"Dana sebesar {format_rupiah(total_refund)} telah dikeluarkan ({refund_method_val}).\n"
                 f"Stok barang telah berhasil dikembalikan ke toko.",
                 parent=self
             )
+
+            # Kirim Notifikasi Telegram Retur Penjualan (Kasir Refund)
+            try:
+                from desktop.telegram_notifier import send_sales_return_notification
+                store_name = client_config.get("store_name", "TOKOKU POS")
+                proc_by = "-"
+                if self.main_app and getattr(self.main_app, "active_user", None):
+                    proc_by = (self.main_app.active_user.get("full_name")
+                               or self.main_app.active_user.get("username", "-"))
+                send_sales_return_notification(
+                    store_name=store_name,
+                    return_no=str(ret_label or "SRET-Baru"),
+                    trx_ref=str(self.current_trx.get("transaction_no", "-")),
+                    customer_name=str(self.current_trx.get("customer_name", "Umum")),
+                    cashier_name=proc_by,
+                    reason=str(reason_val),
+                    items_summary=[{
+                        "name": s.get("product_name") or f"Produk #{s['product_id']}",
+                        "qty": s.get("qty_ret", 0),
+                        "unit": s.get("unit", "PCS"),
+                        "subtotal": float(s.get("qty_ret", 0)) * float(s.get("unit_price", 0)),
+                    } for s in selected_items],
+                    total_refund=float(total_refund)
+                )
+            except Exception as tg_err:
+                print(f"[Telegram Sales Return Error]: {tg_err}")
+
             if self.main_app and hasattr(self.main_app, "refresh_active_shift"):
                 self.main_app.refresh_active_shift()
 

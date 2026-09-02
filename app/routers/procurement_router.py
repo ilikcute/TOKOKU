@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
@@ -457,7 +457,12 @@ def list_purchase_orders(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(PurchaseOrder)
+    query = db.query(PurchaseOrder).options(
+        selectinload(PurchaseOrder.details).joinedload(PurchaseOrderDetail.product),
+        joinedload(PurchaseOrder.store),
+        joinedload(PurchaseOrder.supplier),
+        joinedload(PurchaseOrder.user)
+    )
     if store_id:
         query = query.filter(PurchaseOrder.store_id == store_id)
     if supplier_id:
@@ -604,7 +609,14 @@ def list_goods_receipts(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(GoodsReceipt).outerjoin(Supplier).outerjoin(PurchaseOrder)
+    query = db.query(GoodsReceipt).outerjoin(Supplier).outerjoin(PurchaseOrder).options(
+        selectinload(GoodsReceipt.details).joinedload(GoodsReceiptDetail.product),
+        selectinload(GoodsReceipt.details).joinedload(GoodsReceiptDetail.rack),
+        joinedload(GoodsReceipt.store),
+        joinedload(GoodsReceipt.supplier),
+        joinedload(GoodsReceipt.purchase_order),
+        joinedload(GoodsReceipt.user)
+    )
     if store_id:
         query = query.filter(GoodsReceipt.store_id == store_id)
     if supplier_id:

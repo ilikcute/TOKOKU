@@ -319,13 +319,15 @@ class APIClient:
     def delete_unit(self, unit_id):
         return self.request("DELETE", f"/api/products/units/{unit_id}")
 
-    def get_products(self, store_id=None, query=None, category_id=None, limit=None, offset=None, include_forecasting=None):
+    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, limit=None, offset=None, page=None, include_forecasting=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
-        if category_id: params["category_id"] = category_id
+        if category_id is not None: params["category_id"] = category_id
+        if rack_id is not None: params["rack_id"] = rack_id
         if limit is not None: params["limit"] = limit
         if offset is not None: params["offset"] = offset
+        if page is not None: params["page"] = page
         if include_forecasting is not None: params["include_forecasting"] = include_forecasting
         return self.request("GET", "/api/products", params=params)
 

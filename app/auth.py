@@ -1,9 +1,10 @@
 import bcrypt
+import jwt
+from jwt import InvalidTokenError as JWTError
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from app.config import settings

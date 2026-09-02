@@ -9,35 +9,36 @@ import threading
 import time
 
 def check_dependencies():
-    """Memeriksa apakah dependensi utama sudah terinstall"""
+    """Memeriksa apakah seluruh dependensi utama sudah terinstall"""
+    checks = [
+        ("fastapi", "fastapi"),
+        ("uvicorn", "uvicorn"),
+        ("sqlalchemy", "sqlalchemy"),
+        ("pymysql", "pymysql"),
+        ("pydantic", "pydantic"),
+        ("jwt", "pyjwt"),
+        ("bcrypt", "bcrypt"),
+        ("requests", "requests"),
+        ("customtkinter", "customtkinter"),
+        ("PIL", "pillow"),
+        ("openpyxl", "openpyxl"),
+        ("qrcode", "qrcode"),
+    ]
     missing = []
-    try:
-        import fastapi
-    except ImportError:
-        missing.append("fastapi")
-    try:
-        import uvicorn
-    except ImportError:
-        missing.append("uvicorn")
-    try:
-        import sqlalchemy
-    except ImportError:
-        missing.append("sqlalchemy")
-    try:
-        import pymysql
-    except ImportError:
-        missing.append("pymysql")
-    try:
-        import customtkinter
-    except ImportError:
-        missing.append("customtkinter")
+    for mod_name, pkg_name in checks:
+        try:
+            __import__(mod_name)
+        except ImportError:
+            missing.append(pkg_name)
 
     if missing:
         print("=" * 65)
         print(" [!] BEBERAPA DEPENDENSI BELUM TERINSTALL DI VIRTUAL ENVIRONMENT")
-        print(f"     Modul yang belum ada: {', '.join(missing)}")
+        print(f"     Paket yang belum ada: {', '.join(missing)}")
         print("=" * 65)
-        print(" Silakan jalankan perintah berikut di terminal PowerShell/CMD:")
+        print(" Silakan jalankan perintah berikut di terminal virtual environment Anda:")
+        print(f"     pip install {' '.join(missing)}")
+        print(" atau install seluruh dependensi:")
         print("     pip install -r requirements.txt")
         print("=" * 65)
         
@@ -49,8 +50,8 @@ def check_dependencies():
             root.withdraw()
             messagebox.showerror(
                 "Dependensi Belum Terinstall",
-                f"Modul berikut belum terinstall:\n{', '.join(missing)}\n\n"
-                "Silakan buka terminal dan jalankan:\npip install -r requirements.txt"
+                f"Modul berikut belum terinstall di Python environment Anda:\n• " + "\n• ".join(missing) +
+                f"\n\nSilakan jalankan di terminal:\npip install {' '.join(missing)}"
             )
             root.destroy()
         except Exception:
@@ -81,7 +82,9 @@ def start_background_server():
         server = uvicorn.Server(config)
         server.run()
     except Exception as e:
-        print(f"Background server notice: {e}")
+        import traceback
+        print(f"[!] Background server error: {e}")
+        traceback.print_exc()
 
 def main():
     server_url = client_config.get("server_url", "http://localhost:8000")

@@ -164,6 +164,28 @@ def test_pos_transactions_server_side_pagination(auth_client):
     assert len(data_page["items"]) <= 5
 
 
+def test_products_server_side_pagination(auth_client):
+    """Memverifikasi server-side pagination pada GET /api/products"""
+    client, headers = auth_client
+
+    res_flat = client.get("/api/products?limit=5", headers=headers)
+    assert res_flat.status_code == 200
+    assert isinstance(res_flat.json(), list)
+
+    res_page = client.get("/api/products?page=1&limit=5", headers=headers)
+    assert res_page.status_code == 200
+    data_page = res_page.json()
+    assert isinstance(data_page, dict)
+    assert "total_count" in data_page
+    assert "page" in data_page
+    assert "limit" in data_page
+    assert "total_pages" in data_page
+    assert "items" in data_page
+    assert data_page["page"] == 1
+    assert data_page["limit"] == 5
+    assert len(data_page["items"]) <= 5
+
+
 def test_procurement_receipts_server_side_pagination(auth_client):
     """Memverifikasi server-side pagination pada GET /api/procurement/receipts"""
     client, headers = auth_client

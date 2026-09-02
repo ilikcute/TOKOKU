@@ -925,11 +925,50 @@ class PurchaseReturnDetail(Base):
     rack = relationship("RackShelf")
 
 
+class SalesReturn(Base):
+    __tablename__ = "sales_returns"
+    id = Column(Integer, primary_key=True)
+    return_no = Column(String(50), unique=True, nullable=False, index=True) # SRET-YYYYMMDD-XXXX
+    idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
+    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
+    return_date = Column(Date, default=date.today)
+    total_amount = Column(Numeric(15, 2), default=0.00)
+    reason = Column(String(255), nullable=True) # Salah Kirim / Konsumen Batalkan / Rusak
+    notes = Column(Text, nullable=True)
+    status = Column(String(30), default="COMPLETED")
+    created_at = Column(DateTime, default=datetime.now)
+
+    transaction = relationship("Transaction")
+    store = relationship("WarehouseStore")
+    customer = relationship("Customer")
+    user = relationship("User")
+    details = relationship("SalesReturnDetail", back_populates="sales_return", cascade="all, delete-orphan")
+
+class SalesReturnDetail(Base):
+    __tablename__ = "sales_return_details"
+    id = Column(Integer, primary_key=True, index=True)
+    return_id = Column(Integer, ForeignKey("sales_returns.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
+    return_qty = Column(Integer, nullable=False)
+    sell_price = Column(Numeric(15, 2), default=0.00)
+    subtotal = Column(Numeric(15, 2), default=0.00)
+    reason = Column(String(255), nullable=True)
+
+    sales_return = relationship("SalesReturn", back_populates="details")
+    product = relationship("Product")
+    rack = relationship("RackShelf")
+
+
 # -----------------------------------------------------------------------------
 # ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE (HUTANG & PIUTANG USAHA)
 # -----------------------------------------------------------------------------
 class AccountsPayable(Base):
     __tablename__ = "accounts_payable"
+    __table_args__ = (Index("idx_ap_store_status", "store_id", "status"),)
     id = Column(Integer, primary_key=True, index=True)
     payable_no = Column(String(50), unique=True, nullable=False, index=True) # AP-YYYYMMDD-XXXX
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
@@ -995,6 +1034,7 @@ class PayableInstallment(Base):
 
 class AccountsReceivable(Base):
     __tablename__ = "accounts_receivable"
+    __table_args__ = (Index("idx_ar_store_status", "store_id", "status"),)
     id = Column(Integer, primary_key=True, index=True)
     receivable_no = Column(String(50), unique=True, nullable=False, index=True) # AR-YYYYMMDD-XXXX
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
