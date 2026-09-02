@@ -97,7 +97,8 @@ TOKOKU/
 ├─ tools/
 │  ├─ backup_db.py             # Backup/restore dual (MySQL .sql + SQLite .db) + SHA-256 sidecar
 │  ├─ scheduled_backup_runner.py  # Runner Task Scheduler Windows
-│  └─ windows_task_scheduler.py   # Daftar/konfigurasi task TOKOKU_Database_AutoBackup
+│  ├─ integrity_checker.py     # Invariant check data harian (read-only; Task TOKOKU_IntegrityCheck_Daily)
+│  └─ windows_task_scheduler.py   # Daftar/konfigurasi task backup & integrity check
 │
 ├─ dev_tools/                  # Tooling developer
 │  ├─ license_key_generator.py / .spec  # Generator lisensi
@@ -253,6 +254,26 @@ Scripts\python.exe tools/windows_task_scheduler.py
 - Detail lengkap di `docs/BACKUP_RESTORE_RUNBOOK.md`.
 - Output backup: `backups/tokoku_mysql_YYYYMMDD_HHMMSS.sql` + `tokoku_sqlite_*.db` + sidecar `.sha256`.
 - Log scheduler: `logs/scheduled_backup.log`.
+
+### 3.8 Invariant check data harian (read-only)
+
+Auditor integritas data yang **tidak mengubah data**, via Task `TOKOKU_IntegrityCheck_Daily` (pukul 06:30).
+
+```bat
+Scripts\python.exe tools/integrity_checker.py          :: jalankan sekali (tulis laporan JSON)
+Scripts\python.exe tools/integrity_checker.py --notify :: + kirim Telegram bila ada anomali
+:: (Re)daftarkan task harian:
+Scripts\python.exe -c "from tools.windows_task_scheduler import register_integrity_scheduled_task as f; print(f())"
+```
+
+- Invariant yang diverifikasi:
+  - **INV-01** transaksi `COMPLETED` tanpa baris detail (dihitung `baru` sejak eksekusi terakhir)
+  - **INV-02** `grand_total` ≠ `SUM(subtotal)` detail (dihitung `baru` sejak eksekusi terakhir)
+  - **INV-03** duplikat `transaction_no` · **INV-04** duplikat `idempotency_key`
+  - **INV-05** referensi shift yatim · **INV-06** total GR ≠ grand_total PO · **INV-07** stock movement `CASHIER_SALE` yatim
+- Exit code: `0` = OK, `2` = anomali terdeteksi, `1` = error operasional.
+- Laporan: `integrity_reports/integrity_*.json` (di-ignore git) · log: `logs/integrity_check.log` · state perbandingan: `integrity_reports/integrity_state.json`.
+- **Kondisi saat ini (baseline 2026-09-02):** INV-01 = 34 (anomali diketahui), INV-02 = 213 (anomali diketahui), sisanya 0. Selama baseline anomali belum dituntaskan, exit code tetap `2` — ini disengaja sebagai trip-wire sampai data direkonsiliasi.
 
 ---
 

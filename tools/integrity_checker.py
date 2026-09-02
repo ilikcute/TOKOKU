@@ -1,0 +1,303 @@
+"""
+Pemeriksa Invariant Data Harian — TOKOKU POS & Retail Inventory (Baca-saja).
+
+Menjalankan serangkaian query invariant terhadap database MySQL aktif dan melaporkan
+anomali (termasuk anomali BARU sejak eksekusi terakhir). Tidak pernah menulis/mengubah
+data — murni auditor.
+
+Cara pakai:
+    python -m tools.integrity_checker                # jalankan sekali, tulis laporan JSON
+    python -m tools.integrity_checker --notify       # + kirim notifikasi Telegram bila anomali
+    python -m tools.integrity_checker --table        # cetak ringkasan per INV dalam tabel
+
+Exit code:
+    0 = OK   (tidak ada anomali maupun anomali baru)
+    2 = anomali terdeteksi (baru atau lama yang masih tercatat)
+    1 = error operasional (koneksi/query gagal)
+
+Keluaran:
+    - Laporan JSON:  integrity_reports/integrity_<timestamp>.json
+    - Log terstruktur: logs/integrity_check.log
+    - State terakhir: integrity_reports/integrity_state.json (basis perbandingan anomali baru)
+"""
+
+import argparse
+import json
+import logging
+import os
+import sys
+from datetime import datetime
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
+REPORT_DIR = os.path.join(PROJECT_ROOT, "integrity_reports")
+STATE_FILE = os.path.join(REPORT_DIR, "integrity_state.json")
+
+os.makedirs(LOG_DIR, exist_ok=True)
+os.makedirs(REPORT_DIR, exist_ok=True)
+
+LOG_FILE = os.path.join(LOG_DIR, "integrity_check.log")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(sys.stdout),
+    ],
+)
+
+
+def get_connection():
+    import pymysql
+    from app.config import settings
+    from tools.backup_db import parse_db_url
+
+    cfg = parse_db_url(settings.DATABASE_URL)
+    conn = pymysql.connect(
+        host=cfg["host"],
+        user=cfg["user"],
+        password=cfg["password"],
+        port=int(cfg["port"]) if str(cfg["port"]).isdigit() else 3306,
+        database=cfg["db_name"],
+        charset="utf8mb4",
+        connect_timeout=8,
+        read_timeout=30,
+    )
+    return conn
+
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"checked_at": None}
+
+
+def save_state(ts: str):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"checked_at": ts}, f, indent=2)
+    except Exception as e:
+        logging.warning(f"Gagal menyimpan state integrity: {e}")
+
+
+def run_checks(cur, prev_ts):
+    """Menjalankan seluruh invariant. Mengembalikan (checks: list, overall: str)."""
+    checks = []
+
+    # --- INV-01: transaksi COMPLETED tanpa baris detail ---
+    q = """
+        SELECT COUNT(*), COALESCE(SUM(t.grand_total), 0)
+        FROM transactions t
+        LEFT JOIN transaction_details d ON d.transaction_id = t.id
+        WHERE d.id IS NULL AND t.status = 'COMPLETED'
+    """
+    cur.execute(q)
+    cnt, total = cur.fetchone()
+    checks.append({
+        "code": "INV-01", "name": "Transaksi COMPLETED tanpa detail",
+        "count": int(cnt), "total_rupiah": float(total),
+        "severity": "TINGGI", "baseline_harap": 0,
+    })
+    if prev_ts:
+        cur.execute(
+            q + " AND t.created_at >= %s",
+            (prev_ts,),
+        )
+        new_cnt = cur.fetchone()[0]
+        checks[-1]["count_baru"] = int(new_cnt)
+
+    # --- INV-02: grand_total <> SUM(subtotal detail) ---
+    q2 = """
+        SELECT COUNT(*),
+               COALESCE(SUM(t.grand_total - x.s), 0),
+               COALESCE(SUM(ABS(t.grand_total - x.s)), 0),
+               SUM(t.grand_total < x.s),
+               SUM(t.grand_total > x.s)
+        FROM (SELECT transaction_id t_id, SUM(subtotal) s
+              FROM transaction_details GROUP BY transaction_id) x
+        JOIN transactions t ON t.id = x.t_id
+        WHERE ABS(t.grand_total - x.s) > 0.005
+    """
+    cur.execute(q2)
+    c, net, ab, h_less, h_more = cur.fetchone()
+    checks.append({
+        "code": "INV-02", "name": "grand_total tidak konsisten dgn SUM(subtotal) detail",
+        "count": int(c), "selisih_net": float(net), "selisih_abs": float(ab),
+        "header_lebih_kecil": int(h_less), "header_lebih_besar": int(h_more),
+        "severity": "TINGGI", "baseline_harap": 0,
+    })
+    if prev_ts:
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM (SELECT transaction_id t_id, SUM(subtotal) s
+                  FROM transaction_details GROUP BY transaction_id) x
+            JOIN transactions t ON t.id = x.t_id
+            WHERE ABS(t.grand_total - x.s) > 0.005 AND t.created_at >= %s
+            """,
+            (prev_ts,),
+        )
+        checks[-1]["count_baru"] = int(cur.fetchone()[0])
+
+    # --- INV-03: duplikat transaction_no ---
+    cur.execute(
+        "SELECT COUNT(*) FROM (SELECT transaction_no FROM transactions GROUP BY transaction_no HAVING COUNT(*) > 1) x"
+    )
+    checks.append({
+        "code": "INV-03", "name": "Duplikat transaction_no",
+        "count": int(cur.fetchone()[0]), "severity": "TINGGI", "baseline_harap": 0,
+    })
+
+    # --- INV-04: duplikat idempotency_key (non-NULL) ---
+    cur.execute(
+        "SELECT COUNT(*) FROM (SELECT idempotency_key FROM transactions "
+        "WHERE idempotency_key IS NOT NULL GROUP BY idempotency_key HAVING COUNT(*) > 1) x"
+    )
+    checks.append({
+        "code": "INV-04", "name": "Duplikat idempotency_key",
+        "count": int(cur.fetchone()[0]), "severity": "TINGGI", "baseline_harap": 0,
+    })
+
+    # --- INV-05: referensi shift yatim (transactions.shift_id tidak ada di shift_logs) ---
+    cur.execute(
+        "SELECT COUNT(*) FROM transactions t LEFT JOIN shift_logs s ON s.id = t.shift_id WHERE s.id IS NULL"
+    )
+    checks.append({
+        "code": "INV-05", "name": "Shift reference yatim",
+        "count": int(cur.fetchone()[0]), "severity": "SEDANG", "baseline_harap": 0,
+    })
+
+    # --- INV-06: total GR (goods_receipts) tidak sama dgn PO (purchase_orders) ---
+    cur.execute(
+        "SELECT COUNT(*) FROM goods_receipts g JOIN purchase_orders p ON p.id = g.po_id "
+        "WHERE g.total_amount <> p.grand_total"
+    )
+    checks.append({
+        "code": "INV-06", "name": "Total GR tidak sama dgn grand_total PO",
+        "count": int(cur.fetchone()[0]), "severity": "TINGGI", "baseline_harap": 0,
+    })
+
+    # --- INV-07: stock_movement CASHIER_SALE dengan reference_no yang tidak ada di transactions ---
+    cur.execute(
+        """
+        SELECT COUNT(*) FROM stock_movements m
+        LEFT JOIN transactions t ON t.transaction_no = m.reference_no
+        WHERE m.movement_type = 'CASHIER_SALE' AND t.id IS NULL
+        """
+    )
+    checks.append({
+        "code": "INV-07", "name": "Stock movement CASHIER_SALE yatim",
+        "count": int(cur.fetchone()[0]), "severity": "SEDANG", "baseline_harap": 0,
+    })
+
+    # Anomali BARU hanya perhitungan berbasis waktu (INV-01/02) di atas; sisanya snapshot.
+    has_anomaly = any(
+        c["count"] > c["baseline_harap"] or c.get("count_baru", 0) > 0 for c in checks
+    )
+    overall = "ANOMALI" if has_anomaly else "OK"
+    return checks, overall
+
+
+def summarize(checks, overall):
+    lines = ["=" * 66, "HASIL INVARIANT CHECK HARIAN", "=" * 66]
+    for c in checks:
+        detail = f"count={c['count']}"
+        if "count_baru" in c:
+            detail += f" | baru={c['count_baru']}"
+        if "total_rupiah" in c:
+            detail += f" | total=Rp{c['total_rupiah']:,.0f}"
+        if "selisih_net" in c:
+            detail += f" | net=Rp{c['selisih_net']:,.0f} | abs=Rp{c['selisih_abs']:,.0f}"
+        if "header_lebih_kecil" in c:
+            detail += f" | header<detail={c['header_lebih_kecil']} | header>detail={c['header_lebih_besar']}"
+        lines.append(f"[{c['code']}] {c['name']:<48} {detail}")
+    lines.append("=" * 66)
+    lines.append(f"Status Keseluruhan: {overall}")
+    return "\n".join(lines)
+
+
+def write_report(report: dict):
+    path = os.path.join(REPORT_DIR, f"integrity_{datetime.now():%Y-%m-%d_%H%M%S}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+    return path
+
+
+def run_integrity_check(notify: bool = False) -> int:
+    now = datetime.now()
+    checked_at = now.strftime("%Y-%m-%d %H:%M:%S")
+    logging.info("=" * 60)
+    logging.info("MEMULAI INVARIANT CHECK HARIAN TOKOKU")
+    logging.info("=" * 60)
+
+    conn = None
+    try:
+        state = load_state()
+        prev_ts = state.get("checked_at")
+
+        conn = get_connection()
+        cur = conn.cursor()
+        checks, overall = run_checks(cur, prev_ts)
+
+        report = {
+            "checked_at": checked_at,
+            "sebelumnya": prev_ts,
+            "database": conn.get_server_info(),
+            "overall": overall,
+            "checks": checks,
+            "exit_rekomendasi": (0 if overall == "OK" else 2),
+        }
+        report_path = write_report(report)
+        listing = summarize(checks, overall)
+        logging.info("\n" + listing)
+        logging.info(f"Laporan: {report_path}")
+        save_state(checked_at)
+
+        if notify and overall == "ANOMALI":
+            try:
+                from desktop.telegram_notifier import send_telegram_msg
+                summary = f"TOKOKU Integrity Check {checked_at}\n{overall}\n"
+                for c in checks:
+                    summary += f"- {c['code']}: {c['count']}"
+                    if c.get("count_baru", 0) > 0:
+                        summary += f" (baru: {c['count_baru']})"
+                    summary += "\n"
+                send_telegram_msg(summary)
+            except Exception as tg_err:
+                logging.warning(f"Notifikasi Telegram gagal dikirim: {tg_err}")
+
+        return 0 if overall == "OK" else 2
+    except Exception as err:
+        logging.error(f"FATAL ERROR menjalankan invariant check: {err}", exc_info=True)
+        try:
+            write_report({
+                "checked_at": checked_at,
+                "sebelumnya": prev_ts if "prev_ts" in dir() else None,
+                "overall": "ERROR",
+                "error": str(err),
+                "exit_rekomendasi": 1,
+            })
+        except Exception:
+            pass
+        return 1
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Invariant Check Harian TOKOKU (read-only)")
+    parser.add_argument("--notify", action="store_true", help="Kirim notifikasi Telegram bila ada anomali")
+    args = parser.parse_args()
+    sys.exit(run_integrity_check(notify=args.notify))

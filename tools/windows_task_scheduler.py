@@ -7,6 +7,8 @@ import logging
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASK_NAME = "TOKOKU_Database_AutoBackup"
+INTEGRITY_TASK_NAME = "TOKOKU_IntegrityCheck_Daily"
+INTEGRITY_TASK_TIME = "06:30"
 
 def get_python_exe_path() -> str:
     """Mengembalikan absolute path python.exe aktif di environment ini."""
@@ -15,6 +17,10 @@ def get_python_exe_path() -> str:
 def get_runner_script_path() -> str:
     """Mengembalikan absolute path runner script."""
     return os.path.join(PROJECT_ROOT, "tools", "scheduled_backup_runner.py")
+
+def get_integrity_runner_script_path() -> str:
+    """Mengembalikan absolute path runner script integrity check harian."""
+    return os.path.join(PROJECT_ROOT, "tools", "integrity_checker.py")
 
 def build_schtasks_command(
     task_name: str = TASK_NAME,
@@ -196,6 +202,48 @@ def register_scheduled_task(
             "error": str(e),
             "command": cmd_info["command_string"]
         }
+
+def register_integrity_scheduled_task(
+    time_str: str = INTEGRITY_TASK_TIME,
+    python_path: str = None,
+    notify: bool = True,
+    run_level: str = "LIMITED",
+    user_account: str = None
+) -> dict:
+    """
+    Mendaftarkan Task Harian untuk menjalankan invariant check
+    (TOKOKU_IntegrityCheck_Daily) via Task Scheduler.
+    """
+    script = get_integrity_runner_script_path()
+    action_str = f'"{python_path or get_python_exe_path()}" "{script}"'
+    if notify:
+        action_str += " --notify"
+    cli_args = [
+        "schtasks", "/Create", "/F",
+        "/TN", INTEGRITY_TASK_NAME,
+        "/TR", action_str,
+        "/SC", "DAILY",
+        "/ST", time_str,
+        "/RL", run_level,
+    ]
+    if user_account:
+        cli_args.extend(["/RU", user_account])
+    try:
+        proc = subprocess.run(cli_args, capture_output=True, text=True, shell=False)
+        if proc.returncode != 0:
+            return {
+                "status": "FAILED",
+                "error": (proc.stderr or proc.stdout).strip(),
+                "command": " ".join(cli_args),
+            }
+        return {
+            "status": "SUCCESS",
+            "message": proc.stdout.strip(),
+            "task_info": get_scheduler_status(INTEGRITY_TASK_NAME),
+            "command": " ".join(cli_args),
+        }
+    except Exception as e:
+        return {"status": "FAILED", "error": str(e), "command": " ".join(cli_args)}
 
 def delete_scheduled_task(task_name: str = TASK_NAME) -> dict:
     """

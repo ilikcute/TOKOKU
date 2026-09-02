@@ -107,3 +107,4 @@ backup_schedule_config.json
 station_secrets.enc
 station_secrets.enc.tmp
 station_config.json.bak*
+integrity_reports/
