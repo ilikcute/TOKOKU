@@ -415,6 +415,13 @@ class LegacyMigrationRunner:
                     c_exist = tgt_cur.fetchone()
                     if c_exist:
                         cat_id = c_exist["id"]
+                        self.quality_issues.append({
+                            "entity": "categories",
+                            "legacy_id": kd,
+                            "issue": f"Deduplikasi Kategori: '{nm}' (kd_kat: {kd}) digabungkan ke ID {cat_id} karena nama sama persis dengan kode sebelumnya.",
+                            "resolution": f"Mapped to existing category ID {cat_id}"
+                        })
+                        self.logger.info(f"  [CATEGORY DEDUPLICATE] '{nm}' (kd_kat: {kd}) disatukan ke ID {cat_id}")
                     else:
                         tgt_cur.execute("""
                             INSERT INTO categories (name, description, is_active)
@@ -428,7 +435,7 @@ class LegacyMigrationRunner:
                 cat_id_counter += 1
             self.stats["categories"]["mapped_count"] += 1
 
-        self.logger.info(f"  [CATEGORY] Kategori: {self.stats['categories']['mapped_count']} / {len(kat_rows)} diproses.")
+        self.logger.info(f"  [CATEGORY] Kategori: {self.stats['categories']['mapped_count']} / {len(kat_rows)} diproses ({self.stats['categories']['inserted_count']} entri unik disimpan, duplikasi disatukan).")
 
         # 4. Satuan Ekstraksi (units)
         src_cur.execute("SELECT nm_sat FROM t_sat;")
