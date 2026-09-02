@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.config import settings
+from app.config import settings, _INSECURE_SECRET_KEYS
 from app.database import engine, Base, SessionLocal, ensure_schema_migrations
 from app.routers import (
     auth_router,
@@ -34,12 +34,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 async def lifespan(app: FastAPI):
     # ⚡ SEC-003: JWT Production Secret Hardening
     # Fail-fast utama dilakukan saat import app.config (Settings.SECRET_KEY).
-    # Ini pertahanan berlapis tambahan untuk mode non-DEBUG: pastikan secret
-    # bukan nilai default yang pernah terekspos di riwayat kode.
-    if not settings.DEBUG and settings.SECRET_KEY in (
-        "tokoku_super_secure_key_2026_default",
-        "tokoku_retail_super_secret_jwt_key_2026_tokoku_retail",
-    ):
+    # Ini pertahanan berlapis tambahan yang AKTIF SELALU (tidak bergantung pada
+    # DEBUG) — kelalaian development (DEBUG=True tertinggal di produksi) tidak
+    # boleh melumpuhkan proteksi keamanan dasar.
+    if settings.SECRET_KEY in _INSECURE_SECRET_KEYS:
         raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
 
     # Startup: Pastikan Skema Tabel Terbentuk (Langsung baca database riil tanpa seeder)

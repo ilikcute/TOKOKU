@@ -13,6 +13,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CANVAS, BG_MODAL_CARD
 )
 from desktop.config import client_config, save_client_config
+from desktop.secrets_store import has_encryption_key, save_encrypted_token
 from desktop.telegram_notifier import (
     DEFAULT_BOT_TOKEN, DEV_CHAT_ID, DEV_USERNAME, DEV_ROLE_NAME,
     get_active_bot_token, get_telegram_recipients, send_telegram_msg
@@ -632,13 +633,29 @@ class TelegramConfigDialog(StandardModal):
             self._fill_form(self.recipients_list[0])
 
     def _do_save_all(self):
-        client_config["telegram_bot_token"] = get_active_bot_token()
+        token = get_active_bot_token()
+        if not has_encryption_key():
+            messagebox.showerror(
+                "Kunci Enkripsi Belum Diatur",
+                "TELEGRAM_ENCRYPTION_KEY belum di-set di file .env.\n\n"
+                "Token TIDAK disimpan untuk mencegah kembali tersimpan sebagai plaintext di "
+                "station_config.json. Setel kunci di .env lalu buka dialog ini lagi.",
+                parent=self
+            )
+            return
+        try:
+            save_encrypted_token(token)
+        except Exception as e:
+            messagebox.showerror("Gagal Menyimpan Token", f"Token tidak dapat dienkripsi:\n\n{e}", parent=self)
+            return
+
         client_config["telegram_recipients"] = self.recipients_list
         save_client_config(client_config)
 
         messagebox.showinfo(
             "Konfigurasi Disimpan",
-            "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!",
+            "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n"
+            "🔒 Token Bot kini tersimpan terenkripsi (station_secrets.enc).",
             parent=self
         )
         if self.on_saved:

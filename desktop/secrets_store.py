@@ -1,0 +1,78 @@
+"""
+Penyimpanan kredensial station yang dienkripsi (terutama Telegram Bot Token).
+
+Menggantikan penyimpanan token plaintext di `station_config.json`.
+Blob terenkripsi disimpan di `station_secrets.enc` (git-ignored) sebagai JSON:
+    {"v": 1, "payload": "<Fernet-token>"}
+
+Kunci enkripsi dibaca dari `TELEGRAM_ENCRYPTION_KEY` (baris di `.env` / environment),
+format kunci Fernet standar (base64 url-safe, 32 byte).
+"""
+
+import json
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+SECRETS_FILE = "station_secrets.enc"
+
+
+def _get_encryption_key():
+    return os.getenv("TELEGRAM_ENCRYPTION_KEY", "").strip() or None
+
+
+def _fernet():
+    try:
+        from cryptography.fernet import Fernet
+
+        key = _get_encryption_key()
+        if not key:
+            return None
+        return Fernet(key.encode())
+    except Exception:
+        return None
+
+
+def has_encryption_key() -> bool:
+    return _get_encryption_key() is not None
+
+
+def load_encrypted_token() -> str:
+    """Mengembalikan token Telegram terdekripsi, atau None bila tidak ada/ketidaksesuaian kunci."""
+    if not os.path.exists(SECRETS_FILE):
+        return None
+    try:
+        with open(SECRETS_FILE, "r", encoding="utf-8") as f:
+            blob = json.load(f)
+        if blob.get("v") != 1:
+            return None
+        fernet = _fernet()
+        if fernet is None:
+            print("[SecretsStore] station_secrets.enc ada namun TELEGRAM_ENCRYPTION_KEY tidak valid/tidak tersedia.")
+            return None
+        return fernet.decrypt(blob["payload"].encode()).decode("utf-8")
+    except Exception as e:
+        print(f"[SecretsStore] Gagal membaca {SECRETS_FILE}: {e}")
+        return None
+
+
+def save_encrypted_token(token: str) -> bool:
+    """Menyimpan token secara terenkripsi. Melempar RuntimeError bila kunci belum di-set."""
+    fernet = _fernet()
+    if fernet is None:
+        raise RuntimeError(
+            "TELEGRAM_ENCRYPTION_KEY belum di-set di .env — token TIDAK dapat disimpan terenkripsi."
+        )
+    blob = {"v": 1, "payload": fernet.encrypt(token.encode()).decode("utf-8")}
+    tmp_file = SECRETS_FILE + ".tmp"
+    with open(tmp_file, "w", encoding="utf-8") as f:
+        json.dump(blob, f)
+    os.replace(tmp_file, SECRETS_FILE)
+    return True
+
+
+def clear_encrypted_token():
+    if os.path.exists(SECRETS_FILE):
+        os.remove(SECRETS_FILE)

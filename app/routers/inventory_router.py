@@ -287,7 +287,7 @@ def get_stock_opname_detail(
 def submit_stock_opname_counts(
     session_id: int,
     payload: StockOpnameCountBatchRequest,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -326,7 +326,7 @@ def submit_stock_opname_counts(
 def add_product_to_stock_opname(
     session_id: int,
     barcode_or_sku: str = Query(..., description="Barcode, SKU, atau Nama Produk"),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -410,7 +410,7 @@ def add_product_to_stock_opname(
 @router.post("/opname/{session_id}/lock-draft")
 def lock_stock_opname_to_draft(
     session_id: int,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -443,7 +443,7 @@ def lock_stock_opname_to_draft(
 def submit_stock_opname_revision(
     session_id: int,
     payload: StockOpnameRevisionCreate,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -766,7 +766,7 @@ def get_stock_opname_reconciliation(
 def finalize_stock_opname_session(
     session_id: int,
     payload: StockOpnameFinalizeRequest,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()

@@ -104,3 +104,6 @@ backup_schedule_config.json
 .env.*
 .env.local
 *.credentials.json
+station_secrets.enc
+station_secrets.enc.tmp
+station_config.json.bak*

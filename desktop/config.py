@@ -1,5 +1,11 @@
-import os
 import json
+import os
+
+from dotenv import load_dotenv
+
+from desktop.secrets_store import load_encrypted_token
+
+load_dotenv()
 
 CONFIG_FILE = "station_config.json"
 
@@ -12,19 +18,28 @@ DEFAULT_CONFIG = {
 }
 
 def load_client_config():
+    cfg = {**DEFAULT_CONFIG}
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-                return {**DEFAULT_CONFIG, **cfg}
+                disk_cfg = json.load(f)
+                for key in list(disk_cfg.keys()):
+                    if key == "telegram_bot_token":
+                        continue
+                    cfg[key] = disk_cfg[key]
         except Exception:
             pass
-    return DEFAULT_CONFIG.copy()
+    if not cfg.get("telegram_bot_token"):
+        token = load_encrypted_token()
+        if token:
+            cfg["telegram_bot_token"] = token
+    return cfg
 
 def save_client_config(config_dict):
     try:
+        data = {k: v for k, v in config_dict.items() if k != "telegram_bot_token"}
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(config_dict, f, indent=2)
+            json.dump(data, f, indent=2)
     except Exception as e:
         print(f"Error saving station config: {e}")
 

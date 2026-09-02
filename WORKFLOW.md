@@ -405,6 +405,7 @@ loading · empty · success · validation · 403 (forbidden) · 409 (conflict) �
 - **Cetak** — `thermal_printer.py` / `receipt_formatter.py`; sertakan opsi PCL/thermal sesuai `desktop/views/receipt_template_dialog.py`.
 - **Lisensi** — validasi lewat `license_core.py`; jangan menonaktifkan mekanisme lisensi tanpa izin.
 - **Telegram** — fungsi notifikasi di `telegram_notifier.py` (15 fungsi; konfigurasi via `telegram_config_dialog.py`).
+- **Kredensial station (sekuritas)** — Telegram Bot Token TIDAK disimpan plaintext di `station_config.json`. Token tersimpan terenkripsi (Fernet) di `station_secrets.enc` (git-ignored), kunci `TELEGRAM_ENCRYPTION_KEY` dari `.env`. Kelola lewat `python -m tools.encrypt_telegram_token [--set TOKEN | --show | --clear]`.
 - **Desktop App, bukan web** — jangan membuat halaman web/SPA; tidak ada framework SPA di repo ini.
 
 ---

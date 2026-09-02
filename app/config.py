@@ -9,6 +9,7 @@ _INSECURE_SECRET_KEYS = {
     "",
     "your_secret_key_here",
     "tokoku_super_secure_key_2026_default",
+    "tokoku_retail_super_secret_jwt_key_2026_tokoku_retail",
 }
 
 def _load_secret_key() -> str:

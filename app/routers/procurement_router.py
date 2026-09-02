@@ -539,8 +539,13 @@ def create_purchase_order(
     due_date = None
     if p_term == PaymentTermEnum.TEMPO:
         if payload.payment_due_date:
-            try: due_date = datetime.strptime(payload.payment_due_date, "%Y-%m-%d").date()
-            except Exception: pass
+            try:
+                due_date = datetime.strptime(payload.payment_due_date, "%Y-%m-%d").date()
+            except Exception:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Format payment_due_date tidak valid. Gunakan format YYYY-MM-DD."
+                )
         if not due_date and supp.payment_terms_days:
             due_date = date.today() + timedelta(days=supp.payment_terms_days)
 
