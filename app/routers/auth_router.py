@@ -8,6 +8,11 @@ from app.database import get_db
 from app.models import User, Role, WarehouseStore
 from app.schemas import Token, LoginSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import verify_password, get_password_hash, create_access_token, get_current_user, require_role
+from app.permissions_registry import (
+    APP_MODULE_PERMISSIONS,
+    get_all_registered_permissions,
+    get_default_role_permissions
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication & Users"])
 
@@ -25,11 +30,24 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
 
+    role_name = user.role.name if user.role else "Cashier"
+    user_perms = []
+    if role_name.lower() == "admin":
+        user_perms = [p["key"] for p in get_all_registered_permissions()]
+    elif user.role and user.role.permissions:
+        try:
+            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
+        except Exception:
+            user_perms = get_default_role_permissions(role_name)
+    else:
+        user_perms = get_default_role_permissions(role_name)
+
     token_data = {
         "sub": user.username,
         "id": user.id,
-        "role": user.role.name if user.role else "Cashier",
-        "store_id": user.warehouse_store_id
+        "role": role_name,
+        "store_id": user.warehouse_store_id,
+        "permissions": user_perms
     }
     token = create_access_token(token_data)
 
@@ -40,7 +58,9 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
             "id": user.id,
             "username": user.username,
             "full_name": user.full_name,
-            "role": user.role.name if user.role else "Cashier",
+            "role": role_name,
+            "role_id": user.role_id,
+            "permissions": user_perms,
             "store_id": user.warehouse_store_id,
             "store_name": user.store.name if user.store else "Semua Cabang"
         }
@@ -52,12 +72,26 @@ def login_form(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = D
 
 @router.get("/me")
 def get_me(current_user: User = Depends(get_current_user)):
+    role_name = current_user.role.name if current_user.role else "Cashier"
+    user_perms = []
+    if role_name.lower() == "admin":
+        user_perms = [p["key"] for p in get_all_registered_permissions()]
+    elif current_user.role and current_user.role.permissions:
+        try:
+            user_perms = json.loads(current_user.role.permissions) if isinstance(current_user.role.permissions, str) else current_user.role.permissions
+        except Exception:
+            user_perms = get_default_role_permissions(role_name)
+    else:
+        user_perms = get_default_role_permissions(role_name)
+
     return {
         "id": current_user.id,
         "username": current_user.username,
         "full_name": current_user.full_name,
         "email": current_user.email,
-        "role": current_user.role.name if current_user.role else "Cashier",
+        "role": role_name,
+        "role_id": current_user.role_id,
+        "permissions": user_perms,
         "store_id": current_user.warehouse_store_id,
         "store_name": current_user.store.name if current_user.store else "Semua Cabang"
     }
@@ -65,11 +99,6 @@ def get_me(current_user: User = Depends(get_current_user)):
 # -----------------------------------------------------------------------------
 # PERMISSIONS & RBAC ROLES ENDPOINTS (CENTRALIZED AUTO-DISCOVERY)
 # -----------------------------------------------------------------------------
-from app.permissions_registry import (
-    APP_MODULE_PERMISSIONS,
-    get_all_registered_permissions,
-    get_default_role_permissions
-)
 
 @router.get("/permissions/list")
 def list_available_permissions(current_user: User = Depends(get_current_user)):

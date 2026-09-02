@@ -756,7 +756,11 @@ class MainWindow(tk.Tk):
         if "admin" in role_str:
             return True
 
-        user_perms = self.current_user.get("permissions") or []
+        user_perms = self.current_user.get("permissions")
+        if user_perms is None:
+            from app.permissions_registry import get_default_role_permissions
+            user_perms = get_default_role_permissions(self.current_user.get("role") or "Cashier")
+
         if isinstance(perm_keys, str):
             perm_keys = [perm_keys]
 
