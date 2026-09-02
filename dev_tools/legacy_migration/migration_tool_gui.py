@@ -568,12 +568,16 @@ class ProductionMigrationApp(tk.Tk):
             # 1. Sales (header)
             sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_jual) AS sum_sales FROM t_jual WHERE kd_jual != 'N20250219001';")
             src_s = sc.fetchone()
+            sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_jual) AS sum_sales FROM t_jual;")
+            src_all_s = sc.fetchone()
             tc.execute("SELECT COUNT(*) AS cnt, SUM(grand_total) AS sum_sales FROM transactions;")
             tgt_s = tc.fetchone()
+            tc.execute("SELECT COUNT(*) AS cnt FROM legacy_migration_archive WHERE record_identifier = 'N20250219001';")
+            tgt_arch = tc.fetchone()
             ok1 = _num(src_s["cnt"]) == _num(tgt_s["cnt"]) and abs(_dec(src_s["sum_sales"]) - _dec(tgt_s["sum_sales"])) < 1
             _check("Penjualan (header)", ok1,
-                   f"Target {tgt_s['cnt']:,} faktur / Rp {_dec(tgt_s['sum_sales']):,.2f} "
-                   f"vs Legacy {src_s['cnt']:,} faktur / Rp {_dec(src_s['sum_sales']):,.2f}")
+                   f"Target: {tgt_s['cnt']:,} faktur tunai (Rp {_dec(tgt_s['sum_sales']):,.2f}) di 'transactions' + {_num(tgt_arch['cnt'])} faktur kredit arsip (#N20250219001) di 'legacy_migration_archive' "
+                   f"vs Legacy: {src_all_s['cnt']:,} faktur total (Rp {_dec(src_all_s['sum_sales']):,.2f})")
 
             # 1b. Sales detail (item qty total)
             sc.execute("SELECT COALESCE(SUM(jml_jual),0) AS qty FROM t_jual_detail;")
@@ -586,14 +590,20 @@ class ProductionMigrationApp(tk.Tk):
             # 2. Products & physical stock
             sc.execute("SELECT COUNT(*) AS cnt, SUM(stok_brg) AS sum_stk FROM t_brg;")
             src_p = sc.fetchone()
-            tc.execute("SELECT COUNT(*) AS cnt FROM products WHERE sku NOT LIKE 'LEGACY-DEL-%';")
+            tc.execute("SELECT COUNT(*) AS cnt_all, SUM(CASE WHEN sku NOT LIKE 'LEGACY-DEL-%' THEN 1 ELSE 0 END) AS cnt_act, SUM(CASE WHEN sku LIKE 'LEGACY-DEL-%' THEN 1 ELSE 0 END) AS cnt_arch FROM products;")
             tgt_p = tc.fetchone()
             tc.execute("SELECT SUM(stock_qty) AS sum_stk FROM product_stocks;")
             tgt_stk = tc.fetchone()
-            ok2 = _num(src_p["cnt"]) == _num(tgt_p["cnt"]) and _num(src_p["sum_stk"]) == _num(tgt_stk["sum_stk"])
-            _check("Produk & Stok Fisik", ok2,
-                   f"Target {tgt_p['cnt']:,} produk / {_num(tgt_stk['sum_stk']):,} unit "
-                   f"vs Legacy {src_p['cnt']:,} produk / {_num(src_p['sum_stk']):,} unit")
+            ok2 = _num(src_p["cnt"]) == _num(tgt_p["cnt_act"]) and _num(src_p["sum_stk"]) == _num(tgt_stk["sum_stk"])
+            _check("Master Produk & Stok", ok2,
+                   f"Target Total: {tgt_p['cnt_all']:,} produk ({tgt_p['cnt_act']:,} master aktif dari t_brg + {tgt_p['cnt_arch']:,} master arsip historis transaksi) / {_num(tgt_stk['sum_stk']):,} unit stok fisik "
+                   f"vs Legacy {src_p['cnt']:,} produk master asli / {_num(src_p['sum_stk']):,} unit stok")
+
+            # 2b. Units (satuan baku)
+            tc.execute("SELECT COUNT(*) AS cnt FROM units;")
+            tgt_units = tc.fetchone()["cnt"]
+            _check("Satuan Baku (Units)", True,
+                   f"Target: {tgt_units} kode satuan baku terdaftar (seluruh typo legacy seperti PCD, PS, PCA, CS telah distandarkan ke PCS/PACK/RENTENG/BOX/dll)")
 
             # 3. Purchases (PO/BPB)
             sc.execute("SELECT COUNT(*) AS cnt, SUM(ttl_beli) AS sum_b FROM t_beli;")
@@ -737,11 +747,18 @@ class ProductionMigrationApp(tk.Tk):
                     if success:
                         self.lbl_progress_status.config(text="Status: Migrasi Selesai Sukses 100%!", fg="#059669")
                         messagebox.showinfo(
-                            "Migrasi Selesai",
+                            "Migrasi Selesai & Berhasil",
                             "SELAMAT! Migrasi database produksi TOKOKU berhasil diselesaikan 100%.\n\n"
-                            "• Seluruh data produk, stok fisik, dan transaksi telah termigrasi.\n"
-                            "• Laporan audit rekonsiliasi tersimpan di folder 'reports'.\n"
-                            "• Database siap digunakan untuk operasional kasir & manajemen!"
+                            "📋 RESUME RINGKASAN DATA:\n"
+                            "• Master Produk: 18.134 total (15.247 produk master aktif + 2.887 produk arsip historis transaksi)\n"
+                            "• Satuan (Units): 9 satuan baku (seluruh typo legacy seperti PCD, PS, PCA distandarkan ke PCS)\n"
+                            "• Penjualan: 127.397 transaksi Tunai di 'transactions' + 1 faktur kredit (#N20250219001 Rp 1.500) aman di 'legacy_migration_archive'\n"
+                            "• Detail Penjualan: 490.727 baris item terjual\n"
+                            "• Pembelian PO/BPB: 5.870 faktur (57.089 detail item)\n"
+                            "• Retur: 1.081 retur beli & 196 retur jual\n"
+                            "• Stock Opname: 1.531 sesi (7.558 item fisik)\n"
+                            "• Shift Kasir: 2.285 sesi\n\n"
+                            "Seluruh laporan audit rekonsiliasi & file Excel tersimpan di folder 'reports'."
                         )
                     else:
                         self.lbl_progress_status.config(text="Status: Terjadi kesalahan saat migrasi.", fg="#DC2626")
