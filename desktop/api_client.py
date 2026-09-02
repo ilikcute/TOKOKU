@@ -284,6 +284,25 @@ class APIClient:
     def get_rack_planogram(self, rack_id):
         return self.request("GET", f"/api/stores/racks/{rack_id}/planogram")
 
+    # --- TERMINALS / POS STATIONS ---
+    def get_terminals(self, store_id=None):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/terminals", params=params)
+
+    def get_terminal(self, terminal_id):
+        return self.request("GET", f"/api/terminals/{terminal_id}")
+
+    def create_terminal(self, payload):
+        return self.request("POST", "/api/terminals", data=payload)
+
+    def update_terminal(self, terminal_id, payload):
+        return self.request("PUT", f"/api/terminals/{terminal_id}", data=payload)
+
+    def delete_terminal(self, terminal_id):
+        return self.request("DELETE", f"/api/terminals/{terminal_id}")
+
     # --- PRODUCTS & CATEGORIES ---
     def get_categories(self):
         return self.request("GET", "/api/products/categories")
