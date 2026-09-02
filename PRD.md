@@ -8,7 +8,7 @@
 | **Versi Dokumen** | 1.0 |
 | **Tanggal** | 2026-09-02 |
 | **Platform** | Windows 10/11 (64-bit), Desktop Native |
-| **Status** | Draft — disusun berdasarkan implementasi kode aktual (code-as-source-of-truth) |
+| **Status** | Final |
 
 ---
 
@@ -637,5 +637,3 @@ DEBUG=True
 | **HID** | *Human Interface Device* — scanner barcode USB/Bluetooth |
 
 ---
-
-*PRD ini disusun berdasarkan implementasi kode aktual repository TOKOKU (code-as-source-of-truth) dan merupakan **satu-satunya dokumen utama proyek** — seluruh materi README.md terdahulu (arsitektur, fitur, panduan instalasi, shortcut, struktur direktori, akun demo) telah digabungkan ke dalam dokumen ini; README.md tidak lagi dipakai. Status fitur dapat berubah mengikuti pengembangan; pembaruan dokumen disarankan mengikuti setiap rilis fitur.*

@@ -1,14 +1,16 @@
 -- ============================================================================
 -- SKEMA DATABASE MYSQL POS & INVENTORY (RETAIL STANDARD - MULTI SHIFT & EOD)
 -- ============================================================================
--- Target Engine: MySQL 8.0+ (InnoDB)
--- Total Tabel  : 31 Tabel
--- Fitur Utama  : Planogram Rak, Display Load, Shift Kasir (X-Report), 
---                Close The Day (Z-Report), Price Tag Queue, Promotion Engine
+-- Target Engine : MySQL 8.0+ (InnoDB)
+-- Total Tabel   : 39 Tabel (Disinkronkan dari runtime app/models.py)
+-- Fitur Utama   : Multi-Store, Planogram Rak, Shift Kasir (X-Report),
+--                 Tutup Buku Harian & Bulanan (Z-Report), Pengadaan PO & BPB,
+--                 Retur Pembelian & Penjualan, Akuntansi Hutang (AP) & Piutang (AR),
+--                 Stock Opname Approval Multi-Tahap, Promotion Engine
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS `pos_inventory_db` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `pos_inventory_db`;
+CREATE DATABASE IF NOT EXISTS pos_inventory_db DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE pos_inventory_db;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
@@ -16,516 +18,1103 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- MODUL 1: OTENTIKASI, HAK AKSES & LOKASI STORE
 -- ----------------------------------------------------------------------------
 
-DROP TABLE IF EXISTS `roles`;
-CREATE TABLE `roles` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `role_name` VARCHAR(50) NOT NULL UNIQUE,
-  `permissions` JSON DEFAULT NULL COMMENT 'Daftar hak akses API/Menu',
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS roles;
+CREATE TABLE roles (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	name VARCHAR(50) NOT NULL, 
+	description VARCHAR(255), 
+	permissions TEXT, 
+	PRIMARY KEY (id), 
+	UNIQUE (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `warehouses_stores`;
-CREATE TABLE `warehouses_stores` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `code` VARCHAR(20) NOT NULL UNIQUE,
-  `name` VARCHAR(100) NOT NULL,
-  `type` ENUM('WAREHOUSE', 'STORE_FRONT') NOT NULL DEFAULT 'STORE_FRONT',
-  `address` TEXT DEFAULT NULL,
-  `is_active` TINYINT(1) DEFAULT 1,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_roles_id ON roles (id);
 
-DROP TABLE IF EXISTS `users`;
-CREATE TABLE `users` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `role_id` INT NOT NULL,
-  `warehouse_store_id` INT NOT NULL,
-  `username` VARCHAR(50) NOT NULL UNIQUE,
-  `password_hash` VARCHAR(255) NOT NULL,
-  `full_name` VARCHAR(100) NOT NULL,
-  `is_active` TINYINT(1) DEFAULT 1,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_users_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`),
-  CONSTRAINT `fk_users_store` FOREIGN KEY (`warehouse_store_id`) REFERENCES `warehouses_stores` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS warehouses_stores;
+CREATE TABLE warehouses_stores (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(20) NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	type ENUM('STORE','WAREHOUSE'), 
+	address TEXT, 
+	phone VARCHAR(30), 
+	is_active BOOL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ----------------------------------------------------------------------------
--- MODUL 2: KATALOG PRODUK & PLANOGRAM (RAK & LAYOUT TOKO)
--- ----------------------------------------------------------------------------
+CREATE INDEX ix_warehouses_stores_id ON warehouses_stores (id);
 
-DROP TABLE IF EXISTS `categories`;
-CREATE TABLE `categories` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `category_name` VARCHAR(100) NOT NULL,
-  `parent_id` INT DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_category_parent` FOREIGN KEY (`parent_id`) REFERENCES `categories` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS users;
+CREATE TABLE users (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	username VARCHAR(50) NOT NULL, 
+	password_hash VARCHAR(255) NOT NULL, 
+	full_name VARCHAR(100) NOT NULL, 
+	email VARCHAR(100), 
+	role_id INTEGER, 
+	warehouse_store_id INTEGER, 
+	is_active BOOL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(role_id) REFERENCES roles (id), 
+	FOREIGN KEY(warehouse_store_id) REFERENCES warehouses_stores (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `units`;
-CREATE TABLE `units` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `unit_name` VARCHAR(30) NOT NULL UNIQUE COMMENT 'Pcs, Pack, Box, Karton',
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_users_id ON users (id);
 
-DROP TABLE IF EXISTS `racks_shelves`;
-CREATE TABLE `racks_shelves` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `warehouse_store_id` INT NOT NULL,
-  `zone` VARCHAR(10) NOT NULL COMMENT 'Zona A, B, C, Promo',
-  `rack_code` VARCHAR(20) NOT NULL COMMENT 'Kode Rak A01, B02',
-  `shelf_layer` INT NOT NULL COMMENT 'Tingkat Ambalan Rak 1, 2, 3',
-  `capacity` INT DEFAULT 100,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_rack_store` FOREIGN KEY (`warehouse_store_id`) REFERENCES `warehouses_stores` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_users_username ON users (username);
 
-DROP TABLE IF EXISTS `products`;
-CREATE TABLE `products` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `sku` VARCHAR(50) NOT NULL UNIQUE,
-  `barcode` VARCHAR(50) NOT NULL UNIQUE,
-  `name` VARCHAR(150) NOT NULL,
-  `category_id` INT NOT NULL,
-  `base_unit_id` INT NOT NULL,
-  `buy_price` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
-  `sell_price` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
-  `min_warehouse_stock` INT DEFAULT 10,
-  `min_display_stock` INT DEFAULT 5,
-  `is_active` TINYINT(1) DEFAULT 1,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_product_barcode` (`barcode`),
-  CONSTRAINT `fk_product_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`),
-  CONSTRAINT `fk_product_unit` FOREIGN KEY (`base_unit_id`) REFERENCES `units` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS pos_terminals;
+CREATE TABLE pos_terminals (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(50) NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	type VARCHAR(50), 
+	hostname VARCHAR(100), 
+	mac_address VARCHAR(50), 
+	ip_address VARCHAR(50), 
+	os_info VARCHAR(100), 
+	printer_name VARCHAR(100), 
+	scanner_port VARCHAR(50), 
+	is_active BOOL, 
+	notes TEXT, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `product_locations`;
-CREATE TABLE `product_locations` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `product_id` INT NOT NULL,
-  `rack_shelf_id` INT NOT NULL,
-  `min_capacity` INT DEFAULT 5,
-  `max_capacity` INT DEFAULT 30,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_loc_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_loc_rack` FOREIGN KEY (`rack_shelf_id`) REFERENCES `racks_shelves` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_pos_terminals_code ON pos_terminals (code);
+
+CREATE INDEX ix_pos_terminals_id ON pos_terminals (id);
 
 -- ----------------------------------------------------------------------------
--- MODUL 3: STOK TERPISAH (GUDANG VS RAK DISPLAY) & LOAD ITEM
+-- MODUL 2: KATALOG PRODUK, PLANOGRAM, MITRA & PROMOSI
 -- ----------------------------------------------------------------------------
 
-DROP TABLE IF EXISTS `product_stocks`;
-CREATE TABLE `product_stocks` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `product_id` INT NOT NULL,
-  `warehouse_store_id` INT NOT NULL,
-  `rack_shelf_id` INT DEFAULT NULL COMMENT 'NULL jika berada di stok gudang utama',
-  `stock_qty` INT NOT NULL DEFAULT 0,
-  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY `uk_product_location` (`product_id`, `warehouse_store_id`, `rack_shelf_id`),
-  CONSTRAINT `fk_stock_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_stock_store` FOREIGN KEY (`warehouse_store_id`) REFERENCES `warehouses_stores` (`id`),
-  CONSTRAINT `fk_stock_rack` FOREIGN KEY (`rack_shelf_id`) REFERENCES `racks_shelves` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS categories;
+CREATE TABLE categories (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	name VARCHAR(100) NOT NULL, 
+	description VARCHAR(255), 
+	is_active BOOL, 
+	PRIMARY KEY (id), 
+	UNIQUE (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `display_replenishment_requests`;
-CREATE TABLE `display_replenishment_requests` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `request_no` VARCHAR(50) NOT NULL UNIQUE,
-  `store_id` INT NOT NULL,
-  `status` ENUM('PENDING', 'IN_TRANSFER', 'COMPLETED', 'CANCELLED') DEFAULT 'PENDING',
-  `requested_by` INT NOT NULL,
-  `approved_by` INT DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_replenish_store` FOREIGN KEY (`store_id`) REFERENCES `warehouses_stores` (`id`),
-  CONSTRAINT `fk_replenish_req_user` FOREIGN KEY (`requested_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_categories_id ON categories (id);
 
-DROP TABLE IF EXISTS `display_replenishment_items`;
-CREATE TABLE `display_replenishment_items` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `request_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `source_warehouse_id` INT NOT NULL,
-  `target_rack_id` INT NOT NULL,
-  `qty_requested` INT NOT NULL,
-  `qty_transferred` INT DEFAULT 0,
-  CONSTRAINT `fk_rep_item_req` FOREIGN KEY (`request_id`) REFERENCES `display_replenishment_requests` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_rep_item_prod` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_rep_item_rack` FOREIGN KEY (`target_rack_id`) REFERENCES `racks_shelves` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS units;
+CREATE TABLE units (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(30) NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	symbol VARCHAR(20), 
+	description VARCHAR(255), 
+	is_active BOOL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `inventory_logs`;
-CREATE TABLE `inventory_logs` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `product_id` INT NOT NULL,
-  `source_location_id` INT DEFAULT NULL,
-  `target_location_id` INT DEFAULT NULL,
-  `qty` INT NOT NULL,
-  `movement_type` ENUM('PURCHASE_RECEIPT', 'DISPLAY_LOAD', 'CASHIER_SALE', 'SALES_RETURN', 'SUPPLIER_RETURN', 'STOCK_OPNAME') NOT NULL,
-  `reference_no` VARCHAR(50) NOT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `created_by` INT NOT NULL,
-  CONSTRAINT `fk_log_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_log_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_units_id ON units (id);
 
--- ----------------------------------------------------------------------------
--- MODUL 4: PENGADAAN & PENERIMAAN BARANG (PROCUREMENT)
--- ----------------------------------------------------------------------------
+CREATE UNIQUE INDEX ix_units_code ON units (code);
 
-DROP TABLE IF EXISTS `suppliers`;
-CREATE TABLE `suppliers` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `code` VARCHAR(20) NOT NULL UNIQUE,
-  `name` VARCHAR(100) NOT NULL,
-  `phone` VARCHAR(30) DEFAULT NULL,
-  `email` VARCHAR(100) DEFAULT NULL,
-  `address` TEXT DEFAULT NULL,
-  `bank_account` VARCHAR(100) DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS racks_shelves;
+CREATE TABLE racks_shelves (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	warehouse_store_id INTEGER NOT NULL, 
+	code VARCHAR(30) NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	is_display_rack BOOL, 
+	description VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(warehouse_store_id) REFERENCES warehouses_stores (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `purchase_orders`;
-CREATE TABLE `purchase_orders` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `po_number` VARCHAR(50) NOT NULL UNIQUE,
-  `supplier_id` INT NOT NULL,
-  `order_date` DATE NOT NULL,
-  `expected_date` DATE DEFAULT NULL,
-  `status` ENUM('DRAFT', 'ORDERED', 'PARTIAL', 'RECEIVED', 'CANCELLED') DEFAULT 'DRAFT',
-  `total_amount` DECIMAL(15,2) DEFAULT 0.00,
-  `created_by` INT NOT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_po_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`),
-  CONSTRAINT `fk_po_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_racks_shelves_id ON racks_shelves (id);
 
-DROP TABLE IF EXISTS `purchase_order_details`;
-CREATE TABLE `purchase_order_details` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `po_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `qty_ordered` INT NOT NULL,
-  `qty_received` INT DEFAULT 0,
-  `buy_price` DECIMAL(15,2) NOT NULL,
-  `subtotal` DECIMAL(15,2) NOT NULL,
-  CONSTRAINT `fk_pod_po` FOREIGN KEY (`po_id`) REFERENCES `purchase_orders` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_pod_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS suppliers;
+CREATE TABLE suppliers (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(30) NOT NULL, 
+	name VARCHAR(150) NOT NULL, 
+	contact_person VARCHAR(100), 
+	phone VARCHAR(30), 
+	email VARCHAR(100), 
+	address TEXT, 
+	city VARCHAR(100), 
+	npwp VARCHAR(50), 
+	is_pkp BOOL, 
+	payment_terms_days INTEGER, 
+	lead_time_days INTEGER, 
+	bank_name VARCHAR(50), 
+	bank_account_no VARCHAR(50), 
+	bank_account_name VARCHAR(100), 
+	bank_account VARCHAR(150), 
+	notes TEXT, 
+	is_active BOOL, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `goods_receipts`;
-CREATE TABLE `goods_receipts` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `gr_number` VARCHAR(50) NOT NULL UNIQUE,
-  `po_id` INT NOT NULL,
-  `supplier_id` INT NOT NULL,
-  `receive_date` DATE NOT NULL,
-  `target_warehouse_id` INT NOT NULL,
-  `invoice_number` VARCHAR(50) DEFAULT NULL,
-  `received_by` INT NOT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_gr_po` FOREIGN KEY (`po_id`) REFERENCES `purchase_orders` (`id`),
-  CONSTRAINT `fk_gr_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`),
-  CONSTRAINT `fk_gr_warehouse` FOREIGN KEY (`target_warehouse_id`) REFERENCES `warehouses_stores` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_suppliers_code ON suppliers (code);
 
-DROP TABLE IF EXISTS `goods_receipt_details`;
-CREATE TABLE `goods_receipt_details` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `gr_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `qty_received` INT NOT NULL,
-  `buy_price` DECIMAL(15,2) NOT NULL,
-  `subtotal` DECIMAL(15,2) NOT NULL,
-  CONSTRAINT `fk_grd_gr` FOREIGN KEY (`gr_id`) REFERENCES `goods_receipts` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_grd_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_suppliers_id ON suppliers (id);
 
-DROP TABLE IF EXISTS `supplier_returns`;
-CREATE TABLE `supplier_returns` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `return_no` VARCHAR(50) NOT NULL UNIQUE,
-  `gr_id` INT NOT NULL,
-  `supplier_id` INT NOT NULL,
-  `return_date` DATE NOT NULL,
-  `reason` TEXT DEFAULT NULL,
-  `status` ENUM('PENDING', 'APPROVED', 'COMPLETED') DEFAULT 'PENDING',
-  `created_by` INT NOT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_sr_gr` FOREIGN KEY (`gr_id`) REFERENCES `goods_receipts` (`id`),
-  CONSTRAINT `fk_sr_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS customers;
+CREATE TABLE customers (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(50) NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	phone VARCHAR(30) NOT NULL, 
+	email VARCHAR(100), 
+	id_card_number VARCHAR(30), 
+	gender VARCHAR(10), 
+	birth_date DATE, 
+	address TEXT, 
+	city VARCHAR(50), 
+	tier ENUM('REGULAR','SILVER','GOLD','PLATINUM'), 
+	discount_percent FLOAT, 
+	payment_terms_days INTEGER, 
+	points_balance INTEGER, 
+	lifetime_points INTEGER, 
+	total_spent NUMERIC(15, 2), 
+	total_transactions INTEGER, 
+	last_transaction_date DATETIME, 
+	join_date DATE, 
+	notes TEXT, 
+	is_active BOOL, 
+	is_synced BOOL, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `supplier_return_details`;
-CREATE TABLE `supplier_return_details` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `return_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `qty` INT NOT NULL,
-  `buy_price` DECIMAL(15,2) NOT NULL,
-  `subtotal` DECIMAL(15,2) NOT NULL,
-  CONSTRAINT `fk_srd_return` FOREIGN KEY (`return_id`) REFERENCES `supplier_returns` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_srd_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_customers_name ON customers (name);
 
--- ----------------------------------------------------------------------------
--- MODUL 5: PROMOSI & PRICE TAG RAK
--- ----------------------------------------------------------------------------
+CREATE UNIQUE INDEX ix_customers_code ON customers (code);
 
-DROP TABLE IF EXISTS `promotions`;
-CREATE TABLE `promotions` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `promo_code` VARCHAR(30) NOT NULL UNIQUE,
-  `promo_name` VARCHAR(100) NOT NULL,
-  `promo_type` ENUM('PERCENT_DISCOUNT', 'NOMINAL_DISCOUNT', 'BUY_X_GET_Y', 'TIER_DISCOUNT') NOT NULL,
-  `start_date` DATETIME NOT NULL,
-  `end_date` DATETIME NOT NULL,
-  `min_purchase_amount` DECIMAL(15,2) DEFAULT 0.00,
-  `is_active` TINYINT(1) DEFAULT 1,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_customers_phone ON customers (phone);
 
-DROP TABLE IF EXISTS `promotion_items`;
-CREATE TABLE `promotion_items` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `promotion_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `discount_val` DECIMAL(15,2) DEFAULT 0.00,
-  `buy_qty` INT DEFAULT 1,
-  `get_qty` INT DEFAULT 0,
-  `get_product_id` INT DEFAULT NULL,
-  CONSTRAINT `fk_pi_promo` FOREIGN KEY (`promotion_id`) REFERENCES `promotions` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_pi_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_customers_id ON customers (id);
 
-DROP TABLE IF EXISTS `price_tags_queue`;
-CREATE TABLE `price_tags_queue` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `product_id` INT NOT NULL,
-  `rack_shelf_id` INT NOT NULL,
-  `price_type` ENUM('NORMAL', 'PROMOTIONAL') DEFAULT 'NORMAL',
-  `old_price` DECIMAL(15,2) NOT NULL,
-  `new_price` DECIMAL(15,2) NOT NULL,
-  `status` ENUM('PENDING', 'PRINTED') DEFAULT 'PENDING',
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_ptq_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_ptq_rack` FOREIGN KEY (`rack_shelf_id`) REFERENCES `racks_shelves` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_customers_is_synced ON customers (is_synced);
 
--- ----------------------------------------------------------------------------
--- MODUL 6: PERTANGGUNGJAWABAN KASIR & SESI SHIFT (POS SHIFT MANAGEMENT)
--- ----------------------------------------------------------------------------
+CREATE INDEX ix_customers_id_card_number ON customers (id_card_number);
 
-DROP TABLE IF EXISTS `daily_closings`;
-CREATE TABLE `daily_closings` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `closing_no` VARCHAR(50) NOT NULL UNIQUE,
-  `store_id` INT NOT NULL,
-  `closing_date` DATE NOT NULL,
-  `total_shifts` INT DEFAULT 0,
-  `total_transactions` INT DEFAULT 0,
-  `grand_total_sales` DECIMAL(15,2) DEFAULT 0.00,
-  `total_cash` DECIMAL(15,2) DEFAULT 0.00,
-  `total_qris` DECIMAL(15,2) DEFAULT 0.00,
-  `total_debit` DECIMAL(15,2) DEFAULT 0.00,
-  `total_credit` DECIMAL(15,2) DEFAULT 0.00,
-  `total_discounts` DECIMAL(15,2) DEFAULT 0.00,
-  `total_taxes` DECIMAL(15,2) DEFAULT 0.00,
-  `total_refunds` DECIMAL(15,2) DEFAULT 0.00,
-  `total_cash_float` DECIMAL(15,2) DEFAULT 0.00,
-  `total_cash_dropped_to_bank` DECIMAL(15,2) DEFAULT 0.00,
-  `total_discrepancy` DECIMAL(15,2) DEFAULT 0.00,
-  `closed_by` INT NOT NULL,
-  `approved_by_owner` DATETIME DEFAULT NULL,
-  `status` ENUM('CLOSED', 'AUDITED', 'LOCKED') DEFAULT 'CLOSED',
-  `notes` TEXT DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_dc_store` FOREIGN KEY (`store_id`) REFERENCES `warehouses_stores` (`id`),
-  CONSTRAINT `fk_dc_user` FOREIGN KEY (`closed_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS products;
+CREATE TABLE products (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	category_id INTEGER, 
+	unit_id INTEGER, 
+	rack_id INTEGER, 
+	supplier_id INTEGER, 
+	code VARCHAR(50), 
+	sku VARCHAR(50) NOT NULL, 
+	barcode VARCHAR(50) NOT NULL, 
+	name VARCHAR(150) NOT NULL, 
+	description TEXT, 
+	buy_price NUMERIC(15, 2), 
+	sell_price NUMERIC(15, 2), 
+	unit VARCHAR(20), 
+	min_warehouse_stock INTEGER, 
+	min_display_stock INTEGER, 
+	max_warehouse_stock INTEGER, 
+	max_display_stock INTEGER, 
+	order_fraction INTEGER, 
+	min_order_qty INTEGER, 
+	lead_time_days INTEGER, 
+	safety_stock_days INTEGER, 
+	target_coverage_days INTEGER, 
+	image_url VARCHAR(255), 
+	is_active BOOL, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(category_id) REFERENCES categories (id), 
+	FOREIGN KEY(unit_id) REFERENCES units (id), 
+	FOREIGN KEY(rack_id) REFERENCES racks_shelves (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `shift_logs`;
-CREATE TABLE `shift_logs` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `shift_number` VARCHAR(20) NOT NULL COMMENT 'Shift 1, Shift 2, Shift 3',
-  `register_no` VARCHAR(20) NOT NULL DEFAULT 'POS-01',
-  `store_id` INT NOT NULL,
-  `user_id` INT NOT NULL,
-  `start_time` DATETIME NOT NULL,
-  `end_time` DATETIME DEFAULT NULL,
-  `initial_cash_float` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
-  `expected_cash_end` DECIMAL(15,2) DEFAULT 0.00,
-  `actual_cash_counted` DECIMAL(15,2) DEFAULT 0.00,
-  `discrepancy_amount` DECIMAL(15,2) DEFAULT 0.00,
-  `discrepancy_note` TEXT DEFAULT NULL,
-  `total_cash_sales` DECIMAL(15,2) DEFAULT 0.00,
-  `total_qris_sales` DECIMAL(15,2) DEFAULT 0.00,
-  `total_debit_sales` DECIMAL(15,2) DEFAULT 0.00,
-  `total_credit_sales` DECIMAL(15,2) DEFAULT 0.00,
-  `total_vouchers` DECIMAL(15,2) DEFAULT 0.00,
-  `total_refunds` DECIMAL(15,2) DEFAULT 0.00,
-  `status` ENUM('OPEN', 'CLOSED', 'VERIFIED_BY_SUPERVISOR') DEFAULT 'OPEN',
-  `verified_by` INT DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT `fk_shift_store` FOREIGN KEY (`store_id`) REFERENCES `warehouses_stores` (`id`),
-  CONSTRAINT `fk_shift_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_products_id ON products (id);
 
-DROP TABLE IF EXISTS `daily_closing_shifts`;
-CREATE TABLE `daily_closing_shifts` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `daily_closing_id` INT NOT NULL,
-  `shift_log_id` INT NOT NULL,
-  CONSTRAINT `fk_dcs_closing` FOREIGN KEY (`daily_closing_id`) REFERENCES `daily_closings` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_dcs_shift` FOREIGN KEY (`shift_log_id`) REFERENCES `shift_logs` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_products_sku ON products (sku);
 
-DROP TABLE IF EXISTS `cash_movements`;
-CREATE TABLE `cash_movements` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `shift_id` INT NOT NULL,
-  `movement_type` ENUM('FLOAT_ADD', 'PAID_OUT', 'CASH_DROP') NOT NULL,
-  `amount` DECIMAL(15,2) NOT NULL,
-  `notes` TEXT DEFAULT NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `created_by` INT NOT NULL,
-  CONSTRAINT `fk_cm_shift` FOREIGN KEY (`shift_id`) REFERENCES `shift_logs` (`id`),
-  CONSTRAINT `fk_cm_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_products_name ON products (name);
 
-DROP TABLE IF EXISTS `customers`;
-CREATE TABLE `customers` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `customer_code` VARCHAR(30) NOT NULL UNIQUE,
-  `name` VARCHAR(100) NOT NULL,
-  `phone` VARCHAR(30) DEFAULT NULL,
-  `member_points` INT DEFAULT 0,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_products_code ON products (code);
 
-DROP TABLE IF EXISTS `transactions`;
-CREATE TABLE `transactions` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `transaction_no` VARCHAR(50) NOT NULL UNIQUE,
-  `shift_id` INT NOT NULL,
-  `daily_closing_id` INT DEFAULT NULL COMMENT 'Terisi otomatis saat End of Day dilakukan',
-  `store_id` INT NOT NULL,
-  `user_id` INT NOT NULL,
-  `customer_id` INT DEFAULT NULL,
-  `subtotal` DECIMAL(15,2) NOT NULL,
-  `discount_promo` DECIMAL(15,2) DEFAULT 0.00,
-  `tax` DECIMAL(15,2) DEFAULT 0.00,
-  `grand_total` DECIMAL(15,2) NOT NULL,
-  `payment_method` ENUM('CASH', 'QRIS', 'DEBIT', 'CREDIT') NOT NULL,
-  `pay_amount` DECIMAL(15,2) NOT NULL,
-  `change_amount` DECIMAL(15,2) DEFAULT 0.00,
-  `status` ENUM('COMPLETED', 'VOID', 'RETURNED') DEFAULT 'COMPLETED',
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_trans_no` (`transaction_no`),
-  INDEX `idx_trans_shift` (`shift_id`),
-  CONSTRAINT `fk_trx_shift` FOREIGN KEY (`shift_id`) REFERENCES `shift_logs` (`id`),
-  CONSTRAINT `fk_trx_closing` FOREIGN KEY (`daily_closing_id`) REFERENCES `daily_closings` (`id`),
-  CONSTRAINT `fk_trx_store` FOREIGN KEY (`store_id`) REFERENCES `warehouses_stores` (`id`),
-  CONSTRAINT `fk_trx_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_trx_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE UNIQUE INDEX ix_products_barcode ON products (barcode);
 
-DROP TABLE IF EXISTS `transaction_details`;
-CREATE TABLE `transaction_details` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `transaction_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `rack_shelf_id` INT DEFAULT NULL,
-  `qty` INT NOT NULL,
-  `sell_price` DECIMAL(15,2) NOT NULL,
-  `discount_amount` DECIMAL(15,2) DEFAULT 0.00,
-  `subtotal` DECIMAL(15,2) NOT NULL,
-  CONSTRAINT `fk_td_trx` FOREIGN KEY (`transaction_id`) REFERENCES `transactions` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_td_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
-  CONSTRAINT `fk_td_rack` FOREIGN KEY (`rack_shelf_id`) REFERENCES `racks_shelves` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS promotions;
+CREATE TABLE promotions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	code VARCHAR(50) NOT NULL, 
+	name VARCHAR(150) NOT NULL, 
+	promo_type ENUM('DIRECT_DISCOUNT','BUY_X_GET_Y','MIN_PURCHASE'), 
+	product_id INTEGER, 
+	category_id INTEGER, 
+	reward_product_id INTEGER, 
+	reward_qty INTEGER, 
+	discount_percent FLOAT, 
+	discount_amount NUMERIC(15, 2), 
+	min_purchase_qty INTEGER, 
+	min_purchase_amount NUMERIC(15, 2), 
+	is_stackable BOOL, 
+	floor_price_protection BOOL, 
+	target_tier VARCHAR(30), 
+	auto_price_tag BOOL, 
+	start_date DATE, 
+	end_date DATE, 
+	is_active BOOL, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(category_id) REFERENCES categories (id), 
+	FOREIGN KEY(reward_product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_promotions_code ON promotions (code);
+
+CREATE INDEX ix_promotions_id ON promotions (id);
+
+DROP TABLE IF EXISTS price_tag_queues;
+CREATE TABLE price_tag_queues (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	product_id INTEGER NOT NULL, 
+	old_price NUMERIC(15, 2), 
+	new_price NUMERIC(15, 2), 
+	status ENUM('PENDING','PRINTED'), 
+	created_at DATETIME, 
+	printed_at DATETIME, 
+	created_by INTEGER, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_price_tag_queues_id ON price_tag_queues (id);
 
 -- ----------------------------------------------------------------------------
--- MODUL 7: RETUR PENJUALAN KONSUMEN (SALES RETURN)
+-- MODUL 3: MANAJEMEN INVENTORI & MUTASI STOK
 -- ----------------------------------------------------------------------------
 
-DROP TABLE IF EXISTS `sales_returns`;
-CREATE TABLE `sales_returns` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `return_no` VARCHAR(50) NOT NULL UNIQUE,
-  `transaction_id` INT NOT NULL,
-  `shift_id` INT NOT NULL,
-  `customer_id` INT DEFAULT NULL,
-  `return_date` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `refund_type` ENUM('CASH', 'EXCHANGE_ITEM', 'STORE_CREDIT') NOT NULL,
-  `total_refund` DECIMAL(15,2) NOT NULL,
-  `reason` TEXT DEFAULT NULL,
-  `processed_by` INT NOT NULL,
-  CONSTRAINT `fk_sr_trx` FOREIGN KEY (`transaction_id`) REFERENCES `transactions` (`id`),
-  CONSTRAINT `fk_sr_shift` FOREIGN KEY (`shift_id`) REFERENCES `shift_logs` (`id`),
-  CONSTRAINT `fk_sr_user` FOREIGN KEY (`processed_by`) REFERENCES `users` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+DROP TABLE IF EXISTS product_stocks;
+CREATE TABLE product_stocks (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	product_id INTEGER NOT NULL, 
+	warehouse_store_id INTEGER NOT NULL, 
+	rack_shelf_id INTEGER, 
+	stock_qty INTEGER NOT NULL, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_store_product_rack UNIQUE (warehouse_store_id, product_id, rack_shelf_id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(warehouse_store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `sales_return_details`;
-CREATE TABLE `sales_return_details` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `return_id` INT NOT NULL,
-  `transaction_detail_id` INT NOT NULL,
-  `product_id` INT NOT NULL,
-  `qty` INT NOT NULL,
-  `refund_price` DECIMAL(15,2) NOT NULL,
-  `item_condition` ENUM('GOOD_BACK_TO_STOCK', 'DAMAGED_SCRAP') NOT NULL,
-  CONSTRAINT `fk_srd_sr` FOREIGN KEY (`return_id`) REFERENCES `sales_returns` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_srd_td` FOREIGN KEY (`transaction_detail_id`) REFERENCES `transaction_details` (`id`),
-  CONSTRAINT `fk_srd_prod` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX ix_product_stocks_rack_shelf_id ON product_stocks (rack_shelf_id);
+
+CREATE INDEX ix_product_stocks_product_id ON product_stocks (product_id);
+
+CREATE INDEX ix_product_stocks_warehouse_store_id ON product_stocks (warehouse_store_id);
+
+CREATE INDEX ix_product_stocks_id ON product_stocks (id);
+
+DROP TABLE IF EXISTS stock_movements;
+CREATE TABLE stock_movements (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	movement_no VARCHAR(50) NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	from_store_id INTEGER, 
+	from_rack_id INTEGER, 
+	to_store_id INTEGER, 
+	to_rack_id INTEGER, 
+	qty INTEGER NOT NULL, 
+	movement_type ENUM('INITIAL_BALANCE','PURCHASE_RECEIPT','DISPLAY_LOAD','CASHIER_SALE','SALES_RETURN','SUPPLIER_RETURN','STOCK_OPNAME','DAMAGE_WRITE_OFF','INTER_STORE_TRANSFER') NOT NULL, 
+	reference_no VARCHAR(100), 
+	notes TEXT, 
+	created_by INTEGER NOT NULL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	UNIQUE (movement_no), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(from_store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(from_rack_id) REFERENCES racks_shelves (id), 
+	FOREIGN KEY(to_store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(to_rack_id) REFERENCES racks_shelves (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_stock_movements_id ON stock_movements (id);
+
+CREATE INDEX idx_mov_prod_created ON stock_movements (product_id, created_at);
+
+DROP TABLE IF EXISTS daily_stock_balances;
+CREATE TABLE daily_stock_balances (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	store_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	balance_date DATE NOT NULL, 
+	opening_qty INTEGER NOT NULL, 
+	purchase_qty INTEGER NOT NULL, 
+	sales_return_qty INTEGER NOT NULL, 
+	opname_surplus_qty INTEGER NOT NULL, 
+	transfer_in_qty INTEGER NOT NULL, 
+	other_in_qty INTEGER NOT NULL, 
+	total_in_qty INTEGER NOT NULL, 
+	sales_qty INTEGER NOT NULL, 
+	purchase_return_qty INTEGER NOT NULL, 
+	damage_loss_qty INTEGER NOT NULL, 
+	opname_deficit_qty INTEGER NOT NULL, 
+	transfer_out_qty INTEGER NOT NULL, 
+	other_out_qty INTEGER NOT NULL, 
+	total_out_qty INTEGER NOT NULL, 
+	closing_qty INTEGER NOT NULL, 
+	buy_price NUMERIC(15, 2) NOT NULL, 
+	total_cost_value NUMERIC(15, 2) NOT NULL, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_store_prod_daily_balance UNIQUE (store_id, product_id, balance_date), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_daily_stock_balances_store_id ON daily_stock_balances (store_id);
+
+CREATE INDEX ix_daily_stock_balances_id ON daily_stock_balances (id);
+
+CREATE INDEX ix_daily_stock_balances_balance_date ON daily_stock_balances (balance_date);
+
+CREATE INDEX ix_daily_stock_balances_product_id ON daily_stock_balances (product_id);
+
+CREATE INDEX idx_daily_balance_store_date ON daily_stock_balances (store_id, balance_date);
+
+DROP TABLE IF EXISTS monthly_stock_balances;
+CREATE TABLE monthly_stock_balances (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	store_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	period_year INTEGER NOT NULL, 
+	period_month INTEGER NOT NULL, 
+	opening_qty INTEGER NOT NULL, 
+	purchase_qty INTEGER NOT NULL, 
+	sales_return_qty INTEGER NOT NULL, 
+	opname_surplus_qty INTEGER NOT NULL, 
+	transfer_in_qty INTEGER NOT NULL, 
+	other_in_qty INTEGER NOT NULL, 
+	total_in_qty INTEGER NOT NULL, 
+	sales_qty INTEGER NOT NULL, 
+	purchase_return_qty INTEGER NOT NULL, 
+	damage_loss_qty INTEGER NOT NULL, 
+	opname_deficit_qty INTEGER NOT NULL, 
+	transfer_out_qty INTEGER NOT NULL, 
+	other_out_qty INTEGER NOT NULL, 
+	total_out_qty INTEGER NOT NULL, 
+	closing_qty INTEGER NOT NULL, 
+	buy_price NUMERIC(15, 2) NOT NULL, 
+	total_cost_value NUMERIC(15, 2) NOT NULL, 
+	is_locked BOOL NOT NULL, 
+	closed_at DATETIME, 
+	closed_by INTEGER, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_store_prod_monthly_balance UNIQUE (store_id, product_id, period_year, period_month), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(closed_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_monthly_stock_balances_id ON monthly_stock_balances (id);
+
+CREATE INDEX ix_monthly_stock_balances_product_id ON monthly_stock_balances (product_id);
+
+CREATE INDEX ix_monthly_stock_balances_store_id ON monthly_stock_balances (store_id);
+
+CREATE INDEX idx_monthly_balance_store_period ON monthly_stock_balances (store_id, period_year, period_month);
+
+-- ----------------------------------------------------------------------------
+-- MODUL 4: TRANSAKSI KASIR (POS), SHIFT & TUTUP BUKU
+-- ----------------------------------------------------------------------------
+
+DROP TABLE IF EXISTS shift_logs;
+CREATE TABLE shift_logs (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	shift_number VARCHAR(20) NOT NULL, 
+	register_no VARCHAR(20), 
+	store_id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	start_time DATETIME, 
+	end_time DATETIME, 
+	initial_cash_float NUMERIC(15, 2), 
+	expected_cash_end NUMERIC(15, 2), 
+	actual_cash_counted NUMERIC(15, 2), 
+	discrepancy_amount NUMERIC(15, 2), 
+	discrepancy_note TEXT, 
+	total_cash_sales NUMERIC(15, 2), 
+	total_qris_sales NUMERIC(15, 2), 
+	total_debit_sales NUMERIC(15, 2), 
+	total_credit_sales NUMERIC(15, 2), 
+	status ENUM('OPEN','CLOSED','VERIFIED'), 
+	is_synced BOOL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_shift_logs_id ON shift_logs (id);
+
+CREATE INDEX idx_shift_user_status ON shift_logs (user_id, status);
+
+CREATE INDEX idx_shift_store_status_date ON shift_logs (store_id, status, start_time);
+
+CREATE INDEX ix_shift_logs_is_synced ON shift_logs (is_synced);
+
+DROP TABLE IF EXISTS cash_movements;
+CREATE TABLE cash_movements (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	shift_id INTEGER NOT NULL, 
+	movement_type ENUM('FLOAT_ADD','PAID_OUT','CASH_DROP') NOT NULL, 
+	amount NUMERIC(15, 2) NOT NULL, 
+	notes TEXT, 
+	is_synced BOOL, 
+	created_at DATETIME, 
+	created_by INTEGER NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(shift_id) REFERENCES shift_logs (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_cash_movements_id ON cash_movements (id);
+
+CREATE INDEX ix_cash_movements_is_synced ON cash_movements (is_synced);
+
+DROP TABLE IF EXISTS transactions;
+CREATE TABLE transactions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	transaction_no VARCHAR(50) NOT NULL, 
+	idempotency_key VARCHAR(36), 
+	shift_id INTEGER NOT NULL, 
+	daily_closing_id INTEGER, 
+	store_id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	customer_id INTEGER, 
+	customer_name VARCHAR(100), 
+	subtotal NUMERIC(15, 2) NOT NULL, 
+	discount_promo NUMERIC(15, 2), 
+	tax NUMERIC(15, 2), 
+	grand_total NUMERIC(15, 2) NOT NULL, 
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT') NOT NULL, 
+	pay_amount NUMERIC(15, 2) NOT NULL, 
+	change_amount NUMERIC(15, 2), 
+	status VARCHAR(20), 
+	is_synced BOOL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(shift_id) REFERENCES shift_logs (id), 
+	FOREIGN KEY(daily_closing_id) REFERENCES daily_closings (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id), 
+	FOREIGN KEY(customer_id) REFERENCES customers (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_transactions_transaction_no ON transactions (transaction_no);
+
+CREATE INDEX ix_transactions_is_synced ON transactions (is_synced);
+
+CREATE INDEX ix_transactions_customer_id ON transactions (customer_id);
+
+CREATE INDEX ix_transactions_id ON transactions (id);
+
+CREATE UNIQUE INDEX ix_transactions_idempotency_key ON transactions (idempotency_key);
+
+CREATE INDEX idx_trx_store_created ON transactions (store_id, created_at);
+
+CREATE INDEX ix_transactions_created_at ON transactions (created_at);
+
+CREATE INDEX idx_trx_created_id ON transactions (created_at DESC, id DESC);
+
+DROP TABLE IF EXISTS transaction_details;
+CREATE TABLE transaction_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	transaction_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	rack_shelf_id INTEGER, 
+	qty INTEGER NOT NULL, 
+	sell_price NUMERIC(15, 2) NOT NULL, 
+	discount_amount NUMERIC(15, 2), 
+	subtotal NUMERIC(15, 2) NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_td_trx_prod ON transaction_details (transaction_id, product_id);
+
+CREATE INDEX ix_transaction_details_id ON transaction_details (id);
+
+DROP TABLE IF EXISTS daily_closings;
+CREATE TABLE daily_closings (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	closing_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	monthly_closing_id INTEGER, 
+	closing_date DATE NOT NULL, 
+	total_shifts INTEGER, 
+	total_transactions INTEGER, 
+	grand_total_sales NUMERIC(15, 2), 
+	total_cash NUMERIC(15, 2), 
+	total_qris NUMERIC(15, 2), 
+	total_debit NUMERIC(15, 2), 
+	total_credit NUMERIC(15, 2), 
+	total_cash_float NUMERIC(15, 2), 
+	total_discrepancy NUMERIC(15, 2), 
+	closed_by INTEGER NOT NULL, 
+	status ENUM('CLOSED','AUDITED','LOCKED'), 
+	notes TEXT, 
+	is_synced BOOL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_store_closing_date UNIQUE (store_id, closing_date), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(monthly_closing_id) REFERENCES monthly_closings (id), 
+	FOREIGN KEY(closed_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_daily_closings_closing_date ON daily_closings (closing_date);
+
+CREATE INDEX ix_daily_closings_id ON daily_closings (id);
+
+CREATE INDEX ix_daily_closings_is_synced ON daily_closings (is_synced);
+
+CREATE UNIQUE INDEX ix_daily_closings_closing_no ON daily_closings (closing_no);
+
+DROP TABLE IF EXISTS monthly_closings;
+CREATE TABLE monthly_closings (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	closing_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	period_year INTEGER NOT NULL, 
+	period_month INTEGER NOT NULL, 
+	total_days_operated INTEGER, 
+	total_shifts INTEGER, 
+	total_transactions INTEGER, 
+	grand_total_sales NUMERIC(15, 2), 
+	total_cash NUMERIC(15, 2), 
+	total_qris NUMERIC(15, 2), 
+	total_debit NUMERIC(15, 2), 
+	total_credit NUMERIC(15, 2), 
+	total_discrepancy NUMERIC(15, 2), 
+	total_inventory_items INTEGER, 
+	total_inventory_cost_value NUMERIC(15, 2), 
+	closed_by INTEGER NOT NULL, 
+	status ENUM('CLOSED','AUDITED','LOCKED'), 
+	notes TEXT, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_store_period_monthly_closing UNIQUE (store_id, period_year, period_month), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(closed_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_monthly_closing_store_period ON monthly_closings (store_id, period_year, period_month);
+
+CREATE INDEX ix_monthly_closings_store_id ON monthly_closings (store_id);
+
+CREATE UNIQUE INDEX ix_monthly_closings_closing_no ON monthly_closings (closing_no);
+
+CREATE INDEX ix_monthly_closings_id ON monthly_closings (id);
+
+-- ----------------------------------------------------------------------------
+-- MODUL 5: PENGADAAN BARANG (PROCUREMENT / PO & BPB)
+-- ----------------------------------------------------------------------------
+
+DROP TABLE IF EXISTS purchase_requests;
+CREATE TABLE purchase_requests (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	request_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	supplier_id INTEGER, 
+	requester_id INTEGER NOT NULL, 
+	approver_id INTEGER, 
+	request_date DATE, 
+	required_date DATE, 
+	notes TEXT, 
+	status ENUM('PENDING','APPROVED','REJECTED','CONVERTED_TO_PO'), 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id), 
+	FOREIGN KEY(requester_id) REFERENCES users (id), 
+	FOREIGN KEY(approver_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_purchase_requests_request_no ON purchase_requests (request_no);
+
+CREATE INDEX ix_purchase_requests_id ON purchase_requests (id);
+
+DROP TABLE IF EXISTS purchase_request_details;
+CREATE TABLE purchase_request_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	request_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	requested_qty INTEGER NOT NULL, 
+	approved_qty INTEGER, 
+	notes VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(request_id) REFERENCES purchase_requests (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_purchase_request_details_id ON purchase_request_details (id);
+
+DROP TABLE IF EXISTS purchase_orders;
+CREATE TABLE purchase_orders (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	po_no VARCHAR(50) NOT NULL, 
+	request_id INTEGER, 
+	store_id INTEGER NOT NULL, 
+	supplier_id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	order_date DATE, 
+	expected_delivery_date DATE, 
+	payment_term ENUM('CASH','TEMPO'), 
+	payment_due_date DATE, 
+	subtotal NUMERIC(15, 2), 
+	tax_amount NUMERIC(15, 2), 
+	grand_total NUMERIC(15, 2), 
+	status ENUM('DRAFT','ORDERED','PARTIAL_RECEIVED','RECEIVED','CANCELLED'), 
+	notes TEXT, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(request_id) REFERENCES purchase_requests (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_purchase_orders_id ON purchase_orders (id);
+
+CREATE UNIQUE INDEX ix_purchase_orders_po_no ON purchase_orders (po_no);
+
+DROP TABLE IF EXISTS purchase_order_details;
+CREATE TABLE purchase_order_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	po_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	ordered_qty INTEGER NOT NULL, 
+	received_qty INTEGER, 
+	buy_price NUMERIC(15, 2), 
+	subtotal NUMERIC(15, 2), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(po_id) REFERENCES purchase_orders (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_purchase_order_details_id ON purchase_order_details (id);
+
+DROP TABLE IF EXISTS goods_receipts;
+CREATE TABLE goods_receipts (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	receipt_no VARCHAR(50) NOT NULL, 
+	idempotency_key VARCHAR(64), 
+	po_id INTEGER, 
+	store_id INTEGER NOT NULL, 
+	supplier_id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	delivery_note_no VARCHAR(100), 
+	receipt_date DATE, 
+	total_amount NUMERIC(15, 2), 
+	notes TEXT, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(po_id) REFERENCES purchase_orders (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_goods_receipts_receipt_no ON goods_receipts (receipt_no);
+
+CREATE UNIQUE INDEX ix_goods_receipts_idempotency_key ON goods_receipts (idempotency_key);
+
+DROP TABLE IF EXISTS goods_receipt_details;
+CREATE TABLE goods_receipt_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	receipt_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	rack_shelf_id INTEGER, 
+	received_qty INTEGER NOT NULL, 
+	buy_price NUMERIC(15, 2), 
+	subtotal NUMERIC(15, 2), 
+	notes VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(receipt_id) REFERENCES goods_receipts (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- MODUL 6: RETUR PEMBELIAN & RETUR PENJUALAN (RETURNS)
+-- ----------------------------------------------------------------------------
+
+DROP TABLE IF EXISTS purchase_returns;
+CREATE TABLE purchase_returns (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_no VARCHAR(50) NOT NULL, 
+	idempotency_key VARCHAR(64), 
+	receipt_id INTEGER, 
+	po_id INTEGER, 
+	store_id INTEGER NOT NULL, 
+	supplier_id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	return_date DATE, 
+	total_amount NUMERIC(15, 2), 
+	reason VARCHAR(255), 
+	notes TEXT, 
+	status VARCHAR(30), 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(receipt_id) REFERENCES goods_receipts (id), 
+	FOREIGN KEY(po_id) REFERENCES purchase_orders (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_purchase_returns_return_no ON purchase_returns (return_no);
+
+CREATE UNIQUE INDEX ix_purchase_returns_idempotency_key ON purchase_returns (idempotency_key);
+
+DROP TABLE IF EXISTS purchase_return_details;
+CREATE TABLE purchase_return_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	rack_shelf_id INTEGER, 
+	return_qty INTEGER NOT NULL, 
+	buy_price NUMERIC(15, 2), 
+	subtotal NUMERIC(15, 2), 
+	reason VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(return_id) REFERENCES purchase_returns (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_purchase_return_details_id ON purchase_return_details (id);
+
+DROP TABLE IF EXISTS sales_returns;
+CREATE TABLE sales_returns (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_no VARCHAR(50) NOT NULL, 
+	idempotency_key VARCHAR(64), 
+	transaction_id INTEGER, 
+	store_id INTEGER NOT NULL, 
+	customer_id INTEGER, 
+	user_id INTEGER NOT NULL, 
+	return_date DATE, 
+	total_amount NUMERIC(15, 2), 
+	reason VARCHAR(255), 
+	notes TEXT, 
+	status VARCHAR(30), 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(customer_id) REFERENCES customers (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_sales_returns_idempotency_key ON sales_returns (idempotency_key);
+
+CREATE INDEX ix_sales_returns_transaction_id ON sales_returns (transaction_id);
+
+CREATE UNIQUE INDEX ix_sales_returns_return_no ON sales_returns (return_no);
+
+DROP TABLE IF EXISTS sales_return_details;
+CREATE TABLE sales_return_details (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	rack_shelf_id INTEGER, 
+	return_qty INTEGER NOT NULL, 
+	sell_price NUMERIC(15, 2), 
+	subtotal NUMERIC(15, 2), 
+	reason VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(return_id) REFERENCES sales_returns (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_sales_return_details_id ON sales_return_details (id);
+
+-- ----------------------------------------------------------------------------
+-- MODUL 7: AKUNTANSI HUTANG & PIUTANG (AP / AR)
+-- ----------------------------------------------------------------------------
+
+DROP TABLE IF EXISTS accounts_payable;
+CREATE TABLE accounts_payable (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	payable_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	supplier_id INTEGER NOT NULL, 
+	purchase_order_id INTEGER, 
+	goods_receipt_id INTEGER, 
+	invoice_date DATE NOT NULL, 
+	due_date DATE NOT NULL, 
+	total_amount NUMERIC(15, 2) NOT NULL, 
+	paid_amount NUMERIC(15, 2) NOT NULL, 
+	discount_amount NUMERIC(15, 2) NOT NULL, 
+	remaining_amount NUMERIC(15, 2) NOT NULL, 
+	status ENUM('UNPAID','PARTIAL','PAID','CANCELLED') NOT NULL, 
+	notes TEXT, 
+	created_by INTEGER, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(supplier_id) REFERENCES suppliers (id), 
+	FOREIGN KEY(purchase_order_id) REFERENCES purchase_orders (id), 
+	FOREIGN KEY(goods_receipt_id) REFERENCES goods_receipts (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ix_accounts_payable_payable_no ON accounts_payable (payable_no);
+
+CREATE INDEX idx_ap_store_status ON accounts_payable (store_id, status);
+
+CREATE INDEX ix_accounts_payable_due_date ON accounts_payable (due_date);
+
+CREATE INDEX ix_accounts_payable_goods_receipt_id ON accounts_payable (goods_receipt_id);
+
+CREATE INDEX ix_accounts_payable_purchase_order_id ON accounts_payable (purchase_order_id);
+
+CREATE INDEX ix_accounts_payable_supplier_id ON accounts_payable (supplier_id);
+
+CREATE INDEX ix_accounts_payable_id ON accounts_payable (id);
+
+CREATE INDEX ix_accounts_payable_status ON accounts_payable (status);
+
+CREATE INDEX ix_accounts_payable_store_id ON accounts_payable (store_id);
+
+DROP TABLE IF EXISTS payable_installments;
+CREATE TABLE payable_installments (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	installment_no VARCHAR(50) NOT NULL, 
+	payable_id INTEGER NOT NULL, 
+	payment_date DATETIME NOT NULL, 
+	amount NUMERIC(15, 2) NOT NULL, 
+	discount_amount NUMERIC(15, 2) NOT NULL, 
+	penalty_amount NUMERIC(15, 2) NOT NULL, 
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT') NOT NULL, 
+	bank_name VARCHAR(50), 
+	reference_no VARCHAR(100), 
+	notes VARCHAR(255), 
+	created_by INTEGER NOT NULL, 
+	shift_id INTEGER, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(payable_id) REFERENCES accounts_payable (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id), 
+	FOREIGN KEY(shift_id) REFERENCES shift_logs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_payable_installments_payment_date ON payable_installments (payment_date);
+
+CREATE UNIQUE INDEX ix_payable_installments_installment_no ON payable_installments (installment_no);
+
+CREATE INDEX ix_payable_installments_id ON payable_installments (id);
+
+CREATE INDEX ix_payable_installments_payable_id ON payable_installments (payable_id);
+
+DROP TABLE IF EXISTS accounts_receivable;
+CREATE TABLE accounts_receivable (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	receivable_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	customer_id INTEGER, 
+	customer_name VARCHAR(100) NOT NULL, 
+	transaction_id INTEGER, 
+	transaction_date DATE NOT NULL, 
+	due_date DATE NOT NULL, 
+	total_amount NUMERIC(15, 2) NOT NULL, 
+	paid_amount NUMERIC(15, 2) NOT NULL, 
+	discount_amount NUMERIC(15, 2) NOT NULL, 
+	penalty_amount NUMERIC(15, 2) NOT NULL, 
+	remaining_amount NUMERIC(15, 2) NOT NULL, 
+	status ENUM('UNPAID','PARTIAL','PAID','CANCELLED') NOT NULL, 
+	notes TEXT, 
+	created_by INTEGER, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(customer_id) REFERENCES customers (id), 
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_accounts_receivable_store_id ON accounts_receivable (store_id);
+
+CREATE INDEX ix_accounts_receivable_status ON accounts_receivable (status);
+
+CREATE UNIQUE INDEX ix_accounts_receivable_receivable_no ON accounts_receivable (receivable_no);
+
+CREATE INDEX ix_accounts_receivable_due_date ON accounts_receivable (due_date);
+
+CREATE INDEX ix_accounts_receivable_transaction_id ON accounts_receivable (transaction_id);
+
+CREATE INDEX ix_accounts_receivable_customer_id ON accounts_receivable (customer_id);
+
+CREATE INDEX ix_accounts_receivable_id ON accounts_receivable (id);
+
+CREATE INDEX idx_ar_store_status ON accounts_receivable (store_id, status);
+
+DROP TABLE IF EXISTS receivable_installments;
+CREATE TABLE receivable_installments (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	installment_no VARCHAR(50) NOT NULL, 
+	receivable_id INTEGER NOT NULL, 
+	payment_date DATETIME NOT NULL, 
+	amount NUMERIC(15, 2) NOT NULL, 
+	discount_amount NUMERIC(15, 2) NOT NULL, 
+	penalty_amount NUMERIC(15, 2) NOT NULL, 
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT') NOT NULL, 
+	reference_no VARCHAR(100), 
+	notes VARCHAR(255), 
+	created_by INTEGER NOT NULL, 
+	shift_id INTEGER, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(receivable_id) REFERENCES accounts_receivable (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id), 
+	FOREIGN KEY(shift_id) REFERENCES shift_logs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_receivable_installments_payment_date ON receivable_installments (payment_date);
+
+CREATE INDEX ix_receivable_installments_id ON receivable_installments (id);
+
+CREATE INDEX ix_receivable_installments_receivable_id ON receivable_installments (receivable_id);
+
+CREATE UNIQUE INDEX ix_receivable_installments_installment_no ON receivable_installments (installment_no);
+
+-- ----------------------------------------------------------------------------
+-- MODUL 8: STOCK OPNAME FISIK & REVISI PERSETUJUAN
+-- ----------------------------------------------------------------------------
+
+DROP TABLE IF EXISTS stock_opname_sessions;
+CREATE TABLE stock_opname_sessions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	opname_no VARCHAR(50) NOT NULL, 
+	store_id INTEGER NOT NULL, 
+	opname_type ENUM('FULL_STORE','BY_RACK') NOT NULL, 
+	target_rack_id INTEGER, 
+	status ENUM('IN_PROGRESS','DRAFT_RECONCILED','FINALIZED','CANCELLED') NOT NULL, 
+	start_time DATETIME NOT NULL, 
+	end_time DATETIME, 
+	notes TEXT, 
+	created_by INTEGER NOT NULL, 
+	finalized_by INTEGER, 
+	created_at DATETIME, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(target_rack_id) REFERENCES racks_shelves (id), 
+	FOREIGN KEY(created_by) REFERENCES users (id), 
+	FOREIGN KEY(finalized_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_stock_opname_sessions_id ON stock_opname_sessions (id);
+
+CREATE INDEX ix_stock_opname_sessions_status ON stock_opname_sessions (status);
+
+CREATE INDEX ix_stock_opname_sessions_store_id ON stock_opname_sessions (store_id);
+
+CREATE INDEX ix_stock_opname_sessions_target_rack_id ON stock_opname_sessions (target_rack_id);
+
+CREATE UNIQUE INDEX ix_stock_opname_sessions_opname_no ON stock_opname_sessions (opname_no);
+
+DROP TABLE IF EXISTS stock_opname_items;
+CREATE TABLE stock_opname_items (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	session_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	captured_system_stock INTEGER NOT NULL, 
+	initial_physical_qty_display INTEGER NOT NULL, 
+	initial_physical_qty_warehouse INTEGER NOT NULL, 
+	initial_total_physical_qty INTEGER NOT NULL, 
+	physical_qty_display INTEGER NOT NULL, 
+	physical_qty_warehouse INTEGER NOT NULL, 
+	total_physical_qty INTEGER NOT NULL, 
+	sales_out_qty INTEGER NOT NULL, 
+	received_in_qty INTEGER NOT NULL, 
+	adjusted_system_stock INTEGER NOT NULL, 
+	difference_qty INTEGER NOT NULL, 
+	buy_price NUMERIC(15, 2) NOT NULL, 
+	difference_amount NUMERIC(15, 2) NOT NULL, 
+	is_counted BOOL NOT NULL, 
+	is_revised BOOL NOT NULL, 
+	counted_at DATETIME, 
+	notes VARCHAR(255), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(session_id) REFERENCES stock_opname_sessions (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_stock_opname_items_session_id ON stock_opname_items (session_id);
+
+CREATE INDEX ix_stock_opname_items_id ON stock_opname_items (id);
+
+CREATE INDEX ix_stock_opname_items_product_id ON stock_opname_items (product_id);
+
+DROP TABLE IF EXISTS stock_opname_revisions;
+CREATE TABLE stock_opname_revisions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	session_id INTEGER NOT NULL, 
+	item_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	initial_display_qty INTEGER NOT NULL, 
+	initial_warehouse_qty INTEGER NOT NULL, 
+	initial_total_qty INTEGER NOT NULL, 
+	initial_variance_qty INTEGER NOT NULL, 
+	initial_variance_amount NUMERIC(15, 2) NOT NULL, 
+	revised_display_qty INTEGER NOT NULL, 
+	revised_warehouse_qty INTEGER NOT NULL, 
+	revised_total_qty INTEGER NOT NULL, 
+	revised_variance_qty INTEGER NOT NULL, 
+	revised_variance_amount NUMERIC(15, 2) NOT NULL, 
+	revision_reason VARCHAR(255) NOT NULL, 
+	revised_by INTEGER NOT NULL, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(session_id) REFERENCES stock_opname_sessions (id), 
+	FOREIGN KEY(item_id) REFERENCES stock_opname_items (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id), 
+	FOREIGN KEY(revised_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX ix_stock_opname_revisions_product_id ON stock_opname_revisions (product_id);
+
+CREATE INDEX ix_stock_opname_revisions_id ON stock_opname_revisions (id);
+
+CREATE INDEX ix_stock_opname_revisions_item_id ON stock_opname_revisions (item_id);
+
+CREATE INDEX ix_stock_opname_revisions_session_id ON stock_opname_revisions (session_id);
 
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================================
--- SEEDER DATA AWAL (INITIAL SYSTEM DATA)
+-- AKHIR DARI SKEMA DATABASE TOKOKU POS & INVENTORY
 -- ============================================================================
-
-INSERT INTO `roles` (`id`, `role_name`, `permissions`) VALUES
-(1, 'Super Admin', '{"all": true}'),
-(2, 'Store Manager', '{"pos": true, "inventory": true, "reports": true, "eod": true}'),
-(3, 'Cashier', '{"pos": true, "shift": true}'),
-(4, 'Warehouse Staff', '{"inventory": true, "replenishment": true, "receiving": true}');
-
-INSERT INTO `warehouses_stores` (`id`, `code`, `name`, `type`, `address`) VALUES
-(1, 'WH-MAIN', 'Gudang Utama Pusat', 'WAREHOUSE', 'Jl. Industri No. 45, Jakarta'),
-(2, 'STORE-01', 'Toko Minimarket Cabang 1', 'STORE_FRONT', 'Jl. Merdeka No. 12, Jakarta');
-
--- Default Password for users is: Admin123 (Bcrypt hash mock)
-INSERT INTO `users` (`id`, `role_id`, `warehouse_store_id`, `username`, `password_hash`, `full_name`) VALUES
-(1, 1, 1, 'admin', '$2b$12$eImiTXuWVxfM37uY4JANjOL.88T8XKTpWGp7R7m2qJ/384R04K.W6', 'Super Administrator'),
-(2, 2, 2, 'manager1', '$2b$12$eImiTXuWVxfM37uY4JANjOL.88T8XKTpWGp7R7m2qJ/384R04K.W6', 'Budi Store Manager'),
-(3, 3, 2, 'kasir1', '$2b$12$eImiTXuWVxfM37uY4JANjOL.88T8XKTpWGp7R7m2qJ/384R04K.W6', 'Siti Kasir Shift 1');
-
-INSERT INTO `categories` (`id`, `category_name`, `parent_id`) VALUES
-(1, 'Makanan & Minuman', NULL),
-(2, 'Minuman Ringan', 1),
-(3, 'Kebutuhan Rumah Tangga', NULL);
-
-INSERT INTO `units` (`id`, `unit_name`) VALUES
-(1, 'Pcs'), (2, 'Pack'), (3, 'Karton');
-
-INSERT INTO `racks_shelves` (`id`, `warehouse_store_id`, `zone`, `rack_code`, `shelf_layer`, `capacity`) VALUES
-(1, 2, 'A', 'R-A01', 1, 50),
-(2, 2, 'A', 'R-A01', 2, 50),
-(3, 2, 'B', 'R-B01', 1, 30);
-
-INSERT INTO `products` (`id`, `sku`, `barcode`, `name`, `category_id`, `base_unit_id`, `buy_price`, `sell_price`, `min_warehouse_stock`, `min_display_stock`) VALUES
-(1, 'SKU-001', '8991001001', 'Minuman Teh Melati 500ml', 2, 1, 3000.00, 5000.00, 100, 20),
-(2, 'SKU-002', '8991001002', 'Sabun Mandi Antiseptik 100g', 3, 1, 4000.00, 6500.00, 80, 15);
-
--- Stok awal: Produk 1 ada 200 di Gudang, 25 di Rak Display
-INSERT INTO `product_stocks` (`product_id`, `warehouse_store_id`, `rack_shelf_id`, `stock_qty`) VALUES
-(1, 1, NULL, 200),
-(1, 2, 1, 25),
-(2, 1, NULL, 150),
-(2, 2, 3, 18);
