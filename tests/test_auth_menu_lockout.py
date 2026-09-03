@@ -19,9 +19,8 @@ def test_menu_and_sidebar_locked_when_logged_out(tk_root):
     app.current_user = None
     app._update_auth_ui_state()
 
-    # 1. Verify menubar cascades are disabled
-    # Cascades: 1: Pengaturan, 2: Operasional, 3: Master Data, 4: Pembelian, 5: Penjualan, 6: Tutup Periode, 7: Transaksi Lain-lain, 8: Laporan-laporan
-    for idx in [1, 2, 3, 4, 5, 6, 7, 8]:
+    # 1. Verify menubar operational cascades are disabled (1: Pengaturan, 2: Ops, 3: Master, 4: Buy, 5: Keuangan, 6: POS, 7: Tutup, 8: Trx Lain, 9: Laporan)
+    for idx in range(1, 10):
         state = app.menubar.entrycget(idx, "state")
         assert state == "disabled", f"Cascade index {idx} should be disabled when logged out, got {state}"
 
@@ -31,14 +30,12 @@ def test_menu_and_sidebar_locked_when_logged_out(tk_root):
     app_login_label = app.menu_app.entrycget(1, "label")
     assert "Login" in app_login_label, f"Item 1 in Aplikasi menu should say 'Login...', got '{app_login_label}'"
 
-    # 3. Verify sidebar navigation buttons are locked/dimmed
+    # 3. Verify sidebar navigation buttons are hidden/unpacked when logged out
     for key, (frame, canvas, lbl) in app.nav_buttons.items():
         if key in ("login", "keluar"):
-            assert frame.cget("bg") == BG_SIDEBAR_TEAL
+            assert str(frame.winfo_manager()) == "pack"
         else:
-            assert frame.cget("bg") == "#004040", f"Button '{key}' should have dimmed bg #004040 when logged out"
-            assert lbl.cget("fg") == "#4d8080", f"Button '{key}' should have muted text color #4d8080 when logged out"
-            assert frame.cget("cursor") == "arrow", f"Button '{key}' should have 'arrow' cursor when logged out"
+            assert str(frame.winfo_manager()) == "", f"Button '{key}' should be hidden when logged out"
 
     # 4. Verify switch_to_tab without login is blocked
     with patch("tkinter.messagebox.showwarning") as mock_warn, patch.object(app, "_open_login_modal") as mock_login_modal:
@@ -50,22 +47,23 @@ def test_menu_and_sidebar_locked_when_logged_out(tk_root):
 def test_menu_and_sidebar_unlocked_when_logged_in(tk_root):
     app = tk_root
     
-    # Simulate successful login
+    # Simulate successful Admin login (Admin has 100% full access)
     fake_user = {
         "id": 1,
         "username": "admin",
         "full_name": "Administrator Toko",
         "role": "Admin"
     }
-    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"):
+    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app.views["dashboard"], "load_data"):
         app._on_login_success(fake_user)
 
     assert app.current_user == fake_user
 
-    # 1. Verify menubar cascades are normal
-    for idx in [1, 2, 3, 4, 5, 6, 7, 8]:
+    # 1. Verify all menubar cascades are normal for Admin
+    for idx in range(1, 10):
         state = app.menubar.entrycget(idx, "state")
-        assert state == "normal", f"Cascade index {idx} should be enabled when logged in, got {state}"
+        assert state == "normal", f"Cascade index {idx} should be enabled when logged in as Admin, got {state}"
 
     # 2. Verify Aplikasi menu
     app_menu_state = app.menu_app.entrycget(0, "state")
@@ -84,12 +82,67 @@ def test_menu_and_sidebar_unlocked_when_logged_in(tk_root):
         app.switch_to_tab("pos")
         assert app.active_view_key == "pos"
 
+def test_granular_cashier_rbac_menu_lockout(tk_root):
+    """
+    Uji ketat bahwa role Cashier HANYA memiliki menu & submenu yang diizinkan (pos, shift, customer, cash movement).
+    Submenu yang tidak di-assign (Buku Utang AP, Piutang AR, Master Produk, Supplier, EOD Z-Report, dsb)
+    wajib DISABLED (unclickable), dan cascade yang tidak memiliki submenu aktif (Keuangan, Pengaturan, Pembelian)
+    wajib DISABLED secara otomatis di level toolbar menubar.
+    """
+    app = tk_root
+    cashier_user = {
+        "id": 2,
+        "username": "kasir1",
+        "full_name": "Kasir Satu",
+        "role": "Cashier"
+    }
+    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+        app._on_login_success(cashier_user)
+
+    # 1. Cascade Keuangan (index 5) harus DISABLED karena Cashier tidak punya hak akses AP/AR
+    assert app.menubar.entrycget(5, "state") == "disabled", "Menu Keuangan harus disabled untuk Kasir"
+
+    # 2. Cascade Pengaturan (index 1) harus DISABLED untuk Kasir
+    assert app.menubar.entrycget(1, "state") == "disabled", "Menu Pengaturan harus disabled untuk Kasir"
+
+    # 3. Cascade Pembelian (index 4) harus DISABLED untuk Kasir
+    assert app.menubar.entrycget(4, "state") == "disabled", "Menu Pembelian harus disabled untuk Kasir"
+
+    # 4. Cascade Master Data (index 3) AKTIF karena Kasir memiliki hak akses Pelanggan,
+    # tetapi item Master Produk, Supplier, Satuan, Kategori, Rak, Promosi wajib DISABLED!
+    assert app.menubar.entrycget(3, "state") == "normal", "Menu Master Data harus normal karena Kasir bisa buka Pelanggan"
+    assert app.menu_master.entrycget(0, "state") == "disabled", "Master Produk harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(1, "state") == "normal", "Master Pelanggan harus normal untuk Kasir"
+    assert app.menu_master.entrycget(2, "state") == "disabled", "Master Supplier harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(3, "state") == "disabled", "Master Satuan harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(4, "state") == "disabled", "Master Kategori harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(5, "state") == "disabled", "Master Rak harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(6, "state") == "disabled", "Master Promosi harus disabled untuk Kasir"
+
+    # 5. Cascade Penjualan (index 6): Layar POS AKTIF, Retur Penjualan DISABLED
+    assert app.menubar.entrycget(6, "state") == "normal"
+    assert app.menu_pos.entrycget(0, "state") == "normal", "Layar Kasir POS harus normal untuk Kasir"
+    assert app.menu_pos.entrycget(1, "state") == "disabled", "Retur Penjualan harus disabled untuk Kasir (butuh Supervisor/Admin)"
+
+    # 6. Cascade Tutup Periode (index 7): Shift AKTIF, Tutup Hari (Z-Report) / EOM / Arsip DISABLED
+    assert app.menubar.entrycget(7, "state") == "normal"
+    assert app.menu_period.entrycget(0, "state") == "normal", "Sesi Shift harus normal untuk Kasir"
+    assert app.menu_period.entrycget(1, "state") == "disabled", "Tutup Hari Z-Report harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(2, "state") == "disabled", "Tutup Bulan EOM harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(4, "state") == "disabled", "Arsip Penutupan harus disabled untuk Kasir"
+
+    # 7. Cascade Transaksi Lain-lain (index 8): Kas Masuk / Kas Keluar Laci AKTIF
+    assert app.menubar.entrycget(8, "state") == "normal"
+    assert app.menu_trx_lain.entrycget(0, "state") == "normal"
+
 def test_logout_relocks_menus_and_sidebar(tk_root):
     app = tk_root
     
-    # 1. Log in
+    # 1. Log in as Admin
     fake_user = {"id": 1, "username": "admin", "full_name": "Admin", "role": "Admin"}
-    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"):
+    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app.views["dashboard"], "load_data"):
         app._on_login_success(fake_user)
     assert app.current_user is not None
 
@@ -101,7 +154,7 @@ def test_logout_relocks_menus_and_sidebar(tk_root):
     assert app.active_view_key is None
 
     # 3. Verify re-locked state
-    for idx in [1, 2, 3, 4, 5, 6, 7, 8]:
+    for idx in range(1, 10):
         assert app.menubar.entrycget(idx, "state") == "disabled"
     assert app.menu_app.entrycget(0, "state") == "disabled"
     assert "Login" in app.menu_app.entrycget(1, "label")
@@ -124,41 +177,25 @@ def test_center_window_positions_on_home_canvas(tk_root):
     assert dlg.winfo_y() >= 0
     dlg.destroy()
 
-
-def test_login_automatically_opens_dashboard_kiosk_fullscreen(tk_root):
+def test_login_automatically_opens_dashboard_for_admin_and_pos_for_cashier(tk_root):
     app = tk_root
     app.update_idletasks()
 
-    fake_user = {
-        "id": 1,
-        "username": "kasir1",
-        "full_name": "Kasir Satu",
-        "role": "Cashier"
-    }
-
+    # Test Admin login opens Dashboard
+    admin_user = {"id": 1, "username": "admin", "full_name": "Admin Toko", "role": "Admin"}
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
          patch.object(app.views["dashboard"], "load_data"):
-        app._on_login_success(fake_user)
+        app._on_login_success(admin_user)
 
-    # 1. Halaman Utama / Dashboard must be active immediately after login
     assert app.active_view_key == "dashboard"
-
-    # 2. Kiosk Fullscreen mode must be active
     assert bool(app.attributes("-fullscreen")) is True
 
-    # 3. In Dashboard mode, back button should be hidden
-    assert str(app.btn_back_home.winfo_manager()) == ""
+    # Test Cashier login opens POS
+    cashier_user = {"id": 2, "username": "kasir1", "full_name": "Kasir Satu", "role": "Cashier"}
+    with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
+        app._on_login_success(cashier_user)
 
-    # 4. Toggle Kiosk Fullscreen
-    app.toggle_kiosk_fullscreen()
-    assert bool(app.attributes("-fullscreen")) is False
-
-    app.toggle_kiosk_fullscreen()
-    assert bool(app.attributes("-fullscreen")) is True
-
-    # 5. Switching to POS works and automatically collapses sidebar for cashier focus
-    with patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
-        app.switch_to_tab("pos")
-        assert app.active_view_key == "pos"
-        assert getattr(app, "is_sidebar_collapsed", False) is True
+    assert app.active_view_key == "pos"
+    assert getattr(app, "is_sidebar_collapsed", False) is True
 

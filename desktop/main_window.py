@@ -119,30 +119,77 @@ TAB_PERMISSION_MAP = {
 class AutoNumberedMenuBar(tk.Menu):
     """
     Menubar tingkat atas (Top-level Menubar) yang mendukung penomoran abjad dinamis (A., B., C...)
-    secara otomatis untuk setiap cascade menu utama yang ditambahkan.
+    secara otomatis untuk setiap cascade menu utama yang ditambahkan, serta mendukung evaluasi
+    izin RBAC granular (update_permissions) untuk mengaktifkan/menonaktifkan cascade.
     """
     def __init__(self, master=None, **kwargs):
+        kwargs.setdefault("tearoff", 0)
         super().__init__(master, **kwargs)
-        self._cascade_count = 0
+        self._cascades = []  # List of dict: {idx, label, raw_label, menu, perm_keys}
 
-    def add_cascade_menu(self, label, menu, **kwargs):
-        letter = chr(ord('A') + self._cascade_count)
+    def add_cascade_menu(self, label, menu, perm_keys=None, **kwargs):
+        entry_idx = len(self._cascades)
+        letter = chr(ord('A') + entry_idx)
         full_label = f"{letter}. {label}"
-        self._cascade_count += 1
         self.add_cascade(label=full_label, menu=menu, **kwargs)
+        self._cascades.append({
+            "idx": entry_idx,
+            "label": full_label,
+            "raw_label": label,
+            "menu": menu,
+            "perm_keys": perm_keys
+        })
+
+    def update_permissions(self, has_perm_func, is_logged_in: bool):
+        """
+        Memperbarui status aktif (normal/disabled) setiap cascade menu berdasarkan hak akses pengguna
+        dan ketersediaan submenu yang bisa diakses di dalamnya.
+        """
+        for cascade in self._cascades:
+            entry_idx = cascade["idx"]
+            menu = cascade["menu"]
+            perm_keys = cascade.get("perm_keys")
+            raw_label = cascade.get("raw_label", "")
+
+            # Update seluruh aksi & submenu di dalam menu anak terlebih dahulu
+            sub_active = False
+            if hasattr(menu, "update_permissions"):
+                sub_active = menu.update_permissions(has_perm_func, is_logged_in)
+            else:
+                sub_active = is_logged_in
+
+            if not is_logged_in:
+                # Saat logout: hanya menu Aplikasi & About yang cascade utamanya bisa diklik
+                can_access = (raw_label in ("Aplikasi", "About"))
+            else:
+                # Saat login:
+                if raw_label in ("Aplikasi", "About"):
+                    can_access = True
+                elif perm_keys is not None:
+                    can_access = has_perm_func(perm_keys) and sub_active
+                else:
+                    # Cascade aktif hanya jika ada minimal 1 submenu aktif di dalamnya
+                    can_access = sub_active
+
+            try:
+                self.entryconfig(entry_idx, state="normal" if can_access else "disabled")
+            except Exception:
+                pass
 
 
 class AutoNumberedMenu(tk.Menu):
     """
     Subclass tk.Menu yang mendukung penomoran otomatis (1., 2., 3...)
-    secara dinamis untuk setiap aksi menu dan cascade submenu.
+    secara dinamis untuk setiap aksi menu dan cascade submenu,
+    serta menyimpan metadata izin RBAC (perm_keys) untuk granular disable/enable per item.
     """
     def __init__(self, master=None, **kwargs):
         kwargs.setdefault("tearoff", 0)
         super().__init__(master, **kwargs)
         self._item_index = 0
+        self._items = []  # List of dict: {idx, type, perm_keys, menu, label}
 
-    def add_action(self, icon, label, command=None, accelerator=None, **kwargs):
+    def add_action(self, icon, label, command=None, accelerator=None, perm_keys=None, **kwargs):
         self._item_index += 1
         num_str = f"{self._item_index}. "
         full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
@@ -150,16 +197,95 @@ class AutoNumberedMenu(tk.Menu):
             self.add_command(label=full_label, command=command, accelerator=accelerator, **kwargs)
         else:
             self.add_command(label=full_label, command=command, **kwargs)
+        entry_idx = self.index("end")
+        self._items.append({
+            "idx": entry_idx,
+            "type": "command",
+            "perm_keys": perm_keys,
+            "label": full_label
+        })
 
-    def add_cascade_menu(self, icon, label, menu, **kwargs):
+    def add_cascade_menu(self, icon, label, menu, perm_keys=None, **kwargs):
         self._item_index += 1
         num_str = f"{self._item_index}. "
         full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
         self.add_cascade(label=full_label, menu=menu, **kwargs)
+        entry_idx = self.index("end")
+        self._items.append({
+            "idx": entry_idx,
+            "type": "cascade",
+            "perm_keys": perm_keys,
+            "menu": menu,
+            "label": full_label
+        })
 
-    def add_sub_action(self, icon, sub_code, label, command=None, **kwargs):
+    def add_sub_action(self, icon, sub_code, label, command=None, perm_keys=None, **kwargs):
         full_label = f"{icon} {sub_code} {label}" if icon else f"{sub_code} {label}"
         self.add_command(label=full_label, command=command, **kwargs)
+        entry_idx = self.index("end")
+        self._items.append({
+            "idx": entry_idx,
+            "type": "command",
+            "perm_keys": perm_keys,
+            "label": full_label
+        })
+
+    def update_permissions(self, has_perm_func, is_logged_in: bool) -> bool:
+        """
+        Memperbarui status state="normal" / state="disabled" untuk setiap item pada menu ini
+        berdasarkan hak akses akun yang login. Mengembalikan True jika ada minimal 1 item aktif.
+        """
+        any_enabled = False
+        for item in self._items:
+            entry_idx = item["idx"]
+            perm_keys = item.get("perm_keys")
+            itype = item.get("type", "command")
+
+            if itype == "cascade" and "menu" in item:
+                sub_menu = item["menu"]
+                sub_active = False
+                if hasattr(sub_menu, "update_permissions"):
+                    sub_active = sub_menu.update_permissions(has_perm_func, is_logged_in)
+                else:
+                    sub_active = is_logged_in
+
+                if not is_logged_in:
+                    can_access = False
+                elif perm_keys is not None:
+                    can_access = has_perm_func(perm_keys) and sub_active
+                else:
+                    can_access = sub_active
+
+                state = "normal" if can_access else "disabled"
+                try:
+                    self.entryconfig(entry_idx, state=state)
+                except Exception:
+                    pass
+                if state == "normal":
+                    any_enabled = True
+            else:
+                if not is_logged_in:
+                    # Item publik saat logout (seperti 'Keluar Aplikasi' atau 'Login')
+                    label_str = item.get("label", "")
+                    if "Keluar" in label_str or "Login" in label_str or "Tentang" in label_str or "Pintas" in label_str:
+                        can_access = True
+                    else:
+                        can_access = False
+                else:
+                    if perm_keys is None:
+                        can_access = True  # Item umum bagi user yang sudah login
+                    else:
+                        can_access = has_perm_func(perm_keys)
+
+                state = "normal" if can_access else "disabled"
+                try:
+                    self.entryconfig(entry_idx, state=state)
+                except Exception:
+                    pass
+                if state == "normal":
+                    any_enabled = True
+
+        return any_enabled
 
 
 class MainWindow(tk.Tk):
@@ -262,107 +388,105 @@ class MainWindow(tk.Tk):
 
         # 1. Aplikasi
         self.menu_app = AutoNumberedMenu(self.menubar)
-        self.menu_app.add_action("🏠", "Halaman Utama / Dashboard", command=lambda: self.switch_to_tab("dashboard"))
-        self.menu_app.add_action("🔑", "Ganti Kasir / Logout Sesi", command=self._do_logout)
-        self.menu_app.add_action("🔐", "Aktivasi Aplikasi", command=self._open_activation_dialog)
+        self.menu_app.add_action("🏠", "Halaman Utama / Dashboard", command=lambda: self.switch_to_tab("dashboard"), perm_keys=["dashboard_analytics", "pos"])
+        self.menu_app.add_action("🔑", "Ganti Kasir / Logout Sesi", command=self._do_logout, perm_keys=None)
+        self.menu_app.add_action("🔐", "Aktivasi Aplikasi", command=self._open_activation_dialog, perm_keys=None)
         self.menu_app.add_separator()
-        self.menu_app.add_action("❌", "Keluar Aplikasi", command=self._do_exit_app)
+        self.menu_app.add_action("❌", "Keluar Aplikasi", command=self._do_exit_app, perm_keys=None)
         self.menubar.add_cascade_menu("Aplikasi", menu=self.menu_app)
 
         # 2. Pengaturan
         self.menu_setting = AutoNumberedMenu(self.menubar)
-        self.menu_setting.add_action("💾", "Koneksi Database MySQL", command=self._open_database_config_dialog)
-        self.menu_setting.add_action("📦", "Backup & Restore Database", command=self._open_backup_restore_dialog)
-        self.menu_setting.add_action("🔐", "Hak Akses & Pengguna", command=self._open_rbac_dialog)
-        self.menu_setting.add_action("🏪", "Profil Toko", command=self._open_store_profile_dialog)
-        self.menu_setting.add_action("🧾", "Tampilan Nota Struk", command=self._open_receipt_template_dialog)
+        self.menu_setting.add_action("💾", "Koneksi Database MySQL", command=self._open_database_config_dialog, perm_keys=["settings_db"])
+        self.menu_setting.add_action("📦", "Backup & Restore Database", command=self._open_backup_restore_dialog, perm_keys=["settings_db"])
+        self.menu_setting.add_action("🔐", "Hak Akses & Pengguna", command=self._open_rbac_dialog, perm_keys=["settings_rbac"])
+        self.menu_setting.add_action("🏪", "Profil Toko", command=self._open_store_profile_dialog, perm_keys=["settings_profile"])
+        self.menu_setting.add_action("🧾", "Tampilan Nota Struk", command=self._open_receipt_template_dialog, perm_keys=["settings_receipt"])
         self.menu_setting.add_separator()
 
         # Submenu Pilihan Tema ttkbootstrap
         self.menu_theme = AutoNumberedMenu(self.menu_setting)
-        self.menu_theme.add_sub_action("🌟", "5.a", "Flatly (Modern Clean Light - Default)", command=lambda: self._change_theme("flatly"))
-        self.menu_theme.add_sub_action("🌙", "5.b", "Darkly (Sleek Dark Mode)", command=lambda: self._change_theme("darkly"))
-        self.menu_theme.add_sub_action("📖", "5.c", "Litera (Clean Typography Light)", command=lambda: self._change_theme("litera"))
-        self.menu_setting.add_cascade_menu("🎨", "Tema Tampilan (ttkbootstrap)", menu=self.menu_theme)
+        self.menu_theme.add_sub_action("🌟", "5.a", "Flatly (Modern Clean Light - Default)", command=lambda: self._change_theme("flatly"), perm_keys=["settings_profile", "settings_station"])
+        self.menu_theme.add_sub_action("🌙", "5.b", "Darkly (Sleek Dark Mode)", command=lambda: self._change_theme("darkly"), perm_keys=["settings_profile", "settings_station"])
+        self.menu_theme.add_sub_action("📖", "5.c", "Litera (Clean Typography Light)", command=lambda: self._change_theme("litera"), perm_keys=["settings_profile", "settings_station"])
+        self.menu_setting.add_cascade_menu("🎨", "Tema Tampilan (ttkbootstrap)", menu=self.menu_theme, perm_keys=["settings_profile", "settings_station"])
 
-        self.menu_setting.add_action("⚙️", "Konfigurasi Station POS", command=self._open_station_config_dialog)
-        self.menu_setting.add_action("🔧", "Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation)
+        self.menu_setting.add_action("⚙️", "Konfigurasi Station POS", command=self._open_station_config_dialog, perm_keys=["settings_station"])
+        self.menu_setting.add_action("🔧", "Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation, perm_keys=["inventory_recalculation"])
         self.menu_setting.add_separator()
-        self.menu_setting.add_action("⚠️", "Reset & Restore Database Toko Baru (Khusus Admin)", command=self._open_database_reset_dialog)
+        self.menu_setting.add_action("⚠️", "Reset & Restore Database Toko Baru (Khusus Admin)", command=self._open_database_reset_dialog, perm_keys=["settings_database_reset"])
         self.menubar.add_cascade_menu("Pengaturan", menu=self.menu_setting)
 
         # 3. Operasional
         self.menu_ops = AutoNumberedMenu(self.menubar)
-        self.menu_ops.add_action("🏷️", "Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"))
-        self.menu_ops.add_action("📊", "Cetak Barcode Produk & Handbook Kasir", command=lambda: self.switch_to_tab("barcode_print"))
-        self.menu_ops.add_action("📝", "Stock Opname Fisik (KKSO / Koreksi Stok)", command=lambda: self.switch_to_tab("inventory"))
+        self.menu_ops.add_action("🏷️", "Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"), perm_keys=["pricetag_manage"])
+        self.menu_ops.add_action("📊", "Cetak Barcode Produk & Handbook Kasir", command=lambda: self.switch_to_tab("barcode_print"), perm_keys=["barcode_print"])
+        self.menu_ops.add_action("📝", "Stock Opname Fisik (KKSO / Koreksi Stok)", command=lambda: self.switch_to_tab("inventory"), perm_keys=["inventory_opname"])
         self.menubar.add_cascade_menu("Operasional", menu=self.menu_ops)
 
         # 4. Master Data
         self.menu_master = AutoNumberedMenu(self.menubar)
-        self.menu_master.add_action("📦", "Master Data Produk", command=lambda: self.switch_to_tab("master_products"))
-        self.menu_master.add_action("👥", "Master Data Pelanggan", command=lambda: self.switch_to_tab("master_customers"))
-        self.menu_master.add_action("🏢", "Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"))
-        self.menu_master.add_action("⚖️", "Master Data Satuan", command=lambda: self.switch_to_tab("master_units"))
-        self.menu_master.add_action("📁", "Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"))
-        self.menu_master.add_action("🏬", "Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"))
-        self.menu_master.add_action("🎁", "Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"))
+        self.menu_master.add_action("📦", "Master Data Produk", command=lambda: self.switch_to_tab("master_products"), perm_keys=["master_products"])
+        self.menu_master.add_action("👥", "Master Data Pelanggan", command=lambda: self.switch_to_tab("master_customers"), perm_keys=["master_customers"])
+        self.menu_master.add_action("🏢", "Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"), perm_keys=["master_suppliers"])
+        self.menu_master.add_action("⚖️", "Master Data Satuan", command=lambda: self.switch_to_tab("master_units"), perm_keys=["master_units"])
+        self.menu_master.add_action("📁", "Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"), perm_keys=["master_categories"])
+        self.menu_master.add_action("🏬", "Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"), perm_keys=["master_racks"])
+        self.menu_master.add_action("🎁", "Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"), perm_keys=["master_promos"])
         self.menubar.add_cascade_menu("Master Data", menu=self.menu_master)
 
         # 5. Pembelian & Pengadaan (Supply Chain)
         self.menu_buy = AutoNumberedMenu(self.menubar)
-        self.menu_buy.add_action("📋", "Pengajuan Permintaan Pembelian (PR)", command=lambda: self.switch_to_tab("procurement_pr"))
-        self.menu_buy.add_action("📑", "Purchase Order (PO Supplier Resmi)", command=lambda: self.switch_to_tab("procurement_po"))
-        self.menu_buy.add_action("🚚", "Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self.switch_to_tab("procurement_gr"))
-        self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("procurement_return"))
+        self.menu_buy.add_action("📋", "Pengajuan Permintaan Pembelian (PR)", command=lambda: self.switch_to_tab("procurement_pr"), perm_keys=["purchase_request"])
+        self.menu_buy.add_action("📑", "Purchase Order (PO Supplier Resmi)", command=lambda: self.switch_to_tab("procurement_po"), perm_keys=["purchase_order"])
+        self.menu_buy.add_action("🚚", "Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self.switch_to_tab("procurement_gr"), perm_keys=["purchase_receipt"])
+        self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("procurement_return"), perm_keys=["purchase_return"])
         self.menubar.add_cascade_menu("Pembelian", menu=self.menu_buy)
 
         # 6. Keuangan & Utang-Piutang
         self.menu_accounting = AutoNumberedMenu(self.menubar)
-        self.menu_accounting.add_action("📑", "Buku Utang Usaha (Accounts Payable)", command=lambda: self.switch_to_tab("accounting_ap"))
-        self.menu_accounting.add_action("💳", "Buku Piutang Dagang (Accounts Receivable)", command=lambda: self.switch_to_tab("accounting_ar"))
+        self.menu_accounting.add_action("📑", "Buku Utang Usaha (Accounts Payable)", command=lambda: self.switch_to_tab("accounting_ap"), perm_keys=["accounting_ap"])
+        self.menu_accounting.add_action("💳", "Buku Piutang Dagang (Accounts Receivable)", command=lambda: self.switch_to_tab("accounting_ar"), perm_keys=["accounting_ar"])
         self.menubar.add_cascade_menu("Keuangan", menu=self.menu_accounting)
 
         # 7. Penjualan
         self.menu_pos = AutoNumberedMenu(self.menubar)
-        self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"))
-        self.menu_pos.add_action("🔄", "Retur Penjualan Kasir [F6]", command=lambda: self.switch_to_tab("pos_sales_return"))
+        self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"), perm_keys=["pos"])
+        self.menu_pos.add_action("🔄", "Retur Penjualan Kasir [F6]", command=lambda: self.switch_to_tab("pos_sales_return"), perm_keys=["pos_return"])
         self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
 
         # 8. Tutup Periode & Tutup Buku
         self.menu_period = AutoNumberedMenu(self.menubar)
-        self.menu_period.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"))
-        self.menu_period.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"))
-        self.menu_period.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"))
+        self.menu_period.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"), perm_keys=["shift_open", "shift_close"])
+        self.menu_period.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"), perm_keys=["eod_z_report"])
+        self.menu_period.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"), perm_keys=["eom_closing"])
         self.menu_period.add_separator()
-        self.menu_period.add_action("📑", "Arsip Riwayat Penutupan Periode", command=lambda: self.switch_to_tab("closing_archive"))
+        self.menu_period.add_action("📑", "Arsip Riwayat Penutupan Periode", command=lambda: self.switch_to_tab("closing_archive"), perm_keys=["period_archive"])
         self.menubar.add_cascade_menu("Tutup Periode", menu=self.menu_period)
 
         # 9. Transaksi Lain-lain
         self.menu_trx_lain = AutoNumberedMenu(self.menubar)
-        self.menu_trx_lain.add_action("💰", "Kas Masuk & Kas Keluar Laci (Non-POS)", command=self._open_cash_movement_modal)
+        self.menu_trx_lain.add_action("💰", "Kas Masuk & Kas Keluar Laci (Non-POS)", command=self._open_cash_movement_modal, perm_keys=["shift_cash_move"])
         self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
 
         # 10. Laporan-laporan
         self.menu_reports = AutoNumberedMenu(self.menubar)
-        self.menu_reports.add_action("📊", "Laporan Penjualan & Transaksi Kasir", command=lambda: self.switch_to_tab("report_sales"))
-        self.menu_reports.add_action("🔄", "Laporan Retur Penjualan Konsumen", command=lambda: self.switch_to_tab("report_sales_return"))
-        self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"))
-        self.menu_reports.add_action("↩️", "Laporan Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("report_purchase_return"))
-        self.menu_reports.add_action("📑", "Laporan Utang Usaha ke Supplier (AP)", command=lambda: self.switch_to_tab("accounting_ap"))
-        self.menu_reports.add_action("💳", "Laporan Piutang Dagang Konsumen (AR)", command=lambda: self.switch_to_tab("accounting_ar"))
-        self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"))
-        self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=lambda: self.switch_to_tab("report_stock_card"))
-        self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=lambda: self.switch_to_tab("report_movement_summary"))
-        self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=lambda: self.switch_to_tab("report_kkso"))
+        self.menu_reports.add_action("📊", "Laporan Penjualan & Transaksi Kasir", command=lambda: self.switch_to_tab("report_sales"), perm_keys=["report_sales"])
+        self.menu_reports.add_action("🔄", "Laporan Retur Penjualan Konsumen", command=lambda: self.switch_to_tab("report_sales_return"), perm_keys=["report_sales_return"])
+        self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"), perm_keys=["report_purchase_bpb"])
+        self.menu_reports.add_action("↩️", "Laporan Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("report_purchase_return"), perm_keys=["report_purchase_return"])
+        self.menu_reports.add_action("📑", "Laporan Utang Usaha ke Supplier (AP)", command=lambda: self.switch_to_tab("accounting_ap"), perm_keys=["accounting_ap"])
+        self.menu_reports.add_action("💳", "Laporan Piutang Dagang Konsumen (AR)", command=lambda: self.switch_to_tab("accounting_ar"), perm_keys=["accounting_ar"])
+        self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"), perm_keys=["inventory_opname", "report_stock_card"])
+        self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=lambda: self.switch_to_tab("report_stock_card"), perm_keys=["report_stock_card"])
+        self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=lambda: self.switch_to_tab("report_movement_summary"), perm_keys=["report_movement_summary"])
+        self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=lambda: self.switch_to_tab("report_kkso"), perm_keys=["inventory_kkso_report"])
         self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
 
-
-
-        # 10. About
+        # 11. About
         self.menu_about = AutoNumberedMenu(self.menubar)
-        self.menu_about.add_action("ℹ️", "Tentang TOKOKU POS", command=self._show_about_dialog)
-        self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog)
+        self.menu_about.add_action("ℹ️", "Tentang TOKOKU POS", command=self._show_about_dialog, perm_keys=None)
+        self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog, perm_keys=None)
         self.menubar.add_cascade_menu("About", menu=self.menu_about)
 
         self.config(menu=self.menubar)
@@ -770,39 +894,21 @@ class MainWindow(tk.Tk):
         is_logged_in = self.current_user is not None
 
         # 1. Update Menubar Cascades & Menu Commands based on Granular Permissions
-        if hasattr(self, "menubar"):
-            # Cascade indices:
-            # 0: Aplikasi, 1: Pengaturan, 2: Operasional, 3: Master Data, 4: Pembelian, 
-            # 5: Keuangan, 6: Penjualan, 7: Tutup Periode, 8: Transaksi Lain-lain, 9: Laporan-laporan, 10: About
-            cascade_rules = [
-                (1, ["settings_db", "settings_rbac", "settings_profile", "settings_station", "settings_receipt", "settings_telegram", "settings_database_reset"]),
-                (2, ["pricetag_manage", "barcode_print", "inventory_opname"]),
-                (3, ["master_products", "master_customers", "master_suppliers", "master_units", "master_categories", "master_racks", "master_promos"]),
-                (4, ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]),
-                (5, ["accounting_ap", "accounting_ar"]),
-                (6, ["pos", "pos_return"]),
-                (7, ["shift_open", "shift_close", "eod_z_report", "eom_closing", "period_archive"]),
-                (8, ["shift_cash_move"]),
-                (9, ["report_sales", "report_sales_return", "report_purchase_bpb", "report_purchase_return", "accounting_ap", "accounting_ar", "report_stock_card", "report_movement_summary", "inventory_kkso_report"]),
-            ]
+        if hasattr(self, "menubar") and hasattr(self.menubar, "update_permissions"):
+            try:
+                self.menubar.update_permissions(self.has_permission, is_logged_in)
+            except Exception as e:
+                logger.error(f"Error updating menubar permissions: {e}")
 
-            for idx, req_perms in cascade_rules:
-                try:
-                    can_access = is_logged_in and self.has_permission(req_perms)
-                    self.menubar.entryconfig(idx, state="normal" if can_access else "disabled")
-                except Exception:
-                    pass
-
-            if hasattr(self, "menu_app"):
-                try:
-                    can_dash = is_logged_in and self.has_permission(["dashboard_analytics", "pos"])
-                    self.menu_app.entryconfig(0, state="normal" if can_dash else "disabled")
-                    if is_logged_in:
-                        self.menu_app.entryconfig(1, label="🔑 2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
-                    else:
-                        self.menu_app.entryconfig(1, label="🔑 2. Login ke Sistem", command=self._open_login_modal, state="normal")
-                except Exception:
-                    pass
+        # Update login/logout button on menu_app
+        if hasattr(self, "menu_app"):
+            try:
+                if is_logged_in:
+                    self.menu_app.entryconfig(1, label="🔑 2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
+                else:
+                    self.menu_app.entryconfig(1, label="🔑 2. Login ke Sistem", command=self._open_login_modal, state="normal")
+            except Exception:
+                pass
 
         # 2. Update Sidebar Navigation Buttons (HANYA TAMPILKAN MENU YANG MASUK KE ROLE DIA!)
         sidebar_rules = {
