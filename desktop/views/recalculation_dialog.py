@@ -282,9 +282,10 @@ class InventoryRecalculationDialog(StandardModal):
                     start_date=start_date.strftime("%Y-%m-%d") if start_date else None
                 )
 
-                self.after(200, lambda: self._on_success(res))
+                self.after(200, lambda r=res: self._on_success(r))
             except Exception as e:
-                self.after(100, lambda: self._on_error(str(e)))
+                err_msg = str(e)
+                self.after(100, lambda msg=err_msg: self._on_error(msg))
 
         threading.Thread(target=_worker, daemon=True).start()
 

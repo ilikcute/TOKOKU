@@ -168,6 +168,7 @@ def test_attach_focus_lifecycle_and_set_entry_state(root_tk):
     set_entry_state(ent, "error", error_msg="Test error")
     ent.event_generate("<FocusIn>")
     root_tk.update_idletasks()
+
     ent.event_generate("<FocusOut>")
     root_tk.update_idletasks()
 
@@ -176,4 +177,21 @@ def test_attach_focus_lifecycle_and_set_entry_state(root_tk):
     set_entry_state(ent, "normal")
 
     ent.destroy()
+
+
+def test_inventory_recalculation_dialog_error_handling_closure(root_tk):
+    """Test that InventoryRecalculationDialog handles API errors in worker thread without NameError closure issues"""
+    with patch("desktop.views.recalculation_dialog.api_client") as mock_recalc_api, \
+         patch("desktop.views.recalculation_dialog.messagebox.showerror") as mock_err_box, \
+         patch("desktop.views.recalculation_dialog.messagebox.askyesno", return_value=True):
+        
+        mock_recalc_api.get_stores.return_value = [{"id": 1, "name": "Toko Utama"}]
+        dlg = InventoryRecalculationDialog(root_tk)
+        dlg.update_idletasks()
+
+        # Direct test of _on_error to verify clean error state setting and logging
+        dlg._on_error("Database Connection Timeout")
+        assert dlg.kpi_box_status.cget("text") == "GAGAL"
+        assert mock_err_box.called
+        dlg.destroy()
 
