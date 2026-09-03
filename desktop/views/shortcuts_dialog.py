@@ -48,10 +48,19 @@ class ShortcutsDialog(StandardModal):
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
-        # Mouse wheel support
+        # Mouse wheel support (Scoping lokal dengan proteksi lifecycle widget)
         def _on_mousewheel(event):
-            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            try:
+                if canvas.winfo_exists():
+                    canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            except Exception:
+                pass
+
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+        scroll_frame.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        scroll_frame.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+        self.bind("<Destroy>", self._on_destroy_cleanup)
 
         # 1. SECTION: FUNGSI UTAMA KASIR POS (F1 - F12)
         self._create_section_header(scroll_frame, "⚡ 1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
@@ -86,6 +95,17 @@ class ShortcutsDialog(StandardModal):
         ]
 
         self._render_shortcut_grid(scroll_frame, cart_shortcuts)
+
+    def _on_destroy_cleanup(self, event=None):
+        if event is None or event.widget == self:
+            try:
+                self.unbind_all("<MouseWheel>")
+            except Exception:
+                pass
+
+    def destroy(self):
+        self._on_destroy_cleanup()
+        super().destroy()
 
     def _create_section_header(self, parent, title):
         header_frame = tk.Frame(parent, bg="#f0fdfa", padx=10, pady=6, highlightbackground="#99f6e4", highlightthickness=1)

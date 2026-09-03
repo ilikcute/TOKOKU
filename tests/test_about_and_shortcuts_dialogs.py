@@ -51,3 +51,18 @@ def test_menu_about_actions_trigger_dialogs(tk_root):
 
         app._show_shortcuts_dialog()
         assert mock_shortcuts.called, "_show_shortcuts_dialog should instantiate ShortcutsDialog"
+
+
+def test_shortcuts_dialog_mousewheel_after_destroy_safe(tk_root):
+    app = tk_root
+    dlg = ShortcutsDialog(app)
+    dlg.update_idletasks()
+    # Trigger Enter binding
+    dlg.event_generate("<Enter>")
+    dlg.destroy()
+    app.update_idletasks()
+
+    # Simulate MouseWheel event on root after dialog destroyed -> must not throw TclError
+    app.event_generate("<MouseWheel>", delta=120)
+    app.update_idletasks()
+
