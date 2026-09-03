@@ -46,6 +46,9 @@ class ReportMovementSummaryView(tk.Frame):
 
         self._build_ui()
         self._init_defaults()
+        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
+        if not is_unauth_main:
+            self.load_summary_data()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
@@ -302,42 +305,55 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_daily_from.insert(0, str(today - timedelta(days=7)))
         self.ent_daily_to.delete(0, "end")
         self.ent_daily_to.insert(0, str(today))
+
+    def load_data(self):
         self.load_summary_data()
 
     def load_summary_data(self):
         if self.is_loading:
             return
-        self.is_loading = True
 
         store_id = client_config.get("store_id", 1)
         mode = self.mode_var.get()
 
+        # Ekstraksi nilai input widget di Main UI Thread agar thread-safe
+        if mode == "MONTHLY":
+            try:
+                yr = int(self.ent_year.get().strip())
+            except (ValueError, AttributeError):
+                yr = date.today().year
+            try:
+                mo = int(self.ent_month.get().strip())
+            except (ValueError, AttributeError):
+                mo = date.today().month
+            d_from, d_to = None, None
+        else:
+            yr, mo = None, None
+            d_from = self.ent_daily_from.get().strip() if hasattr(self, "ent_daily_from") else None
+            d_to = self.ent_daily_to.get().strip() if hasattr(self, "ent_daily_to") else None
+
+        self.is_loading = True
+
         def _task():
             if mode == "MONTHLY":
-                try:
-                    yr = int(self.ent_year.get().strip())
-                except ValueError:
-                    yr = date.today().year
-                try:
-                    mo = int(self.ent_month.get().strip())
-                except ValueError:
-                    mo = date.today().month
                 return api_client.get_monthly_stock_balances(store_id=store_id, year=yr, month=mo)
             else:
-                d_from = self.ent_daily_from.get().strip()
-                d_to = self.ent_daily_to.get().strip()
                 return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=500)
 
         def _on_done(res):
             self.is_loading = False
+            if not self.winfo_exists():
+                return
             self.raw_data = res or []
             self._filter_table()
 
         def _on_err(err):
             self.is_loading = False
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Memuat Rekap Mutasi", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _filter_table(self):
         kw = self.ent_search.get().strip().lower()

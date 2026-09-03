@@ -3071,20 +3071,26 @@ class StockMovementSummaryDialog(tk.Toplevel):
         store_id = client_config.get("store_id", 1)
         mode = self.mode_var.get()
 
+        # Ekstraksi nilai input widget di Main UI Thread agar thread-safe
+        if mode == "MONTHLY":
+            try:
+                yr = int(self.ent_year.get().strip())
+            except (ValueError, AttributeError):
+                yr = date.today().year
+            try:
+                mo = int(self.ent_month.get().strip())
+            except (ValueError, AttributeError):
+                mo = date.today().month
+            d_from, d_to = None, None
+        else:
+            yr, mo = None, None
+            d_from = self.ent_daily_from.get().strip() if hasattr(self, "ent_daily_from") else None
+            d_to = self.ent_daily_to.get().strip() if hasattr(self, "ent_daily_to") else None
+
         def _task():
             if mode == "MONTHLY":
-                try:
-                    yr = int(self.ent_year.get().strip())
-                except ValueError:
-                    yr = date.today().year
-                try:
-                    mo = int(self.ent_month.get().strip())
-                except ValueError:
-                    mo = date.today().month
                 return api_client.get_monthly_stock_balances(store_id=store_id, year=yr, month=mo)
             else:
-                d_from = self.ent_daily_from.get().strip()
-                d_to = self.ent_daily_to.get().strip()
                 return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=500)
 
         def _on_done(res):
