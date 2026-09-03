@@ -182,8 +182,8 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             (ProductStock, "product_stocks"),
             (Promotion, "promotions"),
             (PriceTagQueue, "price_tag_queues"),
-            (DailyStockBalance, "daily_stock_balances"),
         ]
+
 
         for model_cls, table_name in master_models:
             # Ambil semua data dari MySQL
@@ -225,6 +225,8 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             "tables_summary": synced_counts
         }
         save_last_sync_info(metadata)
+        logger.info(f"Mirror sync selesai: {total_records} record master data berhasil disalin ke SQLite lokal '{SQLITE_DB_PATH}'.")
+
 
         return {
             "success": True,

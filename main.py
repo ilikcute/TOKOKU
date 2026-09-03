@@ -47,17 +47,19 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
 
-    # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif
+    # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif (dijalankan di background thread agar server langsung siap)
     if "mysql" in str(engine.url):
         try:
+            import threading
             from app.sync_service import sync_mysql_to_sqlite_mirror
-            logger.info("Menjalankan mirror sync otomatis Master Data ke SQLite lokal 'tokoku.db'...")
-            sync_mysql_to_sqlite_mirror()
+            logger.info("Menjalankan mirror sync otomatis Master Data ke SQLite lokal 'tokoku.db' di background thread...")
+            threading.Thread(target=sync_mysql_to_sqlite_mirror, daemon=True, name="AutoSyncSQLiteMirror").start()
         except Exception as e:
             logger.warning(f"Auto-sync SQLite lokal: {e}")
     
     logger.info(f"=== {settings.APP_NAME} Siap Digunakan ===")
     yield
+
     logger.info("Mematikan server TOKOKU...")
 
 app = FastAPI(
