@@ -383,14 +383,25 @@ Berikut **seluruh 14 router** yang diregistrasi di `main.py:181-194`, dengan pre
 
 ### 8.8 Shift — `/api/shifts` (`shift_router.py`)
 
+> **Formula Rekonsiliasi Kas Laci Kasir:**
+> $$\text{Expected Cash} = \text{Initial Float} + \text{Cash Sales} + \text{Float Adds} + \text{Other Incomes} - \text{Expenses} - \text{Cash Drops}$$
+> **Penomoran Bukti Kas Otomatis:**
+> - Kas Keluar (Beban Operasional): `KK-YYYYMMDD-XXXX`
+> - Kas Masuk (Penerimaan Non-POS): `KM-YYYYMMDD-XXXX`
+> - Setor Brankas: `CD-YYYYMMDD-XXXX`
+> - Tambah Modal: `FA-YYYYMMDD-XXXX`
+
 | Method | Path | Fungsi | Autentikasi |
 |---|---|---|---|
-| GET | `/active` | Shift kasir aktif user + total kas berjalan | `get_current_user` |
+| GET | `/active` | Shift kasir aktif user + breakdown arus kas & ekspektasi laci berjalan | `get_current_user` |
 | POST | `/open` | Buka shift (Level-0 store lock `with_for_update`, cek lockout EOD) | `get_current_user` |
-| POST | `/cash-movement` | Catat `CASH_DROP` / `PAID_OUT` / `FLOAT_ADD` (Level-2 lock pada ShiftLog) | `get_current_user` |
-| POST | `/close` | Tutup shift + generate X-Report (aritmetika desimal aman, cek kepemilikan) | `get_current_user` |
-| GET | `/{shift_id}/x-report` | Detail X-Report shift (cek kepemilikan/role) | `get_current_user` |
-| GET | `` | List shift | `require_role(["Admin","Supervisor","Cashier"])` |
+| POST | `/cash-movement` | Catat `EXPENSE` / `OTHER_INCOME` / `CASH_DROP` / `FLOAT_ADD` + auto voucher | `get_current_user` |
+| GET | `/cash-movements/categories` | List preset kategori beban operasional & pendapatan non-POS | `get_current_user` |
+| GET | `/{shift_id}/cash-movements` | Log riwayat mutasi kas per sesi shift kasir | `get_current_user` |
+| GET | `/cash-movements/history` | Riwayat mutasi kas seluruh toko (filter date range & tipe) | `require_role(["Admin","Supervisor"])` |
+| POST | `/close` | Tutup shift + generate X-Report terpadu (rekonsiliasi fisik vs target kas) | `get_current_user` |
+| GET | `/{shift_id}/x-report` | Detail X-Report shift (lengkap dengan mutasi kas) | `get_current_user` |
+| GET | `` | List riwayat shift kasir toko | `require_role(["Admin","Supervisor","Cashier"])` |
 
 ---
 

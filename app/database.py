@@ -352,6 +352,45 @@ def ensure_schema_migrations():
                     conn.commit()
                 except Exception:
                     pass
+
+            # 15. CASH MOVEMENTS (NON-POS CASH IN & CASH OUT) & CLOSING BREAKDOWN
+            cash_mov_cols = [
+                ("category", "VARCHAR(100) NULL"),
+                ("voucher_no", "VARCHAR(50) NULL"),
+                ("person_in_charge", "VARCHAR(100) NULL")
+            ]
+            for col_name, col_type in cash_mov_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE cash_movements ADD COLUMN {col_name} {col_type};"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            if db_url.startswith("mysql"):
+                try:
+                    conn.execute(text("ALTER TABLE cash_movements MODIFY COLUMN movement_type ENUM('FLOAT_ADD', 'PAID_OUT', 'EXPENSE', 'OTHER_INCOME', 'CASH_DROP') NOT NULL;"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            try:
+                conn.execute(text("CREATE INDEX idx_cash_mov_voucher ON cash_movements (voucher_no);"))
+                conn.commit()
+            except Exception:
+                pass
+
+            daily_close_cols = [
+                ("total_other_income", "DECIMAL(15,2) DEFAULT 0.00"),
+                ("total_expenses", "DECIMAL(15,2) DEFAULT 0.00"),
+                ("total_cash_drops", "DECIMAL(15,2) DEFAULT 0.00"),
+                ("total_float_adds", "DECIMAL(15,2) DEFAULT 0.00")
+            ]
+            for col_name, col_type in daily_close_cols:
+                try:
+                    conn.execute(text(f"ALTER TABLE daily_closings ADD COLUMN {col_name} {col_type};"))
+                    conn.commit()
+                except Exception:
+                    pass
     except Exception as e:
         logger.warning(f"Schema migration info: {e}")
 

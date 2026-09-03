@@ -302,6 +302,20 @@ def sync_offline_trxs_to_mysql():
         mysql_db.commit()
         sqlite_db.commit()
 
+        # 2.5 Sync Mutasi Kas (Cash In / Out) Offline
+        offline_movs = sqlite_db.query(CashMovement).filter(CashMovement.is_synced == False).all()
+        for mov in offline_movs:
+            exist = None
+            if mov.voucher_no:
+                exist = mysql_db.query(CashMovement).filter(CashMovement.voucher_no == mov.voucher_no).first()
+            if not exist:
+                mov_dict = {col.name: getattr(mov, col.name) for col in CashMovement.__table__.columns if col.name != "id"}
+                mov_dict["is_synced"] = True
+                mysql_db.add(CashMovement(**mov_dict))
+            mov.is_synced = True
+        mysql_db.commit()
+        sqlite_db.commit()
+
         # 3. Sync Transaksi Kasir Offline
         offline_trxs = sqlite_db.query(Transaction).filter(Transaction.is_synced == False).all()
         for trx in offline_trxs:

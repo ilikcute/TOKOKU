@@ -37,9 +37,11 @@ class ShiftStatusEnum(str, Enum):
     VERIFIED = "VERIFIED"
 
 class CashMovementEnum(str, Enum):
-    FLOAT_ADD = "FLOAT_ADD"   # Tambah modal tengah shift
-    PAID_OUT = "PAID_OUT"     # Pengeluaran operasional kasir
-    CASH_DROP = "CASH_DROP"   # Setoran brankas kasir
+    FLOAT_ADD = "FLOAT_ADD"       # Tambah modal tengah shift
+    PAID_OUT = "PAID_OUT"         # Pengeluaran operasional kasir (Beban / Biaya)
+    EXPENSE = "EXPENSE"           # Alias eksplisit untuk beban operasional
+    OTHER_INCOME = "OTHER_INCOME" # Penerimaan kas non-POS (Sewa teras, jual kardus, dll)
+    CASH_DROP = "CASH_DROP"       # Setoran brankas kasir
 
 class ClosingStatusEnum(str, Enum):
     CLOSED = "CLOSED"
@@ -570,6 +572,9 @@ class CashMovement(Base):
     shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=False)
     movement_type = Column(SQLEnum(CashMovementEnum), nullable=False)
     amount = Column(Numeric(15, 2), nullable=False)
+    category = Column(String(100), nullable=True) # Listrik & Air, Internet, ATK, Sewa Teras, Jual Kardus, dll
+    voucher_no = Column(String(50), nullable=True, index=True) # KK-YYYYMMDD-XXXX atau KM-YYYYMMDD-XXXX
+    person_in_charge = Column(String(100), nullable=True) # Penerima / Penyetor Uang Kas
     notes = Column(Text, nullable=True)
     is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
@@ -653,6 +658,10 @@ class DailyClosing(Base):
     total_debit = Column(Numeric(15, 2), default=0.00)
     total_credit = Column(Numeric(15, 2), default=0.00)
     total_cash_float = Column(Numeric(15, 2), default=0.00)
+    total_other_income = Column(Numeric(15, 2), default=0.00)
+    total_expenses = Column(Numeric(15, 2), default=0.00)
+    total_cash_drops = Column(Numeric(15, 2), default=0.00)
+    total_float_adds = Column(Numeric(15, 2), default=0.00)
     total_discrepancy = Column(Numeric(15, 2), default=0.00)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.CLOSED)

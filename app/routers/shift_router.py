@@ -6,8 +6,11 @@ from datetime import datetime, date, time
 from decimal import Decimal
 
 from app.database import get_db
-from app.models import ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User, DailyClosing, ClosingStatusEnum, WarehouseStore
-from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema
+from app.models import (
+    ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User,
+    DailyClosing, ClosingStatusEnum, WarehouseStore
+)
+from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema, CashMovementOut
 from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/shifts", tags=["Cashier Shifts & X-Report"])
@@ -19,6 +22,41 @@ def _safe_float(val, default: float = 0.0) -> float:
         return float(val)
     except Exception:
         return default
+
+def _get_shift_cash_aggregates(db: Session, shift_id: int):
+    """
+    Menghitung agregasi pergerakan kas untuk shift tertentu secara terperinci:
+    - float_adds: Tambah Modal Kasir
+    - cash_drops: Setoran ke Brankas
+    - expenses: Pengeluaran Kas / Beban Operasional (EXPENSE / PAID_OUT)
+    - other_incomes: Penerimaan Kas Lain-lain / Non-POS (OTHER_INCOME)
+    """
+    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift_id,
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or Decimal("0.00")
+
+    expenses = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift_id,
+        CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE])
+    ).scalar() or Decimal("0.00")
+
+    float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift_id,
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or Decimal("0.00")
+
+    other_incomes = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift_id,
+        CashMovement.movement_type == CashMovementEnum.OTHER_INCOME
+    ).scalar() or Decimal("0.00")
+
+    return {
+        "cash_drops": Decimal(str(cash_drops)),
+        "expenses": Decimal(str(expenses)),
+        "float_adds": Decimal(str(float_adds)),
+        "other_incomes": Decimal(str(other_incomes))
+    }
 
 @router.get("/active")
 def get_active_shift(
@@ -37,28 +75,20 @@ def get_active_shift(
     if not shift:
         return {"has_active_shift": False, "shift": None}
 
-    # Hitung total cash drops & paid outs berjalan
-    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.CASH_DROP
-    ).scalar() or Decimal("0.00")
-
-    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.PAID_OUT
-    ).scalar() or Decimal("0.00")
-
-    float_adds = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-    ).scalar() or Decimal("0.00")
+    # Hitung total cash drops, paid outs, other incomes, float adds berjalan
+    aggs = _get_shift_cash_aggregates(db, shift.id)
+    cash_drops = aggs["cash_drops"]
+    expenses = aggs["expenses"]
+    float_adds = aggs["float_adds"]
+    other_incomes = aggs["other_incomes"]
 
     current_expected_cash = (
         Decimal(str(shift.initial_cash_float or 0))
         + Decimal(str(shift.total_cash_sales or 0))
-        + Decimal(str(float_adds))
-        - Decimal(str(cash_drops))
-        - Decimal(str(paid_outs))
+        + float_adds
+        + other_incomes
+        - cash_drops
+        - expenses
     )
 
     c_sales = _safe_float(shift.total_cash_sales)
@@ -84,12 +114,13 @@ def get_active_shift(
             "total_credit_sales": cr_sales,
             "total_sales": c_sales + q_sales + d_sales + cr_sales,
             "cash_drops": _safe_float(cash_drops),
-            "paid_outs": _safe_float(paid_outs),
+            "paid_outs": _safe_float(expenses),
+            "expenses": _safe_float(expenses),
+            "other_incomes": _safe_float(other_incomes),
             "float_adds": _safe_float(float_adds),
             "expected_cash_drawer": _safe_float(current_expected_cash)
         }
     }
-
 
 @router.post("/open")
 def open_shift(
@@ -131,8 +162,6 @@ def open_shift(
 
     if active_shift:
         # ⚡ F4-OP2: Auto-close shift OPEN lintas hari saat kasir membuka shift baru.
-        # Shift yang masih OPEN di hari yang sama tetap ditolak (wajib ditutup manual,
-        # atau melalui proses EOD yang menutup otomatis sesi harian).
         if active_shift.start_time and active_shift.start_time.date() == today_dt:
             db.rollback()
             raise HTTPException(
@@ -140,29 +169,21 @@ def open_shift(
                 detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"
             )
 
-        cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-            CashMovement.shift_id == active_shift.id,
-            CashMovement.movement_type == CashMovementEnum.CASH_DROP
-        ).scalar() or Decimal("0.00")
-
-        paid_outs = db.query(func.sum(CashMovement.amount)).filter(
-            CashMovement.shift_id == active_shift.id,
-            CashMovement.movement_type == CashMovementEnum.PAID_OUT
-        ).scalar() or Decimal("0.00")
-
-        float_adds = db.query(func.sum(CashMovement.amount)).filter(
-            CashMovement.shift_id == active_shift.id,
-            CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-        ).scalar() or Decimal("0.00")
+        aggs = _get_shift_cash_aggregates(db, active_shift.id)
+        cash_drops = aggs["cash_drops"]
+        expenses = aggs["expenses"]
+        float_adds = aggs["float_adds"]
+        other_incomes = aggs["other_incomes"]
 
         stale_date = active_shift.start_time.date() if active_shift.start_time else today_dt
         stale_end = datetime.combine(stale_date, time(23, 59, 59))
         expected_cash = (
             Decimal(str(active_shift.initial_cash_float or 0))
             + Decimal(str(active_shift.total_cash_sales or 0))
-            + Decimal(str(float_adds))
-            - Decimal(str(cash_drops))
-            - Decimal(str(paid_outs))
+            + float_adds
+            + other_incomes
+            - cash_drops
+            - expenses
         )
         active_shift.end_time = stale_end
         active_shift.expected_cash_end = float(expected_cash)
@@ -195,6 +216,30 @@ def open_shift(
         "initial_float": float(payload.initial_cash_float)
     }
 
+@router.get("/cash-movements/categories")
+def get_cash_movement_categories():
+    """Mengembalikan daftar kategori standar untuk pengeluaran beban kas dan penerimaan kas lain-lain."""
+    return {
+        "expense_categories": [
+            "💡 Pembayaran Listrik PLN / Token Listrik",
+            "🌐 Pembayaran Internet & WiFi Toko",
+            "💧 Pembayaran Air PDAM",
+            "🧹 Iuran Kebersihan, Keamanan & Sampah",
+            "🛍️ Pembelian Plastik Kresek, Lakban & Kertas Thermal",
+            "📦 Perlengkapan & ATK Toko",
+            "☕ Konsumsi Lembur & Operasional Kasir",
+            "🔧 Perbaikan / Pemeliharaan Sarana Toko",
+            "📌 Biaya Operasional Kasir Lain-lain"
+        ],
+        "income_categories": [
+            "🏪 Pemasukan Sewa Teras / Lapak Depan Toko",
+            "📦 Pemasukan Penjualan Kardus, Jerigen & Botol Bekas",
+            "🛵 Pendapatan Parkir Toko / Jasa Titip",
+            "🎁 Komisi / Fee Jasa Ekspedisi / PPOB",
+            "📌 Pemasukan Kas Lain-lain"
+        ]
+    }
+
 @router.post("/cash-movement")
 def record_cash_movement(
     payload: CashMovementSchema,
@@ -213,21 +258,134 @@ def record_cash_movement(
         db.rollback()
         raise HTTPException(status_code=400, detail="Sesi shift aktif tidak ditemukan atau sudah ditutup!")
 
+    # Generate Nomor Bukti Kas Otomatis:
+    # KK-YYYYMMDD-XXXX (Kas Keluar / Beban)
+    # KM-YYYYMMDD-XXXX (Kas Masuk / Pendapatan Lain)
+    # CD-YYYYMMDD-XXXX (Setoran Brankas)
+    # FA-YYYYMMDD-XXXX (Tambah Modal)
+    prefix_map = {
+        CashMovementEnum.EXPENSE: "KK",
+        CashMovementEnum.PAID_OUT: "KK",
+        CashMovementEnum.OTHER_INCOME: "KM",
+        CashMovementEnum.CASH_DROP: "CD",
+        CashMovementEnum.FLOAT_ADD: "FA"
+    }
+    prefix = prefix_map.get(payload.movement_type, "KM")
+    today_str = datetime.now().strftime("%Y%m%d")
+    count_today = db.query(CashMovement).filter(
+        func.date(CashMovement.created_at) == date.today()
+    ).count() + 1
+    voucher_no = f"{prefix}-{today_str}-{count_today:04d}"
+
     movement = CashMovement(
         shift_id=payload.shift_id,
         movement_type=payload.movement_type,
         amount=payload.amount,
+        category=payload.category,
+        voucher_no=voucher_no,
+        person_in_charge=payload.person_in_charge,
         notes=payload.notes,
         created_by=current_user.id
     )
     db.add(movement)
     db.commit()
+    db.refresh(movement)
+
+    label_map = {
+        CashMovementEnum.EXPENSE: "Pengeluaran Beban Operasional",
+        CashMovementEnum.PAID_OUT: "Pengeluaran Kas Operasional",
+        CashMovementEnum.OTHER_INCOME: "Penerimaan Kas Lain-lain",
+        CashMovementEnum.CASH_DROP: "Setoran ke Brankas",
+        CashMovementEnum.FLOAT_ADD: "Tambah Modal Kasir"
+    }
 
     return {
-        "message": f"Pencatatan kas ({payload.movement_type.value}) berhasil disimpan",
-        "amount": payload.amount,
-        "notes": payload.notes
+        "message": f"Pencatatan kas ({label_map.get(payload.movement_type, payload.movement_type.value)}) berhasil disimpan",
+        "movement_id": movement.id,
+        "voucher_no": movement.voucher_no,
+        "movement_type": movement.movement_type.value,
+        "amount": float(payload.amount),
+        "category": movement.category,
+        "person_in_charge": movement.person_in_charge,
+        "notes": movement.notes,
+        "created_at": movement.created_at.strftime("%Y-%m-%d %H:%M:%S")
     }
+
+@router.get("/{shift_id}/cash-movements")
+def get_shift_cash_movements(
+    shift_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Mengembalikan seluruh mutasi kas (Masuk / Keluar) pada shift kasir tertentu."""
+    shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+    if not shift:
+        raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
+
+    movs = db.query(CashMovement).filter(CashMovement.shift_id == shift_id).order_by(CashMovement.id.desc()).all()
+    results = []
+    for m in movs:
+        results.append({
+            "id": m.id,
+            "shift_id": m.shift_id,
+            "movement_type": m.movement_type.value,
+            "amount": _safe_float(m.amount),
+            "category": m.category or "-",
+            "voucher_no": m.voucher_no or f"VCH-{m.id:04d}",
+            "person_in_charge": m.person_in_charge or "-",
+            "notes": m.notes or "-",
+            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else "-",
+            "created_by": m.created_by,
+            "user_name": m.user.full_name if m.user else "-"
+        })
+    return results
+
+@router.get("/cash-movements/history")
+def list_cash_movements_history(
+    store_id: Optional[int] = None,
+    movement_type: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    limit: int = 200,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    db: Session = Depends(get_db)
+):
+    """Riwayat mutasi kas masuk dan keluar seluruh toko dengan filter tanggal dan jenis mutasi."""
+    query = db.query(CashMovement).join(ShiftLog)
+    if store_id:
+        query = query.filter(ShiftLog.store_id == store_id)
+    if movement_type:
+        if movement_type in ("EXPENSE", "PAID_OUT"):
+            query = query.filter(CashMovement.movement_type.in_([CashMovementEnum.EXPENSE, CashMovementEnum.PAID_OUT]))
+        elif movement_type == "OTHER_INCOME":
+            query = query.filter(CashMovement.movement_type == CashMovementEnum.OTHER_INCOME)
+        elif hasattr(CashMovementEnum, movement_type):
+            query = query.filter(CashMovement.movement_type == CashMovementEnum[movement_type])
+
+    if start_date:
+        query = query.filter(func.date(CashMovement.created_at) >= start_date)
+    if end_date:
+        query = query.filter(func.date(CashMovement.created_at) <= end_date)
+
+    movs = query.order_by(CashMovement.id.desc()).limit(limit).all()
+    results = []
+    for m in movs:
+        results.append({
+            "id": m.id,
+            "shift_id": m.shift_id,
+            "shift_number": m.shift.shift_number if m.shift else "-",
+            "register_no": m.shift.register_no if m.shift else "-",
+            "movement_type": m.movement_type.value,
+            "amount": _safe_float(m.amount),
+            "category": m.category or "-",
+            "voucher_no": m.voucher_no or f"VCH-{m.id:04d}",
+            "person_in_charge": m.person_in_charge or "-",
+            "notes": m.notes or "-",
+            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else "-",
+            "created_by": m.created_by,
+            "user_name": m.user.full_name if m.user else "-"
+        })
+    return results
 
 @router.post("/close")
 def close_shift(
@@ -250,31 +408,21 @@ def close_shift(
         db.rollback()
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat menutup shift milik Anda sendiri!")
 
-    # Agregasi Cash Movements
-    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.CASH_DROP
-    ).scalar() or Decimal("0.00")
-
-    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.PAID_OUT
-    ).scalar() or Decimal("0.00")
-
-    float_adds = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-    ).scalar() or Decimal("0.00")
+    # Agregasi Cash Movements Terperinci
+    aggs = _get_shift_cash_aggregates(db, shift.id)
+    cash_drops = aggs["cash_drops"]
+    expenses = aggs["expenses"]
+    float_adds = aggs["float_adds"]
+    other_incomes = aggs["other_incomes"]
 
     # ⚡ POS-002: DECIMAL-SAFE FINANCIAL ARITHMETIC (NO IEEE-754 ROUNDING DRIFT)
     init_float = Decimal(str(shift.initial_cash_float or 0))
     cash_sales = Decimal(str(shift.total_cash_sales or 0))
-    f_adds = Decimal(str(float_adds))
-    c_drops = Decimal(str(cash_drops))
-    p_outs = Decimal(str(paid_outs))
     actual_counted = Decimal(str(payload.actual_cash_counted or 0))
 
-    expected_cash = init_float + cash_sales + f_adds - c_drops - p_outs
+    # Formula Kas Laci Lengkap:
+    # Target Kas Laci = Modal Awal + Penjualan Tunai + Tambah Modal + Penerimaan Lain - Beban Operasional - Setoran Brankas
+    expected_cash = init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses
     discrepancy = actual_counted - expected_cash
 
     shift.end_time = datetime.now()
@@ -300,14 +448,16 @@ def close_shift(
             "end_time": shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "-",
             "total_transactions": total_trx,
             "initial_float": float(init_float),
-            "float_adds": float(f_adds),
+            "float_adds": float(float_adds),
             "total_cash_sales": _safe_float(cash_sales),
             "total_qris_sales": _safe_float(shift.total_qris_sales),
             "total_debit_sales": _safe_float(shift.total_debit_sales),
             "total_credit_sales": _safe_float(shift.total_credit_sales),
             "grand_total_sales": _safe_float(shift.total_cash_sales) + _safe_float(shift.total_qris_sales) + _safe_float(shift.total_debit_sales) + _safe_float(shift.total_credit_sales),
-            "cash_drops": _safe_float(c_drops),
-            "paid_outs": _safe_float(p_outs),
+            "cash_drops": _safe_float(cash_drops),
+            "paid_outs": _safe_float(expenses),
+            "expenses": _safe_float(expenses),
+            "other_incomes": _safe_float(other_incomes),
             "expected_cash_in_drawer": _safe_float(expected_cash),
             "actual_cash_counted": _safe_float(actual_counted),
             "discrepancy": _safe_float(discrepancy),
@@ -329,20 +479,11 @@ def get_x_report(
     if shift.user_id != current_user.id and "Admin" not in user_role and "Supervisor" not in user_role:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat X-Report shift milik Anda sendiri!")
 
-    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.CASH_DROP
-    ).scalar() or 0.0
-
-    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.PAID_OUT
-    ).scalar() or 0.0
-
-    float_adds = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-    ).scalar() or 0.0
+    aggs = _get_shift_cash_aggregates(db, shift.id)
+    cash_drops = aggs["cash_drops"]
+    expenses = aggs["expenses"]
+    float_adds = aggs["float_adds"]
+    other_incomes = aggs["other_incomes"]
 
     total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
 
@@ -369,7 +510,9 @@ def get_x_report(
         "total_credit_sales": cr_sales,
         "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
         "cash_drops": _safe_float(cash_drops),
-        "paid_outs": _safe_float(paid_outs),
+        "paid_outs": _safe_float(expenses),
+        "expenses": _safe_float(expenses),
+        "other_incomes": _safe_float(other_incomes),
         "expected_cash_in_drawer": _safe_float(shift.expected_cash_end),
         "actual_cash_counted": _safe_float(shift.actual_cash_counted),
         "discrepancy": _safe_float(shift.discrepancy_amount),
@@ -407,4 +550,3 @@ def list_shifts(
             "status": s.status.value
         })
     return results
-

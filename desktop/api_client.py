@@ -425,13 +425,32 @@ class APIClient:
             "initial_cash_float": float(initial_float)
         })
 
-    def record_cash_movement(self, shift_id, movement_type, amount, notes):
-        return self.request("POST", "/api/shifts/cash-movement", data={
+    def record_cash_movement(self, shift_id, movement_type, amount, category=None, person_in_charge=None, notes=""):
+        data = {
             "shift_id": shift_id,
             "movement_type": movement_type,
             "amount": float(amount),
             "notes": notes
-        })
+        }
+        if category:
+            data["category"] = category
+        if person_in_charge:
+            data["person_in_charge"] = person_in_charge
+        return self.request("POST", "/api/shifts/cash-movement", data=data)
+
+    def get_shift_cash_movements(self, shift_id):
+        return self.request("GET", f"/api/shifts/{shift_id}/cash-movements")
+
+    def get_cash_movement_categories(self):
+        return self.request("GET", "/api/shifts/cash-movements/categories")
+
+    def get_cash_movements_history(self, store_id=None, movement_type=None, start_date=None, end_date=None, limit=200):
+        params = {"limit": limit}
+        if store_id is not None: params["store_id"] = store_id
+        if movement_type: params["movement_type"] = movement_type
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        return self.request("GET", "/api/shifts/cash-movements/history", params=params)
 
     def close_shift(self, shift_id, actual_cash, discrepancy_note=""):
         return self.request("POST", "/api/shifts/close", data={

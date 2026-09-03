@@ -347,8 +347,12 @@ erDiagram
     CASH_MOVEMENTS {
         int id PK
         int shift_id FK
-        string movement_type "FLOAT_ADD|PAID_OUT|CASH_DROP"
+        string movement_type "FLOAT_ADD|PAID_OUT|CASH_DROP|EXPENSE|OTHER_INCOME"
+        string voucher_no UK "No. Bukti Kas (KK-/KM-/CD-/FA-)"
+        string category "Kategori Beban/Pendapatan"
+        string person_in_charge "Penerima/Penyetor"
         numeric amount
+        text notes
         int created_by FK
     }
     TRANSACTIONS {
@@ -380,6 +384,10 @@ erDiagram
         int store_id FK
         int monthly_closing_id FK
         date closing_date
+        numeric total_other_income "Akumulasi Penerimaan Non-POS (+)"
+        numeric total_expenses "Akumulasi Beban Operasional (-)"
+        numeric total_cash_drops "Akumulasi Setor Brankas (-)"
+        numeric total_float_adds "Akumulasi Tambah Modal (+)"
         string status "CLOSED|AUDITED|LOCKED"
     }
     MONTHLY_CLOSINGS {

@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+from decimal import Decimal
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -13,12 +14,13 @@ from desktop.styles import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text
+from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, format_cash_voucher_text
 from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
+from desktop.locale_id import format_datetime_id
 
 class ShiftView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -40,7 +42,7 @@ class ShiftView(tk.Frame):
         status_box = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
         status_box.pack(side="left", fill="y")
 
-        tk.Label(status_box, text="STATUS SESI SHIFT KASIR AKTIF (X-REPORT LIVE)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(status_box, text="STATUS SESI SHIFT KASIR AKTIF (REKONSILIASI KAS LIVE)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
 
         self.lbl_shift_status = tk.Label(status_box, text="Memeriksa status shift...", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_shift_status.pack(anchor="w", pady=(1, 0))
@@ -54,28 +56,32 @@ class ShiftView(tk.Frame):
         )
         self.btn_open_shift.pack(side="left")
 
+        self.btn_log_mov = create_btn_outline(
+            self.action_btn_frame, text="📋 Log Mutasi Kas", size="md", command=self.open_shift_cash_logs_dialog
+        )
+
         self.btn_cash_mov = create_btn_warning(
-            self.action_btn_frame, text="💸 CATAT CASH DROP / PAID OUT", size="md", command=self.open_cash_movement_dialog
+            self.action_btn_frame, text="💰 KAS MASUK / KELUAR (NON-POS)", size="md", command=self.open_cash_movement_dialog
         )
 
         self.btn_close_shift = create_btn_danger(
             self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", size="md", command=self.open_close_shift_dialog
         )
 
-        # Metrics Grid (Compact 2 Rows x 4 Columns)
+        # Metrics Grid (2 Rows x 4 Columns)
         self.metrics_frame = tk.Frame(self.active_frame, bg=BG_SURFACE_CARD)
         self.metrics_frame.pack(fill="x", padx=14, pady=(0, 8))
 
         self.cards = {}
         metric_configs = [
             ("No. Shift & Station", "lbl_no", "#0284c7"),
-            ("Modal Awal (Float)", "lbl_float", TEXT_PRIMARY),
-            ("Total Omset Shift", "lbl_sales", COLOR_GREEN),
-            ("Ekspektasi Uang di Laci", "lbl_drawer", "#b45309"),
-            ("Penerimaan Tunai", "lbl_cash", TEXT_PRIMARY),
-            ("Penerimaan QRIS", "lbl_qris", "#0284c7"),
-            ("Penerimaan EDC", "lbl_edc", TEXT_PRIMARY),
-            ("Cash Drop / Paid Out", "lbl_drops", COLOR_RED),
+            ("Modal Awal Kasir", "lbl_float", TEXT_PRIMARY),
+            ("Penjualan Tunai (+)", "lbl_cash", COLOR_GREEN),
+            ("Penerimaan Lain (+)", "lbl_other_inc", "#059669"),
+            ("Beban Operasional (-)", "lbl_expenses", COLOR_RED),
+            ("Setoran Brankas (-)", "lbl_drops", "#dc2626"),
+            ("Omset Non-Tunai", "lbl_nontunai", "#0284c7"),
+            ("Ekspektasi Kas di Laci", "lbl_drawer", "#b45309"),
         ]
 
         for i, (title, key, color) in enumerate(metric_configs):
@@ -137,7 +143,6 @@ class ShiftView(tk.Frame):
 
         from desktop.views.pagination_helper import TablePaginator
         self.paginator = TablePaginator(history_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
         self.paginator.pack(fill="x", side="bottom", padx=14, pady=(2, 6))
 
         self.shift_history = []
@@ -146,7 +151,7 @@ class ShiftView(tk.Frame):
         shift = self.main_app.active_shift
 
         # Clear active action buttons
-        for btn in (self.btn_open_shift, self.btn_cash_mov, self.btn_close_shift):
+        for btn in (self.btn_open_shift, self.btn_log_mov, self.btn_cash_mov, self.btn_close_shift):
             btn.pack_forget()
 
         if shift:
@@ -155,15 +160,22 @@ class ShiftView(tk.Frame):
                 fg=COLOR_GREEN
             )
             self.cards["lbl_no"].configure(text=f"{shift['shift_number']} - {shift['register_no']}")
-            self.cards["lbl_float"].configure(text=format_rupiah(shift['initial_cash_float']))
-            self.cards["lbl_sales"].configure(text=format_rupiah(shift['total_sales']))
-            self.cards["lbl_drawer"].configure(text=format_rupiah(shift['expected_cash_drawer']))
-            self.cards["lbl_cash"].configure(text=format_rupiah(shift['total_cash_sales']))
-            self.cards["lbl_qris"].configure(text=format_rupiah(shift['total_qris_sales']))
-            self.cards["lbl_edc"].configure(text=format_rupiah(shift['total_debit_sales'] + shift['total_credit_sales']))
-            self.cards["lbl_drops"].configure(text=f"-{format_rupiah(shift['cash_drops'] + shift['paid_outs'])}")
+            self.cards["lbl_float"].configure(text=format_rupiah(shift.get('initial_cash_float', 0)))
+            self.cards["lbl_cash"].configure(text=format_rupiah(shift.get('total_cash_sales', 0)))
+            self.cards["lbl_other_inc"].configure(text=f"+{format_rupiah(shift.get('other_incomes', 0))}")
+            self.cards["lbl_expenses"].configure(text=f"-{format_rupiah(shift.get('expenses', shift.get('paid_outs', 0)))}")
+            self.cards["lbl_drops"].configure(text=f"-{format_rupiah(shift.get('cash_drops', 0))}")
+            
+            nontunai = (
+                float(shift.get('total_qris_sales', 0))
+                + float(shift.get('total_debit_sales', 0))
+                + float(shift.get('total_credit_sales', 0))
+            )
+            self.cards["lbl_nontunai"].configure(text=format_rupiah(nontunai))
+            self.cards["lbl_drawer"].configure(text=format_rupiah(shift.get('expected_cash_drawer', 0)))
 
-            self.btn_cash_mov.pack(side="left", padx=(0, 8))
+            self.btn_log_mov.pack(side="left", padx=(0, 6))
+            self.btn_cash_mov.pack(side="left", padx=(0, 6))
             self.btn_close_shift.pack(side="left")
         else:
             self.lbl_shift_status.configure(text="🟠 SHIFT KASIR SEDANG DITUTUP", fg=COLOR_YELLOW)
@@ -201,7 +213,7 @@ class ShiftView(tk.Frame):
                 s["register_no"],
                 s["cashier_name"],
                 s["start_time"],
-                s["end_time"] or "Masih Aktif",
+                s["end_time"],
                 format_rupiah(s["grand_total_sales"]),
                 s["status"]
             ), tags=(get_zebra_tag(idx),))
@@ -210,82 +222,82 @@ class ShiftView(tk.Frame):
         dlg = StandardModal(
             self,
             title="Buka Sesi Shift Kasir Baru",
-            width=580,
-            height=480,
+            width=520,
+            height=430,
             icon_symbol="⏰",
             resizable=False
         )
 
-        # 1. ACTION BUTTON IN BOTTOM BAR
         btn_start = create_btn_success(
             dlg.bottom_bar, text="Mulai Buka Shift", size="sm"
         )
         btn_start.pack(side="right", padx=(0, 8))
 
-        # 2. MAIN CARD CONTAINER
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=18, relief="solid", bd=1)
         card.pack(fill="both", expand=True)
 
-        card.columnconfigure(0, weight=0, minsize=160)
+        card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
 
-        # Row 0: Nama/Nomor Shift
-        tk.Label(card, text="Nomor Shift *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        cb_shift = ttk.Combobox(card, values=["Shift 1 (Pagi)", "Shift 2 (Siang-Malam)", "Shift 3 (Malam)"], state="readonly")
+        # Row 0: No. Shift
+        tk.Label(card, text="Pilihan Shift *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        cb_shift = ttk.Combobox(card, values=["Shift 1 (Pagi)", "Shift 2 (Siang/Sore)", "Shift 3 (Malam)"], state="readonly")
         cb_shift.current(0)
         cb_shift.grid(row=0, column=1, sticky="ew", pady=8, ipady=3)
 
-        # Row 1: Station Register
+        # Row 1: Station / Register No
         tk.Label(card, text="Station Register *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        reg_val = client_config.get("register_no", "POS-01")
         ent_reg = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_reg.insert(0, client_config.get("station_id", "POS-01"))
+        ent_reg.insert(0, reg_val)
         ent_reg.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
-        # Row 2: Modal Kas Awal
-        tk.Label(card, text="Modal Kas Awal (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
-        ent_float = tk.Entry(card, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#059669", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_float.insert(0, "200000")
+        # Row 2: Modal Awal
+        tk.Label(card, text="Modal Awal Kas (Float) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        ent_float = tk.Entry(card, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#0284c7", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_float.insert(0, "100000")
         ent_float.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
 
         def _submit():
             try:
-                val_float = float(ent_float.get().strip())
-                sh_num = cb_shift.get()
-                reg_no = ent_reg.get().strip()
-            except Exception as e:
-                messagebox.showerror("Gagal", "Nominal modal awal harus berupa angka!", parent=dlg)
+                val_float = float(ent_float.get().strip() or "0")
+                if val_float < 0:
+                    messagebox.showerror("Gagal", "Modal awal tidak boleh bernilai minus!", parent=dlg)
+                    return
+            except ValueError:
+                messagebox.showerror("Gagal", "Modal awal harus berupa angka!", parent=dlg)
                 return
+
+            shift_num = cb_shift.get().split()[0] + " " + cb_shift.get().split()[1]
+            reg_no = ent_reg.get().strip() or "POS-01"
+            store_id = client_config.get("store_id", 1)
 
             btn_start.configure(state="disabled", text="Membuka Shift...")
             cb_shift.configure(state="disabled")
             ent_reg.configure(state="disabled")
             ent_float.configure(state="disabled")
-            lbl_loading.configure(text="Sedang mendaftarkan sesi shift kasir baru...")
+            lbl_loading.configure(text="Sedang mendaftarkan sesi shift ke database...")
 
             def _task():
-                return api_client.open_shift(
-                    store_id=client_config.get("store_id", 1),
-                    shift_number=sh_num,
-                    register_no=reg_no,
-                    initial_float=val_float
-                )
+                return api_client.open_shift(store_id, shift_num, reg_no, val_float)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                # Kirim Notifikasi Telegram Buka Shift
+                # Kirim Notifikasi Telegram
                 try:
                     from desktop.telegram_notifier import send_shift_open_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
                     cashier_name = "-"
                     if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
                         cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+
                     send_shift_open_notification(
                         store_name=store_name,
-                        shift_number=sh_num,
+                        shift_number=shift_num,
                         register_no=reg_no,
                         cashier_name=cashier_name,
                         initial_float=val_float
@@ -315,87 +327,261 @@ class ShiftView(tk.Frame):
     _open_start_shift_dialog = open_shift_dialog
 
     def open_cash_movement_dialog(self):
+        """Dialog Terpadu Pencatatan Kas Masuk & Kas Keluar Non-POS (Beban Operasional & Pendapatan Lain-lain)."""
         shift = self.main_app.active_shift
         if not shift:
+            messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!", parent=self)
             return
 
         dlg = StandardModal(
             self,
-            title="Pencatatan Arus Kas Kasir",
-            width=580,
-            height=480,
-            icon_symbol="💸",
+            title="Pencatatan Arus Kas Kasir (Non-POS)",
+            width=620,
+            height=580,
+            icon_symbol="💰",
             resizable=False
         )
 
-        # 1. ACTION BUTTON IN BOTTOM BAR
         btn_save = create_btn_success(
-            dlg.bottom_bar, text="Simpan Mutasi Kas", size="sm"
+            dlg.bottom_bar, text="💾 Simpan Mutasi Kas", size="sm"
         )
         btn_save.pack(side="right", padx=(0, 8))
 
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=18, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=20, pady=14, relief="solid", bd=1)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=160)
         card.columnconfigure(1, weight=1)
 
-        # Row 0: Jenis Mutasi Kas
-        tk.Label(card, text="Jenis Mutasi Kas *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        cb_type = ttk.Combobox(card, values=[
-            "CASH_DROP (Setoran ke brankas)",
-            "PAID_OUT (Pengeluaran kas kecil / operasional)",
-            "FLOAT_ADD (Tambah modal kasir)"
-        ], state="readonly")
-        cb_type.current(0)
-        cb_type.grid(row=0, column=1, sticky="ew", pady=8, ipady=3)
+        # Section 1: Mode Transaksi (Radio Segments)
+        tk.Label(card, text="Tipe Arus Kas *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=(4, 6))
 
-        # Row 1: Nominal Uang
-        tk.Label(card, text="Nominal Uang (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_amt = tk.Entry(card, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#d97706", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_amt.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        mode_var = tk.StringVar(value="EXPENSE")
 
-        # Row 2: Catatan / Keperluan
-        tk.Label(card, text="Catatan / Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        mode_frame = tk.Frame(card, bg=BG_MODAL_CARD)
+        mode_frame.grid(row=0, column=1, sticky="ew", pady=(4, 6))
+
+        rb_expense = tk.Radiobutton(
+            mode_frame, text="🔴 Kas Keluar (Beban)", variable=mode_var, value="EXPENSE",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+        )
+        rb_expense.pack(side="left", padx=(0, 10))
+
+        rb_income = tk.Radiobutton(
+            mode_frame, text="🟢 Kas Masuk (Penerimaan)", variable=mode_var, value="OTHER_INCOME",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+        )
+        rb_income.pack(side="left", padx=(0, 10))
+
+        rb_internal = tk.Radiobutton(
+            mode_frame, text="🔵 Internal Kasir", variable=mode_var, value="INTERNAL",
+            font=(FONT_NAME, 9, "bold"), fg="#0284c7", bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+        )
+        rb_internal.pack(side="left")
+
+        # Preset Category Lists
+        expense_presets = [
+            "💡 Pembayaran Listrik PLN / Token Listrik",
+            "🌐 Pembayaran Internet & WiFi Toko",
+            "💧 Pembayaran Air PDAM",
+            "🧹 Iuran Kebersihan, Keamanan & Sampah",
+            "🛍️ Pembelian Plastik Kresek, Lakban & Kertas Thermal",
+            "📦 Perlengkapan & ATK Toko",
+            "☕ Konsumsi Lembur & Operasional Kasir",
+            "🔧 Perbaikan / Pemeliharaan Sarana Toko",
+            "📌 Biaya Operasional Kasir Lain-lain"
+        ]
+
+        income_presets = [
+            "🏪 Pemasukan Sewa Teras / Lapak Depan Toko",
+            "📦 Pemasukan Penjualan Kardus, Jerigen & Botol Bekas",
+            "🛵 Pendapatan Parkir Toko / Jasa Titip",
+            "🎁 Komisi / Fee Jasa Ekspedisi / PPOB",
+            "📌 Pemasukan Kas Lain-lain"
+        ]
+
+        internal_presets = [
+            "CASH_DROP (Setoran uang ke brankas)",
+            "FLOAT_ADD (Tambah modal uang kasir)"
+        ]
+
+        # Row 1: Kategori Mutasi
+        lbl_cat = tk.Label(card, text="Kategori Pengeluaran *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w")
+        lbl_cat.grid(row=1, column=0, sticky="w", pady=6)
+
+        cb_cat = ttk.Combobox(card, values=expense_presets, state="normal")
+        cb_cat.current(0)
+        cb_cat.grid(row=1, column=1, sticky="ew", pady=6, ipady=3)
+
+        # Row 2: Nominal Uang
+        tk.Label(card, text="Nominal Uang (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=6)
+        
+        amt_box = tk.Frame(card, bg=BG_MODAL_CARD)
+        amt_box.grid(row=2, column=1, sticky="ew", pady=6)
+        
+        ent_amt = tk.Entry(amt_box, font=(FONT_NAME, 11, "bold"), bg="#f8fafc", fg="#d97706", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_amt.pack(side="left", fill="x", expand=True, ipady=4)
+        
+        lbl_preview_amt = tk.Label(amt_box, text="Rp 0", font=(FONT_NAME, 9, "bold"), fg="#059669", bg=BG_MODAL_CARD, padx=8)
+        lbl_preview_amt.pack(side="right")
+
+        def _on_amt_change(e=None):
+            try:
+                v = float(ent_amt.get().strip() or "0")
+                lbl_preview_amt.configure(text=format_rupiah(v))
+            except Exception:
+                lbl_preview_amt.configure(text="Format angka tidak valid")
+
+        ent_amt.bind("<KeyRelease>", _on_amt_change)
+
+        # Row 3: Nama Pihak (Penerima / Pembayar)
+        lbl_person = tk.Label(card, text="Dibayarkan Kepada", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w")
+        lbl_person.grid(row=3, column=0, sticky="w", pady=6)
+
+        ent_person = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        ent_person.grid(row=3, column=1, sticky="ew", pady=6, ipady=4)
+
+        # Row 4: Catatan / Keterangan
+        tk.Label(card, text="Catatan / Keperluan", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=6)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        ent_notes.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
+        ent_notes.grid(row=4, column=1, sticky="ew", pady=6, ipady=4)
+
+        # Update Form Mode dynamic switch
+        def _update_mode():
+            m = mode_var.get()
+            if m == "EXPENSE":
+                lbl_cat.configure(text="Kategori Pengeluaran *")
+                cb_cat.configure(values=expense_presets)
+                cb_cat.set(expense_presets[0])
+                lbl_person.configure(text="Dibayarkan Kepada")
+                btn_save.configure(text="💾 Simpan Kas Keluar (BKK)")
+            elif m == "OTHER_INCOME":
+                lbl_cat.configure(text="Kategori Pemasukan *")
+                cb_cat.configure(values=income_presets)
+                cb_cat.set(income_presets[0])
+                lbl_person.configure(text="Diterima Dari")
+                btn_save.configure(text="💾 Simpan Kas Masuk (BKM)")
+            else:
+                lbl_cat.configure(text="Jenis Mutasi Internal *")
+                cb_cat.configure(values=internal_presets)
+                cb_cat.set(internal_presets[0])
+                lbl_person.configure(text="Petugas Penyerah/Penerima")
+                btn_save.configure(text="💾 Simpan Mutasi Internal")
+
+        rb_expense.configure(command=_update_mode)
+        rb_income.configure(command=_update_mode)
+        rb_internal.configure(command=_update_mode)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(10, 0))
 
         def _submit_cash_move():
             try:
                 amt = float(ent_amt.get().strip())
-                mov_type = cb_type.get().split()[0]
-                notes = ent_notes.get().strip()
-            except Exception as e:
-                messagebox.showerror("Gagal", "Nominal mutasi harus berupa angka!", parent=dlg)
+                if amt <= 0:
+                    messagebox.showerror("Gagal", "Nominal mutasi harus lebih besar dari Rp 0!", parent=dlg)
+                    return
+            except Exception:
+                messagebox.showerror("Gagal", "Nominal mutasi harus berupa angka yang valid!", parent=dlg)
                 return
 
+            m = mode_var.get()
+            cat_val = cb_cat.get().strip()
+            person_val = ent_person.get().strip()
+            notes_val = ent_notes.get().strip()
+
+            if m == "EXPENSE":
+                mov_type = "EXPENSE"
+            elif m == "OTHER_INCOME":
+                mov_type = "OTHER_INCOME"
+            else:
+                mov_type = cat_val.split()[0] # CASH_DROP or FLOAT_ADD
+
             btn_save.configure(state="disabled", text="Menyimpan...")
-            cb_type.configure(state="disabled")
             ent_amt.configure(state="disabled")
+            cb_cat.configure(state="disabled")
+            ent_person.configure(state="disabled")
             ent_notes.configure(state="disabled")
             lbl_loading.configure(text="Sedang mencatat arus kas ke database...")
 
             def _task():
-                return api_client.record_cash_movement(shift["id"], mov_type, amt, notes)
+                return api_client.record_cash_movement(
+                    shift_id=shift["id"],
+                    movement_type=mov_type,
+                    amount=amt,
+                    category=cat_val,
+                    person_in_charge=person_val,
+                    notes=notes_val
+                )
 
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                messagebox.showinfo("Sukses", f"Mutasi kas {mov_type} sebesar {format_rupiah(amt)} berhasil dicatat!", parent=dlg)
+                
+                voucher_no = res.get("voucher_no", "-")
+                created_at = res.get("created_at", format_datetime_id())
+
+                # Kirim Notifikasi Telegram Real-time
+                try:
+                    from desktop.telegram_notifier import send_cash_movement_notification
+                    store_name = client_config.get("store_name", "TOKOKU POS")
+                    cashier_name = shift.get("user_name") or "-"
+                    if cashier_name == "-" and hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
+                        cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+
+                    send_cash_movement_notification(
+                        store_name=store_name,
+                        shift_number=str(shift.get("shift_number", "1")),
+                        register_no=str(shift.get("register_no", "POS-01")),
+                        cashier_name=cashier_name,
+                        movement_type=mov_type,
+                        amount=amt,
+                        category=cat_val,
+                        person_in_charge=person_val,
+                        voucher_no=voucher_no,
+                        notes=notes_val
+                    )
+                except Exception as tg_err:
+                    print(f"[Telegram Cash Move Error]: {tg_err}")
+
                 dlg.close_modal()
                 self.main_app.refresh_active_shift()
+
+                # Tanyakan apakah ingin mencetak voucher thermal
+                voucher_data = {
+                    "store_name": client_config.get("store_name", "TOKOKU RETAIL"),
+                    "voucher_no": voucher_no,
+                    "created_at": created_at,
+                    "shift_number": shift.get("shift_number", "-"),
+                    "register_no": shift.get("register_no", "-"),
+                    "cashier_name": shift.get("user_name", "-"),
+                    "movement_type": mov_type,
+                    "category": cat_val,
+                    "person_in_charge": person_val,
+                    "amount": amt,
+                    "notes": notes_val
+                }
+
+                ask_print = messagebox.askyesno(
+                    "Pencatatan Berhasil",
+                    f"Mutasi kas berhasil disimpan dengan No. Bukti: {voucher_no}\n\n"
+                    f"• Kategori: {cat_val}\n"
+                    f"• Nominal : {format_rupiah(amt)}\n\n"
+                    f"Apakah Anda ingin mencetak slip bukti kas (Thermal Voucher)?",
+                    parent=self
+                )
+                if ask_print:
+                    v_txt = format_cash_voucher_text(voucher_data)
+                    ReceiptDialog(self, f"Bukti Kas: {voucher_no}", v_txt)
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
                 btn_save.configure(state="normal", text="Simpan Mutasi Kas")
-                cb_type.configure(state="readonly")
                 ent_amt.configure(state="normal")
+                cb_cat.configure(state="normal")
+                ent_person.configure(state="normal")
                 ent_notes.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
@@ -405,6 +591,93 @@ class ShiftView(tk.Frame):
 
     _open_cash_movement_dialog = open_cash_movement_dialog
 
+    def open_shift_cash_logs_dialog(self):
+        """Membuka popup log rincian mutasi kas (Masuk/Keluar) pada shift yang sedang berjalan."""
+        shift = self.main_app.active_shift
+        if not shift:
+            messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!", parent=self)
+            return
+
+        dlg = StandardModal(
+            self,
+            title=f"Log Mutasi Kas: Shift #{shift['shift_number']} ({shift['register_no']})",
+            width=780,
+            height=540,
+            icon_symbol="📋",
+            resizable=True
+        )
+
+        btn_close = create_btn_secondary(
+            dlg.bottom_bar, text="Tutup", size="sm", command=dlg.close_modal
+        )
+        btn_close.pack(side="right", padx=(0, 8))
+
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=14, pady=10, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
+
+        cols = ("no", "voucher", "time", "type", "category", "person", "amount", "notes")
+        tree = ttk.Treeview(card, columns=cols, show="headings", selectmode="browse")
+        tree.heading("no", text="No.")
+        tree.heading("voucher", text="No. Bukti")
+        tree.heading("time", text="Waktu")
+        tree.heading("type", text="Jenis")
+        tree.heading("category", text="Kategori")
+        tree.heading("person", text="Pihak Terkait")
+        tree.heading("amount", text="Nominal (Rp)")
+        tree.heading("notes", text="Catatan")
+
+        tree.column("no", width=35, anchor="center")
+        tree.column("voucher", width=120, anchor="center")
+        tree.column("time", width=110, anchor="center")
+        tree.column("type", width=90, anchor="center")
+        tree.column("category", width=160, anchor="w")
+        tree.column("person", width=110, anchor="w")
+        tree.column("amount", width=110, anchor="e")
+        tree.column("notes", width=140, anchor="w")
+
+        scroll_y = ttk.Scrollbar(card, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll_y.set)
+
+        tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        setup_treeview_zebra_striping(tree)
+
+        lbl_status = tk.Label(dlg.card_container, text="Memuat riwayat mutasi...", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_status.pack(pady=4)
+
+        def _fetch():
+            return api_client.get_shift_cash_movements(shift["id"])
+
+        def _on_done(items):
+            if not dlg.winfo_exists():
+                return
+            lbl_status.pack_forget()
+            for r in tree.get_children():
+                tree.delete(r)
+            if not items:
+                lbl_status.configure(text="Belum ada mutasi kas non-POS pada sesi shift ini.")
+                lbl_status.pack(pady=6)
+                return
+
+            for idx, it in enumerate(items):
+                tree.insert("", "end", iid=str(it.get("id")), values=(
+                    idx + 1,
+                    it.get("voucher_no", "-"),
+                    str(it.get("created_at", "-"))[11:19],
+                    it.get("movement_type", "-"),
+                    it.get("category", "-"),
+                    it.get("person_in_charge", "-"),
+                    format_rupiah(it.get("amount", 0)),
+                    it.get("notes", "-")
+                ), tags=(get_zebra_tag(idx),))
+
+        def _on_err(err):
+            if not dlg.winfo_exists():
+                return
+            lbl_status.configure(text=f"Gagal memuat: {err}", fg=COLOR_RED)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=dlg)
+
     def open_close_shift_dialog(self):
         shift = self.main_app.active_shift
         if not shift:
@@ -412,37 +685,56 @@ class ShiftView(tk.Frame):
 
         dlg = StandardModal(
             self,
-            title="Tutup Shift & Rekonsiliasi Kas",
-            width=600,
-            height=540,
+            title="Tutup Shift & Rekonsiliasi Kas (X-Report)",
+            width=640,
+            height=600,
             icon_symbol="🔒",
             resizable=False
         )
 
-        # 1. ACTION BUTTON IN BOTTOM BAR
         btn_close = create_btn_danger(
             dlg.bottom_bar, text="Tutup Shift & Cetak X-Report", size="sm"
         )
         btn_close.pack(side="right", padx=(0, 8))
 
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=22, pady=16, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=20, pady=14, relief="solid", bd=1)
         card.pack(fill="both", expand=True)
 
-        # Expected Drawer Card
+        # Expected Drawer Card Breakdown Table
         exp_box = tk.Frame(card, bg="#f1f5f9", padx=14, pady=10, relief="solid", bd=1)
         exp_box.pack(fill="x", pady=(0, 10))
-        tk.Label(exp_box, text="Ekspektasi Uang di Laci Kasir:", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg="#f1f5f9").pack(anchor="w")
-        tk.Label(exp_box, text=format_rupiah(shift["expected_cash_drawer"]), font=(FONT_NAME, 14, "bold"), fg="#0f766e", bg="#f1f5f9").pack(anchor="w", pady=(3, 0))
+
+        tk.Label(exp_box, text="RINCIAN REKONSILIASI KAS LACI KASIR:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#f1f5f9").pack(anchor="w")
+
+        f_init = float(shift.get("initial_cash_float", 0))
+        f_sales = float(shift.get("total_cash_sales", 0))
+        f_other = float(shift.get("other_incomes", 0))
+        f_exp = float(shift.get("expenses", shift.get("paid_outs", 0)))
+        f_drop = float(shift.get("cash_drops", 0))
+        exp_drawer = float(shift.get("expected_cash_drawer", 0))
+
+        breakdown_lines = [
+            (f"• Modal Awal (Float) : {format_rupiah(f_init)}", "#0284c7"),
+            (f"• Penjualan Tunai (+) : {format_rupiah(f_sales)}", COLOR_GREEN),
+            (f"• Penerimaan Lain (+) : {format_rupiah(f_other)}", "#059669"),
+            (f"• Beban Operasional (-): {format_rupiah(f_exp)}", COLOR_RED),
+            (f"• Setoran Brankas (-): {format_rupiah(f_drop)}", "#dc2626"),
+        ]
+
+        b_grid = tk.Frame(exp_box, bg="#f1f5f9")
+        b_grid.pack(fill="x", pady=4)
+        for i, (txt, clr) in enumerate(breakdown_lines):
+            tk.Label(b_grid, text=txt, font=(FONT_NAME, 8, "bold"), fg=clr, bg="#f1f5f9").grid(row=i // 2, column=i % 2, sticky="w", padx=4, pady=1)
+
+        tk.Label(exp_box, text=f"Target Kas di Laci: {format_rupiah(exp_drawer)}", font=(FONT_NAME, 13, "bold"), fg="#0f766e", bg="#f1f5f9").pack(anchor="w", pady=(4, 0))
 
         # Actual Physical Cash
-        tk.Label(card, text="Jumlah Fisik Uang Dihitung (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Jumlah Fisik Uang Dihitung di Laci (Rp) *", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
         ent_actual = tk.Entry(card, font=(FONT_NAME, 12, "bold"), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
-        exp_drawer = float(shift.get("expected_cash_drawer") or 0.0)
         ent_actual.insert(0, str(int(exp_drawer)))
         ent_actual.pack(fill="x", pady=(0, 6), ipady=5)
 
-        lbl_diff = tk.Label(card, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg="#ffffff")
+        lbl_diff = tk.Label(card, text="Selisih: Sesuai (Rp 0)", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg="#ffffff")
         lbl_diff.pack(anchor="w", pady=(0, 8))
 
         def _calc_diff(e=None):
@@ -454,13 +746,13 @@ class ShiftView(tk.Frame):
                 elif diff > 0:
                     lbl_diff.configure(text=f"Selisih Lebih: +{format_rupiah(diff)}", fg=COLOR_YELLOW)
                 else:
-                    lbl_diff.configure(text="Sesuai (Rp 0)", fg=COLOR_GREEN)
+                    lbl_diff.configure(text="Selisih: Sesuai (Rp 0)", fg=COLOR_GREEN)
             except ValueError:
                 pass
 
         ent_actual.bind("<KeyRelease>", _calc_diff)
 
-        tk.Label(card, text="Catatan Selisih (Opsional)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Catatan Selisih / Serah Terima (Opsional)", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(anchor="w", pady=(0, 4))
         ent_note = tk.Entry(card, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
         ent_note.pack(fill="x", pady=(0, 6), ipady=4)
 
@@ -471,7 +763,7 @@ class ShiftView(tk.Frame):
             try:
                 act = float(ent_actual.get().strip())
                 notes = ent_note.get().strip()
-            except Exception as e:
+            except Exception:
                 messagebox.showerror("Gagal", "Nominal fisik uang harus berupa angka!", parent=dlg)
                 return
 
@@ -506,7 +798,7 @@ class ShiftView(tk.Frame):
                         register_no=str(shift.get("register_no", "POS-01")),
                         cashier_name=cashier_name,
                         start_time=str(shift.get("start_time", "-")),
-                        end_time=x_data.get("closing_time") or format_datetime_id(),
+                        end_time=x_data.get("end_time") or format_datetime_id(),
                         total_trx=x_data.get("total_transactions", 0),
                         total_sales=float(x_data.get("grand_total_sales") or shift.get("total_sales", 0.0)),
                         actual_cash=act,
@@ -549,5 +841,3 @@ class ShiftView(tk.Frame):
             ReceiptDialog(self, f"X-Report Shift #{shift_id}", x_txt)
         except Exception as e:
             messagebox.showerror("Error", str(e), parent=self)
-
-FONT_NAME = "Segoe UI"

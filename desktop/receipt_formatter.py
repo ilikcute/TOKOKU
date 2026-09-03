@@ -243,6 +243,145 @@ class ReceiptFormatter:
         return "\n".join(lines)
 
     @staticmethod
+    def format_x_report(x_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
+        """
+        Memformat X-Report Tutup Sesi Shift Kasir menjadi format monospaced presisi.
+        """
+        lines = []
+        div_single = "-" * width
+        div_double = "=" * width
+
+        store_name = x_data.get("store_name", "TOKOKU RETAIL")
+        shift_num = x_data.get("shift_number", "-")
+        register_no = x_data.get("register_no", "-")
+        cashier_name = x_data.get("cashier_name", "-")
+
+        lines.append(center_line(store_name.upper(), width))
+        lines.append(center_line("LAPORAN TUTUP SHIFT (X-REPORT)", width))
+        lines.append(center_line(f"SESI: {shift_num} ({register_no})", width))
+        lines.append(div_double)
+
+        lines.append(align_line("Kasir       :", str(cashier_name), width))
+        lines.append(align_line("Waktu Buka  :", str(x_data.get("start_time", "-")), width))
+        lines.append(align_line("Waktu Tutup :", str(x_data.get("end_time", "-")), width))
+        lines.append(align_line("Total Trx   :", f"{x_data.get('total_transactions', 0)} Transaksi", width))
+        lines.append(div_single)
+
+        # Financial Breakdown (Decimal Safe)
+        initial_float = Decimal(str(x_data.get("initial_float", 0)))
+        cash_sales = Decimal(str(x_data.get("total_cash_sales", 0)))
+        qris_sales = Decimal(str(x_data.get("total_qris_sales", 0)))
+        debit_sales = Decimal(str(x_data.get("total_debit_sales", 0)))
+        credit_sales = Decimal(str(x_data.get("total_credit_sales", 0)))
+        grand_sales = Decimal(str(x_data.get("grand_total_sales", 0)))
+
+        float_adds = Decimal(str(x_data.get("float_adds", 0)))
+        other_incomes = Decimal(str(x_data.get("other_incomes", 0)))
+        expenses = Decimal(str(x_data.get("expenses", x_data.get("paid_outs", 0))))
+        cash_drops = Decimal(str(x_data.get("cash_drops", 0)))
+
+        expected_drawer = Decimal(str(x_data.get("expected_cash_in_drawer", 0)))
+        actual_counted = Decimal(str(x_data.get("actual_cash_counted", 0)))
+        discrepancy = Decimal(str(x_data.get("discrepancy", 0)))
+
+        lines.append(align_line("OMSET PENJUALAN", format_rupiah_decimal(grand_sales), width))
+        lines.append(align_line(" + Penjualan Tunai", format_rupiah_decimal(cash_sales), width))
+        lines.append(align_line(" + QRIS Standar", format_rupiah_decimal(qris_sales), width))
+        lines.append(align_line(" + Kartu Debit EDC", format_rupiah_decimal(debit_sales), width))
+        lines.append(align_line(" + Piutang / Kredit", format_rupiah_decimal(credit_sales), width))
+        lines.append(div_single)
+
+        lines.append("ARUS KAS LACI KASIR:")
+        lines.append(align_line(" [1] Modal Awal Kasir", format_rupiah_decimal(initial_float), width))
+        lines.append(align_line(" [2] Penjualan Tunai", format_rupiah_decimal(cash_sales), width))
+        if float_adds > 0:
+            lines.append(align_line(" [+] Tambah Modal Kas", format_rupiah_decimal(float_adds), width))
+        if other_incomes > 0:
+            lines.append(align_line(" [+] Penerimaan Lain", format_rupiah_decimal(other_incomes), width))
+        if expenses > 0:
+            lines.append(align_line(" [-] Beban Operasional", format_rupiah_decimal(expenses), width))
+        if cash_drops > 0:
+            lines.append(align_line(" [-] Setor ke Brankas", format_rupiah_decimal(cash_drops), width))
+        lines.append(div_single)
+
+        lines.append(align_line("TARGET KAS DI LACI", format_rupiah_decimal(expected_drawer), width))
+        lines.append(align_line("HITUNG KAS FISIK", format_rupiah_decimal(actual_counted), width))
+
+        disc_label = "SELISIH KAS (PAS)"
+        if discrepancy > 0:
+            disc_label = "SELISIH LEBIH (+)"
+        elif discrepancy < 0:
+            disc_label = "SELISIH KURANG (-)"
+        lines.append(align_line(disc_label, format_rupiah_decimal(discrepancy), width))
+
+        if x_data.get("discrepancy_note"):
+            lines.append(f"Catatan: {x_data.get('discrepancy_note')}")
+        lines.append(div_double)
+
+        lines.append("")
+        lines.append(align_line("    Kasir Bertugas,", "    Supervisor/Admin,", width))
+        lines.append("")
+        lines.append("")
+        lines.append(align_line(f" ( {str(cashier_name)[:14]} )", " ( .............. )", width))
+        lines.append(div_double)
+
+        return "\n".join(lines)
+
+    @staticmethod
+    def format_cash_voucher(voucher_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
+        """
+        Memformat Bukti Kas Keluar (BKK) / Bukti Kas Masuk (BKM) menjadi struk kasir termal.
+        """
+        lines = []
+        div_single = "-" * width
+        div_double = "=" * width
+
+        store_name = voucher_data.get("store_name", "TOKOKU RETAIL")
+        voucher_no = voucher_data.get("voucher_no", "-")
+        created_at = voucher_data.get("created_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        mov_type = voucher_data.get("movement_type", "EXPENSE")
+        is_income = mov_type in ("OTHER_INCOME", "FLOAT_ADD")
+        
+        doc_title = "BUKTI KAS MASUK (BKM)" if is_income else "BUKTI KAS KELUAR (BKK)"
+        lines.append(center_line(store_name.upper(), width))
+        lines.append(center_line(doc_title, width))
+        lines.append(div_double)
+
+        lines.append(align_line("No. Bukti :", str(voucher_no), width))
+        lines.append(align_line("Tanggal   :", str(created_at), width))
+        lines.append(align_line("Shift/Stn :", f"{voucher_data.get('shift_number', '-')} / {voucher_data.get('register_no', '-')}", width))
+        lines.append(align_line("Kasir     :", str(voucher_data.get("cashier_name", "-")), width))
+        lines.append(div_single)
+
+        lines.append(align_line("Jenis Transaksi", "Pemasukan Kas (+)" if is_income else "Pengeluaran Kas (-)", width))
+        if voucher_data.get("category"):
+            lines.append(align_line("Kategori", str(voucher_data.get("category")), width))
+        if voucher_data.get("person_in_charge"):
+            party_label = "Diterima Dari" if is_income else "Dibayarkan Ke"
+            lines.append(align_line(party_label, str(voucher_data.get("person_in_charge")), width))
+
+        lines.append(div_single)
+        amt = Decimal(str(voucher_data.get("amount", 0)))
+        lines.append(align_line("JUMLAH UANG", format_rupiah_decimal(amt), width))
+        lines.append(div_single)
+
+        if voucher_data.get("notes"):
+            lines.append("Keterangan / Keperluan:")
+            for chunk in wrap_text(voucher_data.get("notes", ""), width):
+                lines.append(f" {chunk}")
+            lines.append(div_single)
+
+        lines.append("")
+        lines.append(align_line("  Diserahkan Oleh,", "  Diterima Oleh,", width))
+        lines.append("")
+        lines.append("")
+        lines.append(align_line(" ( .............. )", " ( .............. )", width))
+        lines.append(div_double)
+        lines.append(center_line("TOKOKU POS CASH CONTROL", width))
+
+        return "\n".join(lines)
+
+    @staticmethod
     def format_z_report(eod_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
         """
         Memformat Z-Report Tutup Hari resmi menjadi format monospaced presisi.
@@ -279,6 +418,9 @@ class ReceiptFormatter:
         total_debit = Decimal(str(eod_data.get("total_debit", 0)))
         total_credit = Decimal(str(eod_data.get("total_credit", 0)))
         total_float = Decimal(str(eod_data.get("total_cash_float", 0)))
+        total_other_in = Decimal(str(eod_data.get("total_other_income", 0)))
+        total_exp = Decimal(str(eod_data.get("total_expenses", 0)))
+        total_drops = Decimal(str(eod_data.get("total_cash_drops", 0)))
         total_disc = Decimal(str(eod_data.get("total_discrepancy", 0)))
 
         lines.append(align_line("OMSET PENJUALAN", format_rupiah_decimal(grand_sales), width))
@@ -288,8 +430,16 @@ class ReceiptFormatter:
         lines.append(align_line(" - Kartu Kredit", format_rupiah_decimal(total_credit), width))
         lines.append(div_single)
 
-        lines.append(align_line("Total Modal Awal (Float)", format_rupiah_decimal(total_float), width))
-        lines.append(align_line("Total Selisih Kas (Varian)", format_rupiah_decimal(total_disc), width))
+        lines.append("RINGKASAN ARUS KAS HARIAN:")
+        lines.append(align_line(" [+] Total Modal Awal", format_rupiah_decimal(total_float), width))
+        lines.append(align_line(" [+] Penerimaan Tunai", format_rupiah_decimal(total_cash), width))
+        if total_other_in > 0:
+            lines.append(align_line(" [+] Penerimaan Lain", format_rupiah_decimal(total_other_in), width))
+        if total_exp > 0:
+            lines.append(align_line(" [-] Beban Operasional", format_rupiah_decimal(total_exp), width))
+        if total_drops > 0:
+            lines.append(align_line(" [-] Setor ke Brankas", format_rupiah_decimal(total_drops), width))
+        lines.append(align_line(" Total Selisih Kas", format_rupiah_decimal(total_disc), width))
         lines.append(div_double)
 
         lines.append(center_line("[ DATA TELAH DIKUNCI & TERKONSOLIDASI ]", width))

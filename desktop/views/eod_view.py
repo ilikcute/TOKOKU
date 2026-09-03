@@ -140,7 +140,7 @@ class EODView(tk.Frame):
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=16, pady=(0, 4))
 
-        cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")
+        cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "other_income", "expenses", "discrepancy", "closed_by", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=12)
 
         self.tree.heading("no", text="No.")
@@ -149,19 +149,23 @@ class EODView(tk.Frame):
         self.tree.heading("shifts", text="Shift")
         self.tree.heading("trxs", text="Total Transaksi")
         self.tree.heading("grand_total", text="Grand Total Omset")
+        self.tree.heading("other_income", text="Penerimaan Lain (+)")
+        self.tree.heading("expenses", text="Beban Operasional (-)")
         self.tree.heading("discrepancy", text="Selisih Kas Fisik")
         self.tree.heading("closed_by", text="Diproses Oleh")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("closing_no", width=170, anchor="w")
-        self.tree.column("date", width=100, anchor="center")
-        self.tree.column("shifts", width=75, anchor="center")
-        self.tree.column("trxs", width=95, anchor="center")
-        self.tree.column("grand_total", width=140, anchor="e")
-        self.tree.column("discrepancy", width=120, anchor="e")
-        self.tree.column("closed_by", width=130, anchor="w")
-        self.tree.column("status", width=90, anchor="center")
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("closing_no", width=150, anchor="w")
+        self.tree.column("date", width=95, anchor="center")
+        self.tree.column("shifts", width=65, anchor="center")
+        self.tree.column("trxs", width=85, anchor="center")
+        self.tree.column("grand_total", width=125, anchor="e")
+        self.tree.column("other_income", width=120, anchor="e")
+        self.tree.column("expenses", width=120, anchor="e")
+        self.tree.column("discrepancy", width=110, anchor="e")
+        self.tree.column("closed_by", width=120, anchor="w")
+        self.tree.column("status", width=80, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -211,6 +215,8 @@ class EODView(tk.Frame):
                 f"{c.get('total_shifts', 0)} Shift",
                 f"{c.get('total_transactions', 0)} Trx",
                 format_rupiah(c.get("grand_total_sales", 0)),
+                format_rupiah(c.get("total_other_income", 0)),
+                format_rupiah(c.get("total_expenses", 0)),
                 format_rupiah(c.get("total_discrepancy", 0)),
                 c.get("closed_by", "-"),
                 c.get("status", "CLOSED")

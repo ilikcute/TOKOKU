@@ -616,6 +616,10 @@ Semua shortcut (kecuali Escape) **membutuhkan login** — membuka `LoginDialog` 
 - `print_receipt_silent(...)` — cetak struk via spooler Windows (raw ESC/POS). **Harus dijalankan di thread** agar tidak membekukan UI saat proses cetak.
 - `get_installed_windows_printers()` / `get_default_windows_printer()` — daftar printer terpasang.
 - `receipt_formatter.py` — `ReceiptFormatter` menyusun teks struk; lebar `ReceiptWidth.CHARS_58 = 32` dan `CHARS_80 = 48`.
+  - `format_sale_receipt`: struk penjualan POS dengan breakdown metode bayar & diskon.
+  - `format_cash_voucher`: slip bukti Bukti Kas Keluar (BKK) / Bukti Kas Masuk (BKM) lengkap dengan nomor voucher dan tanda tangan kasir & penyetor/penerima.
+  - `format_x_report`: slip laporan X-Report penutupan shift kasir dengan rekonsiliasi arus kas laci.
+  - `format_z_report`: slip laporan Z-Report penutupan hari toko (EOD).
 - `utils/barcode_generator.py` — `create_barcode_image(text, module_width, height)` (Code-128), otomatis menyesuaikan lebar untuk 58mm/80mm.
 - `_extract_pricetag_item_data` + `print_pricetag_thermal_pos` / `print_pricetag_label_printer` / `print_pricetag_a4_sheet` — cetak label harga (thermal, label, A4).
 
@@ -631,7 +635,7 @@ Untuk laporan kaya format gunakan **`openpyxl`** (sudah di requirements; contoh 
 ### 8.3 Notifikasi Telegram — `telegram_notifier.py`
 
 - `send_telegram_msg`, `send_telegram_broadcast`, `get_active_bot_token`, `get_telegram_recipients`.
-- Konektor siap pakai: `send_sale_notification`, `send_shift_open/close_notification`, `send_eod_notification`, `send_eom_notification`, `send_goods_receipt_notification`, `send_purchase_return_notification`, `send_sales_return_notification`, `send_low_stock_notification`, `send_backup_notification`, `send_activation_notification`.
+- Konektor siap pakai: `send_sale_notification`, `send_shift_open_notification`, `send_shift_close_notification`, `send_cash_movement_notification`, `send_eod_notification`, `send_eom_notification`, `send_goods_receipt_notification`, `send_purchase_return_notification`, `send_sales_return_notification`, `send_low_stock_notification`, `send_backup_notification`, `send_activation_notification`.
 - Kredensial/recipient disimpan via `client_config["telegram_*"]` (lihat `telegram_config_dialog.py`).
 
 ### 8.4 Lisensi — `license_core.py`

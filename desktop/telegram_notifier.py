@@ -456,3 +456,41 @@ def send_backup_notification(backup_result: dict):
     )
     send_telegram_broadcast(msg)
 
+def send_cash_movement_notification(
+    store_name: str, shift_number: str, register_no: str, cashier_name: str,
+    movement_type: str, amount: float, category: str = "",
+    person_in_charge: str = "", voucher_no: str = "", notes: str = ""
+):
+    """12. Notifikasi saat terjadi pengeluaran beban operasional / penerimaan kas laci kasir."""
+    time_str = format_datetime_id()
+    amt_str = format_rupiah(amount)
+    is_income = movement_type in ("OTHER_INCOME", "FLOAT_ADD")
+
+    icon = "📥" if is_income else "💸"
+    title = "PENERIMAAN KAS LAIN-LAIN (NON-POS)" if is_income else "PENGELUARAN BEBAN KAS LACI KASIR"
+    type_label = "Pemasukan Kas (+)" if is_income else "Pengeluaran Kas (-)"
+    party_label = "Diterima Dari" if is_income else "Dibayarkan Ke"
+
+    v_line = f"📄 <b>No. Bukti</b>    : <code>{voucher_no}</code>\n" if voucher_no else ""
+    cat_line = f"🏷️ <b>Kategori</b>     : <b>{category}</b>\n" if category else ""
+    party_line = f"👤 <b>{party_label}</b>: <b>{person_in_charge}</b>\n" if person_in_charge else ""
+    note_line = f"📝 <b>Catatan</b>      : <i>{notes}</i>\n" if notes else ""
+
+    msg = (
+        f"{icon} <b>{title}</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"{v_line}"
+        f"🆔 <b>Shift/Stn</b>    : {shift_number} ({register_no})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
+        f"📊 <b>Jenis Mutasi</b> : {type_label}\n"
+        f"{cat_line}"
+        f"{party_line}"
+        f"💰 <b>Nominal Uang</b> : <b>{amt_str}</b>\n"
+        f"{note_line}"
+        f"⏱️ <b>Waktu Catat</b>  : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "ℹ️ <i>Saldo target kas di laci kasir telah disesuaikan secara real-time.</i>"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_sales")
+

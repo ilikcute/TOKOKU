@@ -18,7 +18,7 @@ def _auto_close_open_shift(db: Session, shift: ShiftLog, end_at: datetime) -> No
     """F4-OP1: Menutup shift kasir yang masih OPEN secara otomatis saat Tutup Hari (EOD).
 
     Memakai formula kas yang sama dengan close_shift (X-Report) agar konsisten:
-    expected_cash = initial_float + total_cash_sales + float_adds - cash_drops - paid_outs.
+    expected_cash = initial_float + total_cash_sales + float_adds + other_incomes - cash_drops - expenses.
     Selisih dianggap 0 karena tidak ada penghitungan fisik kasir.
     """
     from decimal import Decimal
@@ -27,9 +27,9 @@ def _auto_close_open_shift(db: Session, shift: ShiftLog, end_at: datetime) -> No
         CashMovement.movement_type == CashMovementEnum.CASH_DROP
     ).scalar() or Decimal("0.00")
 
-    paid_outs = db.query(func.sum(CashMovement.amount)).filter(
+    expenses = db.query(func.sum(CashMovement.amount)).filter(
         CashMovement.shift_id == shift.id,
-        CashMovement.movement_type == CashMovementEnum.PAID_OUT
+        CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE])
     ).scalar() or Decimal("0.00")
 
     float_adds = db.query(func.sum(CashMovement.amount)).filter(
@@ -37,12 +37,18 @@ def _auto_close_open_shift(db: Session, shift: ShiftLog, end_at: datetime) -> No
         CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
     ).scalar() or Decimal("0.00")
 
+    other_incomes = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id == shift.id,
+        CashMovement.movement_type == CashMovementEnum.OTHER_INCOME
+    ).scalar() or Decimal("0.00")
+
     expected_cash = (
         Decimal(str(shift.initial_cash_float or 0))
         + Decimal(str(shift.total_cash_sales or 0))
         + Decimal(str(float_adds))
+        + Decimal(str(other_incomes))
         - Decimal(str(cash_drops))
-        - Decimal(str(paid_outs))
+        - Decimal(str(expenses))
     )
 
     shift.end_time = end_at
@@ -97,7 +103,6 @@ def close_the_day(
     open_shifts = [s for s in all_shifts if s.status == ShiftStatusEnum.OPEN]
 
     # ⚡ F4-OP1: Shift kasir yang masih OPEN pada tanggal target ditutup otomatis
-    # (proses Tutup Hari tidak lagi gagal akibat sesi yang lupa ditutup manual).
     if open_shifts:
         end_of_day = datetime.combine(target_date, time(23, 59, 59))
         for s in open_shifts:
@@ -128,6 +133,27 @@ def close_the_day(
     total_cash_float = sum(Decimal(str(s.initial_cash_float or 0)) for s in closed_shifts)
     total_discrepancy = sum(Decimal(str(s.discrepancy_amount or 0)) for s in closed_shifts)
 
+    # Agregasi Cash Movements Terperinci dari seluruh shift
+    total_other_income = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id.in_(shift_ids),
+        CashMovement.movement_type == CashMovementEnum.OTHER_INCOME
+    ).scalar() or Decimal("0.00")
+
+    total_expenses = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id.in_(shift_ids),
+        CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE])
+    ).scalar() or Decimal("0.00")
+
+    total_cash_drops = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id.in_(shift_ids),
+        CashMovement.movement_type == CashMovementEnum.CASH_DROP
+    ).scalar() or Decimal("0.00")
+
+    total_float_adds = db.query(func.sum(CashMovement.amount)).filter(
+        CashMovement.shift_id.in_(shift_ids),
+        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
+    ).scalar() or Decimal("0.00")
+
     total_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0
 
     closing_no = f"Z-EOD-{payload.store_id}-{target_date.strftime('%Y%m%d')}"
@@ -146,6 +172,10 @@ def close_the_day(
             total_debit=float(total_debit),
             total_credit=float(total_credit),
             total_cash_float=float(total_cash_float),
+            total_other_income=float(total_other_income),
+            total_expenses=float(total_expenses),
+            total_cash_drops=float(total_cash_drops),
+            total_float_adds=float(total_float_adds),
             total_discrepancy=float(total_discrepancy),
             closed_by=current_user.id,
             status=ClosingStatusEnum.LOCKED,
@@ -188,6 +218,10 @@ def close_the_day(
             "total_debit": float(total_debit),
             "total_credit": float(total_credit),
             "total_cash_float": float(total_cash_float),
+            "total_other_income": float(total_other_income),
+            "total_expenses": float(total_expenses),
+            "total_cash_drops": float(total_cash_drops),
+            "total_float_adds": float(total_float_adds),
             "total_discrepancy": float(total_discrepancy),
             "status": new_closing.status.value
         }
@@ -215,6 +249,8 @@ def list_daily_closings(
             "total_shifts": c.total_shifts,
             "total_transactions": c.total_transactions,
             "grand_total_sales": float(c.grand_total_sales),
+            "total_other_income": float(c.total_other_income or 0.0),
+            "total_expenses": float(c.total_expenses or 0.0),
             "total_discrepancy": float(c.total_discrepancy),
             "closed_by": c.user.full_name if c.user else "-",
             "status": c.status.value,
@@ -245,6 +281,10 @@ def get_z_report(
         "total_debit": float(c.total_debit),
         "total_credit": float(c.total_credit),
         "total_cash_float": float(c.total_cash_float),
+        "total_other_income": float(c.total_other_income or 0.0),
+        "total_expenses": float(c.total_expenses or 0.0),
+        "total_cash_drops": float(c.total_cash_drops or 0.0),
+        "total_float_adds": float(c.total_float_adds or 0.0),
         "total_discrepancy": float(c.total_discrepancy),
         "status": c.status.value,
         "notes": c.notes,

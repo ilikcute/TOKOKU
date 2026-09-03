@@ -463,7 +463,25 @@ class CashMovementSchema(BaseModel):
     shift_id: int
     movement_type: CashMovementEnum
     amount: float = Field(..., gt=0, description="Nominal pergerakan kas (wajib > 0)")
+    category: Optional[str] = Field(None, description="Kategori kas (misal: Listrik, Internet, ATK, Sewa Teras, Jual Kardus)")
+    person_in_charge: Optional[str] = Field(None, description="Nama penerima / pembayar uang kas")
     notes: Optional[str] = None
+
+class CashMovementOut(BaseModel):
+    id: int
+    shift_id: int
+    movement_type: str
+    amount: float
+    category: Optional[str] = None
+    voucher_no: Optional[str] = None
+    person_in_charge: Optional[str] = None
+    notes: Optional[str] = None
+    created_at: datetime
+    created_by: int
+    user_name: Optional[str] = None
+
+    class Config:
+        from_attributes = True
 
 # -----------------------------------------------------------------------------
 # POS CHECKOUT SCHEMAS

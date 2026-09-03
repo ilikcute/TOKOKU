@@ -148,7 +148,12 @@ def format_receipt_text(r):
 def format_x_report_text(x):
     tmpl = _get_active_template()
     col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
-    return ReceiptFormatter.format_z_report(x, width=col_w)
+    return ReceiptFormatter.format_x_report(x, width=col_w)
+
+def format_cash_voucher_text(v):
+    tmpl = _get_active_template()
+    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    return ReceiptFormatter.format_cash_voucher(v, width=col_w)
 
 def format_z_report_text(z):
     tmpl = _get_active_template()

@@ -340,7 +340,7 @@ class MainWindow(tk.Tk):
 
         # 9. Transaksi Lain-lain
         self.menu_trx_lain = AutoNumberedMenu(self.menubar)
-        self.menu_trx_lain.add_action("💰", "Arus Kas Kasir (Cash Drop / Paid Out)", command=lambda: self._open_cash_movement_modal())
+        self.menu_trx_lain.add_action("💰", "Kas Masuk & Kas Keluar Laci (Non-POS)", command=self._open_cash_movement_modal)
         self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
 
         # 10. Laporan-laporan
@@ -1015,6 +1015,20 @@ class MainWindow(tk.Tk):
     def open_pos_sales_return(self):
         """⚡ UI-001: Membuka halaman resmi Retur Penjualan Kasir."""
         self.switch_to_tab("sales_return")
+
+    def _open_cash_movement_modal(self):
+        """Membuka modal pencatatan Kas Masuk / Kas Keluar Non-POS."""
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return
+        if not self.active_shift:
+            messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!\nSilakan buka shift kasir terlebih dahulu.", parent=self)
+            self.switch_to_tab("shift")
+            return
+        shift_view = self.views.get("shift")
+        if shift_view and hasattr(shift_view, "open_cash_movement_dialog"):
+            shift_view.open_cash_movement_dialog()
 
     def close_active_view(self):
         if self.current_user:
