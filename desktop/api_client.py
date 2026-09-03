@@ -162,21 +162,22 @@ class APIClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    def request(self, method, path, data=None, params=None):
+    def request(self, method, path, data=None, params=None, timeout=20):
         url = f"{self.base_url}{path}"
 
         if HAS_REQUESTS:
             try:
+                actual_timeout = timeout
                 if method.upper() == "GET":
-                    resp = self.session.get(url, params=params, timeout=10)
+                    resp = self.session.get(url, params=params, timeout=actual_timeout)
                 elif method.upper() == "POST":
-                    resp = self.session.post(url, json=data, params=params, timeout=10)
+                    resp = self.session.post(url, json=data, params=params, timeout=actual_timeout)
                 elif method.upper() == "PUT":
-                    resp = self.session.put(url, json=data, params=params, timeout=10)
+                    resp = self.session.put(url, json=data, params=params, timeout=actual_timeout)
                 elif method.upper() == "DELETE":
-                    resp = self.session.delete(url, params=params, timeout=10)
+                    resp = self.session.delete(url, params=params, timeout=actual_timeout)
                 else:
-                    resp = self.session.request(method, url, json=data, params=params, timeout=10)
+                    resp = self.session.request(method, url, json=data, params=params, timeout=actual_timeout)
 
                 try:
                     res_json = resp.json() if resp.content else {}
@@ -614,11 +615,11 @@ class APIClient:
             params["month"] = int(month)
         return self.request("GET", "/api/inventory/monthly-balances", params=params)
 
-    def recalculate_inventory(self, store_id=1, start_date=None):
+    def recalculate_inventory(self, store_id=1, start_date=None, timeout=None):
         params = {"store_id": store_id}
         if start_date:
             params["start_date"] = str(start_date)
-        return self.request("POST", "/api/inventory/recalculate", params=params)
+        return self.request("POST", "/api/inventory/recalculate", params=params, timeout=timeout)
 
     # --- DASHBOARD SUMMARY ---
     def get_dashboard_summary(self, store_id=None):

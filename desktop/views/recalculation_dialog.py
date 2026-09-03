@@ -103,15 +103,9 @@ class InventoryRecalculationDialog(StandardModal):
 
         tk.Label(r2, text="Cakupan Audit:", font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left", padx=(0, 10))
 
-        self.scope_var = tk.StringVar(value="FULL")
-        rb_full = tk.Radiobutton(
-            r2, text="Penuh Dari Awal Transaksi", variable=self.scope_var, value="FULL",
-            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0284c7", command=self._on_scope_change
-        )
-        rb_full.pack(side="left", padx=(0, 12))
-
+        self.scope_var = tk.StringVar(value="30_DAYS")
         rb_30 = tk.Radiobutton(
-            r2, text="30 Hari Terakhir", variable=self.scope_var, value="30_DAYS",
+            r2, text="30 Hari Terakhir (Disarankan)", variable=self.scope_var, value="30_DAYS",
             font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f766e", command=self._on_scope_change
         )
         rb_30.pack(side="left", padx=(0, 12))
@@ -126,7 +120,13 @@ class InventoryRecalculationDialog(StandardModal):
             r2, text="Rentang Tanggal Kustom", variable=self.scope_var, value="CUSTOM",
             font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#d97706", command=self._on_scope_change
         )
-        rb_custom.pack(side="left")
+        rb_custom.pack(side="left", padx=(0, 12))
+
+        rb_full = tk.Radiobutton(
+            r2, text="Penuh Dari Awal Transaksi (Disaster Recovery)", variable=self.scope_var, value="FULL",
+            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0284c7", command=self._on_scope_change
+        )
+        rb_full.pack(side="left")
 
         # --- C. PROGRESS BAR & STATUS ---
         prog_top = tk.Frame(card, bg="#ffffff")
@@ -279,7 +279,8 @@ class InventoryRecalculationDialog(StandardModal):
 
                 res = api_client.recalculate_inventory(
                     store_id=target_store_id,
-                    start_date=start_date.strftime("%Y-%m-%d") if start_date else None
+                    start_date=start_date.strftime("%Y-%m-%d") if start_date else None,
+                    timeout=None
                 )
 
                 self.after(200, lambda r=res: self._on_success(r))
