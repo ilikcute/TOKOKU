@@ -3,6 +3,9 @@ import urllib.request
 import urllib.error
 import threading
 from desktop.config import client_config
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.api")
 
 try:
     import requests
@@ -122,11 +125,13 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             pass
 
     def _worker():
+        task_name = getattr(task_fn, "__name__", str(task_fn))
         try:
             res = task_fn()
             if on_done:
                 _UI_QUEUE.put((on_done, (res,)))
         except Exception as e:
+            logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
             if on_error:
                 _UI_QUEUE.put((on_error, (e,)))
             else:
@@ -187,13 +192,17 @@ class APIClient:
                 if not resp.ok:
                     err_msg = extract_error_message(resp, res_json)
                     err_code = res_json.get("error", {}).get("code") if isinstance(res_json, dict) else None
+                    logger.warning(
+                        f"[HTTP {resp.status_code}] {method.upper()} {path} -> {err_msg} "
+                        f"(code={err_code})"
+                    )
 
                     if resp.status_code == 401:
                         if self._on_session_expired and path != "/api/auth/login":
                             try:
                                 self._on_session_expired()
                             except Exception as cb_err:
-                                print(f"[Session Expired Handler Error]: {cb_err}")
+                                logger.error(f"[Session Expired Handler Error]: {cb_err}", exc_info=True)
                         raise UnauthenticatedError(err_msg, status_code=401, error_code=err_code, raw_response=res_json)
                     elif resp.status_code == 403:
                         raise ForbiddenError(err_msg, status_code=403, error_code=err_code, raw_response=res_json)
@@ -202,15 +211,20 @@ class APIClient:
                     else:
                         raise APIError(err_msg, status_code=resp.status_code, error_code=err_code, raw_response=res_json)
 
+                logger.debug(f"[HTTP {resp.status_code}] {method.upper()} {path}")
                 return res_json
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
                 raise
-            except requests.exceptions.Timeout:
+            except requests.exceptions.Timeout as e:
+                logger.error(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s", exc_info=True)
                 raise APIError(f"Koneksi ke Server Backend ({self.base_url}) melebihi batas waktu (Timeout). Pastikan server backend sedang berjalan dan responsif.", status_code=504)
-            except requests.exceptions.ConnectionError:
+            except requests.exceptions.ConnectionError as e:
+                logger.error(f"[API Connection Error] {method.upper()} {path} -> Gagal tersambung ke {self.base_url}: {e}")
                 raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
             except Exception as e:
+                logger.error(f"[API Unexpected Error] {method.upper()} {path}: {e}", exc_info=True)
                 raise APIError(str(e))
+
 
         else:
             # Fallback to urllib standard library

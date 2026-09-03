@@ -8,6 +8,17 @@ import os
 import threading
 import time
 
+# Inisialisasi logging terpusat dan penanganan exception sebelum modul lain dimuat
+from app.logger import (
+    setup_logging,
+    get_logger,
+    install_global_excepthook,
+    install_tkinter_excepthook
+)
+
+logger = setup_logging("tokoku.desktop")
+install_global_excepthook(logger)
+
 def check_dependencies():
     """Memeriksa apakah seluruh dependensi utama sudah terinstall"""
     checks = [
@@ -32,6 +43,8 @@ def check_dependencies():
             missing.append(pkg_name)
 
     if missing:
+        msg = f"Beberapa dependensi belum terinstall: {', '.join(missing)}"
+        logger.error(msg)
         print("=" * 65)
         print(" [!] BEBERAPA DEPENDENSI BELUM TERINSTALL DI VIRTUAL ENVIRONMENT")
         print(f"     Paket yang belum ada: {', '.join(missing)}")
@@ -76,35 +89,44 @@ def is_server_online(url):
 def start_background_server():
     """Menjalankan server FastAPI backend otomatis di background jika belum aktif"""
     try:
+        logger.info("Memulai Background Server FastAPI (Uvicorn)...")
         import uvicorn
         from app.config import settings
         config = uvicorn.Config("main:app", host=settings.HOST, port=settings.PORT, log_level="warning")
         server = uvicorn.Server(config)
         server.run()
     except Exception as e:
-        import traceback
-        print(f"[!] Background server error: {e}")
-        traceback.print_exc()
+        logger.error(f"Background server error: {e}", exc_info=True)
 
 def main():
+    logger.info("=" * 60)
+    logger.info("MEMULAI SESI APLIKASI DESKTOP TOKOKU POS & INVENTORY")
+    logger.info(f"Platform: {sys.platform} | Python: {sys.version.split()[0]}")
+    logger.info("=" * 60)
+
     server_url = client_config.get("server_url", "http://localhost:8000")
+    logger.info(f"Target Server URL: {server_url}")
 
     # Jika server lokal belum aktif, jalankan background server otomatis
     if "localhost" in server_url or "127.0.0.1" in server_url:
         if not is_server_online(server_url):
+            logger.info(f"Menyalakan backend server TOKOKU di {server_url}...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
-            t = threading.Thread(target=start_background_server, daemon=True)
+            t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
 
             # Tunggu server siap hingga selesai proses inisialisasi & sinkronisasi data
             for attempt in range(50):
                 time.sleep(0.3)
                 if is_server_online(server_url):
+                    logger.info(f"Backend Server Siap ({attempt * 0.3:.1f}s).")
                     print(f"[✓] Backend Server Siap ({attempt * 0.3:.1f}s).")
                     break
             else:
+                logger.warning("Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")
                 print("[!] Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")
-
+        else:
+            logger.info("Backend server terdeteksi sudah aktif.")
 
     # Jalankan GUI Desktop Tkinter
     # FIX-DPI-01: Nonaktifkan auto-DPI-awareness CustomTkinter sebelum window dibuat.
@@ -114,9 +136,16 @@ def main():
     import customtkinter as ctk
     ctk.deactivate_automatic_dpi_awareness()
 
+    logger.info("Menginisialisasi Antarmuka Kasir Desktop Tkinter MainWindow...")
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")
     app = MainWindow()
-    app.mainloop()
+    install_tkinter_excepthook(app, logger)
+
+    try:
+        app.mainloop()
+    finally:
+        logger.info("Aplikasi Desktop TOKOKU ditutup secara normal.")
 
 if __name__ == "__main__":
     main()
+

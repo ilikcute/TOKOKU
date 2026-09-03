@@ -18,6 +18,7 @@ from desktop.views.button_helper import (
 )
 from desktop.locale_id import get_now_wib, format_date_id, format_datetime_id, format_rupiah
 from desktop.config import client_config, save_client_config
+from desktop.logger import get_logger, open_log_folder
 from desktop.api_client import api_client, run_in_background, start_ui_pump
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
@@ -29,6 +30,9 @@ from desktop.views.station_config_dialog import StationConfigDialog
 from desktop.views.telegram_config_dialog import TelegramConfigDialog
 from desktop.views.shortcuts_dialog import ShortcutsDialog
 from desktop.views.about_dialog import AboutDialog
+
+logger = get_logger("tokoku.gui.main_window")
+
 from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
@@ -489,7 +493,11 @@ class MainWindow(tk.Tk):
         self.menu_about = AutoNumberedMenu(self.menubar)
         self.menu_about.add_action("ℹ️", "Tentang TOKOKU POS", command=self._show_about_dialog, perm_keys=None)
         self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog, perm_keys=None)
+        self.menu_about.add_separator()
+        self.menu_about.add_action("📋", "Lihat Log Aktivitas Program", command=self._show_log_viewer_modal, perm_keys=None)
+        self.menu_about.add_action("📂", "Buka Folder File Log (logs/)", command=self._open_log_folder, perm_keys=None)
         self.menubar.add_cascade_menu("About", menu=self.menu_about)
+
 
         self.config(menu=self.menubar)
 
@@ -1010,6 +1018,7 @@ class MainWindow(tk.Tk):
             return
 
         self.active_view_key = tab_name
+        logger.info(f"Navigasi ke tampilan tab: '{tab_name}'")
         view = self.views[tab_name]
         view.tkraise()
 
@@ -1165,6 +1174,17 @@ class MainWindow(tk.Tk):
     def _show_about_dialog(self):
         AboutDialog(self)
 
+    def _show_log_viewer_modal(self):
+        from desktop.views.log_viewer_dialog import LogViewerDialog
+        logger.info("Membuka jendela LogViewerDialog dari menu bar.")
+        LogViewerDialog(self)
+
+    def _open_log_folder(self):
+        from desktop.logger import open_log_folder
+        logger.info("Membuka direktori logs di file explorer.")
+        open_log_folder()
+
+
     # =========================================================================
     # 7. SIDEBAR COLLAPSE / EXPAND CONTROLLER
     # =========================================================================
@@ -1296,6 +1316,9 @@ class MainWindow(tk.Tk):
 
     def _on_login_success(self, user):
         self.current_user = user
+        u_name = user.get("username", "unknown")
+        u_role = user.get("role", "Cashier")
+        logger.info(f"User berhasil login: username='{u_name}', role='{u_role}'")
         self._update_auth_ui_state()
         self._load_stores()
         self.refresh_active_shift()
@@ -1318,12 +1341,15 @@ class MainWindow(tk.Tk):
             self.switch_to_tab("pos")
 
     def _do_logout(self):
+        prev_user = self.current_user.get("username", "unknown") if self.current_user else "none"
+        logger.info(f"User logout: username='{prev_user}'")
         self.current_user = None
         self.active_shift = None
         api_client.set_token(None, None)
         self._update_auth_ui_state()
         self.close_active_view()
         self.after(200, self._open_login_modal)
+
 
     def _update_statusbar_user(self):
         if hasattr(self, "lbl_status_user"):

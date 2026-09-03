@@ -25,10 +25,12 @@ from app.routers import (
     settings_router,
     accounting_router
 )
+from app.logger import setup_logging, get_logger, install_global_excepthook
+import time
 
+logger = setup_logging("tokoku.server")
+install_global_excepthook(logger)
 
-logger = logging.getLogger("tokoku")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -92,6 +94,35 @@ async def add_security_headers(request: Request, call_next):
         "frame-ancestors 'none';"
     )
     return response
+
+# Request Logging Middleware: mencatat method, endpoint, status HTTP, durasi eksekusi
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start_time = time.time()
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:10]}")
+    method = request.method
+    path = request.url.path
+
+    response = await call_next(request)
+
+    process_time = (time.time() - start_time) * 1000
+    status_code = response.status_code
+
+    log_msg = f"[{req_id}] {method} {path} -> HTTP {status_code} ({process_time:.1f}ms)"
+    if status_code >= 500:
+        logger.error(log_msg)
+    elif status_code >= 400:
+        logger.warning(log_msg)
+    else:
+        if path == "/api/health":
+            logger.debug(log_msg)
+        else:
+            logger.info(log_msg)
+
+    response.headers["X-Process-Time-Ms"] = f"{process_time:.1f}"
+    return response
+
+
 
 # ⚡ CODE-001: STANDARDIZED GLOBAL EXCEPTION HANDLERS
 @app.exception_handler(HTTPException)

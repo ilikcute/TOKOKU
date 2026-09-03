@@ -63,6 +63,7 @@ class AboutDialog(StandardModal):
             ("Status Lisensi", f"🔐 {lic.get('status', 'AKTIF')} ({lic.get('licensed_to', 'Retail Store')})"),
             ("Basis Data (Database)", "💾 MySQL Server Enterprise + SQLite Local Mirror (Offline Sync)"),
             ("Arsitektur Backend", "⚡ FastAPI Asynchronous Microservice Engine"),
+            ("Log Sistem & Trouble", "📝 logs/tokoku.log & logs/error.log (Rotasi Otomatis)"),
         ]
 
         for i, (k, v) in enumerate(rows):
@@ -99,16 +100,45 @@ class AboutDialog(StandardModal):
                 fg="#334155", bg="#f8fafc", anchor="w"
             ).pack(anchor="w", pady=1)
 
-        # 4. DEVELOPER & SUPPORT
+        # 4. DEVELOPER, SUPPORT & LOG SHORTCUTS
         foot = tk.Frame(container, bg=BG_MODAL_CARD)
         foot.pack(fill="x", pady=(4, 0))
 
+        foot_left = tk.Frame(foot, bg=BG_MODAL_CARD)
+        foot_left.pack(side="left", fill="y")
+
         tk.Label(
-            foot, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)",
+            foot_left, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)",
             font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=BG_MODAL_CARD
         ).pack(anchor="w")
 
         tk.Label(
-            foot, text=f"Layanan Bantuan & Dukungan Teknis: 📞 {DEVELOPER_PHONE}",
+            foot_left, text=f"Layanan Bantuan & Dukungan Teknis: 📞 {DEVELOPER_PHONE}",
             font=(FONT_NAME, 8), fg="#94a3b8", bg=BG_MODAL_CARD
         ).pack(anchor="w")
+
+        foot_right = tk.Frame(foot, bg=BG_MODAL_CARD)
+        foot_right.pack(side="right", fill="y")
+
+        btn_view_logs = tk.Button(
+            foot_right, text="📋 Lihat Log", font=(FONT_NAME, 8, "bold"),
+            bg="#e2e8f0", fg="#1e293b", relief="flat", padx=8, pady=3,
+            cursor="hand2", command=self._open_log_viewer
+        )
+        btn_view_logs.pack(side="left", padx=2)
+
+        btn_folder_logs = tk.Button(
+            foot_right, text="📂 Folder Log", font=(FONT_NAME, 8, "bold"),
+            bg="#0284c7", fg="#ffffff", relief="flat", padx=8, pady=3,
+            cursor="hand2", command=self._open_log_folder
+        )
+        btn_folder_logs.pack(side="left", padx=2)
+
+    def _open_log_viewer(self):
+        from desktop.views.log_viewer_dialog import LogViewerDialog
+        LogViewerDialog(self)
+
+    def _open_log_folder(self):
+        from desktop.logger import open_log_folder
+        open_log_folder()
+

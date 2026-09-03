@@ -643,6 +643,19 @@ Untuk laporan kaya format gunakan **`openpyxl`** (sudah di requirements; contoh 
 - Hardware fingerprint (`get_machine_hardware_id`, multi-MAC), blok aktivasi 5 bagian, storage ganda (Windows registry + file backup), anti clock-rollback (trial tersembunyi).
 - Status lisensi: `ACTIVATED` / `TRIAL` / `EXPIRED` — dicek saat launch (`check_license_status`); bila `EXPIRED` aplikasi terkunci hingga aktivasi.
 
+### 8.5 Sistem Logging & Diagnostik Terpadu — `app/logger.py` & `desktop/views/log_viewer_dialog.py`
+
+- **Dual Rotating File Handler**:
+  - `logs/tokoku.log`: Menyimpan rekaman aktivitas operasional aplikasi, navigasi tab, komunikasi API, dan proses background (Rotasi otomatis per 10MB, maksimal 5 backup).
+  - `logs/error.log`: Khusus mengisolasi pesan kesalahan tingkat `ERROR` dan `CRITICAL` lengkap dengan stack trace (Rotasi per 5MB, maksimal 5 backup).
+- **Penangkapan Exception Komprehensif**:
+  - `sys.excepthook` & `threading.excepthook`: Menangkap crash pada Python runtime dan worker thread background tanpa terputus diam-diam.
+  - `root.report_callback_exception`: Menangkap unhandled exception pada event listener Tkinter UI, mencatat stack trace ke log, dan menampilkan notifikasi ramah pengguna.
+- **Akses & Utilitas GUI Kasir**:
+  - Submenu Toolbar `About` -> `📋 Lihat Log Aktivitas Program` & `📂 Buka Folder File Log (logs/)`.
+  - **LogViewerDialog**: Dialog modal terintegrasi dengan pewarnaan syntax konsol (merah untuk ERROR, kuning untuk WARNING, biru untuk INFO), filter mode cepat (Semua Aktivitas vs Khusus Error), pencarian kata kunci realtime, serta tombol pintas membuka log di Notepad atau File Explorer.
+
+
 ---
 
 ## 9. Konvensi Kode & Checklist Revisi
