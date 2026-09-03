@@ -52,6 +52,25 @@ def get_default_windows_printer() -> Optional[str]:
     return None
 
 
+def is_thermal_printer(printer_name: Optional[str]) -> bool:
+    """
+    Mendeteksi apakah nama printer merupakan printer kasir thermal roll (ESC/POS 58mm/80mm).
+    Mengevaluasi kata kunci spesifik model printer kasir POS dan thermal receipt.
+    """
+    if not printer_name:
+        return False
+    p = str(printer_name).lower().strip()
+    thermal_keywords = [
+        "receipt", "pos", "thermal", "tm-", "t82", "t88", "t20", "t10", "t70",
+        "58", "80", "57", "xp-", "xprinter", "kassen", "panda", "zijiang",
+        "epson tm", "rp326", "minipos", "struk", "kasir", "matrix point",
+        "vsc", "iware", "yongli", "senor", "rongta", "sunmi", "gprinter",
+        "thermal receipt", "pos-58", "pos-80", "bixolon", "citizen cbm",
+        "star micronics", "tsp100", "tsp650"
+    ]
+    return any(kw in p for kw in thermal_keywords)
+
+
 class PRINTER_INFO_4W(ctypes.Structure):
     _fields_ = [
         ("pPrinterName", wintypes.LPWSTR),
@@ -594,6 +613,10 @@ def print_pricetag_label_printer(
     if success:
         return True, f"Berhasil mengirim {len(items)} label TSPL ke '{target_printer}'"
     return False, f"Gagal mengirim TSPL ke '{target_printer}': {msg}"
+
+
+# Alias for backward compatibility
+print_pricetag_tspl = print_pricetag_label_printer
 
 
 def print_pricetag_a4_sheet(

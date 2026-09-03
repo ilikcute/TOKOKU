@@ -17,6 +17,11 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
+from desktop.thermal_printer import (
+    is_thermal_printer, get_default_windows_printer,
+    print_pricetag_a4_sheet, print_pricetag_tspl,
+    send_raw_to_printer, ESC_INIT, ESC_EMPHASIZE_ON, ESC_EMPHASIZE_OFF, GS_CUT_FULL
+)
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline
@@ -203,6 +208,10 @@ class PriceTagView(tk.Frame):
         self.cb_tag_style.pack(fill="x", pady=(1, 0), ipady=1)
         self.cb_tag_style.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
+        # Pre-detect default printer and type
+        printers, def_printer = detect_installed_printers()
+        target_def = def_printer if def_printer in printers else (printers[0] if printers else "")
+
         # Row 2: Ukuran & Format Layout Kertas
         row2 = tk.Frame(cfg_inner, bg=BG_SURFACE_CARD)
         row2.pack(fill="x", pady=(0, 2))
@@ -216,7 +225,11 @@ class PriceTagView(tk.Frame):
             ],
             state="readonly"
         )
-        self.cb_paper_format.current(0)
+        # Smart selection: Jika default printer adalah thermal (e.g. TM-T82), defaultkan ke Thermal Roll
+        if is_thermal_printer(target_def):
+            self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+        else:
+            self.cb_paper_format.set("📄 Kertas Stiker A4 (24 Label / Lembar)")
         self.cb_paper_format.pack(fill="x", pady=(1, 0), ipady=1)
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
@@ -227,13 +240,11 @@ class PriceTagView(tk.Frame):
         col_prt = tk.Frame(row3, bg=BG_SURFACE_CARD)
         col_prt.pack(side="left", fill="x", expand=True, padx=(0, 6))
         tk.Label(col_prt, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        printers, def_printer = detect_installed_printers()
         self.cb_target_printer = ttk.Combobox(col_prt, values=printers, state="readonly")
-        if def_printer in printers:
-            self.cb_target_printer.set(def_printer)
-        elif printers:
-            self.cb_target_printer.current(0)
+        if target_def:
+            self.cb_target_printer.set(target_def)
         self.cb_target_printer.pack(fill="x", pady=(1, 0), ipady=1)
+        self.cb_target_printer.bind("<<ComboboxSelected>>", self._on_target_printer_changed)
 
         col_cpy = tk.Frame(row3, bg=BG_SURFACE_CARD)
         col_cpy.pack(side="right")
@@ -245,6 +256,13 @@ class PriceTagView(tk.Frame):
         self.ent_copies.insert(0, "1")
         self.ent_copies.pack(pady=(1, 0))
         attach_focus_lifecycle(self.ent_copies)
+
+        # Indicator Status Kecocokan Printer & Kertas
+        self.lbl_printer_paper_hint = tk.Label(
+            cfg_inner, text="", font=(FONT_NAME, 7, "bold"), bg=BG_SURFACE_CARD, anchor="w"
+        )
+        self.lbl_printer_paper_hint.pack(fill="x", pady=(2, 1))
+        self._update_printer_paper_hint()
 
         # 4. SIMULATED PAPER WORKSPACE & SHEET CONTAINER (EXPANDABLE IN MIDDLE)
         self.paper_workspace = tk.Frame(right_content, bg="#cbd5e1", relief="solid", bd=1, padx=6, pady=6)
@@ -388,7 +406,80 @@ class PriceTagView(tk.Frame):
         if item:
             self._update_mockup(item)
 
+    def _update_printer_paper_hint(self):
+        """Memperbarui teks & warna indikator kesesuaian antara printer tujuan dengan jenis kertas."""
+        if not hasattr(self, "lbl_printer_paper_hint"):
+            return
+        printer_name = (self.cb_target_printer.get() or "").strip()
+        if not printer_name or printer_name == "Default Printer":
+            printer_name = get_default_windows_printer() or "Default Printer"
+        format_name = self.cb_paper_format.get()
+
+        is_thermal_p = is_thermal_printer(printer_name)
+        is_a4 = "A4" in format_name
+        is_roll = "Thermal" in format_name or "Roll" in format_name
+
+        if is_a4 and is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text="⚠️ Kertas A4 TIDAK SESUAI untuk Printer Thermal kasir (80/58mm)!",
+                fg="#dc2626"
+            )
+        elif is_roll and is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"✅ Sesuai: {printer_name} (Thermal Roll 80/58mm)",
+                fg="#16a34a"
+            )
+        elif is_a4 and not is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"📄 Sesuai: {printer_name} (Kertas Lembar A4)",
+                fg="#2563eb"
+            )
+        elif is_roll and not is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"ℹ️ Info: Format Struk Thermal dipilih pada {printer_name}",
+                fg="#d97706"
+            )
+        else:
+            self.lbl_printer_paper_hint.configure(
+                text=f"🖨️ Printer: {printer_name}",
+                fg=TEXT_MUTED
+            )
+
+    def _on_target_printer_changed(self, event=None):
+        """Menangani pergantian printer tujuan dari dropdown & konfirmasi penyesuaian format kertas."""
+        printer_name = (self.cb_target_printer.get() or "").strip()
+        format_name = self.cb_paper_format.get()
+        is_thermal_p = is_thermal_printer(printer_name)
+        is_a4 = "A4" in format_name
+        is_roll = "Thermal" in format_name or "Roll" in format_name
+
+        if is_thermal_p and is_a4:
+            if messagebox.askyesno(
+                "Sesuaikan Format Kertas",
+                f"Printer '{printer_name}' adalah printer kasir thermal roll (80 mm / 58 mm).\n\n"
+                f"Printer thermal kasir tidak dapat memuat kertas lembaran A4.\n\n"
+                f"Apakah Anda ingin otomatis mengubah format kertas ke:\n"
+                f"'🧾 Struk Kasir Thermal Roll (58/80 mm)'?",
+                parent=self
+            ):
+                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self._render_paper_preview()
+
+        elif not is_thermal_p and is_roll and printer_name not in ["Default Printer", ""]:
+            if messagebox.askyesno(
+                "Sesuaikan Format Kertas",
+                f"Printer '{printer_name}' terdeteksi sebagai printer standar / kantor (bukan thermal roll).\n\n"
+                f"Apakah Anda ingin mengubah format kertas ke:\n"
+                f"'📄 Kertas Stiker A4 (24 Label / Lembar)'?",
+                parent=self
+            ):
+                self.cb_paper_format.set("📄 Kertas Stiker A4 (24 Label / Lembar)")
+                self._render_paper_preview()
+
+        self._update_printer_paper_hint()
+
     def _on_paper_format_changed(self, event=None):
+        self._update_printer_paper_hint()
         self._render_paper_preview()
 
     def _update_mockup(self, item=None):
@@ -858,10 +949,15 @@ class PriceTagView(tk.Frame):
                     payload.extend(GS_CUT_FULL)
 
             target = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
-            if target:
-                send_raw_to_printer(target, bytes(payload), doc_name="Label Rak Tokoku")
+            if not target:
+                raise RuntimeError("Tidak ada printer yang terdeteksi atau dipilih di Windows!")
+
+            success, err_msg = send_raw_to_printer(target, bytes(payload), doc_name="Label Rak Tokoku")
+            if not success:
+                raise RuntimeError(f"Gagal mengirim cetakan thermal ke '{target}':\n{err_msg}")
         except Exception as e:
             print(f"[PriceTag] Gagal direct thermal print: {e}")
+            raise
 
     def _do_print_selected(self):
         sel = self.tree.selection()
@@ -877,23 +973,95 @@ class PriceTagView(tk.Frame):
         except ValueError:
             copies = 1
 
-        printer_name = self.cb_target_printer.get() or "Default Printer"
+        printer_name = (self.cb_target_printer.get() or "").strip() or "Default Printer"
         format_name = self.cb_paper_format.get()
+
+        # Dapatkan nama printer aktual di Windows
+        actual_printer = printer_name
+        if not actual_printer or actual_printer == "Default Printer":
+            actual_printer = get_default_windows_printer() or "Default Printer"
+
+        is_a4 = "A4" in format_name
+        is_roll = "Thermal" in format_name or "Roll" in format_name
+        is_thermal_p = is_thermal_printer(actual_printer)
+
+        # VALIDASI KETIDAKSESUAIAN KERTAS & PRINTER (Sesuai Permintaan User)
+        # Jika kertas A4 dipilih, maka printer seharusnya printer selain thermal
+        if is_a4 and is_thermal_p:
+            msg = (
+                f"⚠️ PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
+                f"• Format Kertas Dipilih : {format_name}\n"
+                f"• Printer Tujuan        : {actual_printer}\n"
+                f"  (Terdeteksi sebagai PRINTER KASIR THERMAL ROLL 58/80 mm)\n\n"
+                f"Printer thermal kasir hanya menggunakan kertas roll (80 mm atau 57 mm), "
+                f"sehingga TIDAK BISA mencetak lembaran stiker A4.\n\n"
+                f"Untuk mencetak kertas A4, gunakan printer kantor/standar selain thermal "
+                f"(seperti Canon, HP, Epson L-Series, atau PDF).\n\n"
+                f"Apakah Anda ingin otomatis mengubah format kertas ke:\n"
+                f"👉 '🧾 Struk Kasir Thermal Roll (58/80 mm)' agar sesuai dengan printer {actual_printer}?"
+            )
+            resp = messagebox.askyesnocancel("Periksa Printer & Format Kertas", msg, icon="warning", parent=self)
+            if resp is True:
+                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self._on_paper_format_changed()
+                format_name = self.cb_paper_format.get()
+            else:
+                return
+
+        # Jika format Struk Roll dipilih pada printer standar / kantor
+        elif is_roll and not is_thermal_p and actual_printer != "Default Printer":
+            msg = (
+                f"ℹ️ KONFIRMASI PRINTER TUJUAN:\n\n"
+                f"• Format Kertas Dipilih : {format_name}\n"
+                f"• Printer Tujuan        : {actual_printer} (Bukan Printer Thermal Roll)\n\n"
+                f"Format yang dipilih adalah Struk Thermal Roll (58/80 mm), sedangkan printer yang dipilih terdeteksi sebagai printer standar/kantor.\n\n"
+                f"Apakah Anda yakin ingin tetap melanjutkan mencetak ke '{actual_printer}'?"
+            )
+            if not messagebox.askyesno("Konfirmasi Printer", msg, icon="question", parent=self):
+                return
 
         def _on_confirm_print():
             try:
-                # Jika format Thermal Roll atau printer thermal dipilih, kirim cetakan langsung
-                if "Thermal" in format_name or "Receipt" in (printer_name or "") or "POS" in (printer_name or ""):
+                target_p = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
+                if not target_p:
+                    raise RuntimeError("Tidak ada printer yang terdeteksi atau dipilih di Windows!")
+
+                # Routing cetak berdasarkan format & printer
+                if "Thermal" in format_name or is_thermal_printer(target_p):
                     self._print_pricetags_to_thermal(
-                        selected_items, printer_name, copies=copies,
+                        selected_items, target_p, copies=copies,
                         tag_style=self.cb_tag_style.get()
                     )
+                elif "A4" in format_name:
+                    ok, msg = print_pricetag_a4_sheet(
+                        selected_items, printer_name=target_p,
+                        tag_style=self.cb_tag_style.get(),
+                        copies=copies, products=self.products,
+                        promotions=self.promotions, customers=self.customers
+                    )
+                    if not ok:
+                        raise RuntimeError(msg)
+                else:
+                    ok, msg = print_pricetag_tspl(
+                        selected_items, printer_name=target_p,
+                        label_size=format_name, tag_style=self.cb_tag_style.get(),
+                        copies=copies, products=self.products,
+                        promotions=self.promotions, customers=self.customers
+                    )
+                    if not ok:
+                        raise RuntimeError(msg)
 
+                # Tandai selesai HANYA jika fisik berhasil dikirim
                 api_client.mark_price_tags_printed(selected_ids)
-                messagebox.showinfo("Cetak Berhasil", f"{len(selected_ids)} label harga rak berhasil dikirim ke printer '{printer_name}'!", parent=self)
+                messagebox.showinfo(
+                    "Cetak Berhasil",
+                    f"Sebanyak {len(selected_ids)} label harga rak berhasil dikirim ke printer '{target_p}'!\n\n"
+                    f"Status antrean telah diperbarui menjadi SELESAI.",
+                    parent=self
+                )
                 self.load_data()
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+                messagebox.showerror("Gagal Mencetak", f"Pencetakan tidak berhasil:\n\n{e}\n\nAntrean cetak tetap dipertahankan.", parent=self)
 
         PriceTagPrintPreviewDialog(
             self,
@@ -927,7 +1095,9 @@ class PriceTagPrintPreviewDialog(StandardModal):
         self.on_print = on_print
         self._barcode_photos = []
 
-        info_str = f"Layout: {format_name} | Gaya: {self.tag_style[:25]}... | Printer: {printer_name} | Total: {len(items)} Label x {copies} Salinan"
+        is_thermal_p = is_thermal_printer(printer_name)
+        prt_type_badge = "Thermal Roll 58/80mm" if is_thermal_p else "Standar/A4"
+        info_str = f"Kertas: {format_name} | Printer: {printer_name} ({prt_type_badge}) | Total: {len(items)} Label x {copies} Salinan"
         super().__init__(
             parent,
             title=title,
@@ -946,6 +1116,17 @@ class PriceTagPrintPreviewDialog(StandardModal):
             self.bottom_bar, text="🖨️ KIRIM KE PRINTER & TANDAI SELESAI", size="sm", command=self._confirm
         )
         btn_confirm.pack(side="right", padx=(0, 8))
+
+        # Warning banner jika format A4 dipilih dengan printer thermal
+        if "A4" in self.format_name and is_thermal_printer(self.printer_name):
+            warn_banner = tk.Frame(self.card_container, bg="#fee2e2", relief="solid", bd=1, padx=10, pady=6)
+            warn_banner.pack(fill="x", pady=(0, 6))
+            tk.Label(
+                warn_banner,
+                text="⚠️ PERHATIAN: Printer tujuan terdeteksi sebagai Printer Thermal Kasir.\n"
+                     "Printer thermal menggunakan kertas roll (80/58 mm) dan tidak dapat memuat kertas lembaran A4!",
+                font=(FONT_NAME, 8, "bold"), fg="#b91c1c", bg="#fee2e2", justify="left"
+            ).pack(anchor="w")
 
         # 2. Paper Layout Container (Scrollable Simulated Sheet)
         paper_card = tk.Frame(self.card_container, bg=BG_INPUT_MUTED, padx=10, pady=10, relief="solid", bd=1)
@@ -1261,6 +1442,21 @@ class PriceTagPrintPreviewDialog(StandardModal):
         super().destroy()
 
     def _confirm(self):
+        is_thermal_p = is_thermal_printer(self.printer_name)
+        type_desc = "Printer Kasir Thermal (Roll 58/80 mm)" if is_thermal_p else "Printer Dokumen Standar / Kantor (A4)"
+        total_tags = len(self.items) * self.copies
+        confirm_msg = (
+            f"Konfirmasi Pengiriman ke Printer:\n\n"
+            f"• Printer Tujuan : {self.printer_name}\n"
+            f"  ({type_desc})\n"
+            f"• Format Kertas  : {self.format_name}\n"
+            f"• Total Label    : {len(self.items)} item x {self.copies} salinan ({total_tags} label)\n\n"
+            f"Pastikan printer dalam kondisi AKTIF (Ready) dan kertas sudah terpasang.\n\n"
+            f"Lanjutkan pengiriman cetakan ke printer sekarang?"
+        )
+        if not messagebox.askyesno("Konfirmasi Cetak Price Tag", confirm_msg, icon="question", parent=self):
+            return
+
         self.close_modal()
         if self.on_print:
             self.on_print()
