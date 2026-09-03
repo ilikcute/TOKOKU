@@ -16,6 +16,7 @@ from app.models import (
     PurchaseRequest, PurchaseRequestDetail, PurchaseOrder,
     PurchaseOrderDetail, GoodsReceipt, GoodsReceiptDetail,
     PurchaseReturn, PurchaseReturnDetail,
+    SalesReturn, SalesReturnDetail,
     AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment
 )
 
@@ -40,8 +41,8 @@ def execute_database_factory_reset(
 ):
     """
     ⚡ ADMIN-ONLY: Reset Database & Restore Default Store Data (Factory Reset).
-    Membersihkan seluruh data transaksi, penjualan kasir, riwayat shift, log mutasi stok,
-    pembelian PO/BPB, dan rekonsiliasi opname.
+    Membersihkan seluruh data transaksi, penjualan kasir, riwayat shift, log mutasi kas & stok,
+    retur, pembelian PO/BPB, dan rekonsiliasi opname.
     Kemudian mengembalikan role dan user default (admin, kasir1, spv1, gudang1),
     profil toko standar, satuan, kategori, rak, dan (opsional) data produk demo.
     """
@@ -70,6 +71,7 @@ def execute_database_factory_reset(
             table_names = [
                 "payable_installments", "accounts_payable",
                 "receivable_installments", "accounts_receivable",
+                "sales_return_details", "sales_returns",
                 "purchase_return_details", "purchase_returns",
                 "goods_receipt_details", "goods_receipts",
                 "purchase_order_details", "purchase_orders",
@@ -95,6 +97,8 @@ def execute_database_factory_reset(
             db.query(AccountsPayable).delete(synchronize_session=False)
             db.query(ReceivableInstallment).delete(synchronize_session=False)
             db.query(AccountsReceivable).delete(synchronize_session=False)
+            db.query(SalesReturnDetail).delete(synchronize_session=False)
+            db.query(SalesReturn).delete(synchronize_session=False)
             db.query(PurchaseReturnDetail).delete(synchronize_session=False)
             db.query(PurchaseReturn).delete(synchronize_session=False)
             db.query(GoodsReceiptDetail).delete(synchronize_session=False)
