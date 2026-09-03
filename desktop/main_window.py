@@ -27,6 +27,8 @@ from desktop.views.store_profile_dialog import StoreProfileDialog
 from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
 from desktop.views.station_config_dialog import StationConfigDialog
 from desktop.views.telegram_config_dialog import TelegramConfigDialog
+from desktop.views.shortcuts_dialog import ShortcutsDialog
+from desktop.views.about_dialog import AboutDialog
 from desktop.views.dashboard_view import DashboardView
 from desktop.views.pos_view import POSView
 from desktop.views.inventory_view import InventoryView
@@ -1161,13 +1163,7 @@ class MainWindow(tk.Tk):
             self.destroy()
 
     def _show_about_dialog(self):
-        messagebox.showinfo(
-            "Tentang Aplikasi",
-            "TOKOKU Retail POS & Inventory System\n"
-            "Versi 2.0.4\n\n"
-            "Sistem Kasir Ritel Enterprise Multi-Station & Multi-Store.",
-            parent=self
-        )
+        AboutDialog(self)
 
     # =========================================================================
     # 7. SIDEBAR COLLAPSE / EXPAND CONTROLLER
@@ -1491,18 +1487,7 @@ class MainWindow(tk.Tk):
             self.after(200, self.views["shift"]._open_close_shift_dialog)
 
     def _show_shortcuts_dialog(self):
-        txt = (
-            "⌨️ DAFTAR TOMBOL PINTAS KEYBOARD KASIR:\n\n"
-            "• F1  : Buka Layar Kasir Penjualan (POS)\n"
-            "• F2  : Fokus ke Scanner Barcode\n"
-            "• F4  : Pembayaran Tunai (Cash)\n"
-            "• F8  : Pembayaran QRIS\n"
-            "• F9  : Pembayaran Kartu Debit / EDC\n"
-            "• F12 : Selesaikan Transaksi Pembayaran\n"
-            "• Del : Hapus Item Terpilih di Keranjang\n"
-            "• Esc : Kembali ke Layar Utama / Tutup Dialog\n"
-        )
-        messagebox.showinfo("Tombol Pintas Kasir", txt, parent=self)
+        ShortcutsDialog(self)
 
     def _load_stores(self):
         def _fetch():

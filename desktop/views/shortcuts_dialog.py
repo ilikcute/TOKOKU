@@ -1,0 +1,128 @@
+import tkinter as tk
+from tkinter import ttk
+
+from desktop.styles import (
+    BG_MODAL_CARD, FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL
+)
+from desktop.views.modal_helper import StandardModal
+
+
+class ShortcutsDialog(StandardModal):
+    """
+    Dialog Panduan Lengkap Tombol Pintas Keyboard (Keyboard Shortcuts)
+    yang 100% akurat dan selaras dengan fungsi riil di Terminal POS dan Sistem TOKOKU.
+    """
+    def __init__(self, parent):
+        super().__init__(
+            parent,
+            title="Daftar Tombol Pintas Keyboard Kasir",
+            subtitle="Panduan tombol cepat untuk mempercepat transaksi di layar kasir POS & navigasi sistem",
+            width=680,
+            height=620,
+            icon_symbol="⌨️",
+            resizable=True
+        )
+        self._build_ui()
+
+    def _build_ui(self):
+        # Outer Scrollable / Frame Container
+        container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=12)
+        container.pack(fill="both", expand=True)
+
+        canvas = tk.Canvas(container, bg=BG_MODAL_CARD, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+        scroll_frame = tk.Frame(canvas, bg=BG_MODAL_CARD)
+
+        scroll_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        canvas_window = canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
+
+        def _on_canvas_configure(event):
+            canvas.itemconfig(canvas_window, width=event.width)
+
+        canvas.bind("<Configure>", _on_canvas_configure)
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        # Mouse wheel support
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+        # 1. SECTION: FUNGSI UTAMA KASIR POS (F1 - F12)
+        self._create_section_header(scroll_frame, "⚡ 1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
+
+        pos_shortcuts = [
+            ("[ F1 ]", "Cari & Lookup Katalog Produk", "Buka dialog pencarian lengkap produk, barcode, dan stok fisik"),
+            ("[ F2 ]", "Fokus Scanner Barcode", "Arahkan kursor langsung ke kolom input scan barcode kasir"),
+            ("[ F3 ]", "Pending / Hold Transaksi", "Simpan keranjang saat ini atau buka kembali antrean transaksi yang tertunda"),
+            ("[ F4 ]", "Bayar Tunai (CASH)", "Pilih metode pembayaran tunai dan langsung buka input nominal bayar"),
+            ("[ F5 ]", "Bersihkan / Kosongkan Keranjang", "Reset semua item belanjaan yang sedang diinput di kasir"),
+            ("[ F6 ]", "Retur Penjualan Konsumen", "Buka layar transaksi retur barang belanjaan konsumen [Sales Return]"),
+            ("[ F7 ]", "Bayar Kartu Debit / EDC", "Pilih metode pembayaran non-tunai melalui mesin EDC Bank"),
+            ("[ F8 ]", "Bayar QRIS", "Pilih metode pembayaran QRIS (GoPay, OVO, ShopeePay, BCA QR, Dana)"),
+            ("[ F9 ]", "Pilih Pelanggan / Member", "Fokus ke kolom input identitas pelanggan/nomor member toko"),
+            ("[ F10 ]", "Cetak Ulang Struk Terakhir", "Cetak kembali struk nota dari nomor transaksi terakhir"),
+            ("[ F11 ]", "Layar Penuh (Kiosk Mode)", "Beralih antara mode Fullscreen Kiosk kasir tanpa taskbar dan jendela biasa"),
+            ("[ F12 ]", "Selesaikan Pembayaran (Checkout)", "Eksekusi checkout keranjang dan proses cetak nota struk"),
+        ]
+
+        self._render_shortcut_grid(scroll_frame, pos_shortcuts)
+
+        # 2. SECTION: OPERASIONAL KERANJANG & PINTASAN CEPAT
+        self._create_section_header(scroll_frame, "🛒 2. OPERASIONAL KERANJANG & NAVIGASI SISTEM")
+
+        cart_shortcuts = [
+            ("[ Delete / Del ]", "Hapus Item Terpilih", "Hapus baris item produk yang sedang disorot di tabel keranjang belanja"),
+            ("[ Ctrl + Z ]", "Undo Hapus Item", "Batalkan penghapusan dan kembalikan produk yang baru saja terhapus"),
+            ("[ Ctrl + B ]", "Toggle Sidebar Menu", "Sembunyikan atau tampilkan menu navigasi samping (Minimize / Maximize)"),
+            ("[ Alt + T ]", "Bayar Transfer Bank", "Set metode pembayaran via Transfer Rekening Toko"),
+            ("[ Alt + K ]", "Bayar Kredit (Piutang AR)", "Set metode pembayaran tempo / utang langganan terdaftar"),
+            ("[ Escape / Esc ]", "Tutup Dialog / Batal", "Tutup modal pop-up yang sedang aktif atau kembali ke layar utama"),
+        ]
+
+        self._render_shortcut_grid(scroll_frame, cart_shortcuts)
+
+    def _create_section_header(self, parent, title):
+        header_frame = tk.Frame(parent, bg="#f0fdfa", padx=10, pady=6, highlightbackground="#99f6e4", highlightthickness=1)
+        header_frame.pack(fill="x", pady=(10, 6))
+        tk.Label(
+            header_frame, text=title, font=(FONT_NAME, 10, "bold"),
+            fg="#0f766e", bg="#f0fdfa"
+        ).pack(anchor="w")
+
+    def _render_shortcut_grid(self, parent, items):
+        table_frame = tk.Frame(parent, bg=BG_MODAL_CARD)
+        table_frame.pack(fill="x", padx=4, pady=(0, 6))
+        table_frame.columnconfigure(0, weight=0, minsize=140)
+        table_frame.columnconfigure(1, weight=1)
+
+        for i, (badge_text, name_text, desc_text) in enumerate(items):
+            row_bg = "#f8fafc" if i % 2 == 0 else "#ffffff"
+            row_frame = tk.Frame(table_frame, bg=row_bg, padx=8, pady=4, highlightbackground="#e2e8f0", highlightthickness=1)
+            row_frame.pack(fill="x", pady=1)
+
+            # Key Badge
+            lbl_key = tk.Label(
+                row_frame, text=badge_text, font=(FONT_NAME, 9, "bold"),
+                fg="#ffffff", bg="#0f766e", padx=8, pady=2, relief="flat"
+            )
+            lbl_key.pack(side="left", padx=(0, 10))
+
+            # Texts Box
+            text_box = tk.Frame(row_frame, bg=row_bg)
+            text_box.pack(side="left", fill="x", expand=True)
+
+            tk.Label(
+                text_box, text=name_text, font=(FONT_NAME, 9, "bold"),
+                fg="#0f172a", bg=row_bg, anchor="w"
+            ).pack(anchor="w")
+
+            tk.Label(
+                text_box, text=desc_text, font=(FONT_NAME, 8),
+                fg="#64748b", bg=row_bg, anchor="w"
+            ).pack(anchor="w")
