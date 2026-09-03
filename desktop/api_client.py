@@ -130,6 +130,10 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             res = task_fn()
             if on_done:
                 _UI_QUEUE.put((on_done, (res,)))
+        except UnauthenticatedError as e:
+            logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
+            if on_error:
+                _UI_QUEUE.put((on_error, (e,)))
         except Exception as e:
             logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
             if on_error:

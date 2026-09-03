@@ -7,7 +7,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE,
+    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PRIMARY,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
@@ -31,12 +31,10 @@ class MasterPromoView(tk.Frame):
         self.categories = []
 
         self._build_ui()
-        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
-        if not is_unauth_main:
-            self.load_data()
-            self._load_metadata()
 
     def _load_metadata(self):
+        if not api_client.token:
+            return
         def _fetch():
             st_id = client_config.get("store_id", 1)
             prods = api_client.get_products(store_id=st_id) or []
@@ -172,6 +170,9 @@ class MasterPromoView(tk.Frame):
         self._render_table()
 
     def load_data(self):
+        if not api_client.token:
+            return
+
         def _fetch():
             return api_client.get_promotions()
 
@@ -184,6 +185,7 @@ class MasterPromoView(tk.Frame):
             self._render_table()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
+        self._load_metadata()
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()

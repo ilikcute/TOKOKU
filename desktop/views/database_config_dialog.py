@@ -122,7 +122,8 @@ class DatabaseConfigDialog(StandardModal):
 
         self.current_cfg = parse_database_url()
         self._build_ui()
-        self.load_sync_status()
+        if api_client.token:
+            self.load_sync_status()
 
     def _build_ui(self):
         # 1. BOTTOM ACTION BUTTONS (BOTTOM PINNED)
@@ -244,6 +245,14 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
     def load_sync_status(self):
+        if not api_client.token:
+            if hasattr(self, "lbl_sync_engine"):
+                self.lbl_sync_engine.configure(
+                    text="Status Engine: Memerlukan login untuk memantau status sinkronisasi",
+                    fg="#64748b"
+                )
+            return
+
         def _fetch():
             return api_client.get_sync_status()
 

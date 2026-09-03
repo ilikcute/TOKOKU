@@ -44,17 +44,55 @@ def test_master_product_dialogs_structure(root_tk):
     view.destroy()
 
 
+def test_master_product_edit_dialog_color_primary(root_tk):
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    app_mock = MagicMock()
+    with patch("desktop.views.master_product_view.api_client") as mock_api:
+        mock_api.token = "test-token"
+        mock_api.get_units.return_value = [{"id": 1, "code": "PCS", "name": "Pieces"}]
+        mock_api.get_suppliers.return_value = [{"id": 1, "name": "Supplier Utama"}]
+        view = MasterProductView(root_tk, app_mock)
+        view.categories = [{"id": 1, "name": "Makanan"}]
+        view.racks = [{"id": 1, "code": "R-01", "name": "Rak Depan"}]
+
+        sample_prod = {
+            "id": 101,
+            "sku": "12345678",
+            "barcode": "8991234567890",
+            "name": "Produk Uji Coba",
+            "category_id": 1,
+            "rack_id": 1,
+            "supplier_id": 1,
+            "unit": "PCS",
+            "buy_price": 5000,
+            "sell_price": 7500,
+            "min_stock": 5,
+            "max_stock": 100,
+            "units": []
+        }
+        # This renders line 942 with COLOR_PRIMARY without NameError
+        view.open_edit_product_dialog(sample_prod)
+        view.destroy()
+
+
 def test_master_promo_dialogs_structure(root_tk):
     if not root_tk:
         pytest.skip("No graphical display available")
 
     app_mock = MagicMock()
-    view = MasterPromoView(root_tk, app_mock)
+    with patch("desktop.views.master_promo_view.api_client") as mock_api:
+        mock_api.token = "test-token"
+        mock_api.get_promotions.return_value = []
+        mock_api.get_products.return_value = []
+        mock_api.get_categories.return_value = []
+        view = MasterPromoView(root_tk, app_mock)
 
-    tags = view.tree.tag_configure("evenrow")
-    assert tags is not None
+        tags = view.tree.tag_configure("evenrow")
+        assert tags is not None
 
-    view.destroy()
+        view.destroy()
 
 
 def test_master_customer_dialogs_structure(root_tk):
@@ -103,10 +141,13 @@ def test_instantiate_dialogs_with_standard_modal_contract(root_tk):
         dlg.destroy()
 
     # 2. DatabaseConfigDialog
-    dlg_db = DatabaseConfigDialog(root_tk)
-    assert hasattr(dlg_db, "card_container")
-    assert hasattr(dlg_db, "bottom_bar")
-    dlg_db.destroy()
+    with patch("desktop.views.database_config_dialog.api_client") as mock_db_api:
+        mock_db_api.token = "test-token"
+        mock_db_api.get_sync_status.return_value = {"is_offline_mode": False, "mysql_connected": True}
+        dlg_db = DatabaseConfigDialog(root_tk)
+        assert hasattr(dlg_db, "card_container")
+        assert hasattr(dlg_db, "bottom_bar")
+        dlg_db.destroy()
 
     # 3. UserFormDialog
     dlg_u = UserFormDialog(root_tk)
