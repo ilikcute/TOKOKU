@@ -647,7 +647,13 @@ Untuk laporan kaya format gunakan **`openpyxl`** (sudah di requirements; contoh 
 
 ## 9. Konvensi Kode & Checklist Revisi
 
-### 9.1 Konvensi
+### 9.1 Konvensi & Keamanan Akses Menu (Granular RBAC)
+
+- **Sistem Menu RBAC Berlapis**:
+  - `AutoNumberedMenuBar` dan `AutoNumberedMenu` melacak hak akses (`perm_keys`) untuk setiap aksi menu (`add_action`) dan cascade (`add_cascade_menu`).
+  - **Granular Item Lockout**: Sub-menu yang tidak diizinkan untuk role tertentu (misal: Buku Utang AP, Piutang AR, Master Produk, EOD Z-Report untuk Kasir) otomatis diset `state="disabled"` (abu-abu & tidak dapat diklik) sehingga mencegah kesalahan klik dan tidak memicu modal peringatan yang mengganggu.
+  - **Cascade Auto-Disabling**: Jika suatu menu utama di toolbar (seperti *Keuangan* atau *Pengaturan*) tidak memiliki satupun submenu yang diizinkan untuk role yang sedang login, cascade menu utama tersebut otomatis dinonaktifkan (`state="disabled"`).
+  - **Single Source of Truth**: Evaluasi izin divalidasi via `self.has_permission(perm_keys)` yang tersinkronisasi dengan `app/permissions_registry.py` dan `TAB_PERMISSION_MAP`.
 
 - **Bahasa UI**: Bahasa Indonesia (label, pesan error `messagebox`, tombol). Format angka/uang/date via `locale_id.py` (`format_rupiah`, `format_date_id`, `format_datetime_id`, `get_now_wib`).
 - **Waktu**: selalu WIB (`Asia/Jakarta`) via `locale_id`.
