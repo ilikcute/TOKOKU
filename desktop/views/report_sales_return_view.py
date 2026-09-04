@@ -256,7 +256,7 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date)
+            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(0, 6))
 
@@ -271,7 +271,7 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date)
+            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(0, 10))
 
@@ -361,7 +361,7 @@ class ReportSalesReturnView(tk.Frame):
         )
         self.paginator.pack(fill="x", padx=12, pady=6)
 
-    def _open_datepicker(self, target_entry):
+    def _open_datepicker(self, target_entry, companion_entry=None):
         try:
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
@@ -372,7 +372,7 @@ class ReportSalesReturnView(tk.Frame):
             target_entry.delete(0, "end")
             target_entry.insert(0, chosen_date.strftime("%Y-%m-%d"))
 
-        DatePickerModal(self, initial_date=curr_val, on_select=_on_select)
+        DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
     def _reset_filters(self):
         self.ent_start_date.delete(0, "end")

@@ -141,7 +141,7 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_daily_from.pack(side="left", padx=(0, 2))
 
         btn_daily_from_cal = create_btn_outline(
-            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from)
+            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
         )
         btn_daily_from_cal.pack(side="left", padx=(0, 8))
 
@@ -153,7 +153,7 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_daily_to.pack(side="left", padx=(0, 2))
 
         btn_daily_to_cal = create_btn_outline(
-            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to)
+            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
         )
         btn_daily_to_cal.pack(side="left", padx=(0, 12))
 
@@ -282,7 +282,7 @@ class ReportMovementSummaryView(tk.Frame):
             self.f_month_inputs.pack_forget()
             self.f_daily_inputs.pack(side="left")
 
-    def _open_datepicker(self, target_entry):
+    def _open_datepicker(self, target_entry, companion_entry=None):
         try:
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
@@ -293,7 +293,7 @@ class ReportMovementSummaryView(tk.Frame):
             target_entry.delete(0, "end")
             target_entry.insert(0, chosen_date.strftime("%Y-%m-%d"))
 
-        DatePickerModal(self, initial_date=curr_val, on_select=_on_select)
+        DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
     def _init_defaults(self):
         today = date.today()

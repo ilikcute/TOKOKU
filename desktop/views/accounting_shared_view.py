@@ -231,12 +231,12 @@ class AccountingLedgerView(tk.Frame):
         tk.Label(flt_bar, text="Dari:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_start_date = tk.Entry(flt_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_start_date.pack(side="left", padx=(2, 2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"])).pack(side="left", padx=(0, 6))
+        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(0, 6))
 
         tk.Label(flt_bar, text="s/d:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_end_date = tk.Entry(flt_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_end_date.pack(side="left", padx=(2, 2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"])).pack(side="left", padx=(0, 10))
+        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(0, 10))
 
         create_btn_primary(flt_bar, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(0, 6))
         create_btn_secondary(flt_bar, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")

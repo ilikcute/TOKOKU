@@ -112,7 +112,7 @@ class ReportStockCardView(tk.Frame):
         self.ent_start.pack(side="left", padx=(0, 2))
 
         btn_start_cal = create_btn_outline(
-            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start)
+            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
         )
         btn_start_cal.pack(side="left", padx=(0, 6))
 
@@ -125,7 +125,7 @@ class ReportStockCardView(tk.Frame):
         self.ent_end.pack(side="left", padx=(0, 2))
 
         btn_end_cal = create_btn_outline(
-            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end)
+            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
         )
         btn_end_cal.pack(side="left", padx=(0, 10))
 
@@ -220,7 +220,7 @@ class ReportStockCardView(tk.Frame):
         lbl_val.pack(anchor="w", pady=(3, 0))
         return lbl_val
 
-    def _open_datepicker(self, target_entry):
+    def _open_datepicker(self, target_entry, companion_entry=None):
         try:
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
@@ -231,7 +231,7 @@ class ReportStockCardView(tk.Frame):
             target_entry.delete(0, "end")
             target_entry.insert(0, chosen_date.strftime("%Y-%m-%d"))
 
-        DatePickerModal(self, initial_date=curr_val, on_select=_on_select)
+        DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
     def _init_defaults(self):
         today = date.today()

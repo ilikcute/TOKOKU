@@ -381,7 +381,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         btn_pick_start = create_btn_outline(
             filt_row, text="📅", size="sm",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get())
+            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(0, 4))
 
@@ -398,7 +398,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         btn_pick_end = create_btn_outline(
             filt_row, text="📅", size="sm",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get())
+            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(0, 8))
 

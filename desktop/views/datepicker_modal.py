@@ -21,10 +21,12 @@ class DatePickerModal(tk.Toplevel):
         "Juli", "Agustus", "September", "Oktober", "November", "Desember"
     ]
 
-    def __init__(self, parent, target_entry=None, initial_date_str=None, title="Pilih Tanggal", initial_date=None, on_select=None):
+    def __init__(self, parent, target_entry=None, initial_date_str=None, title="Pilih Tanggal", initial_date=None, on_select=None, companion_entry=None, max_range_days=None):
         super().__init__(parent)
         self.target_entry = target_entry
         self.on_select = on_select
+        self.companion_entry = companion_entry
+        self.max_range_days = max_range_days
         self.title(title)
         self.geometry("480x560")
         self.minsize(460, 530)
@@ -253,6 +255,35 @@ class DatePickerModal(tk.Toplevel):
         try:
             d = date(self.sel_year, self.sel_month, self.sel_day)
             formatted = d.strftime("%Y-%m-%d")
+
+            # Validasi rentang maksimum jika companion_entry tersedia
+            if self.companion_entry is not None and self.max_range_days is not None:
+                try:
+                    companion_str = self.companion_entry.get().strip()
+                    if companion_str:
+                        companion_date = None
+                        for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                            try:
+                                companion_date = datetime.strptime(companion_str, fmt).date()
+                                break
+                            except ValueError:
+                                continue
+                        if companion_date:
+                            diff = abs((d - companion_date).days)
+                            if diff > self.max_range_days:
+                                messagebox.showwarning(
+                                    "Rentang Tanggal Terlalu Lebar",
+                                    f"Rentang tanggal maksimal {self.max_range_days} hari.\n\n"
+                                    f"Tanggal yang dipilih: {formatted}\n"
+                                    f"Tanggal acuan: {companion_date}\n"
+                                    f"Selisih: {diff} hari\n\n"
+                                    f"Silakan pilih tanggal yang lebih dekat dengan tanggal acuan.",
+                                    parent=self
+                                )
+                                return
+                except Exception:
+                    pass
+
             if callable(self.on_select):
                 try:
                     self.on_select(d)
