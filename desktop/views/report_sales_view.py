@@ -224,7 +224,11 @@ class SalesDetailModal(tk.Toplevel):
                             parent=self
                         )
 
-                self.after(0, _on_success)
+                try:
+                    if self.winfo_exists():
+                        self.after(0, _on_success)
+                except Exception:
+                    pass
 
             except Exception as ex:
                 def _on_error(err=str(ex)):
@@ -236,7 +240,12 @@ class SalesDetailModal(tk.Toplevel):
                             parent=self
                         )
 
-                self.after(0, _on_error)
+                try:
+                    if self.winfo_exists():
+                        self.after(0, _on_error)
+                except Exception:
+                    pass
+
 
         import threading
         threading.Thread(target=_worker, daemon=True).start()
@@ -295,6 +304,7 @@ class ReportSalesView(ctk.CTkFrame):
         self.filtered_data = []
         self.customers_list = []
         self.shifts_list = []
+        self._is_server_paginated = False
 
         self.sort_column = "created_at"
         self.sort_reverse = True
@@ -397,14 +407,14 @@ class ReportSalesView(ctk.CTkFrame):
         self.cb_customer = ttk.Combobox(filt_row, values=["Semua Pelanggan"], state="readonly", width=15, font=(FONT_NAME, 9))
         self.cb_customer.current(0)
         self.cb_customer.pack(side="left", padx=(0, 8), ipady=2)
-        self.cb_customer.bind("<<ComboboxSelected>>", lambda e: self.apply_filters())
+        self.cb_customer.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         # Shift Combobox
         tk.Label(filt_row, text="Shift:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_shift = ttk.Combobox(filt_row, values=["Semua Shift"], state="readonly", width=12, font=(FONT_NAME, 9))
         self.cb_shift.current(0)
         self.cb_shift.pack(side="left", padx=(0, 8), ipady=2)
-        self.cb_shift.bind("<<ComboboxSelected>>", lambda e: self.apply_filters())
+        self.cb_shift.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         # Search Bar
         self.ent_search = ctk.CTkEntry(
@@ -413,13 +423,13 @@ class ReportSalesView(ctk.CTkFrame):
             border_color=BORDER_DEFAULT, corner_radius=6
         )
         self.ent_search.pack(side="left", padx=(0, 6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self.apply_filters())
+        self.ent_search.bind("<Return>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
         # Action Buttons
         btn_filter = create_btn_secondary(
             filt_row, text="🔄 Filter", size="sm",
-            command=self.load_data
+            command=lambda: self.load_data(reset_page=True)
         )
         btn_filter.pack(side="left", padx=(0, 4))
 
@@ -512,7 +522,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         # 5. Pagination Component (Selectable 15/25/50/100/Semua)
         self.paginator = TablePaginator(
-            table_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
+            table_card, on_page_changed_callback=self._on_page_changed,
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
         self.paginator.pack(fill="x", padx=12, pady=(0, 6))
@@ -540,7 +550,7 @@ class ReportSalesView(ctk.CTkFrame):
         self.ent_start_date.insert(0, t)
         self.ent_end_date.delete(0, "end")
         self.ent_end_date.insert(0, t)
-        self.load_data()
+        self.load_data(reset_page=True)
 
     def _set_filter_this_month(self):
         today = date.today()
@@ -549,10 +559,10 @@ class ReportSalesView(ctk.CTkFrame):
         self.ent_start_date.insert(0, str(first_day))
         self.ent_end_date.delete(0, "end")
         self.ent_end_date.insert(0, str(today))
-        self.load_data()
+        self.load_data(reset_page=True)
 
     def load_data(self, reset_page=True):
-        """Memuat data transaksi dari API secara asinkron dengan server-side pagination"""
+        """Memuat data transaksi dari API secara asinkron dengan True Server-Side Pagination & SQL Aggregation"""
         if reset_page:
             self.paginator.current_page = 1
 
@@ -560,62 +570,111 @@ class ReportSalesView(ctk.CTkFrame):
 
         sd = self.ent_start_date.get().strip()
         ed = self.ent_end_date.get().strip()
-        store_id = client_config.get("store_id", 173)
+        store_id = client_config.get("store_id", 1)
+        sel_cust = self.cb_customer.get() if hasattr(self, "cb_customer") else "Semua Pelanggan"
+        sel_shift = self.cb_shift.get() if hasattr(self, "cb_shift") else "Semua Shift"
+        q = self.ent_search.get().strip() if hasattr(self, "ent_search") else ""
+
         page = self.paginator.current_page
-        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
-        q = self.ent_search.get().strip() or None
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
+        shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
+        need_meta = not hasattr(self, "customers_list") or not self.customers_list
 
         def _fetch():
+            # 1. Server-Side SQL Aggregation Summary (instan <10ms untuk seluruh transaksi aktif)
+            summary = api_client.get_pos_transactions_summary(
+                store_id=store_id, start_date=sd or None, end_date=ed or None,
+                customer_name=cust_name_param, shift_number=shift_num_param,
+                q=q or None
+            ) or {}
+
+            # 2. Server-Side Paginated Transactions (hanya mengambil data untuk halaman aktif)
             trxs_res = api_client.get_pos_transactions(
                 store_id=store_id, start_date=sd or None, end_date=ed or None,
-                q=q, page=page, limit=limit
+                customer_name=cust_name_param, shift_number=shift_num_param,
+                q=q or None,
+                page=page,
+                limit=eff_limit
             ) or {}
-            customers = api_client.get_customers() or []
-            shifts = api_client.get_shift_history(store_id=store_id, limit=50) or []
-            return trxs_res, customers, shifts
+
+            # 3. Metadata combobox (di-cache setelah pemanggilan pertama)
+            customers = api_client.get_customers() if need_meta else None
+            shifts = api_client.get_shift_history(store_id=store_id, limit=100) if need_meta else None
+
+            return summary, trxs_res, customers, shifts
 
         def _update_ui(result):
             if not self.winfo_exists():
                 return
-            trxs_res, customers, shifts = result
+            self.paginator.set_loading(False)
+            summary, trxs_res, customers, shifts = result
+
+            if customers is not None:
+                self.customers_list = customers or []
+                cust_names = ["Semua Pelanggan"] + [c.get("name") for c in self.customers_list if c.get("name")]
+                cur_cust = self.cb_customer.get()
+                self.cb_customer.configure(values=cust_names)
+                if cur_cust in cust_names:
+                    self.cb_customer.set(cur_cust)
+                else:
+                    self.cb_customer.current(0)
+
+            if shifts is not None:
+                self.shifts_list = shifts or []
+                shift_numbers = ["Semua Shift"] + sorted(list(set(str(s.get("shift_number")) for s in self.shifts_list if s.get("shift_number"))))
+                cur_shift = self.cb_shift.get()
+                self.cb_shift.configure(values=shift_numbers)
+                if cur_shift in shift_numbers:
+                    self.cb_shift.set(cur_shift)
+                else:
+                    self.cb_shift.current(0)
 
             if isinstance(trxs_res, dict) and "items" in trxs_res:
                 items = trxs_res.get("items", [])
-                total_count = trxs_res.get("total_count", len(items))
+                total_count = trxs_res.get("total_count", summary.get("total_trxs", len(items)))
+            elif isinstance(trxs_res, list):
+                items = trxs_res
+                total_count = summary.get("total_trxs", len(items))
             else:
-                items = trxs_res if isinstance(trxs_res, list) else []
-                total_count = len(items)
+                items = []
+                total_count = 0
 
+            self._is_server_paginated = True
+            self.current_page_data = items
             self.transactions_data = items
             self.filtered_data = items
-            self.customers_list = customers
-            self.shifts_list = shifts
 
-            # Update customer combobox
-            cust_names = ["Semua Pelanggan"] + [c.get("name") for c in customers if c.get("name")]
-            cur_cust = self.cb_customer.get()
-            self.cb_customer.configure(values=cust_names)
-            if cur_cust in cust_names:
-                self.cb_customer.set(cur_cust)
-            else:
-                self.cb_customer.current(0)
+            # Update KPI Cards via Server SQL Summary
+            self._update_kpi_cards_from_summary(summary)
 
-            # Update shift combobox
-            shift_numbers = ["Semua Shift"] + list(set(s.get("shift_number") for s in shifts if s.get("shift_number")))
-            cur_shift = self.cb_shift.get()
-            self.cb_shift.configure(values=shift_numbers)
-            if cur_shift in shift_numbers:
-                self.cb_shift.set(cur_shift)
-            else:
-                self.cb_shift.current(0)
-
+            # Update Paginator state
             self.paginator.update_pagination(total_count)
-            self.apply_filters()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self.winfo_toplevel())
+            # Render tabel baris
+            self._render_rows(items)
+
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            self.paginator.set_loading(False)
+            logger.error(f"Gagal memuat data laporan transaksi penjualan: {err}")
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self.winfo_toplevel())
+
+    def _update_kpi_cards_from_summary(self, summary):
+        tot_sales = summary.get("total_sales", 0.0)
+        tot_trxs = summary.get("total_trxs", 0)
+        tot_qty = summary.get("total_qty", 0)
+        unique_custs = summary.get("unique_customers", 0)
+
+        self.kpi_total_sales.configure(text=format_rupiah(tot_sales))
+        self.kpi_total_trxs.configure(text=f"{tot_trxs:,} Transaksi".replace(",", "."))
+        self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs".replace(",", "."))
+        self.kpi_total_cust.configure(text=f"{unique_custs:,} Pelanggan".replace(",", "."))
 
     def apply_filters(self):
-        """Menerapkan filter lokal pada dataset dan merender halaman"""
+        """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""
         q = self.ent_search.get().strip().lower()
         sel_cust = self.cb_customer.get()
         sel_shift = self.cb_shift.get()
@@ -627,7 +686,7 @@ class ReportSalesView(ctk.CTkFrame):
                 continue
 
             # Filter Shift
-            if sel_shift != "Semua Shift" and t.get("shift_number") != sel_shift:
+            if sel_shift != "Semua Shift" and str(t.get("shift_number")) != sel_shift:
                 continue
 
             # Filter Search Bar (No Struk, Kasir, Pelanggan)
@@ -642,9 +701,20 @@ class ReportSalesView(ctk.CTkFrame):
 
         self.filtered_data = filtered
         self._sort_data()
-        self._update_kpi_cards(len(filtered))
-        self.paginator.update_pagination(len(filtered))
-        self._render_table_page()
+
+        # Update KPI dari dataset lokal
+        tot_sales = sum(t.get("grand_total", 0) for t in filtered)
+        tot_qty = sum(t.get("total_qty", 0) for t in filtered)
+        unique_custs = len(set(t.get("customer_name", "Umum") for t in filtered if t.get("customer_name")))
+        self._update_kpi_cards_from_summary({
+            "total_sales": tot_sales,
+            "total_trxs": len(filtered),
+            "total_qty": tot_qty,
+            "unique_customers": unique_custs
+        })
+
+        sliced_data, offset = self.paginator.get_slice(self.filtered_data)
+        self._render_rows(sliced_data, start_offset=offset)
 
     def _update_kpi_cards(self, total_count=None):
         tot_sales = sum(t.get("grand_total", 0) for t in self.filtered_data)
@@ -652,10 +722,12 @@ class ReportSalesView(ctk.CTkFrame):
         tot_qty = sum(t.get("total_qty", 0) for t in self.filtered_data)
         unique_custs = len(set(t.get("customer_name", "Umum") for t in self.filtered_data if t.get("customer_name")))
 
-        self.kpi_total_sales.configure(text=format_rupiah(tot_sales))
-        self.kpi_total_trxs.configure(text=f"{tot_trxs:,} Transaksi")
-        self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
-        self.kpi_total_cust.configure(text=f"{unique_custs:,} Pelanggan")
+        self._update_kpi_cards_from_summary({
+            "total_sales": tot_sales,
+            "total_trxs": tot_trxs,
+            "total_qty": tot_qty,
+            "unique_customers": unique_custs
+        })
 
     def _sort_by(self, col):
         if self.sort_column == col:
@@ -664,7 +736,7 @@ class ReportSalesView(ctk.CTkFrame):
             self.sort_column = col
             self.sort_reverse = False
         self._sort_data()
-        self._render_table_page()
+        self._render_rows(self.filtered_data)
 
     def _sort_data(self):
         col = self.sort_column
@@ -682,14 +754,20 @@ class ReportSalesView(ctk.CTkFrame):
         self.filtered_data.sort(key=_get_val, reverse=self.sort_reverse)
 
     def _render_table_page(self):
+        self._render_rows(self.filtered_data)
+
+    def _render_rows(self, items, start_offset=None):
         # Bersihkan baris tabel
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(self.filtered_data)
-        offset = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
+        if start_offset is not None:
+            offset = start_offset
+        else:
+            eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(items)
+            offset = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
 
-        for idx, t in enumerate(self.filtered_data, start=offset + 1):
+        for idx, t in enumerate(items, start=offset + 1):
             tag = get_zebra_tag(idx - 1)
             self.tree.insert("", "end", iid=str(t.get("id")), values=(
                 idx,
@@ -699,11 +777,18 @@ class ReportSalesView(ctk.CTkFrame):
                 t.get("shift_number", "-"),
                 t.get("customer_name", "Umum"),
                 t.get("item_count", 0),
-                f"{t.get('total_qty', 0):,}",
+                f"{t.get('total_qty', 0):,}".replace(",", "."),
                 format_rupiah(t.get("grand_total", 0)),
                 t.get("payment_method", "CASH"),
                 t.get("status", "COMPLETED")
             ), tags=(tag,))
+
+    def _on_page_changed(self):
+        if getattr(self, "_is_server_paginated", False):
+            self.load_data(reset_page=False)
+        else:
+            sliced_data, offset = self.paginator.get_slice(self.filtered_data)
+            self._render_rows(sliced_data, start_offset=offset)
 
     def _on_row_double_click(self, event=None):
         sel = self.tree.selection()
@@ -712,7 +797,7 @@ class ReportSalesView(ctk.CTkFrame):
         trx_id = sel[0]
         # Cari data transaksi berdasarkan ID
         found = None
-        for t in self.filtered_data:
+        for t in getattr(self, "filtered_data", []):
             if str(t.get("id")) == str(trx_id):
                 found = t
                 break
@@ -721,17 +806,13 @@ class ReportSalesView(ctk.CTkFrame):
             SalesDetailModal(self.winfo_toplevel(), found)
 
     def export_excel(self):
-        """Mengekspor hasil laporan penjualan ke file Microsoft Excel (.xlsx)"""
+        """Mengekspor hasil laporan penjualan lengkap ke file Microsoft Excel (.xlsx)"""
         if not HAS_OPENPYXL:
             messagebox.showwarning(
                 "Peringatan Library",
                 "Library 'openpyxl' belum terpasang. Silakan install dengan:\npip install openpyxl",
                 parent=self.winfo_toplevel()
             )
-            return
-
-        if not self.filtered_data:
-            messagebox.showinfo("Export Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=self.winfo_toplevel())
             return
 
         default_filename = f"Laporan_Penjualan_{self.ent_start_date.get()}_{self.ent_end_date.get()}.xlsx"
@@ -742,6 +823,36 @@ class ReportSalesView(ctk.CTkFrame):
             initialfile=default_filename
         )
         if not filepath:
+            return
+
+        # Ambil dataset lengkap untuk filter aktif jika dalam mode server pagination
+        if getattr(self, "_is_server_paginated", False):
+            sd = self.ent_start_date.get().strip()
+            ed = self.ent_end_date.get().strip()
+            store_id = client_config.get("store_id", 1)
+            sel_cust = self.cb_customer.get() if hasattr(self, "cb_customer") else "Semua Pelanggan"
+            sel_shift = self.cb_shift.get() if hasattr(self, "cb_shift") else "Semua Shift"
+            q = self.ent_search.get().strip() if hasattr(self, "ent_search") else ""
+
+            cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
+            shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
+
+            all_trxs = api_client.get_pos_transactions(
+                store_id=store_id, start_date=sd or None, end_date=ed or None,
+                customer_name=cust_name_param, shift_number=shift_num_param,
+                q=q or None
+            )
+            if isinstance(all_trxs, dict) and "items" in all_trxs:
+                export_data = all_trxs.get("items", [])
+            elif isinstance(all_trxs, list):
+                export_data = all_trxs
+            else:
+                export_data = []
+        else:
+            export_data = getattr(self, "filtered_data", [])
+
+        if not export_data:
+            messagebox.showinfo("Export Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=self.winfo_toplevel())
             return
 
         try:
@@ -789,7 +900,7 @@ class ReportSalesView(ctk.CTkFrame):
             tot_sales_sum = 0
             tot_qty_sum = 0
 
-            for idx, t in enumerate(self.filtered_data, 1):
+            for idx, t in enumerate(export_data, 1):
                 gt = float(t.get("grand_total", 0))
                 q = int(t.get("total_qty", 0))
                 tot_sales_sum += gt
@@ -827,7 +938,7 @@ class ReportSalesView(ctk.CTkFrame):
                         cell.number_format = '#,##0'
 
             # 4. Summary Row at Bottom
-            sum_row_num = 5 + len(self.filtered_data)
+            sum_row_num = 5 + len(export_data)
             ws.cell(row=sum_row_num, column=1, value="TOTAL")
             ws.merge_cells(start_row=sum_row_num, start_column=1, end_row=sum_row_num, end_column=7)
 

@@ -10,14 +10,9 @@ from main import app
 from desktop.views.report_sales_view import ReportSalesView, SalesDetailModal
 
 @pytest.fixture(scope="module")
-def root():
-    r = tk.Tk()
-    r.withdraw()
-    yield r
-    try:
-        r.destroy()
-    except Exception:
-        pass
+def root(session_main_window):
+    yield session_main_window
+
 
 @pytest.fixture(scope="module")
 def client_with_token():
@@ -65,6 +60,36 @@ def test_api_transactions_default_and_filters(client_with_token):
         data_search = res_search.json()
         assert len(data_search) >= 1
         assert any(t["transaction_no"] == sample_no for t in data_search)
+
+
+def test_api_transactions_summary_and_pagination(client_with_token):
+    client, headers = client_with_token
+
+    # Test summary endpoint
+    res_summary = client.get("/api/pos/transactions/summary?store_id=1", headers=headers)
+    assert res_summary.status_code == 200
+    summary = res_summary.json()
+    assert "total_sales" in summary
+    assert "total_trxs" in summary
+    assert "total_qty" in summary
+    assert "unique_customers" in summary
+    assert isinstance(summary["total_sales"], (int, float))
+    assert isinstance(summary["total_trxs"], int)
+    assert isinstance(summary["total_qty"], int)
+    assert isinstance(summary["unique_customers"], int)
+
+    # Test paginated transactions
+    res_paged = client.get("/api/pos/transactions?store_id=1&page=1&limit=10", headers=headers)
+    assert res_paged.status_code == 200
+    paged = res_paged.json()
+    assert "total_count" in paged
+    assert "page" in paged
+    assert paged["page"] == 1
+    assert "limit" in paged
+    assert paged["limit"] == 10
+    assert "items" in paged
+    assert len(paged["items"]) <= 10
+
 
 def test_report_sales_gui_instantiation_and_filtering(root):
     # Test ReportSalesView initialization
@@ -194,3 +219,114 @@ def test_export_excel_sales_report(root):
             view.export_excel()
             assert os.path.exists(test_file)
             assert os.path.getsize(test_file) > 1000
+
+
+def test_report_sales_more_than_25_records_pagination(root):
+    view = ReportSalesView(root)
+
+    # Generate 65 mock transactions
+    mock_65 = []
+    for i in range(1, 66):
+        mock_65.append({
+            "id": i,
+            "transaction_no": f"TRX-MOCK-{i:03d}",
+            "created_at": "2026-08-31 10:00:00",
+            "cashier_name": f"KASIR {(i % 3) + 1}",
+            "shift_number": f"SHIFT-{(i % 2) + 1}",
+            "customer_name": f"Pelanggan {(i % 5) + 1}",
+            "item_count": 2,
+            "total_qty": 3,
+            "grand_total": 10000.0 * i,
+            "payment_method": "CASH" if i % 2 == 0 else "QRIS",
+            "status": "COMPLETED",
+            "items": []
+        })
+
+    view.transactions_data = mock_65
+    view.apply_filters()
+
+    # Total items must be 65, NOT 25!
+    assert len(view.filtered_data) == 65
+    assert view.paginator.total_items == 65
+    # For page_size = 25, 65 items should span across 3 pages
+    assert view.paginator.total_pages == 3
+    assert view.paginator.current_page == 1
+
+    # Check page 1 renders 25 rows
+    page1_rows = view.tree.get_children()
+    assert len(page1_rows) == 25
+
+    # Check KPI reflects all 65 transactions
+    assert "65 Transaksi" in view.kpi_total_trxs.cget("text")
+
+    # Navigate to page 2 -> should render next 25 rows
+    view.paginator.go_next()
+    assert view.paginator.current_page == 2
+    page2_rows = view.tree.get_children()
+    assert len(page2_rows) == 25
+
+    # Navigate to page 3 -> should render remaining 15 rows
+    view.paginator.go_next()
+    assert view.paginator.current_page == 3
+    page3_rows = view.tree.get_children()
+    assert len(page3_rows) == 15
+
+    # Switch page size to 'Semua' -> should render all 65 rows
+    view.paginator.cb_page_size.set("Semua")
+    view.paginator._on_page_size_changed()
+    assert len(view.tree.get_children()) == 65
+
+
+def test_report_sales_server_pagination_flow(root):
+    view = ReportSalesView(root)
+
+    mock_summary = {
+        "total_sales": 15000000.0,
+        "total_trxs": 120,
+        "total_qty": 350,
+        "unique_customers": 45
+    }
+    mock_items_page1 = [
+        {
+            "id": i,
+            "transaction_no": f"TRX-SRV-{i:03d}",
+            "created_at": "2026-08-31 10:00:00",
+            "cashier_name": "KASIR 1",
+            "shift_number": "SHIFT-1",
+            "customer_name": "Budi",
+            "item_count": 2,
+            "total_qty": 3,
+            "grand_total": 50000.0,
+            "payment_method": "CASH",
+            "status": "COMPLETED",
+            "items": []
+        }
+        for i in range(1, 26)
+    ]
+    mock_trxs_res = {
+        "total_count": 120,
+        "page": 1,
+        "limit": 25,
+        "total_pages": 5,
+        "items": mock_items_page1
+    }
+
+    with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value=mock_summary), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value=mock_trxs_res), \
+         patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
+        view.load_data(reset_page=True)
+        import time
+        time.sleep(0.5)
+        root.update()
+
+        assert view.paginator.total_items == 120
+        assert view.paginator.total_pages == 5
+        assert view.paginator.current_page == 1
+        assert len(view.tree.get_children()) == 25
+        assert "120 Transaksi" in view.kpi_total_trxs.cget("text")
+        assert "Rp 15.000.000" in view.kpi_total_sales.cget("text")
+        assert "350 Pcs" in view.kpi_total_qty.cget("text")
+        assert "45 Pelanggan" in view.kpi_total_cust.cget("text")
+
+

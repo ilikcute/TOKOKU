@@ -2,6 +2,13 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import time
 from datetime import datetime
+import os
+
+try:
+    import customtkinter as ctk
+    ctk.deactivate_automatic_dpi_awareness()
+except Exception:
+    pass
 
 from desktop.styles import (
     apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
@@ -17,7 +24,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_danger, create_btn_outline
 )
 from desktop.locale_id import get_now_wib, format_date_id, format_datetime_id, format_rupiah
-from desktop.config import client_config, save_client_config
+from desktop.config import client_config, save_client_config, SQLITE_DB_PATH
 from desktop.logger import get_logger, open_log_folder
 from desktop.api_client import api_client, run_in_background, start_ui_pump
 from desktop.views.login_dialog import LoginDialog
@@ -31,267 +38,19 @@ from desktop.views.telegram_config_dialog import TelegramConfigDialog
 from desktop.views.shortcuts_dialog import ShortcutsDialog
 from desktop.views.about_dialog import AboutDialog
 
+# RBAC Menu & Centralized Navigation Registry
+from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
+from desktop.navigation_registry import (
+    TAB_PERMISSION_MAP,
+    TAB_DEFINITIONS,
+    SIDEBAR_RULES,
+    LazyViewRegistry,
+    get_tab_permissions,
+    get_tab_title
+)
+
 logger = get_logger("tokoku.gui.main_window")
 
-from desktop.views.dashboard_view import DashboardView
-from desktop.views.pos_view import POSView
-from desktop.views.inventory_view import InventoryView
-from desktop.views.master_product_view import MasterProductView
-from desktop.views.master_customer_view import MasterCustomerView
-from desktop.views.master_supplier_view import MasterSupplierView
-from desktop.views.master_unit_view import MasterUnitView
-from desktop.views.master_category_view import MasterCategoryView
-from desktop.views.master_rack_view import MasterRackView
-from desktop.views.master_promo_view import MasterPromoView
-from desktop.views.pricetag_view import PriceTagView
-from desktop.views.barcode_print_view import BarcodePrintView
-from desktop.views.shift_view import ShiftView
-from desktop.views.eod_view import EODView
-from desktop.views.eom_view import EOMView
-from desktop.views.closing_archive_view import ClosingArchiveView
-from desktop.views.procurement_pr_view import ProcurementPRView
-from desktop.views.procurement_po_view import ProcurementPOView
-from desktop.views.procurement_gr_view import ProcurementGRView
-from desktop.views.procurement_return_view import ProcurementReturnView
-from desktop.views.procurement_view import ProcurementView
-from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
-from desktop.views.report_sales_view import ReportSalesView
-from desktop.views.report_sales_return_view import ReportSalesReturnView
-from desktop.views.report_purchase_return_view import ReportPurchaseReturnView
-from desktop.views.report_stock_card_view import ReportStockCardView
-from desktop.views.report_movement_summary_view import ReportMovementSummaryView
-from desktop.views.report_kkso_view import ReportKKSOView
-from desktop.views.pos_sales_return_view import POSSalesReturnView
-from desktop.views.accounting_ap_view import AccountingAPView
-from desktop.views.accounting_ar_view import AccountingARView
-
-# =============================================================================
-# GRANULAR RBAC PERMISSION MAPPING PER TAB / VIEW
-# =============================================================================
-TAB_PERMISSION_MAP = {
-    "dashboard": ["dashboard_analytics", "pos"],
-    "pos": ["pos"],
-    "sales_return": ["pos_return"],
-    "pos_sales_return": ["pos_return"],
-    "pos_return": ["pos_return"],
-    "shift": ["shift_open", "shift_close"],
-    "inventory": ["inventory_opname"],
-    "master_products": ["master_products"],
-    "master_data": ["master_products"],
-    "master_customers": ["master_customers"],
-    "master_suppliers": ["master_suppliers"],
-    "master_units": ["master_units"],
-    "master_categories": ["master_categories"],
-    "master_racks": ["master_racks"],
-    "master_promos": ["master_promos"],
-    "pricetag": ["pricetag_manage"],
-    "barcode_print": ["barcode_print"],
-    "procurement_pr": ["purchase_request"],
-    "purchase_requests": ["purchase_request"],
-    "procurement_po": ["purchase_order"],
-    "purchase_orders": ["purchase_order"],
-    "procurement_gr": ["purchase_receipt"],
-    "goods_receipts": ["purchase_receipt"],
-    "procurement_return": ["purchase_return"],
-    "purchase_returns": ["purchase_return"],
-    "procurement": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
-    "eod": ["eod_z_report"],
-    "eom": ["eom_closing"],
-    "closing_archive": ["period_archive"],
-    "accounting_ap": ["accounting_ap"],
-    "accounts_payable": ["accounting_ap"],
-    "accounting_ar": ["accounting_ar"],
-    "accounts_receivable": ["accounting_ar"],
-    "report_sales": ["report_sales"],
-    "sales_report": ["report_sales"],
-    "report_sales_return": ["report_sales_return"],
-    "report_purchase_bpb": ["report_purchase_bpb"],
-    "report_purchase_return": ["report_purchase_return"],
-    "report_stock_card": ["report_stock_card"],
-    "stock_card": ["report_stock_card"],
-    "stock_card_report": ["report_stock_card"],
-    "report_movement_summary": ["report_movement_summary"],
-    "movement_summary": ["report_movement_summary"],
-    "movement_summary_report": ["report_movement_summary"],
-    "report_kkso": ["inventory_kkso_report"],
-    "kkso": ["inventory_kkso_report"],
-    "kkso_report": ["inventory_kkso_report"]
-}
-
-
-
-
-
-class AutoNumberedMenuBar(tk.Menu):
-    """
-    Menubar tingkat atas (Top-level Menubar) yang mendukung penomoran abjad dinamis (A., B., C...)
-    secara otomatis untuk setiap cascade menu utama yang ditambahkan, serta mendukung evaluasi
-    izin RBAC granular (update_permissions) untuk mengaktifkan/menonaktifkan cascade.
-    """
-    def __init__(self, master=None, **kwargs):
-        kwargs.setdefault("tearoff", 0)
-        super().__init__(master, **kwargs)
-        self._cascades = []  # List of dict: {idx, label, raw_label, menu, perm_keys}
-
-    def add_cascade_menu(self, label, menu, perm_keys=None, **kwargs):
-        entry_idx = len(self._cascades)
-        letter = chr(ord('A') + entry_idx)
-        full_label = f"{letter}. {label}"
-        self.add_cascade(label=full_label, menu=menu, **kwargs)
-        self._cascades.append({
-            "idx": entry_idx,
-            "label": full_label,
-            "raw_label": label,
-            "menu": menu,
-            "perm_keys": perm_keys
-        })
-
-    def update_permissions(self, has_perm_func, is_logged_in: bool):
-        """
-        Memperbarui status aktif (normal/disabled) setiap cascade menu berdasarkan hak akses pengguna
-        dan ketersediaan submenu yang bisa diakses di dalamnya.
-        """
-        for cascade in self._cascades:
-            entry_idx = cascade["idx"]
-            menu = cascade["menu"]
-            perm_keys = cascade.get("perm_keys")
-            raw_label = cascade.get("raw_label", "")
-
-            # Update seluruh aksi & submenu di dalam menu anak terlebih dahulu
-            sub_active = False
-            if hasattr(menu, "update_permissions"):
-                sub_active = menu.update_permissions(has_perm_func, is_logged_in)
-            else:
-                sub_active = is_logged_in
-
-            if not is_logged_in:
-                # Saat logout: hanya menu Aplikasi & About yang cascade utamanya bisa diklik
-                can_access = (raw_label in ("Aplikasi", "About"))
-            else:
-                # Saat login:
-                if raw_label in ("Aplikasi", "About"):
-                    can_access = True
-                elif perm_keys is not None:
-                    can_access = has_perm_func(perm_keys) and sub_active
-                else:
-                    # Cascade aktif hanya jika ada minimal 1 submenu aktif di dalamnya
-                    can_access = sub_active
-
-            try:
-                self.entryconfig(entry_idx, state="normal" if can_access else "disabled")
-            except Exception:
-                pass
-
-
-class AutoNumberedMenu(tk.Menu):
-    """
-    Subclass tk.Menu yang mendukung penomoran otomatis (1., 2., 3...)
-    secara dinamis untuk setiap aksi menu dan cascade submenu,
-    serta menyimpan metadata izin RBAC (perm_keys) untuk granular disable/enable per item.
-    """
-    def __init__(self, master=None, **kwargs):
-        kwargs.setdefault("tearoff", 0)
-        super().__init__(master, **kwargs)
-        self._item_index = 0
-        self._items = []  # List of dict: {idx, type, perm_keys, menu, label}
-
-    def add_action(self, icon, label, command=None, accelerator=None, perm_keys=None, **kwargs):
-        self._item_index += 1
-        num_str = f"{self._item_index}. "
-        full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
-        if accelerator:
-            self.add_command(label=full_label, command=command, accelerator=accelerator, **kwargs)
-        else:
-            self.add_command(label=full_label, command=command, **kwargs)
-        entry_idx = self.index("end")
-        self._items.append({
-            "idx": entry_idx,
-            "type": "command",
-            "perm_keys": perm_keys,
-            "label": full_label
-        })
-
-    def add_cascade_menu(self, icon, label, menu, perm_keys=None, **kwargs):
-        self._item_index += 1
-        num_str = f"{self._item_index}. "
-        full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
-        self.add_cascade(label=full_label, menu=menu, **kwargs)
-        entry_idx = self.index("end")
-        self._items.append({
-            "idx": entry_idx,
-            "type": "cascade",
-            "perm_keys": perm_keys,
-            "menu": menu,
-            "label": full_label
-        })
-
-    def add_sub_action(self, icon, sub_code, label, command=None, perm_keys=None, **kwargs):
-        full_label = f"{icon} {sub_code} {label}" if icon else f"{sub_code} {label}"
-        self.add_command(label=full_label, command=command, **kwargs)
-        entry_idx = self.index("end")
-        self._items.append({
-            "idx": entry_idx,
-            "type": "command",
-            "perm_keys": perm_keys,
-            "label": full_label
-        })
-
-    def update_permissions(self, has_perm_func, is_logged_in: bool) -> bool:
-        """
-        Memperbarui status state="normal" / state="disabled" untuk setiap item pada menu ini
-        berdasarkan hak akses akun yang login. Mengembalikan True jika ada minimal 1 item aktif.
-        """
-        any_enabled = False
-        for item in self._items:
-            entry_idx = item["idx"]
-            perm_keys = item.get("perm_keys")
-            itype = item.get("type", "command")
-
-            if itype == "cascade" and "menu" in item:
-                sub_menu = item["menu"]
-                sub_active = False
-                if hasattr(sub_menu, "update_permissions"):
-                    sub_active = sub_menu.update_permissions(has_perm_func, is_logged_in)
-                else:
-                    sub_active = is_logged_in
-
-                if not is_logged_in:
-                    can_access = False
-                elif perm_keys is not None:
-                    can_access = has_perm_func(perm_keys) and sub_active
-                else:
-                    can_access = sub_active
-
-                state = "normal" if can_access else "disabled"
-                try:
-                    self.entryconfig(entry_idx, state=state)
-                except Exception:
-                    pass
-                if state == "normal":
-                    any_enabled = True
-            else:
-                if not is_logged_in:
-                    # Item publik saat logout (seperti 'Keluar Aplikasi' atau 'Login')
-                    label_str = item.get("label", "")
-                    if "Keluar" in label_str or "Login" in label_str or "Tentang" in label_str or "Pintas" in label_str:
-                        can_access = True
-                    else:
-                        can_access = False
-                else:
-                    if perm_keys is None:
-                        can_access = True  # Item umum bagi user yang sudah login
-                    else:
-                        can_access = has_perm_func(perm_keys)
-
-                state = "normal" if can_access else "disabled"
-                try:
-                    self.entryconfig(entry_idx, state=state)
-                except Exception:
-                    pass
-                if state == "normal":
-                    any_enabled = True
-
-        return any_enabled
 
 
 class MainWindow(tk.Tk):
@@ -726,69 +485,9 @@ class MainWindow(tk.Tk):
             self.is_sidebar_collapsed = False
             self.toggle_sidebar()
 
-        # Initialize Sub-Views
-        self.views = {
-            "dashboard": DashboardView(self.view_stack, self),
-            "pos": POSView(self.view_stack, self),
-            "inventory": InventoryView(self.view_stack, self),
-            "master_products": MasterProductView(self.view_stack, self),
-            "master_customers": MasterCustomerView(self.view_stack, self),
-            "master_suppliers": MasterSupplierView(self.view_stack, self),
-            "master_units": MasterUnitView(self.view_stack, self),
-            "master_categories": MasterCategoryView(self.view_stack, self),
-            "master_racks": MasterRackView(self.view_stack, self),
-            "master_promos": MasterPromoView(self.view_stack, self),
-            "procurement_pr": ProcurementPRView(self.view_stack, self),
-            "procurement_po": ProcurementPOView(self.view_stack, self),
-            "procurement_gr": ProcurementGRView(self.view_stack, self),
-            "procurement_return": ProcurementReturnView(self.view_stack, self),
-            "procurement": ProcurementView(self.view_stack, self),
-            "pricetag": PriceTagView(self.view_stack, self),
-            "barcode_print": BarcodePrintView(self.view_stack, self),
-            "shift": ShiftView(self.view_stack, self),
-            "eod": EODView(self.view_stack, self),
-            "eom": EOMView(self.view_stack, self),
-            "closing_archive": ClosingArchiveView(self.view_stack, self),
-            "report_purchase_bpb": ReportPurchaseBPBView(self.view_stack, self),
-            "report_sales": ReportSalesView(self.view_stack, self),
-            "report_sales_return": ReportSalesReturnView(self.view_stack, self),
-            "report_purchase_return": ReportPurchaseReturnView(self.view_stack, self),
-            "report_stock_card": ReportStockCardView(self.view_stack, self),
-            "report_movement_summary": ReportMovementSummaryView(self.view_stack, self),
-            "report_kkso": ReportKKSOView(self.view_stack, self),
-            "sales_return": POSSalesReturnView(self.view_stack, self),
-            "accounting_ap": AccountingAPView(self.view_stack, self),
-            "accounting_ar": AccountingARView(self.view_stack, self)
-        }
-        self.views["master_data"] = self.views["master_products"]
-        self.views["purchase_requests"] = self.views["procurement_pr"]
-        self.views["purchase_orders"] = self.views["procurement_po"]
-        self.views["goods_receipts"] = self.views["procurement_gr"]
-        self.views["purchase_returns"] = self.views["procurement_return"]
-        self.views["sales_report"] = self.views["report_sales"]
-        self.views["report_sales_view"] = self.views["report_sales"]
-        self.views["sales_return_report"] = self.views["report_sales_return"]
-        self.views["report_sales_return_view"] = self.views["report_sales_return"]
-        self.views["purchase_return_report"] = self.views["report_purchase_return"]
-        self.views["report_purchase_return_view"] = self.views["report_purchase_return"]
-        self.views["stock_card"] = self.views["report_stock_card"]
-        self.views["stock_card_report"] = self.views["report_stock_card"]
-        self.views["report_stock_card_view"] = self.views["report_stock_card"]
-        self.views["movement_summary"] = self.views["report_movement_summary"]
-        self.views["movement_summary_report"] = self.views["report_movement_summary"]
-        self.views["report_movement_summary_view"] = self.views["report_movement_summary"]
-        self.views["kkso"] = self.views["report_kkso"]
-        self.views["kkso_report"] = self.views["report_kkso"]
-        self.views["report_kkso_view"] = self.views["report_kkso"]
-        self.views["pos_sales_return"] = self.views["sales_return"]
-        self.views["pos_return"] = self.views["sales_return"]
-        self.views["accounts_payable"] = self.views["accounting_ap"]
-        self.views["accounts_receivable"] = self.views["accounting_ar"]
+        # Initialize Sub-Views lazily on-demand (Memory & Startup Optimization)
+        self.views = LazyViewRegistry(self.view_stack, self)
 
-
-
-        for view in self.views.values():
-            view.grid(row=0, column=0, sticky="nsew")
 
         # Start with clean home canvas
         self.close_active_view()
@@ -878,6 +577,37 @@ class MainWindow(tk.Tk):
             font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff"
         ).pack()
 
+    def _guard(self, perm_keys=None, deny_msg=None, admin_only=False) -> bool:
+        """
+        Helper terpadu untuk memeriksa autentikasi dan otorisasi sebelum membuka dialog/fitur.
+        Mengembalikan True jika aksi diizinkan, False jika diblokir.
+        """
+        if not self.current_user:
+            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
+            self._open_login_modal()
+            return False
+
+        if admin_only:
+            role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").lower()
+            if "admin" not in role_str:
+                messagebox.showerror(
+                    "Akses Ditolak (Khusus Admin)",
+                    deny_msg or "Menu ini hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!",
+                    parent=self
+                )
+                return False
+            return True
+
+        if perm_keys and not self.has_permission(perm_keys):
+            messagebox.showwarning(
+                "Akses Ditolak",
+                deny_msg or "Role akun Anda tidak memiliki hak akses ke menu ini!",
+                parent=self
+            )
+            return False
+
+        return True
+
     def has_permission(self, perm_keys):
         """
         Memeriksa apakah akun pengguna saat ini memiliki izin untuk modul yang diminta.
@@ -892,6 +622,10 @@ class MainWindow(tk.Tk):
 
         user_perms = self.current_user.get("permissions")
         if user_perms is None:
+            logger.warning(
+                f"Field 'permissions' tidak ditemukan pada objek current_user '{self.current_user.get('username')}'. "
+                f"Menggunakan fallback default role permissions. Pastikan API backend mengembalikan data permission eksplisit."
+            )
             from app.permissions_registry import get_default_role_permissions
             user_perms = get_default_role_permissions(self.current_user.get("role") or "Cashier")
 
@@ -917,25 +651,10 @@ class MainWindow(tk.Tk):
                     self.menu_app.entryconfig(1, label="🔑 2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
                 else:
                     self.menu_app.entryconfig(1, label="🔑 2. Login ke Sistem", command=self._open_login_modal, state="normal")
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Gagal update auth label menu_app: {e}")
 
-        # 2. Update Sidebar Navigation Buttons (HANYA TAMPILKAN MENU YANG MASUK KE ROLE DIA!)
-        sidebar_rules = {
-            "login": None,  # Selalu tampil
-            "keluar": None, # Selalu tampil
-            "dashboard": ["dashboard_analytics", "pos"],
-            "pos": ["pos"],
-            "retur_sales": ["pos_return"],
-            "pembelian": ["purchase_order", "purchase_receipt", "purchase_request"],
-            "retur_buy": ["purchase_return"],
-            "inventory": ["inventory_opname"],
-            "master_data": ["master_products", "master_customers", "master_suppliers", "master_units", "master_categories", "master_racks", "master_promos"],
-            "pricetag": ["pricetag_manage"],
-            "shift": ["shift_open", "shift_close"],
-            "eod": ["eod_z_report"]
-        }
-
+        # 2. Update Sidebar Navigation Buttons (Berdasarkan Single Source of Truth SIDEBAR_RULES)
         if hasattr(self, "nav_buttons") and hasattr(self, "nav_items_def"):
             for key, icon, title, cmd in self.nav_items_def:
                 if key not in self.nav_buttons:
@@ -947,7 +666,7 @@ class MainWindow(tk.Tk):
                 elif key == "keluar":
                     btn_frame.pack(fill="x", pady=1)
                 else:
-                    req_perms = sidebar_rules.get(key)
+                    req_perms = SIDEBAR_RULES.get(key)
                     can_show = is_logged_in and (req_perms is None or self.has_permission(req_perms))
                     if can_show:
                         btn_frame.pack(fill="x", pady=1)
@@ -975,12 +694,10 @@ class MainWindow(tk.Tk):
     # 6. VIEW NAVIGATION & ACTIONS
     # =========================================================================
     def _open_procurement_tab(self, sub_tab_idx=0):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!", parent=self)
+        if not self._guard(
+            ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
+            "Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
+        ):
             return
         self.switch_to_tab("procurement")
         proc_view = self.views.get("procurement")
@@ -988,8 +705,8 @@ class MainWindow(tk.Tk):
             if 0 <= sub_tab_idx < len(proc_view.notebook.tabs()):
                 try:
                     proc_view.notebook.select(sub_tab_idx)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
 
     def switch_to_tab(self, tab_name):
         if not self.current_user and tab_name != "home":
@@ -1001,9 +718,9 @@ class MainWindow(tk.Tk):
             self._open_login_modal()
             return
 
-        # RBAC Permission Guard
-        if tab_name in TAB_PERMISSION_MAP and self.current_user:
-            req_perms = TAB_PERMISSION_MAP[tab_name]
+        # RBAC Permission Guard dari Single Source of Truth
+        req_perms = get_tab_permissions(tab_name)
+        if req_perms and self.current_user:
             if not self.has_permission(req_perms):
                 role_name = self.current_user.get("role") or self.current_user.get("role_name") or "Pengguna"
                 messagebox.showwarning(
@@ -1015,6 +732,7 @@ class MainWindow(tk.Tk):
                 return
 
         if tab_name not in self.views:
+            logger.warning(f"Tab '{tab_name}' tidak ditemukan di registry tampilan.")
             return
 
         self.active_view_key = tab_name
@@ -1023,46 +741,7 @@ class MainWindow(tk.Tk):
         view.tkraise()
 
         self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
-
-        titles = {
-            "dashboard": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
-            "pos": "🛒 TERMINAL KASIR PENJUALAN (POS)",
-            "inventory": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
-            "master_products": "📦 MASTER DATA PRODUK",
-            "master_customers": "👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
-            "master_suppliers": "🏢 MASTER DATA SUPPLIER & PEMASOK",
-            "master_units": "⚖️ MASTER DATA SATUAN PRODUK",
-            "master_categories": "📁 MASTER DATA KATEGORI PRODUK",
-            "master_racks": "🏬 MASTER DATA RAK DISPLAY & GUDANG",
-            "master_promos": "🎁 MASTER DATA PROMOSI & DISKON",
-            "master_data": "📦 MASTER DATA PRODUK",
-            "procurement_pr": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
-            "procurement_po": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
-            "procurement_gr": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-            "procurement_return": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-            "purchase_requests": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
-            "purchase_orders": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
-            "goods_receipts": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-            "purchase_returns": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-            "procurement": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
-            "pricetag": "🏷️ ANTREAN LABEL HARGA",
-            "barcode_print": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
-            "shift": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
-            "eod": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-            "eom": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
-            "closing_archive": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
-            "report_purchase_bpb": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
-            "report_sales": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
-            "sales_report": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
-            "sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            "pos_sales_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            "pos_return": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            "accounting_ap": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
-            "accounting_ar": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
-            "accounts_payable": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
-            "accounts_receivable": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)"
-        }
-        self.lbl_current_view_title.configure(text=titles.get(tab_name, "TOKOKU SYSTEM"))
+        self.lbl_current_view_title.configure(text=get_tab_title(tab_name))
 
         # Tombol kembali hanya ditampilkan di sub-menu (bukan di Menu Penjualan POS atau dashboard)
         if tab_name in ("pos", "dashboard"):
@@ -1070,62 +749,25 @@ class MainWindow(tk.Tk):
         else:
             self.btn_back_home.pack(side="left", padx=12, pady=5)
 
-        # Trigger async data loader (Only loads what is opened!)
+        # Trigger async data loader on-demand
         if tab_name == "pos":
-            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & lipat sidebar agar area kasir full-width maksimal & fokus
+            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & lipat sidebar agar area kasir full-width maksimal
             self.enter_kiosk_mode()
             if not getattr(self, "is_sidebar_collapsed", False):
                 self.toggle_sidebar()
-            self.views["pos"].load_catalog()
-            self.views["pos"].focus_scanner()
-        elif tab_name == "dashboard":
-            self.views["dashboard"].load_data()
-        elif tab_name == "inventory":
-            self.views["inventory"].load_data()
-        elif tab_name in ("master_products", "master_data"):
-            self.views["master_products"].load_data()
-        elif tab_name == "master_customers":
-            self.views["master_customers"].load_data()
-        elif tab_name == "master_suppliers":
-            self.views["master_suppliers"].load_data()
-        elif tab_name == "master_units":
-            self.views["master_units"].load_data()
-        elif tab_name == "master_categories":
-            self.views["master_categories"].load_data()
-        elif tab_name == "master_racks":
-            self.views["master_racks"].load_data()
-        elif tab_name == "master_promos":
-            self.views["master_promos"].load_data()
-        elif tab_name in ("procurement_pr", "purchase_requests"):
-            self.views["procurement_pr"].load_data()
-        elif tab_name in ("procurement_po", "purchase_orders"):
-            self.views["procurement_po"].load_data()
-        elif tab_name in ("procurement_gr", "goods_receipts"):
-            self.views["procurement_gr"].load_data()
-        elif tab_name in ("procurement_return", "purchase_returns"):
-            self.views["procurement_return"].load_data()
-        elif tab_name == "procurement":
-            self.views["procurement"].load_all_data()
-        elif tab_name == "pricetag":
-            self.views["pricetag"].load_data()
+            if hasattr(view, "load_catalog"):
+                view.load_catalog()
+            if hasattr(view, "focus_scanner"):
+                view.focus_scanner()
         elif tab_name == "shift":
-            self.views["shift"].refresh_shift_ui()
-        elif tab_name == "eod":
-            self.views["eod"].load_data()
-        elif tab_name == "eom":
-            self.views["eom"].load_data()
-        elif tab_name == "closing_archive":
-            self.views["closing_archive"].load_data()
-        elif tab_name == "report_purchase_bpb":
-            self.views["report_purchase_bpb"].load_data()
-        elif tab_name in ("report_sales", "sales_report"):
-            self.views["report_sales"].load_data()
-        elif tab_name in ("sales_return", "pos_sales_return", "pos_return"):
-            self.views["sales_return"].load_data()
-        elif tab_name in ("accounting_ap", "accounts_payable"):
-            self.views["accounting_ap"].load_data()
-        elif tab_name in ("accounting_ar", "accounts_receivable"):
-            self.views["accounting_ar"].load_data()
+            if hasattr(view, "refresh_shift_ui"):
+                view.refresh_shift_ui()
+        elif tab_name == "procurement":
+            if hasattr(view, "load_all_data"):
+                view.load_all_data()
+        elif hasattr(view, "load_data"):
+            view.load_data()
+
 
 
 
@@ -1135,9 +777,7 @@ class MainWindow(tk.Tk):
 
     def _open_cash_movement_modal(self):
         """Membuka modal pencatatan Kas Masuk / Kas Keluar Non-POS."""
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["shift_cash_move"], "Role akun Anda tidak memiliki hak akses ke Transaksi Arus Kas Kasir (Cash Drop / Paid Out)!"):
             return
         if not self.active_shift:
             messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!\nSilakan buka shift kasir terlebih dahulu.", parent=self)
@@ -1319,6 +959,11 @@ class MainWindow(tk.Tk):
         u_name = user.get("username", "unknown")
         u_role = user.get("role", "Cashier")
         logger.info(f"User berhasil login: username='{u_name}', role='{u_role}'")
+        if "permissions" not in user or user.get("permissions") is None:
+            logger.warning(
+                f"Login payload untuk user '{u_name}' tidak menyertakan field 'permissions' eksplisit. "
+                f"Sistem akan menggunakan fallback default permissions untuk role '{u_role}'."
+            )
         self._update_auth_ui_state()
         self._load_stores()
         self.refresh_active_shift()
@@ -1383,50 +1028,27 @@ class MainWindow(tk.Tk):
         ActivationDialog(self, is_mandatory=is_mandatory, on_success_callback=_on_activated)
 
     def _open_database_config_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_db"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!", parent=self)
+        if not self._guard(["settings_db"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
             return
         DatabaseConfigDialog(self)
 
     def _open_database_reset_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-
-        role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").lower()
-        if "admin" not in role_str:
-            messagebox.showerror(
-                "Akses Ditolak (Khusus Admin)",
-                "Menu Reset Database hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!",
-                parent=self
-            )
+        if not self._guard(
+            admin_only=True,
+            deny_msg="Menu Reset Database hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!"
+        ):
             return
 
         from desktop.views.database_reset_dialog import DatabaseResetDialog
         DatabaseResetDialog(self, main_app=self)
 
     def _open_rbac_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_rbac"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!", parent=self)
+        if not self._guard(["settings_rbac"], "Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!"):
             return
         RBACDialog(self)
 
     def _open_store_profile_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_profile"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Pengaturan Profil Toko!", parent=self)
+        if not self._guard(["settings_profile"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Profil Toko!"):
             return
 
         def _on_profile_saved(updated_data):
@@ -1441,22 +1063,12 @@ class MainWindow(tk.Tk):
         StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
 
     def _open_receipt_template_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_receipt"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!", parent=self)
+        if not self._guard(["settings_receipt"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
             return
         ReceiptTemplateDialog(self)
 
     def _open_station_config_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_station"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!", parent=self)
+        if not self._guard(["settings_station"], "Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!"):
             return
 
         def _on_station_saved(saved_data):
@@ -1467,50 +1079,24 @@ class MainWindow(tk.Tk):
         StationConfigDialog(self, on_saved=_on_station_saved)
 
     def _open_telegram_config_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["settings_telegram"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!", parent=self)
+        if not self._guard(["settings_telegram"], "Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!"):
             return
         TelegramConfigDialog(self)
 
     def _open_shift_modal(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["shift_open", "shift_close"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!", parent=self)
+        if not self._guard(["shift_open", "shift_close"], "Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
             return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_start_shift_dialog"):
             self.after(200, self.views["shift"]._open_start_shift_dialog)
 
-    def _open_cash_movement_modal(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["shift_cash_move"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Transaksi Arus Kas Kasir (Cash Drop / Paid Out)!", parent=self)
-            return
-        self.switch_to_tab("shift")
-        if hasattr(self.views["shift"], "_open_cash_movement_dialog"):
-            self.after(200, self.views["shift"]._open_cash_movement_dialog)
-
     def _open_close_shift_modal(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
-            return
-        if not self.has_permission(["shift_close"]):
-            messagebox.showwarning("Akses Ditolak", "Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!", parent=self)
+        if not self._guard(["shift_close"], "Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
             return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_close_shift_dialog"):
             self.after(200, self.views["shift"]._open_close_shift_dialog)
+
 
     def _show_shortcuts_dialog(self):
         ShortcutsDialog(self)
@@ -1518,19 +1104,23 @@ class MainWindow(tk.Tk):
     def _load_stores(self):
         def _fetch():
             if not api_client.token:
-                # Jika belum login, ambil profil toko dari SQLite mirror lokal 'tokoku.db'
+                # Jika belum login, ambil profil toko dari SQLite mirror lokal
                 try:
                     import sqlite3
-                    conn = sqlite3.connect("tokoku.db")
+                    if not os.path.exists(SQLITE_DB_PATH):
+                        logger.warning(f"File database SQLite lokal '{SQLITE_DB_PATH}' tidak ditemukan.")
+                        return []
+                    conn = sqlite3.connect(SQLITE_DB_PATH)
                     conn.row_factory = sqlite3.Row
                     cur = conn.cursor()
                     cur.execute("SELECT id, code, name, address, phone FROM warehouses_stores WHERE is_active = 1;")
                     rows = [dict(r) for r in cur.fetchall()]
                     conn.close()
                     if rows:
+                        logger.info(f"Berhasil memuat {len(rows)} toko dari SQLite lokal mirror ({SQLITE_DB_PATH}).")
                         return rows
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning(f"Gagal memuat profil toko dari SQLite lokal mirror ({SQLITE_DB_PATH}): {e}")
                 return []
             return api_client.get_stores()
 
@@ -1605,65 +1195,55 @@ class MainWindow(tk.Tk):
         run_in_background(_fetch, on_done=_update_ui, root=self)
 
     def _open_period_closing_tab(self, sub_tab="eod"):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard():
             return
         tab_key = sub_tab if sub_tab in self.views else "eod"
         self.switch_to_tab(tab_key)
 
     def _open_kkso_report_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["inventory_kkso_report"], "Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
             return
         from desktop.views.inventory_view import KKSOReportDialog, center_window
         dlg = KKSOReportDialog(self)
         center_window(dlg, 1140, 720, self)
 
     def _open_stock_card_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["report_stock_card"], "Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
             return
         from desktop.views.inventory_view import StockCardDialog, center_window
         store_id = client_config.get("store_id", 1)
         prods = []
         try:
             prods = api_client.get_products(store_id=store_id) or []
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Gagal memuat daftar produk untuk StockCardDialog: {e}")
             prods = []
         dlg = StockCardDialog(self, products=prods)
         center_window(dlg, 1140, 740, self)
 
     def _open_movement_summary_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["report_movement_summary"], "Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
             return
         from desktop.views.inventory_view import StockMovementSummaryDialog, center_window
         store_id = client_config.get("store_id", 1)
         prods = []
         try:
             prods = api_client.get_products(store_id=store_id) or []
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Gagal memuat daftar produk untuk StockMovementSummaryDialog: {e}")
             prods = []
         dlg = StockMovementSummaryDialog(self, products=prods)
         center_window(dlg, 1240, 760, self)
 
     def _run_inventory_recalculation(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["inventory_recalculation"], "Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
             return
         from desktop.views.recalculation_dialog import InventoryRecalculationDialog
         store_id = client_config.get("store_id", 1)
         InventoryRecalculationDialog(self, store_id=store_id)
 
     def _open_backup_restore_dialog(self):
-        if not self.current_user:
-            messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
-            self._open_login_modal()
+        if not self._guard(["settings_db"], "Role akun Anda tidak memiliki hak akses ke Backup & Restore Database!"):
             return
         from desktop.views.backup_restore_dialog import BackupRestoreDialog
         BackupRestoreDialog(self, main_app=self)

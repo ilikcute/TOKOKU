@@ -70,8 +70,8 @@ class StandardModal(tk.Toplevel):
         set_window_icon(self)
 
         # 1. HEADER BRAND (DEEP TEAL)
-        header_height = 72 if subtitle else 56
-        header_pady = (8, 8) if subtitle else (10, 10)
+        header_height = 78 if subtitle else 56
+        header_pady = (6, 6) if subtitle else (10, 10)
         self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, height=header_height, padx=16, pady=header_pady[0])
         self.header_frame.pack(fill="x", side="top")
         self.header_frame.pack_propagate(False)

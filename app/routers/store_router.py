@@ -27,12 +27,38 @@ def list_racks(
         query = query.filter(RackShelf.is_display_rack == is_display_rack)
     racks = query.all()
 
+    # ⚡ PERF-005: Ganti 2 query COUNT per-rak (N+1) dengan 1 query agregat batch.
+    rack_ids = [r.id for r in racks]
+
+    # count produk yang ter-assign langsung ke rak (rack_id)
+    direct_map = {}
+    if rack_ids:
+        direct_rows = db.query(
+            Product.rack_id,
+            func.count(Product.id)
+        ).filter(
+            Product.rack_id.in_(rack_ids),
+            Product.is_active == True
+        ).group_by(Product.rack_id).all()
+        direct_map = {rid: cnt for rid, cnt in direct_rows}
+
+    # count produk yang punya stok fisik pada rak (dari ProductStock)
+    stock_map = {}
+    if rack_ids:
+        stock_rows = db.query(
+            ProductStock.rack_shelf_id,
+            func.count(func.distinct(ProductStock.product_id))
+        ).filter(
+            ProductStock.rack_shelf_id.in_(rack_ids),
+            ProductStock.stock_qty > 0
+        ).group_by(ProductStock.rack_shelf_id).all()
+        stock_map = {rid: cnt for rid, cnt in stock_rows}
+
     # Calculate assigned products per rack
     results = []
     for r in racks:
-        # Count products assigned directly or having stock on this rack
-        direct_count = db.query(func.count(Product.id)).filter(Product.rack_id == r.id, Product.is_active == True).scalar() or 0
-        stock_count = db.query(func.count(func.distinct(ProductStock.product_id))).filter(ProductStock.rack_shelf_id == r.id, ProductStock.stock_qty > 0).scalar() or 0
+        direct_count = direct_map.get(r.id, 0)
+        stock_count = stock_map.get(r.id, 0)
         total_p_count = max(direct_count, stock_count)
         
         results.append(RackOut(
@@ -62,18 +88,38 @@ def get_rack_planogram(
         Product.is_active == True
     ).order_by(Product.name.asc()).all()
 
+    # ⚡ PERF-005: Ganti 2 query SUM per-produk (N+1) dengan 2 query agregat
+    # batch (GROUP BY product_id) untuk seluruh produk pada rak sekaligus.
+    product_ids = [p.id for p in products]
+
+    # Display stock: stok pada rak display ini per produk
+    disp_stock_map = {}
+    if product_ids:
+        disp_rows = db.query(
+            ProductStock.product_id,
+            func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty")
+        ).filter(
+            ProductStock.product_id.in_(product_ids),
+            ProductStock.rack_shelf_id == rack.id
+        ).group_by(ProductStock.product_id).all()
+        disp_stock_map = {r.product_id: float(r.qty) for r in disp_rows}
+
+    # Warehouse stock: stok di gudang (rack_shelf_id IS NULL) per produk
+    wh_stock_map = {}
+    if product_ids:
+        wh_rows = db.query(
+            ProductStock.product_id,
+            func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty")
+        ).filter(
+            ProductStock.product_id.in_(product_ids),
+            ProductStock.rack_shelf_id.is_(None)
+        ).group_by(ProductStock.product_id).all()
+        wh_stock_map = {r.product_id: float(r.qty) for r in wh_rows}
+
     items = []
     for p in products:
-        # Query current display stock and warehouse stock
-        disp_stock = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
-            ProductStock.product_id == p.id,
-            ProductStock.rack_shelf_id == rack.id
-        ).scalar() or 0
-
-        wh_stock = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
-            ProductStock.product_id == p.id,
-            ProductStock.rack_shelf_id.is_(None)
-        ).scalar() or 0
+        disp_stock = disp_stock_map.get(p.id, 0)
+        wh_stock = wh_stock_map.get(p.id, 0)
 
         p_code = p.code or p.sku or f"{p.id:08d}"
         items.append(RackPlanogramItem(

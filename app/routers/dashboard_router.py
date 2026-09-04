@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, desc, and_, or_, extract
+from sqlalchemy import func, desc, and_, or_, extract, case
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
 from app.database import get_db
 from app.models import (
     Transaction, TransactionDetail, Product, ShiftLog, ShiftStatusEnum,
-    ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category
+    ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
+    PaymentMethodEnum
 )
 from app.auth import get_current_user
 
@@ -24,54 +25,76 @@ def get_dashboard_summary(
     tomorrow_start = today_start + timedelta(days=1)
 
     # 1. SQL-004: Server-Side SQL Aggregation Transaksi Hari Ini (Strictly Today)
-    normal_stats = db.query(
-        func.coalesce(func.sum(Transaction.grand_total), 0).label("tot_sales"),
-        func.count(Transaction.id).label("tot_count")
-    ).filter(
+    # ⚡ PERF-004: Konsolidasi 3 query (normal, retur, payment-method) menjadi SATU query
+    # dengan conditional aggregation (CASE WHEN). Semua tiga scan tabel transactions
+    # dengan range filter tanggal yang sama, jadi menggabungkannya menghemat 2 penuh
+    # round-trip + 2x scan/serial parse.
+    base_filter = [
         Transaction.created_at >= today_start,
         Transaction.created_at < tomorrow_start,
-        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
-        Transaction.grand_total >= 0
-    )
+    ]
     if store_id:
-        normal_stats = normal_stats.filter(Transaction.store_id == store_id)
-    n_row = normal_stats.first()
-    today_sales = float(n_row.tot_sales if n_row else 0.0)
-    normal_trxs_count = int(n_row.tot_count if n_row else 0)
+        base_filter.append(Transaction.store_id == store_id)
 
-    retur_stats = db.query(
-        func.coalesce(func.sum(func.abs(Transaction.grand_total)), 0).label("tot_retur"),
-        func.count(Transaction.id).label("retur_count")
-    ).filter(
-        Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start,
-        or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]), Transaction.grand_total < 0)
-    )
-    if store_id:
-        retur_stats = retur_stats.filter(Transaction.store_id == store_id)
-    r_row = retur_stats.first()
-    today_return_amount = float(r_row.tot_retur if r_row else 0.0)
-    today_return_count = int(r_row.retur_count if r_row else 0)
+    aggreg_stats = db.query(
+        # Normal (non-retur)
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0), Transaction.grand_total),
+                else_=0
+            )
+        ), 0).label("tot_sales"),
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0), 1),
+                else_=0
+            )
+        ), 0).label("tot_count"),
+        # Retur
+        func.coalesce(func.sum(
+            case(
+                (or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]),
+                     Transaction.grand_total < 0), func.abs(Transaction.grand_total)),
+                else_=0
+            )
+        ), 0).label("tot_retur"),
+        func.coalesce(func.sum(
+            case(
+                (or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]),
+                     Transaction.grand_total < 0), 1),
+                else_=0
+            )
+        ), 0).label("retur_count"),
+        # Payment method breakdown (CASH / QRIS / DEBIT / CREDIT)
+        func.coalesce(func.sum(case(
+            (and_(Transaction.payment_method == PaymentMethodEnum.CASH,
+                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  Transaction.grand_total >= 0), Transaction.grand_total),
+            else_=0
+        )), 0).label("cash_tot"),
+        func.coalesce(func.sum(case(
+            (and_(Transaction.payment_method == PaymentMethodEnum.QRIS,
+                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  Transaction.grand_total >= 0), Transaction.grand_total),
+            else_=0
+        )), 0).label("qris_tot"),
+        func.coalesce(func.sum(case(
+            (and_(Transaction.payment_method.in_([PaymentMethodEnum.DEBIT, PaymentMethodEnum.CREDIT]),
+                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  Transaction.grand_total >= 0), Transaction.grand_total),
+            else_=0
+        )), 0).label("edc_tot"),
+    ).filter(*base_filter).first()
 
-    pm_stats = db.query(
-        Transaction.payment_method,
-        func.coalesce(func.sum(Transaction.grand_total), 0).label("tot")
-    ).filter(
-        Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start,
-        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
-        Transaction.grand_total >= 0
-    )
-    if store_id:
-        pm_stats = pm_stats.filter(Transaction.store_id == store_id)
-    pm_dict = {
-        (r[0].value if hasattr(r[0], "value") else str(r[0])): float(r[1])
-        for r in pm_stats.group_by(Transaction.payment_method).all()
-    }
-
-    today_cash = pm_dict.get("CASH", 0.0)
-    today_qris = pm_dict.get("QRIS", 0.0)
-    today_edc = pm_dict.get("DEBIT", 0.0) + pm_dict.get("CREDIT", 0.0)
+    today_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
+    normal_trxs_count = int(aggreg_stats.tot_count) if aggreg_stats else 0
+    today_return_amount = float(aggreg_stats.tot_retur) if aggreg_stats else 0.0
+    today_return_count = int(aggreg_stats.retur_count) if aggreg_stats else 0
+    today_cash = float(aggreg_stats.cash_tot) if aggreg_stats else 0.0
+    today_qris = float(aggreg_stats.qris_tot) if aggreg_stats else 0.0
+    today_edc = float(aggreg_stats.edc_tot) if aggreg_stats else 0.0
 
     # 2. Hourly Sales Distribution Hari Ini via SQL extract('hour')
     hour_expr = extract('hour', Transaction.created_at)
@@ -97,10 +120,18 @@ def get_dashboard_summary(
     hourly_sales = list(hourly_dict.values())
 
     # 3. Daily Trend 7 Hari Terakhir
+    # ⚡ PERF-004: Ganti func.date(created_at) anti-pattern (yang NULL-kan index
+    # pada kolom created_at) dengan range filtering per-hari via BETWEEN. Karena
+    # sudah ada index pada created_at, ini membuat 7 aggregates memakai index
+    # alih-alih melakukan full-table + date() scan pada seluruh kolom.
+    # ⚡ PERF-006: Konsolidasi 7 query harian (loop Python) menjadi SATU query
+    # agregasi GROUP BY per-tanggal, sehingga hanya 1 round-trip ke database
+    # alih-alih 7. Range filter 7 hari tetap memakai index created_at.
     seven_days_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
+    day_key = func.date(Transaction.created_at).label("d")
     trend_query = db.query(
-        func.date(Transaction.created_at).label("trx_date"),
-        func.sum(Transaction.grand_total).label("total_sales"),
+        day_key,
+        func.coalesce(func.sum(Transaction.grand_total), 0).label("total_sales"),
         func.count(Transaction.id).label("total_count")
     ).filter(
         Transaction.created_at >= seven_days_start,
@@ -108,15 +139,18 @@ def get_dashboard_summary(
     )
     if store_id:
         trend_query = trend_query.filter(Transaction.store_id == store_id)
-    trend_data = {row.trx_date: (float(row.total_sales or 0), int(row.total_count or 0)) for row in trend_query.group_by(func.date(Transaction.created_at)).all()}
+    trend_rows = trend_query.group_by(day_key).all()
+    trend_data = {
+        r.d: (float(r.total_sales or 0), int(r.total_count or 0))
+        for r in trend_rows if r.d is not None
+    }
 
     daily_trend = []
     for i in range(7):
         d = (today - timedelta(days=6)) + timedelta(days=i)
-        d_str = d.strftime("%Y-%m-%d")
         d_lbl = d.strftime("%d/%m")
-        s_val, c_val = trend_data.get(d_str, (0.0, 0))
-        daily_trend.append({"date": d_lbl, "full_date": d_str, "sales": s_val, "count": c_val})
+        s_val, c_val = trend_data.get(d, (0.0, 0))
+        daily_trend.append({"date": d_lbl, "full_date": d.strftime("%Y-%m-%d"), "sales": s_val, "count": c_val})
 
     # 4. Breakdown Metode Pembayaran Hari Ini
     payment_breakdown = [

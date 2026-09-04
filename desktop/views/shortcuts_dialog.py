@@ -66,18 +66,18 @@ class ShortcutsDialog(StandardModal):
         self._create_section_header(scroll_frame, "⚡ 1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
 
         pos_shortcuts = [
-            ("[ F1 ]", "Cari & Lookup Katalog Produk", "Buka dialog pencarian lengkap produk, barcode, dan stok fisik"),
+            ("[ F1 ]", "Cari Produk / Buka Layar Kasir", "Di Layar POS: Buka dialog pencarian & lookup katalog produk\nDi Layar Lain: Pintasan cepat membuka layar kasir POS"),
             ("[ F2 ]", "Fokus Scanner Barcode", "Arahkan kursor langsung ke kolom input scan barcode kasir"),
             ("[ F3 ]", "Pending / Hold Transaksi", "Simpan keranjang saat ini atau buka kembali antrean transaksi yang tertunda"),
-            ("[ F4 ]", "Bayar Tunai (CASH)", "Pilih metode pembayaran tunai dan langsung buka input nominal bayar"),
+            ("[ F4 ]", "Bayar Tunai (CASH)", "Pilih metode pembayaran tunai dan langsung arahkan kursor ke input nominal bayar"),
             ("[ F5 ]", "Bersihkan / Kosongkan Keranjang", "Reset semua item belanjaan yang sedang diinput di kasir"),
             ("[ F6 ]", "Retur Penjualan Konsumen", "Buka layar transaksi retur barang belanjaan konsumen [Sales Return]"),
             ("[ F7 ]", "Bayar Kartu Debit / EDC", "Pilih metode pembayaran non-tunai melalui mesin EDC Bank"),
             ("[ F8 ]", "Bayar QRIS", "Pilih metode pembayaran QRIS (GoPay, OVO, ShopeePay, BCA QR, Dana)"),
-            ("[ F9 ]", "Pilih Pelanggan / Member", "Fokus ke kolom input identitas pelanggan/nomor member toko"),
-            ("[ F10 ]", "Cetak Ulang Struk Terakhir", "Cetak kembali struk nota dari nomor transaksi terakhir"),
+            ("[ F9 ]", "Pilih Pelanggan / Member", "Arahkan kursor ke kolom input identitas pelanggan/nomor member toko"),
+            ("[ F10 ]", "Cetak Ulang Struk Terakhir", "Cetak kembali struk nota dari nomor transaksi kasir terakhir"),
             ("[ F11 ]", "Layar Penuh (Kiosk Mode)", "Beralih antara mode Fullscreen Kiosk kasir tanpa taskbar dan jendela biasa"),
-            ("[ F12 ]", "Selesaikan Pembayaran (Checkout)", "Eksekusi checkout keranjang dan proses cetak nota struk"),
+            ("[ F12 ]", "Selesaikan Pembayaran (Checkout)", "Eksekusi checkout transaksi keranjang dan proses cetak nota struk"),
         ]
 
         self._render_shortcut_grid(scroll_frame, pos_shortcuts)
@@ -87,11 +87,13 @@ class ShortcutsDialog(StandardModal):
 
         cart_shortcuts = [
             ("[ Delete / Del ]", "Hapus Item Terpilih", "Hapus baris item produk yang sedang disorot di tabel keranjang belanja"),
+            ("[ + / Numpad + ]", "Tambah Qty Item (+1)", "Tambahkan jumlah kuantitas barang terpilih di keranjang belanja (Ctrl + / + di tabel)"),
+            ("[ - / Numpad - ]", "Kurangi Qty Item (-1)", "Kurangi jumlah kuantitas barang terpilih di keranjang belanja (Ctrl - / - di tabel)"),
             ("[ Ctrl + Z ]", "Undo Hapus Item", "Batalkan penghapusan dan kembalikan produk yang baru saja terhapus"),
             ("[ Ctrl + B ]", "Toggle Sidebar Menu", "Sembunyikan atau tampilkan menu navigasi samping (Minimize / Maximize)"),
             ("[ Alt + T ]", "Bayar Transfer Bank", "Set metode pembayaran via Transfer Rekening Toko"),
             ("[ Alt + K ]", "Bayar Kredit (Piutang AR)", "Set metode pembayaran tempo / utang langganan terdaftar"),
-            ("[ Escape / Esc ]", "Tutup Dialog / Batal", "Tutup modal pop-up yang sedang aktif atau kembali ke layar utama"),
+            ("[ Escape / Esc ]", "Tutup Dialog / Batal", "Tutup modal pop-up yang sedang aktif atau batalkan aksi"),
         ]
 
         self._render_shortcut_grid(scroll_frame, cart_shortcuts)

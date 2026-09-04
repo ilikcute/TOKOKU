@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, case
 from typing import List, Optional
 from datetime import datetime, date, time
 from decimal import Decimal
@@ -31,31 +31,30 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
     - expenses: Pengeluaran Kas / Beban Operasional (EXPENSE / PAID_OUT)
     - other_incomes: Penerimaan Kas Lain-lain / Non-POS (OTHER_INCOME)
     """
-    cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift_id,
-        CashMovement.movement_type == CashMovementEnum.CASH_DROP
-    ).scalar() or Decimal("0.00")
-
-    expenses = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift_id,
-        CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE])
-    ).scalar() or Decimal("0.00")
-
-    float_adds = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift_id,
-        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-    ).scalar() or Decimal("0.00")
-
-    other_incomes = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id == shift_id,
-        CashMovement.movement_type == CashMovementEnum.OTHER_INCOME
-    ).scalar() or Decimal("0.00")
+    # ⚡ PERF-004: Konsolidasi 4 query SUM -> 1 query conditional aggregation.
+    # Keempat SUM(CashMovement.amount) memindai baris yang sama (per shift_id),
+    # jadi dipecah berdasarkan movement_type dengan CASE WHEN dalam satu read pas.
+    row = db.query(
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.CASH_DROP, CashMovement.amount), else_=0
+        )), 0).label("cash_drops"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
+             CashMovement.amount), else_=0
+        )), 0).label("expenses"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.FLOAT_ADD, CashMovement.amount), else_=0
+        )), 0).label("float_adds"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.OTHER_INCOME, CashMovement.amount), else_=0
+        )), 0).label("other_incomes"),
+    ).filter(CashMovement.shift_id == shift_id).first()
 
     return {
-        "cash_drops": Decimal(str(cash_drops)),
-        "expenses": Decimal(str(expenses)),
-        "float_adds": Decimal(str(float_adds)),
-        "other_incomes": Decimal(str(other_incomes))
+        "cash_drops": Decimal(str(row.cash_drops if row else 0)),
+        "expenses": Decimal(str(row.expenses if row else 0)),
+        "float_adds": Decimal(str(row.float_adds if row else 0)),
+        "other_incomes": Decimal(str(row.other_incomes if row else 0))
     }
 
 @router.get("/active")

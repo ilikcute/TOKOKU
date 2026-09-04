@@ -14,6 +14,23 @@ try:
 except ImportError:
     tk = None
 
+try:
+    import customtkinter as ctk
+    ctk.deactivate_automatic_dpi_awareness()
+except Exception:
+    pass
+
+_shared_main_app = None
+
+@pytest.fixture(scope="session")
+def session_main_window():
+    global _shared_main_app
+    if _shared_main_app is None:
+        from desktop.main_window import MainWindow
+        _shared_main_app = MainWindow()
+        _shared_main_app.withdraw()
+    yield _shared_main_app
+
 
 @pytest.fixture(autouse=True)
 def clean_memory_and_gc():

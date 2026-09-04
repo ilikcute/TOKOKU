@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, case
 from typing import List, Optional
 from datetime import datetime, date, time
 
@@ -133,26 +133,30 @@ def close_the_day(
     total_cash_float = sum(Decimal(str(s.initial_cash_float or 0)) for s in closed_shifts)
     total_discrepancy = sum(Decimal(str(s.discrepancy_amount or 0)) for s in closed_shifts)
 
-    # Agregasi Cash Movements Terperinci dari seluruh shift
-    total_other_income = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id.in_(shift_ids),
-        CashMovement.movement_type == CashMovementEnum.OTHER_INCOME
-    ).scalar() or Decimal("0.00")
+    # ⚡ PERF-004: Konsolidasi 5 query (4x SUM CashMovement + 1x COUNT Transaction)
+    # menjadi SATU query CV (conditional aggregation) pada CashMovement + satu COUNT
+    # terpisah untuk total transaksi. Keempat SUM memindai baris CashMovement yang sama
+    # (shift_id.in_ set yang identik), jadi dipecah dengan CASE WHEN dalam satu read.
+    aggr = db.query(
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.OTHER_INCOME, CashMovement.amount), else_=0
+        )), 0).label("total_other_income"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
+             CashMovement.amount), else_=0
+        )), 0).label("total_expenses"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.CASH_DROP, CashMovement.amount), else_=0
+        )), 0).label("total_cash_drops"),
+        func.coalesce(func.sum(case(
+            (CashMovement.movement_type == CashMovementEnum.FLOAT_ADD, CashMovement.amount), else_=0
+        )), 0).label("total_float_adds"),
+    ).filter(CashMovement.shift_id.in_(shift_ids)).first()
 
-    total_expenses = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id.in_(shift_ids),
-        CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE])
-    ).scalar() or Decimal("0.00")
-
-    total_cash_drops = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id.in_(shift_ids),
-        CashMovement.movement_type == CashMovementEnum.CASH_DROP
-    ).scalar() or Decimal("0.00")
-
-    total_float_adds = db.query(func.sum(CashMovement.amount)).filter(
-        CashMovement.shift_id.in_(shift_ids),
-        CashMovement.movement_type == CashMovementEnum.FLOAT_ADD
-    ).scalar() or Decimal("0.00")
+    total_other_income = Decimal(str(aggr.total_other_income if aggr else 0))
+    total_expenses = Decimal(str(aggr.total_expenses if aggr else 0))
+    total_cash_drops = Decimal(str(aggr.total_cash_drops if aggr else 0))
+    total_float_adds = Decimal(str(aggr.total_float_adds if aggr else 0))
 
     total_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0
 

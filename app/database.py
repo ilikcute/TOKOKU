@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -25,26 +26,69 @@ if db_url.startswith("mysql"):
             temp_engine.dispose()
             logger.info(f"Database MySQL `{db_name}` siap digunakan.")
 
-        # ⚡ LOAD-002: Connection Pool Tuning to 80 physical connections to support high-concurrency peak load
+        # ⚡ PERF-002: Connection Pool Tuning (configurable via .env, default 10+20=max 30)
+        # Nilai default tidak terlalu agresif agar tidak menghabiskan max_connections MySQL
+        # (default 151), terutama jika aplikasi berjalan multi-instance / di cloud RDS
+        # yang seringkali menetapkan wait_timeout rendah (mis. 600s).
         engine = create_engine(
             db_url,
             pool_pre_ping=True,
-            pool_size=30,
-            max_overflow=50,
-            pool_recycle=1800,
-            pool_timeout=30
+            pool_size=settings.DB_POOL_SIZE,
+            max_overflow=settings.DB_MAX_OVERFLOW,
+            pool_recycle=settings.DB_POOL_RECYCLE,
+            pool_timeout=settings.DB_POOL_TIMEOUT
         )
         # Test connection
         with engine.connect() as conn:
             pass
         logger.info("Berhasil terhubung ke MySQL database.")
     except Exception as e:
-        logger.warning(f"Koneksi MySQL gagal ({e}). Beralih otomatis ke SQLite lokal 'tokoku.db'...")
+        # ⚠️ DB-FAIL-FAST: JANGAN pernah diam-diam terjatuh ke SQLite lokal.
+        # Bila aplikasi dikonfigurasi MySQL (mode multi-station / database pusat),
+        # kegagalan koneksi TIDAK boleh lakukan silent-fallback ke tokoku.db —
+        # karena setiap station akan menulis terpisah ke SQLite lokalnya sendiri
+        # yang TIDAK ter-sinkron ke pusat, menyebabkan data transaksi hilang/terpecah.
+        # Fallback senyap hanya diizinkan melalui flag eksplisit ALLOW_SQLITE_FALLBACK=true
+        # (mode offline yang disengaja) DAN tetap disertai notifikasi keras.
+        allow_fallback = os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() in ("true", "1", "yes")
+        if not allow_fallback:
+            db_name_hint = settings.DATABASE_URL.split("?")[0].split("@")[-1]
+            raise RuntimeError(
+                "FATAL DATABASE CONNECTION: Tidak dapat terhubung ke server MySQL "
+                f"({db_name_hint}): {e}\n\n"
+                "Aplikasi BERHENTI untuk mencegah penulisan data ke database SQLite "
+                "lokal yang tidak tersinkron ke pusat (data multi-station bisa hilang/terpecah).\n"
+                "PERBAIKI koneksi MySQL (cek server, kredensial, jaringan) lalu jalankan ulang.\n"
+                "Jika Anda MEMANG berniat menjalankan mode offline SQLite lokal secara disengaja, "
+                "set env ALLOW_SQLITE_FALLBACK=true (transparan, bukan senyap)."
+            )
+        logger.error(
+            f"Koneksi MySQL GAGAL ({e}). MODE OFFLINE SQLITE LOKAL DIAKTIFKAN "
+            f"karena ALLOW_SQLITE_FALLBACK=true. PERHATIAN: data yang ditulis di "
+            f"tokoku.db tidak ter-sinkron ke database pusat secara otomatis."
+        )
         db_url = "sqlite:///./tokoku.db"
-        engine = create_engine(db_url, connect_args={"check_same_thread": False})
+        # ⚡ PERF-002: SQLite harus memakai StaticPool (koneksi tunggal dibagikan),
+        # bukan QueuePool (default) yang akan memperbanyak koneksi file dan memicu
+        # error "database is locked" saat ada concurrent writes.
+        from sqlalchemy.pool import StaticPool
+        engine = create_engine(
+            db_url,
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool
+        )
 else:
-    connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
-    engine = create_engine(db_url, connect_args=connect_args)
+    if db_url.startswith("sqlite"):
+        # ⚡ PERF-002: SQLite memakai StaticPool (koneksi tunggal dibagikan) agar
+        # tidak memicu error "database is locked" pada concurrent writes.
+        from sqlalchemy.pool import StaticPool
+        engine = create_engine(
+            db_url,
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool
+        )
+    else:
+        engine = create_engine(db_url, connect_args={})
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

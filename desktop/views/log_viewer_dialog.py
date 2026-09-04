@@ -13,7 +13,7 @@ from tkinter import ttk, messagebox
 
 from desktop.styles import (
     BG_MODAL_CARD, FONT_NAME, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    COLOR_PRIMARY, COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_SECONDARY_BG
+    COLOR_PRIMARY, COLOR_BLUE, COLOR_GREEN, COLOR_RED
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.logger import (

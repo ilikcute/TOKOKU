@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
 from typing import List, Optional, Any, Union, Dict
 from datetime import datetime
@@ -951,7 +951,7 @@ def get_product(
     if not p:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
 
-    stock_query = db.query(ProductStock).filter(ProductStock.product_id == p.id)
+    stock_query = db.query(ProductStock).options(joinedload(ProductStock.rack)).filter(ProductStock.product_id == p.id)
     if store_id:
         stock_query = stock_query.filter(ProductStock.warehouse_store_id == store_id)
     

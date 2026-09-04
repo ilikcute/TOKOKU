@@ -7,7 +7,9 @@ from desktop.secrets_store import load_encrypted_token
 
 load_dotenv()
 
-CONFIG_FILE = "station_config.json"
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_FILE = os.path.join(PROJECT_ROOT, "station_config.json")
+SQLITE_DB_PATH = os.path.join(PROJECT_ROOT, "tokoku.db")
 
 DEFAULT_CONFIG = {
     "server_url": "http://localhost:8000",

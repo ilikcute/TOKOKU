@@ -350,7 +350,11 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
             db.add(rec)
         processed_count += 1
 
-    db.commit()
+    # ⚡ PERF-003: Gunakan db.flush() (bukan db.commit()) agar snapshot tetap berada
+    # dalam transaksi pemanggil. Pemanggil (EOD/EOM/recalculate) yang menentukan
+    # titik commit. Ini mencegah partial-commit data inconsistency ketika service
+    # dipanggil di dalam transaksi yang lebih besar (mis. eod_router.close_the_day).
+    db.flush()
     logger.info(f"[EOD LEDGER] Snapshot harian toko #{store_id} tgl {closing_date} berhasil diproses ({processed_count} produk).")
 
     return {
@@ -522,7 +526,11 @@ def generate_monthly_stock_snapshot(
             db.add(m_rec)
         processed_count += 1
 
-    db.commit()
+    # ⚡ PERF-003: Gunakan db.flush() (bukan db.commit()) agar snapshot tetap berada
+    # dalam transaksi pemanggil. Pemanggil (EOD/EOM/recalculate) yang menentukan titik
+    # commit. Ini mencegah partial-commit data inconsistency ketika service
+    # dipanggil di dalam transaksi yang lebih besar (mis. eod_router.close_the_day).
+    db.flush()
     logger.info(f"[MONTHLY CLOSING] Snapshot bulanan toko #{store_id} {year}-{month:02d} terkunci ({processed_count} produk).")
 
     return {

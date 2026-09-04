@@ -83,6 +83,7 @@ FONT_MONO = (FONT_MONO_NAME, 10)
 BG_APP_CANVAS = "#f1f5f9"      # Slate-100: Neutral Window Canvas
 BG_MAIN = BG_APP_CANVAS
 BG_MAIN_CANVAS = BG_APP_CANVAS
+COLOR_SECONDARY_BG = BG_APP_CANVAS
 BG_SIDEBAR_TEAL = "#0f766e"    # Deep Teal Brand
 BG_SIDEBAR_HOVER = "#115e59"   # Darker Teal on Hover
 BG_SIDEBAR_ACTIVE = "#134e4a"  # Deep Teal on Active

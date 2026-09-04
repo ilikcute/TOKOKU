@@ -8,14 +8,9 @@ from desktop.views.about_dialog import AboutDialog
 
 
 @pytest.fixture(scope="module")
-def tk_root():
-    root = MainWindow()
-    root.withdraw()
-    yield root
-    try:
-        root.destroy()
-    except Exception:
-        pass
+def tk_root(session_main_window):
+    yield session_main_window
+
 
 
 def test_shortcuts_dialog_renders_all_real_pos_shortcuts(tk_root):
@@ -65,4 +60,17 @@ def test_shortcuts_dialog_mousewheel_after_destroy_safe(tk_root):
     # Simulate MouseWheel event on root after dialog destroyed -> must not throw TclError
     app.event_generate("<MouseWheel>", delta=120)
     app.update_idletasks()
+
+
+def test_log_viewer_dialog_instantiation(tk_root):
+    from desktop.views.log_viewer_dialog import LogViewerDialog
+    app = tk_root
+    dlg = LogViewerDialog(app)
+    dlg.update_idletasks()
+
+    assert dlg.winfo_exists()
+    assert "Log Aktivitas" in dlg.title()
+
+    dlg.destroy()
+
 

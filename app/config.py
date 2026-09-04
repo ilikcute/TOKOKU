@@ -38,4 +38,12 @@ class Settings:
     ]
     DEBUG: bool = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
 
+    # ⚡ PERF-002: Connection Pool Tuning (configurable via .env).
+    # Default 10 + 20 overflow = max 30 koneksi, agar tidak menghabiskan
+    # max_connections MySQL (default 151) terutama jika multi-instance.
+    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "10"))
+    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "20"))
+    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
+    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))
+
 settings = Settings()

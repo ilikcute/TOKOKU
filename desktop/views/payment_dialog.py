@@ -25,6 +25,14 @@ class PaymentDialog(StandardModal):
         )
 
         self._build_ui()
+        self._bind_keys()
+
+    def _bind_keys(self):
+        self.bind("<F4>", lambda e: (self._select_method("CASH"), "break"))
+        self.bind("<F8>", lambda e: (self._select_method("QRIS"), "break"))
+        self.bind("<F9>", lambda e: (self._select_method("DEBIT"), "break"))
+        self.bind("<F12>", lambda e: (self._do_submit(), "break"))
+        self.bind("<Return>", lambda e: (self._do_submit(), "break"))
 
     def _build_ui(self):
         # Grand Total Badge on modal header

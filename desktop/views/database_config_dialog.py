@@ -15,6 +15,8 @@ from desktop.views.button_helper import create_btn_primary, create_btn_success, 
 
 FONT_NAME = "Segoe UI"
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+SQLITE_URL_DEFAULT = "sqlite:///./tokoku.db"
+FLAG_FALLBACK = "ALLOW_SQLITE_FALLBACK"
 
 
 def parse_database_url():
@@ -54,31 +56,93 @@ def parse_database_url():
     return cfg
 
 
-def save_database_config(host, database, user, password, port):
-    """Menyimpan DATABASE_URL baru ke file .env"""
-    # Konstruksi URL MySQL
-    if password:
-        db_url = f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}"
+def read_env_flag(flag_name):
+    """Membaca nilai flag boolean dari file .env (true/1/yes) tanpa mengubah file."""
+    if not os.path.exists(ENV_PATH):
+        return False
+    try:
+        with open(ENV_PATH, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip().startswith(f"{flag_name}="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'").strip().lower()
+                    return val in ("true", "1", "yes")
+    except Exception:
+        pass
+    return False
+
+
+def read_current_database_url():
+    """Membaca DATABASE_URL mentah dari file .env (None jika belum ada)."""
+    if not os.path.exists(ENV_PATH):
+        return None
+    try:
+        with open(ENV_PATH, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip().startswith("DATABASE_URL="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'").strip()
+                    return val
+    except Exception:
+        pass
+    return None
+
+
+def detect_current_mode():
+    """
+    Mendeteksi mode engine aktif yang PERSIS sesuai dengan logika app/database.py:
+      - Sepenuhnya offline (DATABASE_URL=sqlite...)  -> "offline"
+      - MySQL + ALLOW_SQLITE_FALLBACK=true            -> "offline" (fallback diizinkan)
+      - MySQL tanpa flag                              -> "online"
+    Mengembalikan True jika offline aktif.
+    """
+    raw_url = (read_current_database_url() or "").strip()
+    if raw_url.startswith("sqlite"):
+        return True
+    if raw_url.startswith("mysql") and read_env_flag(FLAG_FALLBACK):
+        return True
+    return False
+
+
+def write_database_config(host=None, database=None, user=None, password=None, port=None,
+                          force_offline=False, fallback_allowed=False):
+    """
+    Menulis konfigurasi DATABASE_URL dan ALLOW_SQLITE_FALLBACK ke file .env secara utuh.
+
+    - force_offline=True  : menulis DATABASE_URL=sqlite:///./tokoku.db + flag false (engine lokal murni).
+    - mode online         : menulis DATABASE_URL=mysql... dan ALLOW_SQLITE_FALLBACK=fallback_allowed
+                            (default false -> fail-fast aman; true -> fallback eksplisit diizinkan).
+    """
+    if force_offline:
+        db_url = SQLITE_URL_DEFAULT
     else:
-        db_url = f"mysql+pymysql://{user}@{host}:{port}/{database}"
+        if password:
+            db_url = f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}"
+        else:
+            db_url = f"mysql+pymysql://{user}@{host}:{port}/{database}"
+
+    fallback_val = "true" if fallback_allowed else "false"
 
     lines = []
-    found = False
-
     if os.path.exists(ENV_PATH):
         with open(ENV_PATH, "r", encoding="utf-8") as f:
             lines = f.readlines()
 
+    wrote_db, wrote_flag = False, False
     new_lines = []
     for line in lines:
-        if line.strip().startswith("DATABASE_URL="):
+        stripped = line.strip()
+        if stripped.startswith("DATABASE_URL="):
             new_lines.append(f'DATABASE_URL="{db_url}"\n')
-            found = True
+            wrote_db = True
+        elif stripped.startswith(f"{FLAG_FALLBACK}="):
+            new_lines.append(f'{FLAG_FALLBACK}={fallback_val}\n')
+            wrote_flag = True
         else:
             new_lines.append(line)
 
-    if not found:
+    if not wrote_db:
         new_lines.append(f'DATABASE_URL="{db_url}"\n')
+    if not wrote_flag:
+        new_lines.append(f"\n# Mode koneksi database (lihat app/database.py untuk fail-fast DB)\n{FLAG_FALLBACK}={fallback_val}\n")
 
     try:
         with open(ENV_PATH, "w", encoding="utf-8") as f:
@@ -121,6 +185,8 @@ class DatabaseConfigDialog(StandardModal):
         )
 
         self.current_cfg = parse_database_url()
+        # Deteksi mode awal sesuai logika app/database.py (SQLite murni ATAU fallback diizinkan => offline)
+        self.start_offline = detect_current_mode()
         self._build_ui()
         if api_client.token:
             self.load_sync_status()
@@ -132,14 +198,53 @@ class DatabaseConfigDialog(StandardModal):
         )
         btn_save.pack(side="right", padx=(0, 6))
 
-        btn_test = create_btn_primary(
+        self.btn_test = create_btn_primary(
             self.bottom_bar, text="🔌 Tes Koneksi MySQL", size="sm", command=self._do_test_connection
         )
-        btn_test.pack(side="right", padx=(0, 6))
+        self.btn_test.pack(side="right", padx=(0, 6))
 
         # 2. MAIN CARD CONTAINER
         card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=18, pady=14, relief="solid", bd=1)
         card_container.pack(fill="both", expand=True)
+
+        # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
+        mode_head = tk.Label(
+            card_container, text="🧭 MODE KONEKSI DATABASE",
+            font=(FONT_NAME, 9, "bold"), fg=BG_SIDEBAR_TEAL, bg="#ffffff"
+        )
+        mode_head.pack(anchor="w", pady=(0, 4))
+
+        mode_bar = tk.Frame(card_container, bg="#ffffff")
+        mode_bar.pack(fill="x", pady=(0, 8))
+
+        self.mode_var = tk.StringVar(value="offline" if self.start_offline else "online")
+
+        def _on_mode_change(*_a):
+            self._apply_mode_ui()
+
+        rb_online = tk.Radiobutton(
+            mode_bar, text="☁️  Online — MySQL Terpusat (fail-fast)", value="online",
+            variable=self.mode_var, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#0f172a",
+            activebackground="#ffffff", selectcolor="#ffffff", anchor="w", padx=4,
+            command=_on_mode_change
+        )
+        rb_online.grid(row=0, column=0, sticky="w", pady=2)
+
+        rb_offline = tk.Radiobutton(
+            mode_bar, text="📦  Offline — SQLite Lokal (tak ter-sync ke pusat)", value="offline",
+            variable=self.mode_var, font=(FONT_NAME, 9, "bold"), bg="#ffffff", fg="#0f172a",
+            activebackground="#ffffff", selectcolor="#ffffff", anchor="w", padx=4,
+            command=_on_mode_change
+        )
+        rb_offline.grid(row=1, column=0, sticky="w", pady=2)
+
+        self.lbl_mode_warning = tk.Label(
+            card_container,
+            text="",
+            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#fffbeb", justify="left",
+            wraplength=640
+        )
+        self.lbl_mode_warning.pack(fill="x", pady=(0, 10))
 
         # --- SECTION A: MYSQL SERVER CONFIGURATION ---
         tk.Label(
@@ -151,6 +256,7 @@ class DatabaseConfigDialog(StandardModal):
         grid_mysql.pack(fill="x", pady=(0, 10))
         grid_mysql.columnconfigure(0, weight=0, minsize=140)
         grid_mysql.columnconfigure(1, weight=1)
+        self.grid_mysql = grid_mysql
 
         # Row 0: IP Address Server
         tk.Label(grid_mysql, text="IP Server / Host", font=(FONT_NAME, 8, "bold"), fg="#334155", bg="#ffffff", anchor="w").grid(row=0, column=0, sticky="w", pady=3)
@@ -243,6 +349,65 @@ class DatabaseConfigDialog(StandardModal):
             relief="flat", cursor="hand2", pady=5, command=self._do_upload_offline_trxs
         )
         self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        self._apply_mode_ui()
+
+    def _apply_mode_ui(self):
+        """Mengaktifkan/menonaktifkan form MySQL sesuai mode yang dipilih, plus peringatan jelas."""
+        is_offline = self.mode_var.get() == "offline"
+
+        def _set_widget_state(widget):
+            try:
+                if isinstance(widget, (tk.Entry, tk.Checkbutton)):
+                    widget.configure(state="disabled" if is_offline else "normal")
+            except Exception:
+                pass
+
+        # Traversal rekursif agar menandai semua Entry (termasuk di dalam pwd_box)
+        stack = [getattr(self, "grid_mysql", None)]
+        while stack:
+            node = stack.pop()
+            if node is None:
+                continue
+            try:
+                children = node.winfo_children()
+            except Exception:
+                continue
+            for w in children:
+                _set_widget_state(w)
+                try:
+                    if w.winfo_children():
+                        stack.append(w)
+                except Exception:
+                    pass
+
+        if is_offline:
+            self.lbl_mode_warning.configure(
+                text=("⚠️ PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db). "
+                      "Data transaksi yang dibuat TIDAK otomatis tersinkron ke database pusat MySQL. "
+                      "Mode ini hanya untuk situasi darurat / station terisolasi. "
+                      "Untuk kembali ke mode online, pilih \"Online — MySQL Terpusat\" lalu "
+                      "lengkapi kredensial MySQL dan simpan."),
+                fg="#b45309", bg="#fffbeb"
+            )
+            if hasattr(self, "btn_test"):
+                try:
+                    self.btn_test.configure(state="disabled", text="🔌 Tes Koneksi (Nonaktif di OFFLINE)")
+                except Exception:
+                    pass
+        else:
+            self.lbl_mode_warning.configure(
+                text=("☁️ Mode ONLINE memakai MySQL terpusat (fail-fast). "
+                      "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
+                      "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
+                      "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."),
+                fg="#0f766e", bg="#f0fdfa"
+            )
+            if hasattr(self, "btn_test"):
+                try:
+                    self.btn_test.configure(state="normal", text="🔌 Tes Koneksi MySQL")
+                except Exception:
+                    pass
 
     def load_sync_status(self):
         if not api_client.token:
@@ -340,6 +505,15 @@ class DatabaseConfigDialog(StandardModal):
             self.ent_password.configure(show="*")
 
     def _do_test_connection(self):
+        if self.mode_var.get() == "offline":
+            messagebox.showwarning(
+                "Mode Offline Aktif",
+                "Tes koneksi MySQL tidak berlaku dalam mode OFFLINE (SQLite lokal).\n\n"
+                "Pilih \"Online — MySQL Terpusat\" untuk menguji koneksi server MySQL.",
+                parent=self
+            )
+            return
+
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
@@ -361,6 +535,10 @@ class DatabaseConfigDialog(StandardModal):
             )
 
     def _do_save(self):
+        if self.mode_var.get() == "offline":
+            self._save_offline_mode()
+            return
+
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
@@ -376,13 +554,40 @@ class DatabaseConfigDialog(StandardModal):
             ):
                 return
 
-        saved = save_database_config(host, database, user, password, port)
+        saved = write_database_config(host, database, user, password, port,
+                                      force_offline=False, fallback_allowed=False)
         if saved:
             messagebox.showinfo(
                 "Pengaturan Disimpan",
-                f"Konfigurasi database MySQL berhasil disimpan!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
+                f"Mode ONLINE (MySQL Terpusat) berhasil disimpan!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}\n\nAplikasi akan berhenti (fail-fast) bila MySQL tidak dapat dijangkau, untuk mencegah data tertulis ke SQLite lokal.\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
                 parent=self
             )
             self.close_modal()
         else:
             messagebox.showerror("Error", "Gagal menyimpan konfigurasi database!", parent=self)
+
+    def _save_offline_mode(self):
+        """Menyimpan mode OFFLINE: DATABASE_URL=sqlite + ALLOW_SQLITE_FALLBACK=false (engine lokal murni)."""
+        if not messagebox.askyesno(
+            "Konfirmasi Mode Offline",
+            "Anda akan beralih ke MODE OFFLINE (SQLite Lokal / tokoku.db).\n\n"
+            "• Data transaksi yang dibuat TIDAK tersinkron ke database pusat MySQL.\n"
+            "• Ini hanya disarankan untuk station terisolasi / situasi darurat.\n\n"
+            "Lanjutkan ke mode offline?",
+            parent=self
+        ):
+            return
+
+        saved = write_database_config(force_offline=True, fallback_allowed=False)
+        if saved:
+            messagebox.showinfo(
+                "Pengaturan Disimpan",
+                "Mode OFFLINE (SQLite Lokal) berhasil disimpan!\n\n"
+                "DATABASE_URL kini menunjuk ke tokoku.db (SQLite lokal).\n\n"
+                "⚠️ Data di mode ini tidak ter-sync ke MySQL pusat secara otomatis.\n\n"
+                "Silakan restart aplikasi agar mode offline aktif sepenuhnya.",
+                parent=self
+            )
+            self.close_modal()
+        else:
+            messagebox.showerror("Error", "Gagal menyimpan konfigurasi mode offline!", parent=self)

@@ -260,10 +260,18 @@ def list_purchase_requests(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(PurchaseRequest)
+    query = db.query(PurchaseRequest).options(
+        selectinload(PurchaseRequest.details).joinedload(PurchaseRequestDetail.product).joinedload(Product.supplier),
+        joinedload(PurchaseRequest.store),
+        joinedload(PurchaseRequest.supplier),
+        joinedload(PurchaseRequest.requester),
+        joinedload(PurchaseRequest.approver),
+    )
     if store_id:
         query = query.filter(PurchaseRequest.store_id == store_id)
     if supplier_id:
@@ -271,20 +279,29 @@ def list_purchase_requests(
     if status_filter and status_filter != "ALL":
         query = query.filter(PurchaseRequest.status == status_filter)
 
-    reqs = query.order_by(desc(PurchaseRequest.created_at)).all()
+    query = query.order_by(desc(PurchaseRequest.created_at))
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    reqs = query.all()
     results = []
     for r in reqs:
         items = []
         for d in r.details:
+            prod = d.product
+            supp = prod.supplier if prod else None
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
-                "product_name": d.product.name if d.product else "-",
-                "barcode": d.product.barcode if d.product else "-",
-                "supplier_id": d.product.supplier_id if d.product else None,
-                "supplier_name": d.product.supplier.name if (d.product and d.product.supplier) else "-",
-                "unit": d.product.unit if d.product else "PCS",
-                "buy_price": float(d.product.buy_price) if d.product else 0,
+                "product_name": prod.name if prod else "-",
+                "barcode": prod.barcode if prod else "-",
+                "supplier_id": prod.supplier_id if prod else None,
+                "supplier_name": supp.name if supp else "-",
+                "unit": prod.unit if prod else "PCS",
+                "buy_price": float(prod.buy_price) if prod else 0,
                 "requested_qty": d.requested_qty,
                 "approved_qty": d.approved_qty,
                 "notes": d.notes or "-"
@@ -311,6 +328,16 @@ def list_purchase_requests(
             "total_amount": tot_amt,
             "items": items
         })
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 @router.post("/requests")
@@ -454,6 +481,8 @@ def list_purchase_orders(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
@@ -470,7 +499,14 @@ def list_purchase_orders(
     if status_filter and status_filter != "ALL":
         query = query.filter(PurchaseOrder.status == status_filter)
 
-    pos = query.order_by(desc(PurchaseOrder.created_at)).all()
+    query = query.order_by(desc(PurchaseOrder.created_at))
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    pos = query.all()
     results = []
     for po in pos:
         items = []
@@ -508,6 +544,16 @@ def list_purchase_orders(
             "created_by": po.user.full_name if po.user else "-",
             "items": items
         })
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 @router.post("/orders")
@@ -756,11 +802,16 @@ def create_goods_receipt(
         except Exception:
             pass
 
+    product_ids = list({itm.product_id for itm in payload.items})
+    products_map = {}
+    if product_ids:
+        products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(product_ids)).all()}
+
     total_amt = 0.0
     for itm in payload.items:
         b_price = itm.buy_price or 0.0
         if b_price == 0:
-            prod = db.query(Product).filter(Product.id == itm.product_id).first()
+            prod = products_map.get(itm.product_id)
             if prod: b_price = float(prod.buy_price)
         total_amt += itm.received_qty * b_price
 
@@ -783,7 +834,7 @@ def create_goods_receipt(
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
     for itm in sorted_items:
-        prod = db.query(Product).filter(Product.id == itm.product_id).first()
+        prod = products_map.get(itm.product_id)
         if not prod:
             continue
 
@@ -930,11 +981,17 @@ def list_purchase_returns(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     q: Optional[str] = None,
-    limit: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(PurchaseReturn).outerjoin(PurchaseReturn.supplier).outerjoin(PurchaseReturn.user)
+    query = db.query(PurchaseReturn).outerjoin(PurchaseReturn.supplier).outerjoin(PurchaseReturn.user).options(
+        selectinload(PurchaseReturn.details).joinedload(PurchaseReturnDetail.product),
+        joinedload(PurchaseReturn.goods_receipt),
+        joinedload(PurchaseReturn.supplier),
+        joinedload(PurchaseReturn.user),
+    )
     if store_id:
         query = query.filter(PurchaseReturn.store_id == store_id)
     if supplier_id:
@@ -968,7 +1025,12 @@ def list_purchase_returns(
         )
 
     query = query.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id))
-    if limit is not None and limit > 0:
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
         query = query.limit(limit)
 
     returns = query.all()
@@ -976,12 +1038,13 @@ def list_purchase_returns(
     for ret in returns:
         items = []
         for d in ret.details:
+            prod = d.product
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
-                "product_name": d.product.name if d.product else "-",
-                "barcode": d.product.barcode if d.product else "-",
-                "unit": d.product.unit if d.product else "PCS",
+                "product_name": prod.name if prod else "-",
+                "barcode": prod.barcode if prod else "-",
+                "unit": prod.unit if prod else "PCS",
                 "return_qty": d.return_qty,
                 "buy_price": float(d.buy_price),
                 "subtotal": float(d.subtotal),
@@ -1004,6 +1067,16 @@ def list_purchase_returns(
             "processed_by": ret.user.full_name if ret.user else "-",
             "items": items
         })
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
     return results
 
 @router.post("/returns")
@@ -1043,6 +1116,11 @@ def create_purchase_return(
 
     total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
 
+    ret_product_ids = list({itm.product_id for itm in payload.items})
+    ret_products_map = {}
+    if ret_product_ids:
+        ret_products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(ret_product_ids)).all()}
+
     new_ret = PurchaseReturn(
         return_no=return_no,
         idempotency_key=payload.idempotency_key,
@@ -1064,7 +1142,7 @@ def create_purchase_return(
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
     for itm in sorted_items:
-        prod = db.query(Product).filter(Product.id == itm.product_id).first()
+        prod = ret_products_map.get(itm.product_id)
         if not prod:
             db.rollback()
             raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")

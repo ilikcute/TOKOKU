@@ -504,21 +504,37 @@ class APIClient:
         return self.request("POST", "/api/pos/checkout", data=payload)
 
 
-    def get_pos_transactions(self, store_id=None, start_date=None, end_date=None, customer_id=None, shift_id=None, payment_method=None, q=None, page=None, limit=None):
+    def get_pos_transactions(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None, page=None, limit=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if start_date: params["start_date"] = str(start_date)
         if end_date: params["end_date"] = str(end_date)
         if customer_id is not None: params["customer_id"] = customer_id
+        if customer_name: params["customer_name"] = customer_name
         if shift_id is not None: params["shift_id"] = shift_id
+        if shift_number: params["shift_number"] = shift_number
         if payment_method: params["payment_method"] = payment_method
         if q: params["q"] = q
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/pos/transactions", params=params or None)
 
+    def get_pos_transactions_summary(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if customer_id is not None: params["customer_id"] = customer_id
+        if customer_name: params["customer_name"] = customer_name
+        if shift_id is not None: params["shift_id"] = shift_id
+        if shift_number: params["shift_number"] = shift_number
+        if payment_method: params["payment_method"] = payment_method
+        if q: params["q"] = q
+        return self.request("GET", "/api/pos/transactions/summary", params=params or None)
+
     def get_pos_transaction(self, transaction_no):
         return self.request("GET", f"/api/pos/transactions/{transaction_no}")
+
 
 
     def pos_sales_return(self, shift_id, store_id, transaction_no, items, refund_method="CASH", notes="", idempotency_key=None):

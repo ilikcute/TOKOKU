@@ -5,14 +5,9 @@ from unittest.mock import patch, MagicMock
 from desktop.main_window import MainWindow, BG_SIDEBAR_TEAL
 
 @pytest.fixture(scope="module")
-def tk_root():
-    root = MainWindow()
-    root.withdraw()
-    yield root
-    try:
-        root.destroy()
-    except Exception:
-        pass
+def tk_root(session_main_window):
+    yield session_main_window
+
 
 def test_menu_and_sidebar_locked_when_logged_out(tk_root):
     app = tk_root

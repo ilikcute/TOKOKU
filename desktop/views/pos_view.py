@@ -565,6 +565,13 @@ class POSView(tk.Frame):
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
 
+        # Pintasan langsung saat fokus pada tabel keranjang belanja
+        self.cart_tree.bind("<plus>", lambda e: self._change_cart_qty(1))
+        self.cart_tree.bind("<KP_Add>", lambda e: self._change_cart_qty(1))
+        self.cart_tree.bind("<minus>", lambda e: self._change_cart_qty(-1))
+        self.cart_tree.bind("<KP_Subtract>", lambda e: self._change_cart_qty(-1))
+        self.cart_tree.bind("<Delete>", lambda e: self._remove_selected_cart())
+
         # C. PANEL BAWAH: TRANSAKSI PENJUALAN (BARANG, QTY, & SHORTCUT)
         scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         scan_box.pack(fill="x", padx=10, pady=(4, 8))
@@ -867,6 +874,11 @@ class POSView(tk.Frame):
         self.bind("<F10>", _wrap(lambda e: self.reprint_last_receipt()))
         self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
         self.bind("<Delete>", _wrap(lambda e: self._remove_selected_cart()))
+        self.bind("<Control-plus>", _wrap(lambda e: self._change_cart_qty(1)))
+        self.bind("<Control-equal>", _wrap(lambda e: self._change_cart_qty(1)))
+        self.bind("<Control-KP_Add>", _wrap(lambda e: self._change_cart_qty(1)))
+        self.bind("<Control-minus>", _wrap(lambda e: self._change_cart_qty(-1)))
+        self.bind("<Control-KP_Subtract>", _wrap(lambda e: self._change_cart_qty(-1)))
         self.bind("<Alt-t>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
         self.bind("<Alt-T>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
         self.bind("<Alt-k>", _wrap(lambda e: self.set_payment_method("CREDIT")))

@@ -9,14 +9,9 @@ from desktop.views.accounting_installment_modal import InstallmentPaymentModal
 
 
 @pytest.fixture(scope="module")
-def root_tk():
-    root = tk.Tk()
-    root.withdraw()
-    yield root
-    try:
-        root.destroy()
-    except Exception:
-        pass
+def root_tk(session_main_window):
+    yield session_main_window
+
 
 
 def test_accounting_ap_view_instantiation(root_tk):

@@ -2,8 +2,8 @@ import os
 import socket
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_, and_, func
+from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy import or_, and_, func, case
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
@@ -85,13 +85,22 @@ def start_stock_opname_session(
     if not prods:
         raise HTTPException(status_code=400, detail="Tidak ada produk aktif yang ditemukan untuk cakupan Stock Opname ini.")
 
-    # Snapshot saldo komputer saat ini per produk
+    # Snapshot saldo komputer saat ini per produk (batch GROUP BY, bukan 1 query/produk)
+    prod_ids = [p.id for p in prods]
+    stock_totals = {}
+    if prod_ids:
+        stock_rows = db.query(
+            ProductStock.product_id,
+            func.coalesce(func.sum(ProductStock.stock_qty), 0).label("tot_qty")
+        ).filter(
+            ProductStock.product_id.in_(prod_ids),
+            ProductStock.warehouse_store_id == payload.store_id
+        ).group_by(ProductStock.product_id).all()
+        stock_totals = {r.product_id: int(r.tot_qty) for r in stock_rows}
+
     for p in prods:
         # Total stok on-hand toko saat ini
-        tot_stock_val = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
-            ProductStock.product_id == p.id,
-            ProductStock.warehouse_store_id == payload.store_id
-        ).scalar() or 0
+        tot_stock_val = stock_totals.get(p.id, 0)
 
         item = StockOpnameItem(
             session_id=session.id,
@@ -112,6 +121,10 @@ def start_stock_opname_session(
 
     db.commit()
     db.refresh(session)
+    session = db.query(StockOpnameSession).options(
+        joinedload(StockOpnameSession.store),
+        joinedload(StockOpnameSession.rack),
+    ).filter(StockOpnameSession.id == session.id).first()
 
     return StockOpnameSessionOut(
         id=session.id,
@@ -139,7 +152,12 @@ def get_active_stock_opname_session(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    query = db.query(StockOpnameSession).filter(
+    query = db.query(StockOpnameSession).options(
+        joinedload(StockOpnameSession.store),
+        joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.creator),
+        joinedload(StockOpnameSession.finalizer),
+    ).filter(
         StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
     )
     if store_id:
@@ -149,11 +167,12 @@ def get_active_stock_opname_session(
     if not session:
         return {"active_session": None}
 
-    total_items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).count()
-    counted_items = db.query(StockOpnameItem).filter(
-        StockOpnameItem.session_id == session.id,
-        StockOpnameItem.is_counted == True
-    ).count()
+    item_stats = db.query(
+        func.count(StockOpnameItem.id).label("tot"),
+        func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
+    ).filter(StockOpnameItem.session_id == session.id).first()
+    total_items = int(item_stats.tot) if item_stats else 0
+    counted_items = int(item_stats.cnt) if item_stats else 0
 
     return {
         "active_session": {
@@ -182,22 +201,36 @@ def list_stock_opname_sessions(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    query = db.query(StockOpnameSession)
+    query = db.query(StockOpnameSession).options(
+        joinedload(StockOpnameSession.store),
+        joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.creator),
+        joinedload(StockOpnameSession.finalizer),
+    )
     if store_id:
         query = query.filter(StockOpnameSession.store_id == store_id)
     if status_filter and status_filter != "ALL":
         query = query.filter(StockOpnameSession.status == status_filter)
 
     sessions = query.order_by(StockOpnameSession.created_at.desc()).limit(limit).all()
+    session_ids = [s.id for s in sessions]
+
+    stats_map = {}
+    if session_ids:
+        stats_rows = db.query(
+            StockOpnameItem.session_id,
+            func.count(StockOpnameItem.id).label("tot"),
+            func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
+            func.coalesce(func.sum(StockOpnameItem.difference_qty), 0).label("tot_diff_qty"),
+            func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0).label("tot_diff_amt"),
+        ).filter(StockOpnameItem.session_id.in_(session_ids)).group_by(StockOpnameItem.session_id).all()
+        stats_map = {r.session_id: r for r in stats_rows}
+
     results = []
     for s in sessions:
-        tot = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == s.id).count()
-        cnt = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == s.id, StockOpnameItem.is_counted == True).count()
-        diff_stats = db.query(
-            func.coalesce(func.sum(StockOpnameItem.difference_qty), 0).label("tot_diff_qty"),
-            func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0).label("tot_diff_amt")
-        ).filter(StockOpnameItem.session_id == s.id).first()
-
+        st = stats_map.get(s.id)
+        tot = int(st.tot) if st else 0
+        cnt = int(st.cnt) if st else 0
         results.append({
             "id": s.id,
             "opname_no": s.opname_no,
@@ -214,8 +247,8 @@ def list_stock_opname_sessions(
             "finalized_by_name": s.finalizer.full_name if s.finalizer else None,
             "total_items": tot,
             "counted_items": cnt,
-            "total_diff_qty": int(diff_stats.tot_diff_qty) if diff_stats else 0,
-            "total_diff_amount": float(diff_stats.tot_diff_amt) if diff_stats else 0.0,
+            "total_diff_qty": int(st.tot_diff_qty) if st else 0,
+            "total_diff_amount": float(st.tot_diff_amt) if st else 0.0,
             "created_at": s.created_at
         })
     return results
@@ -226,11 +259,18 @@ def get_stock_opname_detail(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).options(
+        joinedload(StockOpnameSession.store),
+        joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.creator),
+        joinedload(StockOpnameSession.finalizer),
+    ).filter(StockOpnameSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
 
-    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
+    items = db.query(StockOpnameItem).options(
+        joinedload(StockOpnameItem.product).joinedload(Product.category),
+    ).filter(StockOpnameItem.session_id == session.id).all()
     item_list = []
     for it in items:
         p = it.product
@@ -541,7 +581,10 @@ def get_stock_opname_revisions(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    revisions = db.query(StockOpnameRevision).filter(
+    revisions = db.query(StockOpnameRevision).options(
+        joinedload(StockOpnameRevision.product),
+        joinedload(StockOpnameRevision.reviser),
+    ).filter(
         StockOpnameRevision.session_id == session_id
     ).order_by(StockOpnameRevision.created_at.desc()).all()
 
@@ -579,12 +622,22 @@ def get_stock_opname_reconciliation(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).options(
+        joinedload(StockOpnameSession.store),
+        joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.creator),
+        joinedload(StockOpnameSession.finalizer),
+    ).filter(StockOpnameSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
 
-    items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
-    revisions_list = db.query(StockOpnameRevision).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
+    items = db.query(StockOpnameItem).options(
+        joinedload(StockOpnameItem.product).joinedload(Product.category),
+    ).filter(StockOpnameItem.session_id == session.id).all()
+    revisions_list = db.query(StockOpnameRevision).options(
+        joinedload(StockOpnameRevision.product),
+        joinedload(StockOpnameRevision.reviser),
+    ).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
     # Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
     sales_subquery = db.query(
@@ -1160,7 +1213,9 @@ def get_daily_stock_balances_api(
     d_from = datetime.strptime(date_from, "%Y-%m-%d").date() if date_from else (today - timedelta(days=7))
     d_to = datetime.strptime(date_to, "%Y-%m-%d").date() if date_to else today
 
-    query = db.query(DailyStockBalance).filter(
+    query = db.query(DailyStockBalance).options(
+        joinedload(DailyStockBalance.product),
+    ).filter(
         DailyStockBalance.store_id == store_id,
         DailyStockBalance.balance_date >= d_from,
         DailyStockBalance.balance_date <= d_to
@@ -1220,7 +1275,9 @@ def get_monthly_stock_balances_api(
     target_year = year or today.year
     target_month = month or today.month
 
-    records = db.query(MonthlyStockBalance).filter(
+    records = db.query(MonthlyStockBalance).options(
+        joinedload(MonthlyStockBalance.product),
+    ).filter(
         MonthlyStockBalance.store_id == store_id,
         MonthlyStockBalance.period_year == target_year,
         MonthlyStockBalance.period_month == target_month
