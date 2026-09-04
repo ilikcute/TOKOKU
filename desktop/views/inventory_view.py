@@ -88,9 +88,14 @@ class InventoryView(tk.Frame):
         header.pack(fill="x", pady=(0, 12))
 
         tk.Label(
-            header, text="📦 MANAJEMEN INVENTORI & STOK OPNAME",
+            header, text="📦 DAFTAR PRODUK & POSISI STOK",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=15, pady=12)
+
+        tk.Label(
+            header, text="Ringkasan Stok Gudang/Display, Nilai Aset Persediaan & Status Reorder",
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(0, 0), pady=12)
 
         # Actions on right
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
@@ -105,6 +110,33 @@ class InventoryView(tk.Frame):
         self.ent_search.pack(side="left", padx=(4, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
+
+        # 3b. Filter Bar (Kategori & Rak)
+        filter_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filter_card.pack(fill="x", pady=(0, 10))
+
+        filt_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=14, pady=8)
+        filt_inner.pack(fill="x")
+
+        tk.Label(filt_inner, text="Filter:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+
+        tk.Label(filt_inner, text="Kategori:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_category = ttk.Combobox(filt_inner, values=["Semua Kategori"], state="readonly", width=16, font=(FONT_NAME, 9))
+        self.cb_category.current(0)
+        self.cb_category.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_category.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+
+        tk.Label(filt_inner, text="Rak:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        self.cb_rack = ttk.Combobox(filt_inner, values=["Semua Rak"], state="readonly", width=16, font=(FONT_NAME, 9))
+        self.cb_rack.current(0)
+        self.cb_rack.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+
+        btn_reset_filter = create_btn_outline(
+            filt_inner, text="🔄 Reset Filter", size="sm",
+            command=self._reset_filters
+        )
+        btn_reset_filter.pack(side="left", padx=(0, 4))
 
         btn_kkso_start = create_btn_primary(
             act_frame, text="📋 Kertas Kerja SO (KKSO)", command=self.handle_kkso_button
@@ -128,25 +160,35 @@ class InventoryView(tk.Frame):
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=15, pady=(15, 4))
 
-        cols = ("no", "barcode", "name", "category", "sell_price", "total_stock", "min_stock", "status")
+        cols = ("no", "barcode", "name", "category", "supplier", "buy_price", "sell_price", "stock_warehouse", "stock_display", "total_stock", "min_stock", "asset_value", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=13)
         self.tree.heading("no", text="No.")
         self.tree.heading("barcode", text="Barcode / SKU")
         self.tree.heading("name", text="Nama Produk")
         self.tree.heading("category", text="Kategori")
+        self.tree.heading("supplier", text="Supplier")
+        self.tree.heading("buy_price", text="Harga Beli")
         self.tree.heading("sell_price", text="Harga Jual")
-        self.tree.heading("total_stock", text="Total Stok Fisik")
-        self.tree.heading("min_stock", text="Batas Min. Stok")
+        self.tree.heading("stock_warehouse", text="Stok Gudang")
+        self.tree.heading("stock_display", text="Stok Display")
+        self.tree.heading("total_stock", text="Total Stok")
+        self.tree.heading("min_stock", text="Stok Min.")
+        self.tree.heading("asset_value", text="Nilai Aset")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=250, anchor="w")
-        self.tree.column("category", width=140, anchor="w")
-        self.tree.column("sell_price", width=110, anchor="e")
-        self.tree.column("total_stock", width=120, anchor="center")
-        self.tree.column("min_stock", width=120, anchor="center")
-        self.tree.column("status", width=130, anchor="center")
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("barcode", width=110, anchor="w")
+        self.tree.column("name", width=200, anchor="w")
+        self.tree.column("category", width=110, anchor="w")
+        self.tree.column("supplier", width=110, anchor="w")
+        self.tree.column("buy_price", width=90, anchor="e")
+        self.tree.column("sell_price", width=90, anchor="e")
+        self.tree.column("stock_warehouse", width=75, anchor="center")
+        self.tree.column("stock_display", width=75, anchor="center")
+        self.tree.column("total_stock", width=70, anchor="center")
+        self.tree.column("min_stock", width=65, anchor="center")
+        self.tree.column("asset_value", width=100, anchor="e")
+        self.tree.column("status", width=100, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -185,6 +227,25 @@ class InventoryView(tk.Frame):
             self.active_kkso = data.get("active_kkso")
             self._render_table()
 
+            # Populate Category & Rack filter comboboxes
+            categories = sorted(list(set(p.get("category_name", "-") for p in self.products if p.get("category_name"))))
+            cat_vals = ["Semua Kategori"] + categories
+            cur_cat = self.cb_category.get()
+            self.cb_category.configure(values=cat_vals)
+            if cur_cat in cat_vals:
+                self.cb_category.set(cur_cat)
+            else:
+                self.cb_category.current(0)
+
+            rack_names = sorted(list(set(p.get("rack_name", "-") for p in self.products if p.get("rack_name") and p.get("rack_name") != "-")))
+            rack_vals = ["Semua Rak"] + rack_names
+            cur_rack = self.cb_rack.get()
+            self.cb_rack.configure(values=rack_vals)
+            if cur_rack in rack_vals:
+                self.cb_rack.set(cur_rack)
+            else:
+                self.cb_rack.current(0)
+
             # Render KKSO Banner
             if self.active_kkso:
                 kk = self.active_kkso
@@ -208,6 +269,8 @@ class InventoryView(tk.Frame):
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()
+        sel_cat = self.cb_category.get() if hasattr(self, "cb_category") else "Semua Kategori"
+        sel_rack = self.cb_rack.get() if hasattr(self, "cb_rack") else "Semua Rak"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
@@ -215,13 +278,21 @@ class InventoryView(tk.Frame):
         for p in self.products:
             if q and q not in p["name"].lower() and q not in p["barcode"] and q not in p.get("sku", "").lower():
                 continue
+            if sel_cat != "Semua Kategori" and p.get("category_name", "-") != sel_cat:
+                continue
+            if sel_rack != "Semua Rak" and p.get("rack_name", "-") != sel_rack:
+                continue
             filtered.append(p)
 
         page_items, start_idx = self.paginator.get_slice(filtered)
 
         for idx, p in enumerate(page_items):
             tot_stock = int(p.get("total_stock") or 0)
+            wh_stock = int(p.get("total_warehouse_stock") or 0)
+            disp_stock = int(p.get("total_display_stock") or 0)
             min_stk = int(p.get("min_warehouse_stock") or p.get("min_stock") or 5)
+            buy_p = float(p.get("buy_price") or 0)
+            asset_val = tot_stock * buy_p
 
             if tot_stock <= 0:
                 status_str = "⛔ Habis (0)"
@@ -235,11 +306,22 @@ class InventoryView(tk.Frame):
                 p["barcode"],
                 p["name"],
                 p.get("category_name", "-"),
+                p.get("supplier_name", "-"),
+                format_rupiah(p["buy_price"]),
                 format_rupiah(p["sell_price"]),
-                f"{tot_stock} {p.get('unit', 'PCS')}",
-                f"{min_stk} {p.get('unit', 'PCS')}",
+                f"{wh_stock}",
+                f"{disp_stock}",
+                f"{tot_stock}",
+                f"{min_stk}",
+                format_rupiah(asset_val),
                 status_str
             ), tags=(get_zebra_tag(idx),))
+
+    def _reset_filters(self):
+        self.ent_search.delete(0, "end")
+        self.cb_category.current(0)
+        self.cb_rack.current(0)
+        self._render_table()
 
     # --- KKSO WORKFLOW ACTIONS ---
     def handle_kkso_button(self):

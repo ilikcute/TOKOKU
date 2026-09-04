@@ -136,10 +136,23 @@ class ReportStockCardView(tk.Frame):
 
         # Presets
         tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(6, 4))
-        for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
+        for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
             create_btn_outline(
                 row2, text=label, size="sm", command=lambda d=days: self._set_date_preset(d)
             ).pack(side="left", padx=2)
+
+        # Row 3: Movement Type Filter
+        row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
+        row3.pack(fill="x", pady=(6, 0))
+
+        tk.Label(row3, text="🔍 Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        self.cb_movement_type = ttk.Combobox(
+            row3, values=["Semua Mutasi", "Pembelian (BPB)", "Penjualan", "Retur Pembelian", "Retur Penjualan", "Stok Opname (+)", "Stok Opname (-)", "Transfer Masuk", "Transfer Keluar", "Lainnya"],
+            state="readonly", width=20, font=(FONT_NAME, 9)
+        )
+        self.cb_movement_type.current(0)
+        self.cb_movement_type.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: self._render_card())
 
         # Export Buttons
         btn_export_excel = create_btn_success(
@@ -199,6 +212,7 @@ class ReportStockCardView(tk.Frame):
         self.tree.column("notes", width=240, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
+        self.tree.tag_configure("negative", background="#fee2e2", foreground="#b91c1c", font=(FONT_NAME, 9, "bold"))
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -249,6 +263,14 @@ class ReportStockCardView(tk.Frame):
 
         if preset == 0:
             self.ent_start.insert(0, str(today))
+        elif preset == "yesterday":
+            yesterday = today - timedelta(days=1)
+            self.ent_start.insert(0, str(yesterday))
+            self.ent_end.delete(0, "end")
+            self.ent_end.insert(0, str(yesterday))
+        elif preset == "week":
+            start_week = today - timedelta(days=today.weekday())
+            self.ent_start.insert(0, str(start_week))
         elif preset == "month":
             self.ent_start.insert(0, str(date(today.year, today.month, 1)))
         else:
@@ -361,24 +383,56 @@ class ReportStockCardView(tk.Frame):
             self.tree.delete(row)
 
         movements = self.card_data.get("movements", [])
+        sel_type = self.cb_movement_type.get()
         for idx, m in enumerate(movements, start=1):
+            movement_type_disp = m.get("movement_type_display", m.get("movement_type", "-"))
+            if sel_type != "Semua Mutasi" and not self._matches_movement_type(sel_type, movement_type_disp, m):
+                continue
+
             qty_in = m.get('qty_in') or 0
             qty_out = m.get('qty_out') or 0
             qty_in_str = f"+{qty_in}" if qty_in > 0 else "-"
             qty_out_str = f"-{qty_out}" if qty_out > 0 else "-"
 
+            running_balance = m.get('running_balance', 0)
             tag = get_zebra_tag(idx - 1)
+            if running_balance < 0:
+                tag = "negative"
             self.tree.insert("", "end", values=(
                 idx,
                 m.get("created_at", "-"),
                 m.get("reference_no", "-"),
-                m.get("movement_type_display", m.get("movement_type", "-")),
+                movement_type_disp,
                 qty_in_str,
                 qty_out_str,
-                f"{m.get('running_balance', 0):,}".replace(",", "."),
+                f"{running_balance:,}".replace(",", "."),
                 m.get("processed_by", "-"),
                 m.get("notes", "-")
             ), tags=(tag,))
+
+    def _matches_movement_type(self, sel_type, display, m):
+        disp_low = display.lower()
+        key = m.get("movement_type", "").upper()
+        if sel_type == "Pembelian (BPB)":
+            return "PURCHASE" in key or "COGS" in key and "IN" in key
+        if sel_type == "Penjualan":
+            return "SALE" in key and "RETURN" not in key
+        if sel_type == "Retur Pembelian":
+            return "PURCHASE_RETURN" in key or ("RETURN" in key and "PURCHASE" in key)
+        if sel_type == "Retur Penjualan":
+            return "SALES_RETURN" in key or ("RETURN" in key and "SALE" in key)
+        if sel_type == "Stok Opname (+)":
+            return "OPNAME" in key and ("SURPLUS" in key or "+" in display)
+        if sel_type == "Stok Opname (-)":
+            return "OPNAME" in key and ("DEFICIT" in key or "-" in display)
+        if sel_type == "Transfer Masuk":
+            return "TRANSFER" in key and ("IN" in key or "+" in display)
+        if sel_type == "Transfer Keluar":
+            return "TRANSFER" in key and ("OUT" in key or "-" in display)
+        if sel_type == "Lainnya":
+            known = ("PURCHASE", "SALE", "RETURN", "OPNAME", "TRANSFER")
+            return not any(k in key for k in known)
+        return True
 
     def _export_excel(self):
         if not self.card_data or not self.card_data.get("movements"):

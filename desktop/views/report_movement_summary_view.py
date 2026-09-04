@@ -98,7 +98,7 @@ class ReportMovementSummaryView(tk.Frame):
         row1.pack(fill="x", pady=(0, 8))
 
         tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
-        self.mode_var = tk.StringVar(value="MONTHLY")
+        self.mode_var = tk.StringVar(value="DAILY")
         rb_month = tk.Radiobutton(
             row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
@@ -344,7 +344,36 @@ class ReportMovementSummaryView(tk.Frame):
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            self.raw_data = res or []
+            raw = res or []
+            # Daily mode: aggregate per-day rows into per-product summary
+            if raw and "balance_date" in raw[0]:
+                agg = {}
+                for r in raw:
+                    pid = r["product_id"]
+                    if pid not in agg:
+                        agg[pid] = {
+                            "product_id": pid,
+                            "product_name": r.get("product_name", "-"),
+                            "product_barcode": r.get("product_barcode", "-"),
+                            "unit": r.get("unit", "PCS"),
+                            "opening_qty": r.get("opening_qty") or 0,
+                            "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
+                            "total_in_qty": 0,
+                            "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
+                            "opname_deficit_qty": 0, "total_out_qty": 0,
+                            "closing_qty": 0, "total_cost_value": 0.0, "buy_price": 0.0,
+                        }
+                    a = agg[pid]
+                    for fld in ["purchase_qty", "sales_return_qty", "opname_surplus_qty",
+                                "total_in_qty", "sales_qty", "purchase_return_qty",
+                                "damage_loss_qty", "opname_deficit_qty", "total_out_qty"]:
+                        a[fld] += r.get(fld) or 0
+                    a["closing_qty"] = r.get("closing_qty") if r.get("closing_qty") is not None else a["closing_qty"]
+                    a["total_cost_value"] += float(r.get("total_cost_value") or 0)
+                    a["buy_price"] = float(r.get("buy_price") or 0)
+                self.raw_data = list(agg.values())
+            else:
+                self.raw_data = raw
             self._filter_table()
 
         def _on_err(err):

@@ -1264,13 +1264,15 @@ def get_monthly_stock_balances_api(
     store_id: int = 1,
     year: Optional[int] = None,
     month: Optional[int] = None,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
     """
     Mengambil daftar snapshot saldo bulanan (Major Checkpoint) dengan rincian breakdown lengkap.
+    Jika monthly_stock_balances kosong untuk bulan tsb, hitung on-the-fly dari daily_stock_balances.
     """
-    from app.models import MonthlyStockBalance
+    from app.models import MonthlyStockBalance, DailyStockBalance, Product
+    from sqlalchemy import func
     today = date.today()
     target_year = year or today.year
     target_month = month or today.month
@@ -1282,6 +1284,94 @@ def get_monthly_stock_balances_api(
         MonthlyStockBalance.period_year == target_year,
         MonthlyStockBalance.period_month == target_month
     ).all()
+
+    # === FALLBACK: hitung dari daily_stock_balances jika monthly kosong ===
+    if not records:
+        import calendar
+        last_day = calendar.monthrange(target_year, target_month)[1]
+        d_from = date(target_year, target_month, 1)
+        d_to = date(target_year, target_month, last_day)
+
+        daily_rows = db.query(
+            DailyStockBalance.product_id,
+            DailyStockBalance.opening_qty,
+            DailyStockBalance.purchase_qty,
+            DailyStockBalance.sales_return_qty,
+            DailyStockBalance.opname_surplus_qty,
+            DailyStockBalance.transfer_in_qty,
+            DailyStockBalance.other_in_qty,
+            DailyStockBalance.total_in_qty,
+            DailyStockBalance.sales_qty,
+            DailyStockBalance.purchase_return_qty,
+            DailyStockBalance.damage_loss_qty,
+            DailyStockBalance.opname_deficit_qty,
+            DailyStockBalance.transfer_out_qty,
+            DailyStockBalance.other_out_qty,
+            DailyStockBalance.total_out_qty,
+            DailyStockBalance.closing_qty,
+            DailyStockBalance.buy_price,
+            DailyStockBalance.total_cost_value,
+        ).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.balance_date >= d_from,
+            DailyStockBalance.balance_date <= d_to,
+        ).all()
+
+        if daily_rows:
+            agg = {}
+            for r in daily_rows:
+                pid = r.product_id
+                if pid not in agg:
+                    agg[pid] = {
+                        "opening_qty": r.opening_qty or 0,
+                        "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
+                        "transfer_in_qty": 0, "other_in_qty": 0, "total_in_qty": 0,
+                        "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
+                        "opname_deficit_qty": 0, "transfer_out_qty": 0, "other_out_qty": 0,
+                        "total_out_qty": 0,
+                        "closing_qty": 0, "total_cost_value": 0.0, "buy_price": 0.0,
+                    }
+                a = agg[pid]
+                for fld in ["purchase_qty","sales_return_qty","opname_surplus_qty","transfer_in_qty",
+                            "other_in_qty","total_in_qty","sales_qty","purchase_return_qty",
+                            "damage_loss_qty","opname_deficit_qty","transfer_out_qty","other_out_qty","total_out_qty"]:
+                    a[fld] += getattr(r, fld) or 0
+                a["closing_qty"] = r.closing_qty if r.closing_qty is not None else a["closing_qty"]
+                a["total_cost_value"] += float(r.total_cost_value or 0)
+                a["buy_price"] = float(r.buy_price or 0)
+
+            product_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(agg.keys())).all()}
+            results = []
+            for pid, a in agg.items():
+                prod = product_map.get(pid)
+                results.append({
+                    "product_id": pid,
+                    "product_name": prod.name if prod else f"Produk #{pid}",
+                    "product_barcode": prod.barcode if prod else "-",
+                    "unit": (prod.unit if prod and prod.unit else "PCS"),
+                    "period_year": target_year,
+                    "period_month": target_month,
+                    "opening_qty": a["opening_qty"],
+                    "purchase_qty": a["purchase_qty"],
+                    "sales_return_qty": a["sales_return_qty"],
+                    "opname_surplus_qty": a["opname_surplus_qty"],
+                    "transfer_in_qty": a.get("transfer_in_qty", 0),
+                    "other_in_qty": a.get("other_in_qty", 0),
+                    "total_in_qty": a["total_in_qty"],
+                    "sales_qty": a["sales_qty"],
+                    "purchase_return_qty": a["purchase_return_qty"],
+                    "damage_loss_qty": a["damage_loss_qty"],
+                    "opname_deficit_qty": a["opname_deficit_qty"],
+                    "transfer_out_qty": a.get("transfer_out_qty", 0),
+                    "other_out_qty": a.get("other_out_qty", 0),
+                    "total_out_qty": a["total_out_qty"],
+                    "closing_qty": a["closing_qty"],
+                    "buy_price": a["buy_price"],
+                    "total_cost_value": a["total_cost_value"],
+                    "is_locked": False,
+                    "closed_at": None
+                })
+            return results
 
     results = []
     for r in records:
