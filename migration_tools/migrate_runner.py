@@ -1730,6 +1730,245 @@ class LegacyMigrationRunner:
         self.logger.info(f"  [MOVEMENT]   - Verifikasi invariant  : {'OK (0 mismatch)' if mismatch == 0 else f'WARNING ({mismatch} mismatch)'}")
 
     # =========================================================================
+    # TAHAP 4b: BACKFILL TUTUP HARI (EOD / Z-REPORT) & TUTUP BULAN (EOM)
+    # =========================================================================
+    def migrate_eod_eom_backfill(self, src_cur=None, tgt_cur=None):
+        """
+        Membangkitkan riwayat Tutup Hari (daily_closings / Z-Report) dan Tutup Bulan
+        (monthly_closings / EOM Report) dari data operasional yang sudah dimigrasi
+        (shift_logs, transactions, cash_movements) serta snapshot inventori yang ada.
+
+        Latar belakang: sistem legacy (db_mytoko) tidak memiliki konsep EOD/EOM,
+        sehingga tabel daily_closings & monthly_closings selalu kosong setelah migrasi
+        dan laporan closing tidak menampilkan apa-apa. Backfill ini menyusunnya ulang
+        agar laporan Closing Harian & Bulanan langsung terisi riwayat.
+
+        Aturan (mengikuti logika eod_router close_the_day / close_the_month):
+          - Dokumen dibagi per-tanggal berdasarkan shift_logs.start_time.
+          - Penjualan per shift dihitung BERDASARKAN tabel transactions (SSOT),
+            bukan shift_logs.total_cash_sales (beberapa shift CLOSED tercatat 0
+            padahal memiliki transaksi). Semua transaksi legacy beratasi CASH ->
+            total_cash = total penjualan, qris/debit/credit = 0.
+          - initial_cash_float & discrepancy_amount diambil dari shift_logs.
+          - Nilai aset inventori bulanan diambil dari monthly_stock_balances yang ada.
+        Idempoten: baris yang sudah ada (closing_no / uq_store_closing_date) dilewati.
+        """
+        self.logger.info("==================================================")
+        self.logger.info(f"[{'SIMULASI' if self.is_dry_run else 'LIVE'}] TAHAP 4b: BACKFILL TUTUP HARI & TUTUP BULAN (EOD/EOM)")
+        self.logger.info("==================================================")
+
+        if self.is_dry_run or not tgt_cur:
+            self.logger.info("  [EOD/EOM] (dry-run) Skema backfill EOD/EOM disimulasikan, tanpa penulisan.")
+            return
+
+        # Admin user (closed_by) konsisten dengan step stock_movements
+        tgt_cur.execute(
+            "SELECT u.id FROM users u JOIN roles r ON u.role_id = r.id "
+            "WHERE r.name = 'Admin' ORDER BY u.id LIMIT 1;"
+        )
+        admin_row = tgt_cur.fetchone()
+        admin_id = int(admin_row["id"]) if admin_row else 1
+
+        store_id = self.id_map["stores"].get("PRIMARY", 1)
+
+        # ---- 1. DAFTAR TANGGAL YANG PUNYA SHIFT (dari shift_logs.start_time) ----
+        tgt_cur.execute("""
+            SELECT DISTINCT CAST(start_time AS DATE) AS closing_date, store_id
+            FROM shift_logs
+            WHERE status = 'CLOSED'
+            ORDER BY closing_date;
+        """)
+        dates = tgt_cur.fetchall()
+        self.stats["eod_backfill"]["source_count"] = len(dates)
+        self.logger.info(f"  [EOD/EOM] Terdeteksi {len(dates):,} tanggal dengan shift CLOSED untuk backfill Tutup Hari.")
+
+        # Load closing_no yang sudah ada agar idempoten
+        tgt_cur.execute("SELECT closing_no FROM daily_closings;")
+        existing_daily_nos = {r["closing_no"] for r in tgt_cur.fetchall()}
+
+        daily_created = 0
+        daily_summary = []  # (year, month, closing_date) utk agregasi bulanan
+        for d in dates:
+            cdate = d["closing_date"]
+            cstore = d["store_id"] or store_id
+            closing_no = f"Z-EOD-{cstore}-{cdate.strftime('%Y%m%d')}"
+            if closing_no in existing_daily_nos:
+                continue
+
+            # ---- shift closed pada tanggal tsb (hanya ambil id & field non-sales) ----
+            tgt_cur.execute("""
+                SELECT id, initial_cash_float, discrepancy_amount
+                FROM shift_logs
+                WHERE store_id = %s AND status = 'CLOSED'
+                  AND CAST(start_time AS DATE) = %s
+                ORDER BY id;
+            """, (cstore, cdate.strftime('%Y-%m-%d')))
+            shifts = tgt_cur.fetchall()
+            if not shifts:
+                continue
+
+            shift_ids = [s["id"] for s in shifts]
+            placeholders = ",".join(["%s"] * len(shift_ids))
+
+            # ---- Agregasi penjualan per shift BERDASARKAN transactions (SSOT) ----
+            # Semua transaksi legacy berpayment_method CASH -> seluruhnya masuk total_cash.
+            # qris/debit/credit = 0 karena legacy tidak punya data kartu saldo tsb.
+            tgt_cur.execute(f"""
+                SELECT
+                  COALESCE(SUM(CASE WHEN payment_method = 'CASH' THEN grand_total ELSE 0 END),0) AS cash,
+                  COALESCE(SUM(CASE WHEN payment_method = 'QRIS' THEN grand_total ELSE 0 END),0) AS qris,
+                  COALESCE(SUM(CASE WHEN payment_method = 'DEBIT' THEN grand_total ELSE 0 END),0) AS debit,
+                  COALESCE(SUM(CASE WHEN payment_method = 'CREDIT' THEN grand_total ELSE 0 END),0) AS credit,
+                  COUNT(*) AS trxs
+                FROM transactions
+                WHERE shift_id IN ({placeholders});
+            """, shift_ids)
+            txs = tgt_cur.fetchone()
+            g_cash = float(txs["cash"] or 0)
+            g_qris = float(txs["qris"] or 0)
+            g_debit = float(txs["debit"] or 0)
+            g_credit = float(txs["credit"] or 0)
+            grand_sales = g_cash + g_qris + g_debit + g_credit
+            total_trxs = int(txs["trxs"] or 0)
+            # Shift CLOSED tanpa transaksi -> tetap dicatat dengan total penjualan 0
+            total_cash_float = float(sum(float(s["initial_cash_float"] or 0) for s in shifts))
+            total_discrepancy = float(sum(float(s["discrepancy_amount"] or 0) for s in shifts))
+            total_shift_count = len(shifts)
+
+            # ---- Agregasi mutasi kas (cash_movements per shift) ----
+            tgt_cur.execute(f"""
+                SELECT
+                  COALESCE(SUM(CASE WHEN movement_type = 'OTHER_INCOME' THEN amount ELSE 0 END),0) AS other_in,
+                  COALESCE(SUM(CASE WHEN movement_type IN ('PAID_OUT','EXPENSE') THEN amount ELSE 0 END),0) AS exp,
+                  COALESCE(SUM(CASE WHEN movement_type = 'CASH_DROP' THEN amount ELSE 0 END),0) AS drops,
+                  COALESCE(SUM(CASE WHEN movement_type = 'FLOAT_ADD' THEN amount ELSE 0 END),0) AS adds
+                FROM cash_movements
+                WHERE shift_id IN ({placeholders});
+            """, shift_ids)
+            agg = tgt_cur.fetchone()
+            other_in = float(agg["other_in"] or 0)
+            expenses = float(agg["exp"] or 0)
+            cash_drops = float(agg["drops"] or 0)
+            float_adds = float(agg["adds"] or 0)
+
+            # ---- Insert DailyClosing ----
+            tgt_cur.execute("""
+                INSERT INTO daily_closings (
+                    closing_no, store_id, closing_date, total_shifts, total_transactions,
+                    grand_total_sales, total_cash, total_qris, total_debit, total_credit,
+                    total_cash_float, total_other_income, total_expenses, total_cash_drops,
+                    total_float_adds, total_discrepancy, closed_by, status, is_synced, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'LOCKED', 1, NOW());
+            """, (
+                closing_no, cstore, cdate.strftime('%Y-%m-%d'), total_shift_count, total_trxs,
+                grand_sales, g_cash, g_qris, g_debit, g_credit,
+                total_cash_float, other_in, expenses, cash_drops, float_adds,
+                total_discrepancy, admin_id
+            ))
+            daily_id = tgt_cur.lastrowid
+            daily_created += 1
+
+            # ---- Link transaksi ke daily_closing_id ----
+            tgt_cur.execute(
+                f"UPDATE transactions SET daily_closing_id = %s WHERE shift_id IN ({placeholders});",
+                [daily_id] + shift_ids
+            )
+
+            daily_summary.append((cdate))
+
+        self.stats["eod_backfill"]["inserted_count"] = daily_created
+        self.logger.info(f"  [EOD/EOM] Tutup Hari (daily_closings): {daily_created:,} baris di-backfill.")
+
+        if not daily_created:
+            self.logger.info("  [EOD/EOM] Tidak ada DailyClosing baru; lewati backfill bulanan.")
+            return
+
+        # ---- 2. AGREGASI BULANAN dari daily_closings ----
+        tgt_cur.execute("SELECT closing_no FROM monthly_closings;")
+        existing_monthly_nos = {r["closing_no"] for r in tgt_cur.fetchall()}
+
+        # Kumpulkan kombinasi (store, year, month) dari daily yang baru dibuat
+        period_map = {}
+        for cdate in daily_summary:
+            key = (store_id, cdate.year, cdate.month)
+            period_map[key] = True
+
+        monthly_created = 0
+        for (cstore, pyear, pmonth) in period_map:
+            closing_no = f"EOM-{cstore}-{pyear}{pmonth:02d}"
+            if closing_no in existing_monthly_nos:
+                # tetap link daily yang belum ter-link ke monthly ini
+                tgt_cur.execute("""
+                    SELECT id FROM monthly_closings WHERE closing_no = %s;
+                """, (closing_no,))
+                mrow = tgt_cur.fetchone()
+                if mrow:
+                    tgt_cur.execute("""
+                        UPDATE daily_closings SET monthly_closing_id = %s
+                        WHERE store_id = %s AND monthly_closing_id IS NULL
+                          AND YEAR(closing_date) = %s AND MONTH(closing_date) = %s;
+                    """, (mrow["id"], cstore, pyear, pmonth))
+                continue
+
+            # ---- agregasi dari daily_closings bulan tsb ----
+            tgt_cur.execute("""
+                SELECT
+                  COUNT(*) AS days, COALESCE(SUM(total_shifts),0) AS shifts,
+                  COALESCE(SUM(total_transactions),0) AS trxs,
+                  COALESCE(SUM(grand_total_sales),0) AS g_sales,
+                  COALESCE(SUM(total_cash),0) AS cash, COALESCE(SUM(total_qris),0) AS qris,
+                  COALESCE(SUM(total_debit),0) AS debit, COALESCE(SUM(total_credit),0) AS credit,
+                  COALESCE(SUM(total_discrepancy),0) AS disc
+                FROM daily_closings
+                WHERE store_id = %s AND YEAR(closing_date) = %s AND MONTH(closing_date) = %s;
+            """, (cstore, pyear, pmonth))
+            m_agg = tgt_cur.fetchone()
+
+            days = int(m_agg["days"] or 0)
+            shifts = int(m_agg["shifts"] or 0)
+            trxs = int(m_agg["trxs"] or 0)
+            g_sales = float(m_agg["g_sales"] or 0)
+            cash = float(m_agg["cash"] or 0)
+            qris = float(m_agg["qris"] or 0)
+            debit = float(m_agg["debit"] or 0)
+            credit = float(m_agg["credit"] or 0)
+            disc = float(m_agg["disc"] or 0)
+
+            # ---- Nilai aset inventori bulanan dari monthly_stock_balances yang ada ----
+            tgt_cur.execute("""
+                SELECT COUNT(*) AS items, COALESCE(SUM(total_cost_value),0) AS val
+                FROM monthly_stock_balances
+                WHERE store_id = %s AND period_year = %s AND period_month = %s;
+            """, (cstore, pyear, pmonth))
+            inv = tgt_cur.fetchone()
+            inv_items = int(inv["items"] or 0)
+            inv_val = float(inv["val"] or 0)
+
+            tgt_cur.execute("""
+                INSERT INTO monthly_closings (
+                    closing_no, store_id, period_year, period_month, total_days_operated,
+                    total_shifts, total_transactions, grand_total_sales, total_cash, total_qris,
+                    total_debit, total_credit, total_discrepancy, total_inventory_items,
+                    total_inventory_cost_value, closed_by, status, created_at
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'LOCKED',NOW());
+            """, (
+                closing_no, cstore, pyear, pmonth, days, shifts, trxs,
+                g_sales, cash, qris, debit, credit, disc,
+                inv_items, inv_val, admin_id
+            ))
+            monthly_id = tgt_cur.lastrowid
+            monthly_created += 1
+
+            # Link daily closings bulan tsb ke monthly ini
+            tgt_cur.execute("""
+                UPDATE daily_closings SET monthly_closing_id = %s
+                WHERE store_id = %s AND YEAR(closing_date) = %s AND MONTH(closing_date) = %s;
+            """, (monthly_id, cstore, pyear, pmonth))
+
+        self.stats["eod_backfill"]["monthly_created"] = monthly_created
+        self.logger.info(f"  [EOD/EOM] Tutup Bulan (monthly_closings): {monthly_created:,} baris di-backfill.")
+
+    # =========================================================================
     # TAHAP 5: TABEL ARSIP NON-FINAL
     # =========================================================================
     def migrate_non_final_archive(self, src_cur, tgt_cur=None):
@@ -1895,6 +2134,8 @@ class LegacyMigrationRunner:
                 self.migrate_stock_opname(src_cur, tgt_cur)
                 self.report_progress(92.0, "Merekonstruksi Ledger Inventori (stock_movements / SSOT)...")
                 self.migrate_stock_movements(src_cur, tgt_cur)
+                self.report_progress(93.0, "Membangkitkan Riwayat Tutup Hari & Tutup Bulan (EOD/EOM Backfill)...")
+                self.migrate_eod_eom_backfill(src_cur, tgt_cur)
                 self.report_progress(94.0, "Memigrasikan Arsip Data Anomali...")
                 self.migrate_non_final_archive(src_cur, tgt_cur)
 
