@@ -40,7 +40,6 @@ class ReportStockCardView(tk.Frame):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
 
-        self.products = []
         self.card_data = None
         self.is_loading = False
 
@@ -90,15 +89,35 @@ class ReportStockCardView(tk.Frame):
         filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
         filter_frame.pack(fill="x")
 
-        # Row 1: Product Selector
+        # Row 1: Product Selector (Search-as-you-type)
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(0, 8))
 
         tk.Label(row1, text="📦 Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
 
-        self.cb_prod = ttk.Combobox(row1, values=["Pilih Produk..."], font=(FONT_NAME, 9), width=50, state="readonly")
-        self.cb_prod.pack(side="left", padx=(0, 12), ipady=2)
-        self.cb_prod.bind("<<ComboboxSelected>>", lambda e: self.load_stock_card())
+        # Search entry with dropdown
+        self.search_frame = tk.Frame(row1, bg=BG_SURFACE_CARD)
+        self.search_frame.pack(side="left", padx=(0, 12))
+
+        self.ent_search_prod = tk.Entry(
+            self.search_frame, font=(FONT_NAME, 9), width=45,
+            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
+            relief="solid", bd=1
+        )
+        self.ent_search_prod.pack()
+        self.ent_search_prod.insert(0, "")
+        self.ent_search_prod.bind("<KeyRelease>", self._on_search_key)
+        self.ent_search_prod.bind("<FocusIn>", lambda e: self._show_dropdown())
+        self.ent_search_prod.bind("<Return>", lambda e: self._select_first_dropdown())
+        self.ent_search_prod.bind("<Down>", lambda e: self._focus_first_dropdown())
+
+        self.prod_listbox = None
+        self._search_debounce_id = None
+        self._dropdown_products = []
+        self._selected_product = None
+
+        # Bind click outside to close dropdown
+        self.bind("<Button-1>", lambda e: self._hide_dropdown())
 
         # Row 2: Date Filters & Preset Buttons
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
@@ -278,52 +297,94 @@ class ReportStockCardView(tk.Frame):
         self.load_stock_card()
 
     def load_products_and_card(self):
-        if self.is_loading:
-            return
         self.is_loading = True
-
-        store_id = client_config.get("store_id", 1)
-
-        def _task():
-            return api_client.get_products(store_id=store_id) or []
-
-        def _on_success(prods):
-            self.is_loading = False
-            self.products = prods or []
-            prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
-            curr = self.cb_prod.get()
-            self.cb_prod["values"] = prod_options
-            if prod_options:
-                if curr in prod_options:
-                    self.cb_prod.set(curr)
-                else:
-                    self.cb_prod.current(0)
-                self.load_stock_card()
-
-        def _on_error(err):
-            self.is_loading = False
-            messagebox.showerror("Error", f"Gagal memuat daftar produk: {err}", parent=self)
-
-        run_in_background(_task, on_done=_on_success, on_error=_on_error)
+        self._selected_product = None
+        self.ent_search_prod.delete(0, "end")
+        self._hide_dropdown()
+        self.is_loading = False
+        self.ent_search_prod.focus_set()
 
     def _get_selected_product_id(self):
-        val = self.cb_prod.get().strip()
-        if not val or val == "Pilih Produk...":
-            return None
-        bc = val.split(" - ")[0].strip()
-        for p in self.products:
-            if str(p.get("barcode")) == bc or str(p.get("id")) == bc:
-                return p["id"]
+        if self._selected_product:
+            return self._selected_product.get("id")
         return None
 
-    def load_stock_card(self):
-        if not self.products:
-            self.load_products_and_card()
-            return
+    # ---- Search-as-you-type for product combobox ----
+    def _on_search_key(self, event=None):
+        if self._search_debounce_id:
+            self.after_cancel(self._search_debounce_id)
+        self._search_debounce_id = self.after(250, self._do_search)
 
+    def _do_search(self):
+        q = self.ent_search_prod.get().strip()
+        def _task():
+            return api_client.search_products_light(query=q, limit=60)
+        def _on_done(results):
+            if not self.winfo_exists():
+                return
+            self._dropdown_products = results or []
+            self._populate_dropdown()
+        def _on_err(err):
+            self._dropdown_products = []
+            self._populate_dropdown()
+        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+
+    def _populate_dropdown(self):
+        self._hide_dropdown()
+        if not self._dropdown_products:
+            return
+        self.prod_listbox = tk.Listbox(
+            self.search_frame, font=(FONT_NAME, 8), width=55, height=min(8, len(self._dropdown_products)),
+            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, selectbackground=COLOR_BLUE,
+            selectforeground="#FFFFFF", relief="solid", bd=1, highlightthickness=0
+        )
+        self.prod_listbox.pack()
+        for p in self._dropdown_products:
+            label = f"{p.get('barcode', '')} - {p.get('name', '')} ({p.get('unit', 'PCS')})"
+            self.prod_listbox.insert("end", label)
+        self.prod_listbox.bind("<ButtonRelease-1>", self._on_dropdown_select)
+        self.prod_listbox.bind("<Return>", self._on_dropdown_select)
+        self.prod_listbox.bind("<Down>", lambda e: self.prod_listbox.focus_set())
+        self.prod_listbox.bind("<Escape>", lambda e: self._hide_dropdown())
+        self.prod_listbox.focus_set()
+
+    def _on_dropdown_select(self, event=None):
+        sel = self.prod_listbox.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        if idx < len(self._dropdown_products):
+            p = self._dropdown_products[idx]
+            self._selected_product = p
+            label = f"{p.get('barcode', '')} - {p.get('name', '')} ({p.get('unit', 'PCS')})"
+            self.ent_search_prod.delete(0, "end")
+            self.ent_search_prod.insert(0, label)
+        self._hide_dropdown()
+        self.load_stock_card()
+
+    def _select_first_dropdown(self):
+        if self.prod_listbox and self._dropdown_products:
+            self.prod_listbox.selection_set(0)
+            self._on_dropdown_select()
+
+    def _focus_first_dropdown(self):
+        if self.prod_listbox:
+            self.prod_listbox.focus_set()
+            self.prod_listbox.selection_set(0)
+
+    def _show_dropdown(self):
+        if self.prod_listbox and not self.prod_listbox.winfo_ismapped():
+            self.prod_listbox.pack()
+
+    def _hide_dropdown(self):
+        if self.prod_listbox:
+            self.prod_listbox.destroy()
+            self.prod_listbox = None
+
+    def load_stock_card(self):
         p_id = self._get_selected_product_id()
         if not p_id:
-            messagebox.showwarning("Pilih Produk", "Silakan pilih salah satu produk dari daftar combobox.", parent=self)
+            messagebox.showwarning("Pilih Produk", "Silakan pilih produk dari daftar pencarian.", parent=self)
             return
 
         store_id = client_config.get("store_id", 1)
@@ -348,11 +409,8 @@ class ReportStockCardView(tk.Frame):
 
         prod = self.card_data.get("product", {})
         unit = prod.get("unit") if (prod and prod.get("unit")) else None
-        if not unit and self.products:
-            p_id = self._get_selected_product_id()
-            found_p = next((p for p in self.products if p.get("id") == p_id), None)
-            if found_p and found_p.get("unit"):
-                unit = found_p.get("unit")
+        if not unit and self._selected_product:
+            unit = self._selected_product.get("unit")
         if not unit:
             unit = "PCS"
 

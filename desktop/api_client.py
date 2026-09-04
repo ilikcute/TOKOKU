@@ -369,6 +369,12 @@ class APIClient:
         if include_forecasting is not None: params["include_forecasting"] = include_forecasting
         return self.request("GET", "/api/products", params=params)
 
+    def search_products_light(self, query=None, limit=50):
+        params = {"limit": limit}
+        if query:
+            params["q"] = query
+        return self.request("GET", "/api/products/search", params=params)
+
     def create_product(self, data):
         return self.request("POST", "/api/products", data=data)
 

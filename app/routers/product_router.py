@@ -634,6 +634,30 @@ def delete_promotion(
 
 
 # =============================================================================
+# 3b. LIGHTWEIGHT PRODUCT SEARCH (for combobox autocomplete)
+# =============================================================================
+@router.get("/search")
+def search_products_light(
+    q: str = Query("", min_length=0, description="Search by name or barcode"),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Endpoint ringan untuk autocomplete combobox.
+    Hanya mengembalikan id, name, barcode, unit — tanpa join/forecasting.
+    """
+    if not q or len(q.strip()) < 1:
+        rows = db.query(Product).order_by(Product.name.asc()).limit(limit).all()
+    else:
+        pattern = f"%{q.strip()}%"
+        rows = db.query(Product).filter(
+            or_(Product.name.ilike(pattern), Product.barcode.ilike(pattern))
+        ).order_by(Product.name.asc()).limit(limit).all()
+    return [{"id": p.id, "name": p.name, "barcode": p.barcode, "unit": p.unit or "PCS"} for p in rows]
+
+
+# =============================================================================
 # 4. PRODUCTS CRUD & PARAMETERIZED ROUTES
 # =============================================================================
 @router.get("")
