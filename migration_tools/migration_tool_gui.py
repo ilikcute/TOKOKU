@@ -15,7 +15,7 @@ import subprocess
 from datetime import datetime
 
 # Setup paths
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -23,11 +23,12 @@ import pymysql
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 
-from dev_tools.legacy_migration.migrate_runner import (
+from migration_tools.migrate_runner import (
     LegacyMigrationRunner,
     LOGS_DIR,
     REPORTS_DIR
 )
+from migration_tools.migration_audit import run_audit
 from tools.backup_db import run_enterprise_backup
 
 # Custom Logging Handler to forward logs to Tkinter GUI Console
@@ -142,6 +143,9 @@ class ProductionMigrationApp(tk.Tk):
 
         btn_reports = ttk.Button(footer, text="📁 Buka Folder Laporan", command=self._open_reports_dir, style="Secondary.TButton")
         btn_reports.pack(side="left", padx=8)
+
+        self.btn_audit = ttk.Button(footer, text="🔍 Audit & Rekonsiliasi Detail", command=self._start_audit, style="Secondary.TButton")
+        self.btn_audit.pack(side="left", padx=8)
 
         btn_backups = ttk.Button(footer, text="💾 Buka Folder Backup", command=self._open_backups_dir, style="Secondary.TButton")
         btn_backups.pack(side="left")
@@ -421,6 +425,7 @@ class ProductionMigrationApp(tk.Tk):
         self.is_running = True
         self.btn_run.config(state="disabled", bg="#94A3B8")
         self.btn_test.config(state="disabled")
+        self.btn_audit.config(state="disabled")
         self.progressbar["value"] = 0
         self.lbl_progress_pct.config(text="0%")
         self.lbl_progress_status.config(text="Status: Memulai eksekusi migrasi...")
@@ -711,6 +716,60 @@ class ProductionMigrationApp(tk.Tk):
         t_conn.close()
         return lines
 
+    def _start_audit(self):
+        if self.is_running:
+            messagebox.showwarning("Peringatan", "Ada proses (migrasi/audit) sedang berlangsung. Silakan tunggu hingga selesai.")
+            return
+
+        src_cfg, tgt_cfg = self._get_db_configs()
+
+        self.is_running = True
+        self.btn_run.config(state="disabled", bg="#94A3B8")
+        self.btn_test.config(state="disabled")
+        self.btn_audit.config(state="disabled")
+        self.progressbar["value"] = 0
+        self.lbl_progress_pct.config(text="0%")
+        self.lbl_progress_status.config(text="Status: Menjalankan audit & rekonsiliasi detail...")
+
+        thread = threading.Thread(target=self._run_audit_worker, args=(src_cfg, tgt_cfg), daemon=True)
+        thread.start()
+
+    def _run_audit_worker(self, src_cfg, tgt_cfg):
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] =================================================="))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] MEMULAI AUDIT & REKONSILIASI DATA INTEGRITY"))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] Sumber: {src_cfg['database']}  |  Target: {tgt_cfg['database']}"))
+        self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] =================================================="))
+
+        def on_progress(pct, stage_name):
+            self.log_queue.put(("PROGRESS", pct, stage_name))
+
+        try:
+            res = run_audit(src_cfg, tgt_cfg, export_csv=True, progress_callback=on_progress)
+        except Exception as e:
+            self.log_queue.put(("LOG", "ERROR", f"[AUDIT ERROR] {e}"))
+            self.log_queue.put(("DONE_AUDIT", False, str(e)))
+            return
+
+        if res is None:
+            self.log_queue.put(("DONE_AUDIT", False, "Audit mengembalikan hasil kosong."))
+            return
+
+        self.log_queue.put(("LOG", "HIGHLIGHT", "\n===== HASIL AUDIT & REKONSILIASI ====="))
+        self.log_queue.put(("LOG", "SUCCESS", f"  Transaksi COMPLETED tanpa detail : {res['count_no_detail']} transaksi (total {res['total_no_detail']:,.0f})"))
+        self.log_queue.put(("LOG", "SUCCESS", f"  Transaksi grand_total mismatch    : {res['count_mismatch']} transaksi (selisih absolut {res['total_abs_mismatch']:,.0f} | netto {res['total_net_mismatch']:,.0f})"))
+        self.log_queue.put(("LOG", "SUCCESS", f"  Baris detail terdampak             : {res['detail_rows_affected']} baris ({res['baris_anomali']} baris subtotal inkonsisten)"))
+        self.log_queue.put(("LOG", "SUCCESS", f"  Total gabungan anomali             : {res['combined_count']} transaksi (~ {res['grand_total_affected']:,.0f})"))
+        self.log_queue.put(("LOG", "INFO", "  ----- Rekonsiliasi Sumber (db_mytoko) vs Target -----"))
+        self.log_queue.put(("LOG", "INFO", f"    Sudah ada di db_mytoko (data warisan): {res['reconcile_sudah_di_sumber']} transaksi"))
+        self.log_queue.put(("LOG", "INFO", f"    Header sumber tanpa detail          : {res['reconcile_sumber_tanpa_detail']} transaksi"))
+        self.log_queue.put(("LOG", "WARNING", f"    Indikasi dibuat oleh migrasi        : {res['reconcile_dibuat_migrasi']} transaksi"))
+        if res["xlsx_path"]:
+            self.log_queue.put(("LOG", "SUCCESS", f"  Excel tersimpan: {os.path.basename(res['xlsx_path'])}"))
+        if res["csv_written"]:
+            self.log_queue.put(("LOG", "SUCCESS", f"  {res['csv_written']} file CSV tersimpan di folder laporan."))
+
+        self.log_queue.put(("DONE_AUDIT", True, "Audit selesai."))
+
     def _process_log_queue(self):
         try:
             while True:
@@ -738,11 +797,32 @@ class ProductionMigrationApp(tk.Tk):
                     self.lbl_progress_pct.config(text=f"{pct:.0f}%")
                     self.lbl_progress_status.config(text=f"Status: {stage_name}")
 
+                elif msg_type == "DONE_AUDIT":
+                    _, success, payload = item
+                    self.is_running = False
+                    self.btn_run.config(state="normal", bg="#0F766E")
+                    self.btn_test.config(state="normal")
+                    self.btn_audit.config(state="normal")
+
+                    if success:
+                        self.lbl_progress_status.config(text="Status: Audit & Rekonsiliasi Selesai.", fg="#059669")
+                        messagebox.showinfo(
+                            "Audit & Rekonsiliasi Selesai",
+                            "Audit & rekonsiliasi data integrity TOKOKU selesai.\n\n"
+                            "Hasil ditampilkan pada konsol log di bawah.\n"
+                            "Laporan Excel & CSV tersimpan di folder 'reports'.\n\n"
+                            "Untuk membukanya, klik 'Buka Folder Laporan'."
+                        )
+                    else:
+                        self.lbl_progress_status.config(text="Status: Audit gagal.", fg="#DC2626")
+                        messagebox.showerror("Audit Gagal", f"Terjadi kesalahan:\n\n{payload}")
+
                 elif msg_type == "DONE":
                     _, success, payload = item
                     self.is_running = False
                     self.btn_run.config(state="normal", bg="#0F766E")
                     self.btn_test.config(state="normal")
+                    self.btn_audit.config(state="normal")
 
                     if success:
                         self.lbl_progress_status.config(text="Status: Migrasi Selesai Sukses 100%!", fg="#059669")

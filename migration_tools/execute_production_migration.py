@@ -4,13 +4,13 @@ import json
 import pymysql
 from datetime import datetime
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app.database import Base, engine
 import app.models
-from dev_tools.legacy_migration.migrate_runner import LegacyMigrationRunner
+from migration_tools.migrate_runner import LegacyMigrationRunner
 
 def setup_production_database_schema(clean_tables: bool = False):
     print("="*70)

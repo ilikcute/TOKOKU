@@ -32,7 +32,7 @@
 | Skema/tabel/kolom baru (model) | `ERD.md` + `app/models.py` | Update `app/models.py`, pastikan migrasi aman (`ensure_schema_migrations`), **sinkronkan `ERD.md`**. |
 | Keputusan bisnis/prioritas/ruang lingkup | `PRD.md` | PRD adalah sumber kebutuhan bisnis. |
 | Backup/restore/jadwal | `docs/BACKUP_RESTORE_RUNBOOK.md` | Hanya jika menyentuh `tools/backup_db.py`, scheduler. |
-| Migrasi data dari sistem lama | `dev_tools/legacy_migration/` + runbook | Cakupan khusus, tooling terpisah. |
+| Migrasi data dari sistem lama | `migration_tools/` + runbook | Cakupan khusus, tooling terpisah. |
 | Perilaku/license/ekspor/koneksi Telegram | source di `desktop/` (`license_core.py`, `telegram_notifier.py`, `export_helper.py`) | Rujukan langsung, bukan dokumen. |
 
 ### 1.3 Aturan emas
@@ -100,9 +100,12 @@ TOKOKU/
 │  ├─ integrity_checker.py     # Invariant check data harian (read-only; Task TOKOKU_IntegrityCheck_Daily)
 │  └─ windows_task_scheduler.py   # Daftar/konfigurasi task backup & integrity check
 │
-├─ dev_tools/                  # Tooling developer
-│  ├─ license_key_generator.py / .spec  # Generator lisensi
-│  └─ legacy_migration/        # Alat migrasi data sistem lama (GUI + runner + schema mapper)
+├─ license_tools/              # Generator lisensi (program terpisah)
+│  ├─ license_key_generator.py / .spec  # Generator lisensi (PIN-gated)
+│  └─ (build/dist output)      # TOKOKU_License_Generator.exe
+│
+├─ migration_tools/            # Alat migrasi data sistem lama (program terpisah)
+│  └─ GUI + runner + audit + schema mapper
 │
 ├─ tests/                      # pytest (wajib ada untuk fitur backend/desktop)
 │  ├─ conftest.py              # Auto drop+build DB tes 'pos_inventory_test' (MySQL), seed, reset admin/admin123
@@ -237,7 +240,7 @@ Scripts\python.exe migrations\migrate_indexes.py
 - Idempoten (cek keberadaan indeks dulu via inspector).
 - Contoh di dalamnya: `idx_trx_created_id`, `idx_td_trx_prod`, dll.
 
-Menyentuh data produksi / pindah dari sistem lama → `run_migration_tool.bat` atau `Scripts\python.exe run_production_migrator.py` (buka GUI `dev_tools/legacy_migration/migration_tool_gui.py`). **Jangan** menjalankan migrasi legacy pada database dev tanpa memahami schema_mapper.
+Menyentuh data produksi / pindah dari sistem lama → `run_migration_tool.bat` atau `Scripts\python.exe run_production_migrator.py` (buka GUI `migration_tools/migration_tool_gui.py`). **Jangan** menjalankan migrasi legacy pada database dev tanpa memahami schema_mapper.
 
 ### 3.7 Backup / restore / scheduler
 
@@ -483,7 +486,7 @@ Scripts\python.exe -c "import main; import app.models; import desktop.api_client
 | `station_config.json` | Konfigurasi station sensitif (ada `.example` di repo) |
 | `backup_schedule_config.json` | Kredensial backup (ada `.example` di repo) |
 | `*.lic`, `tokoku.lic` | File lisensi |
-| `dev_tools/license_issued_log.json`, `dev_tools/.dev_config.json` | Log lisensi/PIN |
+| `license_tools/license_issued_log.json`, `license_tools/.dev_config.json` | Log lisensi/PIN |
 | `sync_metadata.json` | Metadata sinkronisasi lokal |
 | `*.db`, `*.sqlite*`, `*.log`, `*.sha256`, `backups/`, `logs/`, `receipts/`, `scratch/` | Data runtime |
 

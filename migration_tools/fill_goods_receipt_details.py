@@ -5,7 +5,7 @@ import json
 import pymysql
 from datetime import datetime
 
-PROJECT_ROOT = r"d:\KANTOR\Python\TOKOKU"
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -106,7 +106,7 @@ finally:
 # LANGKAH 3: REGENERASI LAPORAN MIGRASI RESMI (JSON)
 # -----------------------------------------------------------------------------
 print("\n[LANGKAH 3] Menghasilkan file laporan migrasi JSON yang telah dikoreksi...")
-reports_dir = os.path.join(PROJECT_ROOT, "dev_tools", "legacy_migration", "reports")
+reports_dir = os.path.join(PROJECT_ROOT, "migration_tools", "reports")
 old_report_file = os.path.join(reports_dir, "live_migration_report_20260829_155944.json")
 new_report_file = os.path.join(reports_dir, "live_migration_report_20260831_corrected.json")
 

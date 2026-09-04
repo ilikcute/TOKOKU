@@ -25,9 +25,9 @@ try:
 except ImportError:
     HAS_OPENPYXL = False
 
-DEV_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_FILE_PATH = os.path.join(DEV_TOOLS_DIR, "license_issued_log.json")
-CONFIG_FILE_PATH = os.path.join(DEV_TOOLS_DIR, ".dev_config.json")
+TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG_FILE_PATH = os.path.join(TOOL_DIR, "license_issued_log.json")
+CONFIG_FILE_PATH = os.path.join(TOOL_DIR, ".dev_config.json")
 DEFAULT_PIN = "2026"
 
 HWID_REGEX = re.compile(r"^HW-[0-9A-F]{4}-[0-9A-F]{4}$", re.IGNORECASE)
@@ -136,7 +136,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.ent_pin.bind("<Return>", lambda e: self._verify_pin())
 
         self.lbl_pin_hint = tk.Label(
-            card, text="PIN Default: 2026 (Tersimpan di dev_tools/.dev_config.json)",
+            card, text="PIN Default: 2026 (Tersimpan di license_tools/.dev_config.json)",
             font=("Segoe UI", 8, "italic"), fg="#64748b", bg="#1e293b"
         )
         self.lbl_pin_hint.pack(pady=(0, 14))

@@ -395,7 +395,7 @@ graph TD
 | Penyimpanan | Dual: Windows Registry (`HKCU\Software\EMSSoft\TOKOKU`) **dan** file backup `C:\ProgramData\EMSSoft\TOKOKU\tokoku.lic` + `<AppDir>\tokoku.lic` |
 | Self-healing | Registry terhapus (mis. cleaner) → di-restore dari file backup dan sebaliknya |
 | Anti-rollback | Token trial tersembunyi + `LastRunDate`; deteksi manipulasi waktu komputer → lisensi EXPIRED |
-| Generator | Tool developer terpisah (`dev_tools/`), PIN-gated, riwayat penerbitan tersimpan |
+| Generator | Tool developer terpisah (`license_tools/`), PIN-gated, riwayat penerbitan tersimpan |
 
 ---
 
@@ -537,8 +537,10 @@ TOKOKU/
 ├── tools/                          # backup_db.py, windows_task_scheduler.py,
 │                                   # scheduled_backup_runner.py
 ├── migrations/                     # 001_add_performance_indexes.sql + migrate_indexes.py
-├── dev_tools/                      # license_key_generator, legacy_migration (ETL),
-│                                   # backfill_stock_movements.py
+├── migration_tools/                # Alat migrasi data sistem lama (GUI + runner
+│                                   #   + audit + schema mapper) / program terpisah
+├── license_tools/                  # Generator lisensi (program terpisah, PIN-gated)
+├── _archive/                       # Kode & artefak lama (supersede / one-off) yg diarsipkan
 ├── tests/                          # 44+ berkas uji pytest
 ├── docs/                           # BACKUP_RESTORE_RUNBOOK.md (runbook DR & backup)
 ├── backups/                        # File backup + pre_restore_safety/

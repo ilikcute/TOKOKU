@@ -30,7 +30,7 @@ MANIFEST
 # PyInstaller
 *.manifest
 *.spec
-!dev_tools/license_key_generator.spec
+!license_tools/license_key_generator.spec
 
 
 # Installer logs
@@ -87,16 +87,18 @@ sync_metadata.json
 *.lic
 
 # Developer Tools Local Data (Customer License Logs & PIN config)
-dev_tools/license_issued_log.json
-dev_tools/.dev_config.json
-dev_tools/*.xlsx
-dev_tools/*.csv
-dev_tools/build/
-dev_tools/dist/
-dev_tools/legacy_migration/reports/
-dev_tools/legacy_migration/logs/
-dev_tools/legacy_migration/id_mapping.json
-dev_tools/legacy_migration/*.xlsx
+license_tools/license_issued_log.json
+license_tools/.dev_config.json
+license_tools/*.xlsx
+license_tools/*.csv
+license_tools/build/
+license_tools/dist/
+migration_tools/reports/
+migration_tools/logs/
+migration_tools/id_mapping.json
+migration_tools/*.xlsx
+# Archived legacy / one-off tools & data artifacts
+_archive/
 # Sensitive Station Configuration & Credentials
 station_config.json
 backup_schedule_config.json

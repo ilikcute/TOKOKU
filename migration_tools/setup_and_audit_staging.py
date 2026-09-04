@@ -6,13 +6,13 @@ from sqlalchemy import create_engine
 from datetime import datetime
 
 # Add project root to sys.path
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app.database import Base
 import app.models  # Load all models for metadata
-from dev_tools.legacy_migration.migrate_runner import LegacyMigrationRunner
+from migration_tools.migrate_runner import LegacyMigrationRunner
 
 def setup_staging_database():
     print("="*70)

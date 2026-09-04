@@ -1,7 +1,7 @@
 import pytest
 import json
 import sqlite3
-from dev_tools.legacy_migration.schema_mapper import (
+from migration_tools.schema_mapper import (
     clean_str,
     clean_decimal,
     clean_int,

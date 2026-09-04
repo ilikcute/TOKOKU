@@ -17,12 +17,12 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 # Add project root to sys.path
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from tools.backup_db import run_enterprise_backup
-from dev_tools.legacy_migration.schema_mapper import (
+from migration_tools.schema_mapper import (
     clean_str,
     clean_decimal,
     clean_int,
@@ -40,9 +40,45 @@ try:
 except ImportError:
     HAS_OPENPYXL = False
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGS_DIR = os.path.join(BASE_DIR, "logs")
-REPORTS_DIR = os.path.join(BASE_DIR, "reports")
+def _runtime_base_dir():
+    """Directory persisten utk log & laporan.
+
+    Saat dijalankan sebagai EXE (PyInstaller onefile), lokasi modul berada di
+    _MEIPASS yang bersifat sementara (dibersihkan saat aplikasi ditutup).
+    Agar log/laporan tidak hilang, dialihkan ke folder di samping EXE
+    (persisten), dengan fallback ke folder Documents bila lokasi tersebut
+    tidak bisa ditulis.
+    """
+    module_dir = os.path.dirname(os.path.abspath(__file__))
+
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidate = exe_dir
+        try:
+            test_file = os.path.join(candidate, ".tokoku_write_test")
+            with open(test_file, "w") as _f:
+                _f.write("ok")
+            os.remove(test_file)
+            return candidate
+        except Exception:
+            pass
+        docs = os.path.join(os.path.expanduser("~"), "Documents", "TOKOKU_Migrasi")
+        try:
+            os.makedirs(docs, exist_ok=True)
+            test_file = os.path.join(docs, ".tokoku_write_test")
+            with open(test_file, "w") as _f:
+                _f.write("ok")
+            os.remove(test_file)
+            return docs
+        except Exception:
+            pass
+
+    return module_dir
+
+
+RUNTIME_BASE_DIR = _runtime_base_dir()
+LOGS_DIR = os.path.join(RUNTIME_BASE_DIR, "logs")
+REPORTS_DIR = os.path.join(RUNTIME_BASE_DIR, "reports")
 os.makedirs(LOGS_DIR, exist_ok=True)
 os.makedirs(REPORTS_DIR, exist_ok=True)
 

@@ -4,7 +4,7 @@ import json
 import pytest
 from unittest.mock import patch, MagicMock
 
-from dev_tools.license_key_generator import (
+from license_tools.license_key_generator import (
     load_dev_config,
     save_dev_config,
     load_license_logs,
@@ -72,7 +72,7 @@ def test_developer_generator_and_client_dialog_parity():
     ]
 
     for tc in test_cases:
-        # 1. Generate via license_core / dev_tools
+        # 1. Generate via license_core / license_tools
         dev_serial, dev_blocks = calculate_activation_blocks(
             tc["app_code"], tc["install_date"], tc["customer_name"], tc["phone"], tc["hwid"]
         )
@@ -93,7 +93,7 @@ def test_developer_generator_and_client_dialog_parity():
 
 def test_license_log_storage_lifecycle(tmp_path):
     log_file = tmp_path / "test_issued_log.json"
-    with patch("dev_tools.license_key_generator.LOG_FILE_PATH", str(log_file)):
+    with patch("license_tools.license_key_generator.LOG_FILE_PATH", str(log_file)):
         # Initially empty
         assert load_license_logs() == []
 
@@ -117,7 +117,7 @@ def test_excel_export_openpyxl(tmp_path):
     import openpyxl
     xlsx_file = str(tmp_path / "test_export.xlsx")
 
-    from dev_tools.license_key_generator import HAS_OPENPYXL
+    from license_tools.license_key_generator import HAS_OPENPYXL
     assert HAS_OPENPYXL is True
 
     wb = openpyxl.Workbook()
@@ -137,7 +137,7 @@ def test_excel_export_openpyxl(tmp_path):
 def test_license_key_generator_app_ui_lifecycle():
     import tkinter as tk
     try:
-        from dev_tools.license_key_generator import LicenseKeyGeneratorApp
+        from license_tools.license_key_generator import LicenseKeyGeneratorApp
         app = LicenseKeyGeneratorApp()
         app.withdraw()
 
