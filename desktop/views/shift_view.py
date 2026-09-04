@@ -336,7 +336,7 @@ class ShiftView(tk.Frame):
         dlg = StandardModal(
             self,
             title="Pencatatan Arus Kas Kasir (Non-POS)",
-            width=620,
+            width=720,
             height=580,
             icon_symbol="💰",
             resizable=False
@@ -360,24 +360,26 @@ class ShiftView(tk.Frame):
 
         mode_frame = tk.Frame(card, bg=BG_MODAL_CARD)
         mode_frame.grid(row=0, column=1, sticky="ew", pady=(4, 6))
+        mode_frame.columnconfigure(0, weight=1)
+        mode_frame.columnconfigure(1, weight=1)
 
         rb_expense = tk.Radiobutton(
             mode_frame, text="🔴 Kas Keluar (Beban)", variable=mode_var, value="EXPENSE",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
-        rb_expense.pack(side="left", padx=(0, 10))
+        rb_expense.grid(row=0, column=0, sticky="w", padx=(0, 10))
 
         rb_income = tk.Radiobutton(
             mode_frame, text="🟢 Kas Masuk (Penerimaan)", variable=mode_var, value="OTHER_INCOME",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
-        rb_income.pack(side="left", padx=(0, 10))
+        rb_income.grid(row=0, column=1, sticky="w")
 
         rb_internal = tk.Radiobutton(
-            mode_frame, text="🔵 Internal Kasir", variable=mode_var, value="INTERNAL",
+            mode_frame, text="🔵 Internal Kasir (Brankas / Modal)", variable=mode_var, value="INTERNAL",
             font=(FONT_NAME, 9, "bold"), fg="#0284c7", bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
-        rb_internal.pack(side="left")
+        rb_internal.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         # Preset Category Lists
         expense_presets = [
