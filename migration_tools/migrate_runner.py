@@ -1161,9 +1161,9 @@ class LegacyMigrationRunner:
                 else:
                     tgt_cur.execute("""
                         INSERT INTO purchase_returns
-                            (return_no, store_id, supplier_id, user_id, return_date, total_amount, reason, status)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'COMPLETED');
-                    """, (kd, store_id, sup_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})"))
+                            (return_no, store_id, supplier_id, user_id, return_date, total_amount, reason, status, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'COMPLETED', %s);
+                    """, (kd, store_id, sup_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})", ret_date))
                     pr_id = tgt_cur.lastrowid
                     existing_pr[kd] = pr_id
                 self.record_id_mapping(tgt_cur, "purchase_returns", kd, pr_id)
@@ -1220,9 +1220,9 @@ class LegacyMigrationRunner:
                 else:
                     tgt_cur.execute("""
                         INSERT INTO sales_returns
-                            (return_no, transaction_id, store_id, customer_id, user_id, return_date, total_amount, reason, status)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'COMPLETED');
-                    """, (kd, trx_id, store_id, cust_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})"))
+                            (return_no, transaction_id, store_id, customer_id, user_id, return_date, total_amount, reason, status, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'COMPLETED', %s);
+                    """, (kd, trx_id, store_id, cust_id, user_id, ret_date, total, f"Migrasi db_mytoko ({kd})", ret_date))
                     sr_id = tgt_cur.lastrowid
                     existing_sr[kd] = sr_id
                 self.record_id_mapping(tgt_cur, "sales_returns", kd, sr_id)
