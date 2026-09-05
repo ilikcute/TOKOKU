@@ -1,8 +1,10 @@
+import os
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -21,6 +23,9 @@ from desktop.design_system import (
 from desktop.spacing import SP_4, SP_6, SP_16, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.thermal_printer import (
+    print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer
+)
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
@@ -1154,6 +1159,141 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.destroy()
 
 
+def _load_font(size):
+    for name in ("arial.ttf", "segoeui.ttf", "arialbd.ttf", "dejavusans.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def _fit_barcode_image(text, target_w, height=100, quiet=8):
+    modules = Code128Generator.encode_text_to_modules(text)
+    mw = max(1, (max(20, target_w) - 2 * quiet) // max(1, len(modules)))
+    img = Code128Generator.generate_image(
+        text, module_width=mw, height=height, show_text=False, quiet_zone=quiet
+    )
+    if img.width > target_w:
+        ratio = target_w / img.width
+        img = img.resize((target_w, max(1, int(img.height * ratio))), Image.LANCZOS)
+    return img
+
+
+def _wrap_text(draw, text, font, max_w):
+    words = text.split()
+    lines = []
+    cur = ""
+    for w in words:
+        trial = (cur + " " + w).strip()
+        if draw.textlength(trial, font=font) <= max_w:
+            cur = trial
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols=4):
+    """
+    Menghasilkan halaman-halaman A4 (PIL Image) berisi label barcode Code 128
+    untuk preview PDF / handout kasir pada printer inkjet (kertas A4).
+    """
+    dpi = 200
+    page_w = int(8.27 * dpi)
+    page_h = int(11.69 * dpi)
+    margin = int(0.4 * dpi)
+    gap = int(0.1 * dpi)
+    banner_h = int(0.35 * dpi)
+
+    avail_w = page_w - 2 * margin
+    avail_h = page_h - margin - banner_h - int(0.5 * dpi)
+
+    card_w = (avail_w - (num_cols - 1) * gap) // num_cols
+    card_h = int(0.9 * dpi) if num_cols >= 3 else int(1.3 * dpi)
+    rows = max(1, avail_h // card_h)
+    per_page = rows * num_cols
+
+    store_name = (client_config.get("store_name", "TOKOKU MART") or "TOKOKU MART").upper()
+    title = "KATALOG BARCODE PRODUK CURAH & HANDBOOK KASIR"
+
+    pages = []
+    for start in range(0, len(items), per_page):
+        chunk = items[start:start + per_page]
+        img = Image.new("RGB", (page_w, page_h), "#ffffff")
+        draw = ImageDraw.Draw(img)
+        page_no = (start // per_page) + 1
+        total_pages = max(1, (len(items) + per_page - 1) // per_page)
+
+        # Banner
+        f_title = _load_font(26)
+        f_sub = _load_font(15)
+        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], fill="#f0fdfa")
+        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], outline="#0f766e", width=1)
+        draw.text((margin + 14, margin + 8), title, font=f_title, fill="#0f766e")
+        draw.text(
+            (page_w - margin - 14, margin + 10),
+            f"{store_name}  •  Hal. {page_no} dari {total_pages}",
+            font=f_sub, fill="#64748b", anchor="ra"
+        )
+
+        # Grid Cards
+        pad = 12
+        f_store = _load_font(13)
+        f_name = _load_font(16)
+        f_code = _load_font(13)
+        f_price = _load_font(17)
+        text_gray = "#555555"
+        text_black = "#000000"
+        text_green = "#059669"
+
+        for i, prod in enumerate(chunk):
+            r = i // num_cols
+            c = i % num_cols
+            x0 = margin + c * (card_w + gap)
+            y0 = margin + banner_h + r * (card_h + gap)
+            x1 = x0 + card_w
+            y1 = y0 + card_h
+            draw.rectangle([x0, y0, x1, y1], outline="#9ca3af", width=1)
+
+            inner_w = card_w - 2 * pad
+            cy = y0 + 8
+
+            if show_store:
+                draw.text((x0 + pad, cy), store_name, font=f_store, fill=text_gray)
+                cy += 18
+
+            name_lines = _wrap_text(draw, str(prod.get("name", "PRODUK")).upper(), f_name, inner_w)
+            for line in name_lines[:2]:
+                draw.text((x0 + pad, cy), line, font=f_name, fill=text_black)
+                cy += 20
+
+            barcode = str(prod.get("barcode", "") or "").strip()
+            if barcode:
+                height = int(0.42 * dpi)
+                bc = _fit_barcode_image(barcode, inner_w, height=height)
+                bx = x0 + pad + (inner_w - bc.width) // 2
+                img.paste(bc, (int(bx), int(cy)), bc.convert("RGBA"))
+                cy += bc.height + 6
+                code_text = f"*{barcode}*"
+                draw.text((x0 + pad, cy), code_text, font=f_code, fill=text_black)
+                cy += 20
+
+            if show_price:
+                price = float(prod.get("sell_price", 0) or 0)
+                if price > 0:
+                    price_str = f"Rp {int(price):,}".replace(",", ".")
+                    draw.text((x0 + pad, cy), price_str, font=f_price, fill=text_green)
+                    cy += 22
+
+        pages.append(img)
+
+    return pages or [Image.new("RGB", (page_w, page_h), "#ffffff")]
+
+
 class BarcodePrintPreviewDialog(tk.Toplevel):
     """
     Dialog Preview & Eksekusi Cetak Barcode Produk / Handbook Kasir A4
@@ -1169,6 +1309,19 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.show_store = show_store
         self.current_page = 0
         self.photo_refs = []
+        self.printer_list = detect_installed_printers() or ["Default Windows Printer"]
+
+        # Pastikan format awal sesuai mode yang dikirim dari halaman utama
+        self.paper_formats = [
+            "📖 Handbook Kasir A4 (Grid 4 Kolom)",
+            "📖 Handbook Kasir A4 (Grid 3 Kolom)",
+            "🏷️ Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)",
+            "🧾 Struk Kasir Thermal Roll (58/80 mm)",
+            "🏷️ Stiker Label Thermal 40x30 mm (1 Kolom)",
+            "🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)"
+        ]
+        if self.mode not in self.paper_formats:
+            self.mode = "📖 Handbook Kasir A4 (Grid 4 Kolom)"
 
         self.title("🖨️ Dialog Cetak Barcode Produk & Handbook Kasir")
         
@@ -1257,21 +1410,43 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         )
         btn_next.pack(side="left", padx=(4, 8))
 
-        # Right Container: Printer Selection & Action Buttons
+        # Right Container: Paper Format + Printer Selection & Action Buttons
         prn_frame = tk.Frame(ctrl_bar, bg="#00695c")
         prn_frame.pack(side="right")
 
-        tk.Label(prn_frame, text="Pilih Printer:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
-        
-        printers = detect_installed_printers() or ["Default Windows Printer"]
+        tk.Label(prn_frame, text="Kertas/Modal:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
+        self.cb_paper_format = ttk.Combobox(
+            prn_frame, values=self.paper_formats, state="readonly", width=24, font=FONT_MICRO
+        )
+        self.cb_paper_format.set(self.mode)
+        self.cb_paper_format.pack(side="left", padx=(0, 8))
+        self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
+
+        tk.Label(prn_frame, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
+
+        printers = self.printer_list
         self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=22, font=FONT_MICRO)
-        self.cb_printer.current(0)
+        default_p = get_default_windows_printer() or printers[0]
+        self.cb_printer.set(default_p if default_p in printers else printers[0])
         self.cb_printer.pack(side="left", padx=(0, 8))
+        self.cb_printer.bind("<<ComboboxSelected>>", self._on_target_printer_changed)
+
+        self.lbl_printer_paper_hint = tk.Label(
+            prn_frame, text="", font=(FONT_NAME, 7, "bold"), fg=TEXT_ON_DARK, bg="#00695c"
+        )
+        self.lbl_printer_paper_hint.pack(side="left", padx=(0, 8))
+
+        self.btn_pdf_preview = create_btn_outline(
+            prn_frame, text="👁️ Buka Preview PDF", size="sm", command=self._open_pdf_preview
+        )
+        self.btn_pdf_preview.pack(side="left", padx=(0, 8))
 
         btn_do_print = create_btn_success(
             prn_frame, text="🖨️ Cetak Dokumen", size="sm", command=self._execute_print
         )
         btn_do_print.pack(side="left")
+
+        self._update_printer_paper_hint()
 
         # 3. MAIN PAPER CONTAINER (CANVAS WITH SCROLLBARS & AUTO-CENTERING)
         body = tk.Frame(self, bg=TEXT_MUTED)
@@ -1361,13 +1536,215 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             self.current_page += 1
             self._render_current_page()
 
+    def _paper_kind(self, mode=None):
+        mode = mode or self.mode
+        if "A4" in mode:
+            return "a4"
+        if "Roll" in mode or "Struk" in mode:
+            return "roll"
+        return "label"
+
+    def _is_label_printer(self, name):
+        if not name:
+            return False
+        n = name.lower()
+        return any(k in n for k in ("label", "tspl", "tsc", "zebra", "godex", "dymo", "labelwriter", "brother"))
+
+    def _resolve_printer(self):
+        prn = (self.cb_printer.get() or "").strip()
+        if not prn or prn in ("Default Windows Printer", "Default Printer", "Default"):
+            prn = get_default_windows_printer() or ""
+        return prn
+
+    def _update_printer_paper_hint(self):
+        if not hasattr(self, "lbl_printer_paper_hint"):
+            return
+        prn = self.cb_printer.get() or ""
+        actual = self._resolve_printer() or "Default Printer"
+        format_name = self.cb_paper_format.get()
+        kind = self._paper_kind(format_name)
+        is_thermal_p = is_thermal_printer(actual)
+        is_label_p = self._is_label_printer(prn or actual)
+
+        # Tombol PDF Preview hanya untuk kertas A4 (printer inkjet / kantor)
+        if hasattr(self, "btn_pdf_preview"):
+            if kind == "a4":
+                self.btn_pdf_preview.pack(side="left", padx=(0, 8))
+            else:
+                self.btn_pdf_preview.pack_forget()
+
+        if kind == "a4" and is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text="⚠️ Kertas A4 TIDAK SESUAI utk Printer Thermal (roll 58/80mm)!",
+                fg="#fca5a5"
+            )
+        elif kind == "a4" and is_label_p:
+            self.lbl_printer_paper_hint.configure(
+                text="⚠️ A4 TIDAK SESUAI utk Printer Label — pilih kertas label/stiker!",
+                fg="#fca5a5"
+            )
+        elif kind == "a4":
+            self.lbl_printer_paper_hint.configure(
+                text=f"📄 Sesuai: {actual} (Kertas A4 / Inkjet) — bisa Preview PDF",
+                fg="#a7f3d0"
+            )
+        elif kind == "roll" and is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"✅ Sesuai: {actual} (Thermal Roll 80/58mm)",
+                fg="#a7f3d0"
+            )
+        elif kind == "roll" and not is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"ℹ️ Struk Roll dipilih pada {actual} (bukan thermal)",
+                fg="#fef08a"
+            )
+        elif kind == "label" and is_label_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"✅ Sesuai: {actual} (Printer Label Stiker)",
+                fg="#a7f3d0"
+            )
+        elif kind == "label" and is_thermal_p:
+            self.lbl_printer_paper_hint.configure(
+                text=f"ℹ️ Kertas Label pada {actual} (thermal) — pastikan stiker thermal",
+                fg="#fef08a"
+            )
+        elif kind == "label":
+            self.lbl_printer_paper_hint.configure(
+                text=f"ℹ️ Kertas Label Stiker dipilih pada {actual}",
+                fg="#fef08a"
+            )
+        else:
+            self.lbl_printer_paper_hint.configure(text=f"🖨️ Printer: {actual}", fg=TEXT_ON_DARK)
+
+    def _on_target_printer_changed(self, event=None):
+        prn = (self.cb_printer.get() or "").strip()
+        actual = self._resolve_printer()
+        format_name = self.cb_paper_format.get()
+        kind = self._paper_kind(format_name)
+        is_thermal_p = is_thermal_printer(actual)
+        is_label_p = self._is_label_printer(prn or actual)
+
+        if is_thermal_p and kind == "a4":
+            if messagebox.askyesno(
+                "Sesuaikan Format Kertas",
+                f"Printer '{prn}' adalah printer kasir thermal roll (80/58 mm) dan tidak bisa memuat kertas A4.\n\n"
+                f"Ubah format kertas ke '🧾 Struk Kasir Thermal Roll (58/80 mm)'?",
+                parent=self
+            ):
+                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self._on_paper_format_changed()
+        elif is_label_p and kind != "label":
+            if messagebox.askyesno(
+                "Sesuaikan Format Kertas",
+                f"Printer '{prn}' terdeteksi sebagai printer label/stiker thermal (TSPL).\n\n"
+                f"Ubah format kertas ke '🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)'?",
+                parent=self
+            ):
+                self.cb_paper_format.set("🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)")
+                self._on_paper_format_changed()
+        elif not is_thermal_p and not is_label_p and kind == "roll":
+            if messagebox.askyesno(
+                "Sesuaikan Format Kertas",
+                f"Printer '{prn}' terdeteksi sebagai printer standar/kantor (bukan thermal).\n\n"
+                f"Ubah format kertas ke '📖 Handbook Kasir A4 (Grid 4 Kolom)'?",
+                parent=self
+            ):
+                self.cb_paper_format.set("📖 Handbook Kasir A4 (Grid 4 Kolom)")
+                self._on_paper_format_changed()
+
+        self._update_printer_paper_hint()
+
+    def _on_paper_format_changed(self, event=None):
+        self.mode = self.cb_paper_format.get()
+        if "Grid 4 Kolom" in self.mode:
+            self.items_per_page, self.num_cols = 24, 4
+        elif "Grid 3 Kolom" in self.mode:
+            self.items_per_page, self.num_cols = 18, 3
+        elif "Tom & Jerry 108" in self.mode:
+            self.items_per_page, self.num_cols = 30, 3
+        else:
+            self.items_per_page, self.num_cols = 10, 1
+        self.total_pages = max(1, (len(self.all_expanded_products) + self.items_per_page - 1) // self.items_per_page)
+        self.current_page = min(self.current_page, self.total_pages - 1)
+        self.lbl_page_info.configure(text=f"Halaman {self.current_page + 1} / {self.total_pages}")
+        self._update_printer_paper_hint()
+        self._render_current_page()
+
+    def _open_pdf_preview(self):
+        kind = self._paper_kind()
+        if kind != "a4":
+            messagebox.showinfo("Info", "Preview PDF tersedia untuk kertas A4 (printer inkjet/kantor).", parent=self)
+            return
+        try:
+            pages = generate_barcode_pdf_pages(
+                self.all_expanded_products,
+                show_price=self.show_price,
+                show_store=self.show_store,
+                num_cols=self.num_cols
+            )
+            os.makedirs("receipts", exist_ok=True)
+            now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+            pdf_path = os.path.abspath(f"receipts/barcode_handbook_{now_str}.pdf")
+            pages[0].save(pdf_path, "PDF", resolution=200, save_all=True, append_images=pages[1:])
+            if sys.platform == "win32":
+                os.startfile(pdf_path)
+            else:
+                import webbrowser
+                webbrowser.open(f"file:///{pdf_path}")
+            messagebox.showinfo("Preview PDF", f"PDF handbook barcode dibuka:\n{pdf_path}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Gagal Membuat PDF", f"Preview PDF tidak dapat dibuat:\n\n{e}", parent=self)
+
     def _execute_print(self):
         prn = self.cb_printer.get()
-        messagebox.showinfo(
-            "Cetak Barcode",
-            f"Dokumen barcode sebanyak {len(self.all_expanded_products)} label ({self.total_pages} halaman) berhasil dikirim ke antrean printer:\n\n"
-            f"• Printer: {prn}\n"
-            f"• Mode: {self.mode}\n\n"
-            f"Silakan periksa printer fisik Anda.",
-            parent=self
-        )
+        format_name = self.cb_paper_format.get()
+        kind = self._paper_kind(format_name)
+        actual = self._resolve_printer()
+        is_thermal_p = is_thermal_printer(actual)
+
+        # Validasi kesesuaian kertas & printer (sama seperti halaman cetak price tag)
+        if kind == "a4" and is_thermal_p:
+            msg = (
+                f"⚠️ PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
+                f"• Format Kertas Dipilih : {format_name}\n"
+                f"• Printer Tujuan        : {actual} (terdeteksi PRINTER KASIR THERMAL ROLL)\n\n"
+                f"Printer thermal kasir hanya memakai kertas roll, TIDAK BISA mencetak lembaran A4.\n\n"
+                f"Ubah otomatis ke '🧾 Struk Kasir Thermal Roll (58/80 mm)'?"
+            )
+            resp = messagebox.askyesnocancel("Periksa Printer & Format Kertas", msg, icon="warning", parent=self)
+            if resp is True:
+                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self._on_paper_format_changed()
+            else:
+                return
+        elif kind == "roll" and not is_thermal_p and actual not in ("", "Default"):
+            msg = (
+                f"ℹ️ KONFIRMASI PRINTER TUJUAN:\n\n"
+                f"• Format Kertas Dipilih : {format_name}\n"
+                f"• Printer Tujuan        : {actual} (Bukan Printer Thermal Roll)\n\n"
+                f"Format Struk Roll dipilih pada printer standar/kantor. Lanjutkan mencetak?"
+            )
+            if not messagebox.askyesno("Konfirmasi Printer", msg, icon="question", parent=self):
+                return
+
+        try:
+            success, msg = print_barcode_labels_to_printer(
+                expanded_products=self.all_expanded_products,
+                printer_name=actual or prn,
+                mode=format_name,
+                show_price=self.show_price,
+                show_store=self.show_store
+            )
+            if success:
+                messagebox.showinfo(
+                    "Cetak Barcode",
+                    f"{msg}\n\n"
+                    f"• Printer: {actual or prn}\n"
+                    f"• Mode: {format_name}\n\n"
+                    f"Silakan periksa printer fisik Anda.",
+                    parent=self
+                )
+            else:
+                messagebox.showerror("Gagal Mencetak", msg, parent=self)
+        except Exception as e:
+            messagebox.showerror("Gagal Mencetak", f"Pencetakan tidak berhasil:\n\n{e}", parent=self)
