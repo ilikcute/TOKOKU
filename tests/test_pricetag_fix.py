@@ -1,3 +1,4 @@
+import time
 import pytest
 from fastapi.testclient import TestClient
 from main import app
@@ -13,6 +14,38 @@ def get_auth_headers(client):
         if res.status_code == 200:
             return {"Authorization": f"Bearer {res.json()['access_token']}"}
     return {}
+
+def test_search_products_light_matches_sku_code_and_barcode():
+    headers = get_auth_headers(client)
+    db = SessionLocal()
+    suffix = str(int(time.time() * 1000))[-8:]
+    sku = f"SK-{suffix}"
+    code = f"0000{suffix}"
+    barcode = f"899{suffix}"
+    row = None
+    try:
+        row = Product(
+            name=f"Produk Cari {suffix}", barcode=barcode,
+            code=code, sku=sku, sell_price=15000, buy_price=12000, unit="PCS"
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+
+        for q in (sku, code, barcode):
+            res = client.get("/api/products/search", params={"q": q, "limit": 5}, headers=headers)
+            assert res.status_code == 200, res.text
+            items = res.json()
+            assert any(p["id"] == row.id for p in items), f"q={q} tidak menemukan produk"
+
+        fields = res.json()[0]
+        for key in ("id", "name", "barcode", "code", "sku", "unit", "sell_price"):
+            assert key in fields, f"field {key} tidak ada dalam respons"
+    finally:
+        if row is not None:
+            db.query(Product).filter(Product.id == row.id).delete()
+            db.commit()
+        db.close()
 
 def test_mark_price_tags_printed_accepts_both_dict_and_list():
     headers = get_auth_headers(client)

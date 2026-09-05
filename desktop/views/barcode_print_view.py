@@ -103,19 +103,22 @@ class BarcodePrintView(tk.Frame):
         )
         btn_clear.pack(side="right", padx=SP_4)
 
-        # 2. MAIN SPLIT CONTENT (LEFT: TABLE & SELECTOR, RIGHT: LIVE PAPER MOCKUP)
-        body_split = tk.PanedWindow(container, orient="horizontal", bg=BG_MAIN, bd=0, sashwidth=4, sashrelief="flat")
+        # 2. MAIN SPLIT CONTENT (LEFT: TABLE & SELECTOR, RIGHT: LIVE PAPER MOCKUP — preview lebih lebar)
+        body_split = tk.Frame(container, bg=BG_MAIN)
         body_split.pack(fill="both", expand=True)
+        body_split.rowconfigure(0, weight=1)
+        body_split.columnconfigure(0, weight=1, minsize=400)
+        body_split.columnconfigure(1, weight=3, minsize=660)
 
         # LEFT PANE: QUEUE TABLE & BATCH CONTROLS
         left_pane = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        body_split.add(left_pane, minsize=520, stretch="always")
+        left_pane.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         self._build_left_pane(left_pane)
 
         # RIGHT PANE: INTERACTIVE PAPER / STICKER PREVIEW
         right_pane = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        body_split.add(right_pane, minsize=380, stretch="always")
+        right_pane.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         self._build_right_pane(right_pane)
 
@@ -192,15 +195,15 @@ class BarcodePrintView(tk.Frame):
         self.tree.heading("sell_price", text="Harga Jual")
         self.tree.heading("qty", text="Qty Cetak")
 
-        self.tree.column("check", width=45, anchor="center")
-        self.tree.column("no", width=35, anchor="center")
-        self.tree.column("code", width=95, anchor="center")
-        self.tree.column("barcode", width=110, anchor="center")
-        self.tree.column("name", width=180, anchor="w")
-        self.tree.column("category", width=100, anchor="w")
-        self.tree.column("unit", width=55, anchor="center")
-        self.tree.column("sell_price", width=85, anchor="e")
-        self.tree.column("qty", width=65, anchor="center")
+        self.tree.column("check", width=38, anchor="center")
+        self.tree.column("no", width=32, anchor="center")
+        self.tree.column("code", width=80, anchor="center")
+        self.tree.column("barcode", width=92, anchor="center")
+        self.tree.column("name", width=130, anchor="w")
+        self.tree.column("category", width=85, anchor="w")
+        self.tree.column("unit", width=45, anchor="center")
+        self.tree.column("sell_price", width=75, anchor="e")
+        self.tree.column("qty", width=55, anchor="center")
 
         sb_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         sb_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree.xview)
@@ -680,6 +683,9 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.products = self.parent_view.catalog_cache or []
         self.categories = self.parent_view.category_cache or []
         self.filtered_prods = list(self.products)
+        self._cat_search_token = 0
+        self._cat_search_job = None
+        self._last_cat_results = []
 
         self.title("Tambah Produk Manual ke Antrean Barcode")
         self.geometry("720x560")
@@ -756,7 +762,8 @@ class AddManualBarcodeDialog(tk.Toplevel):
         tk.Label(f_row, text="Cari Produk:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.ent_cat_search = tk.Entry(f_row, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=22)
         self.ent_cat_search.pack(side="left", padx=(0, 6), ipady=3)
-        self.ent_cat_search.bind("<KeyRelease>", lambda e: self._filter_catalog())
+        self.ent_cat_search.bind("<KeyRelease>", self._on_cat_search_key)
+        self.ent_cat_search.bind("<Return>", self._on_cat_enter)
 
         self.cb_dialog_cat = ttk.Combobox(f_row, state="readonly", width=14, font=FONT_MICRO)
         self.cb_dialog_cat.set("Semua Kategori")
@@ -771,6 +778,13 @@ class AddManualBarcodeDialog(tk.Toplevel):
             command=self._filter_catalog
         )
         chk_curah.pack(side="left", padx=(2, 0))
+
+        # Hint default: field kosong sampai pengguna mengetik / scan
+        self.lbl_cat_hint = tk.Label(
+            parent, text="🔍 Default kosong — ketik SKU / kode / barcode / nama (atau scan barcode), hasil muncul otomatis lalu Enter untuk mengunci, atau klik dua kali untuk menambah.",
+            font=(FONT_NAME, 8, "italic"), fg="#0ea5e9", bg=BG_SURFACE_CARD, justify="left", anchor="w", wraplength=680
+        )
+        self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
 
         # Table
         t_frame = tk.Frame(parent, bg=BG_SURFACE_CARD)
@@ -866,27 +880,148 @@ class AddManualBarcodeDialog(tk.Toplevel):
             return True
         return False
 
-    def _filter_catalog(self):
-        q = self.ent_cat_search.get().strip().lower()
-        cat_filter = self.cb_dialog_cat.get()
+    def _on_cat_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if self._cat_search_job is not None:
+            try:
+                self.after_cancel(self._cat_search_job)
+            except Exception:
+                pass
+            self._cat_search_job = None
+        q = self.ent_cat_search.get().strip()
+        self._cat_search_job = self.after(320, lambda: self._do_cat_search(q))
+
+    def _do_cat_search(self, q):
+        self._clear_cat_search_job()
+        token = self._cat_search_token = self._cat_search_token + 1
+        cat = self.cb_dialog_cat.get()
         only_curah = self.var_curah_filter.get()
 
-        self.filtered_prods = []
-        for p in self.products:
-            p_name = str(p.get("name", "")).lower()
-            p_code = str(p.get("code") or p.get("sku") or "").lower()
-            p_barcode = str(p.get("barcode", "")).lower()
+        if not q:
+            self._clear_catalog_results()
+            return
 
-            if q and (q not in p_name and q not in p_code and q not in p_barcode):
-                continue
-            if cat_filter and cat_filter != "Semua Kategori" and p.get("category_name") != cat_filter:
+        def _show_banner():
+            if not self.winfo_exists():
+                return
+            self.lbl_loading_banner.configure(text="⏳ Mencari produk...")
+            self.lbl_loading_banner.pack(fill="x", pady=(0, 6), before=self.tab_catalog.winfo_children()[1])
+
+        try:
+            _show_banner()
+        except Exception:
+            pass
+
+        def _task():
+            return api_client.search_products_light(query=q, limit=50) or []
+
+        def _done(res):
+            if not self.winfo_exists() or token != self._cat_search_token:
+                return
+            try:
+                self.lbl_loading_banner.pack_forget()
+            except Exception:
+                pass
+            self._last_cat_results = list(res)
+            self._apply_result_filters(res, cat, only_curah)
+
+        def _err(err):
+            if not self.winfo_exists() or token != self._cat_search_token:
+                return
+            try:
+                self.lbl_loading_banner.pack_forget()
+            except Exception:
+                pass
+            # Fallback offline: filter katalog yang sudah dimuat di memori
+            ql = q.lower()
+            res = []
+            for p in self.products:
+                p_name = str(p.get("name", "")).lower()
+                p_code = str(p.get("code") or p.get("sku") or "").lower()
+                p_bc = str(p.get("barcode", "")).lower()
+                if ql in p_name or ql in p_code or ql in p_bc:
+                    res.append(p)
+            self._last_cat_results = list(res)
+            self._apply_result_filters(res, cat, only_curah)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _clear_cat_search_job(self):
+        if self._cat_search_job is not None:
+            try:
+                self.after_cancel(self._cat_search_job)
+            except Exception:
+                pass
+            self._cat_search_job = None
+
+    def _apply_result_filters(self, res, cat, only_curah):
+        prod_map = {p["id"]: p for p in self.products}
+        filtered = []
+        for p in res:
+            src = prod_map.get(p.get("id"))
+            p = dict(p)
+            if src and src.get("category_name"):
+                p["category_name"] = src.get("category_name")
+            if cat and cat != "Semua Kategori" and p.get("category_name") != cat:
                 continue
             if only_curah and not self._is_curah_prod(p):
                 continue
-
-            self.filtered_prods.append(p)
-
+            filtered.append(p)
+        self.filtered_prods = filtered
         self._populate_catalog_tree()
+        if filtered:
+            self._set_cat_hint(False)
+            first_id = str(filtered[0]["id"])
+            self.catalog_tree.selection_set(first_id)
+            try:
+                self.catalog_tree.see(first_id)
+            except Exception:
+                pass
+        else:
+            self._set_cat_hint(True)
+
+    def _clear_catalog_results(self):
+        self.filtered_prods = []
+        self._populate_catalog_tree()
+        self._set_cat_hint(True)
+
+    def _set_cat_hint(self, show):
+        if getattr(self, "lbl_cat_hint", None) is None:
+            return
+        if show:
+            self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
+        else:
+            self.lbl_cat_hint.pack_forget()
+
+    def _on_cat_enter(self, event=None):
+        q = self.ent_cat_search.get().strip()
+        if not q:
+            return
+        if self.catalog_tree.selection():
+            self.catalog_tree.focus_set()
+            return
+        if getattr(self, "_cat_search_job", None) is not None:
+            self._clear_cat_search_job()
+        self._do_cat_search(q)
+        # Jika belum ada hasil (masih dalam pencarian), tunggu lalu kunci baris pertama
+        self.after(400, lambda: self._lock_first_row())
+
+    def _lock_first_row(self):
+        if not self.winfo_exists():
+            return
+        if self.filtered_prods:
+            self.catalog_tree.selection_set(str(self.filtered_prods[0]["id"]))
+            self.catalog_tree.focus_set()
+
+    def _filter_catalog(self):
+        # Dipanggil saat kategori / filter curah berubah → filter ulang hasil terakhir
+        q = self.ent_cat_search.get().strip()
+        if not q and not self._last_cat_results:
+            self._clear_catalog_results()
+            return
+        self._apply_result_filters(self._last_cat_results, self.cb_dialog_cat.get(), self.var_curah_filter.get())
 
     def _populate_catalog_tree(self):
         for r in self.catalog_tree.get_children():
@@ -916,8 +1051,11 @@ class AddManualBarcodeDialog(tk.Toplevel):
             messagebox.showwarning("Peringatan", "Pilih produk dari tabel terlebih dahulu!", parent=self)
             return
         p_id = int(sel[0])
-        prod = next((p for p in self.products if p["id"] == p_id), None)
+        prod = next((p for p in self.filtered_prods if p["id"] == p_id), None)
+        if prod is None:
+            prod = next((p for p in self.products if p["id"] == p_id), None)
         if not prod:
+            messagebox.showwarning("Peringatan", "Produk tidak ditemukan di hasil pencarian.", parent=self)
             return
         try:
             qty = int(self.ent_cat_qty.get().strip())

@@ -638,23 +638,37 @@ def delete_promotion(
 # =============================================================================
 @router.get("/search")
 def search_products_light(
-    q: str = Query("", min_length=0, description="Search by name or barcode"),
+    q: str = Query("", min_length=0, description="Search by name, barcode, kode produk, atau SKU"),
     limit: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
-    Endpoint ringan untuk autocomplete combobox.
-    Hanya mengembalikan id, name, barcode, unit — tanpa join/forecasting.
+    Endpoint ringan untuk autocomplete combobox / scan barcode.
+    Pencarian via nama, barcode, kode produk (code), atau SKU.
+    Mengembalikan id, name, barcode, code, sku, unit, sell_price — tanpa join/forecasting.
     """
     if not q or len(q.strip()) < 1:
         rows = db.query(Product).order_by(Product.name.asc()).limit(limit).all()
     else:
         pattern = f"%{q.strip()}%"
         rows = db.query(Product).filter(
-            or_(Product.name.ilike(pattern), Product.barcode.ilike(pattern))
+            or_(
+                Product.name.ilike(pattern),
+                Product.barcode.ilike(pattern),
+                Product.code.ilike(pattern),
+                Product.sku.ilike(pattern)
+            )
         ).order_by(Product.name.asc()).limit(limit).all()
-    return [{"id": p.id, "name": p.name, "barcode": p.barcode, "unit": p.unit or "PCS"} for p in rows]
+    return [{
+        "id": p.id,
+        "name": p.name,
+        "barcode": p.barcode,
+        "code": p.code,
+        "sku": p.sku,
+        "unit": p.unit or "PCS",
+        "sell_price": float(p.sell_price or 0),
+    } for p in rows]
 
 
 # =============================================================================

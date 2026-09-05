@@ -89,13 +89,16 @@ class PriceTagView(tk.Frame):
         )
         btn_ref.pack(side="left", padx=4)
 
-        # 2. MAIN BODY (SPLIT: LEFT TABLE & RIGHT PREVIEW/PRINT PANEL)
+        # 2. MAIN BODY (GRID SPLIT: LEFT ITEM TABLE & RIGHT PREVIEW/PRINT PANEL — preview lebih lebar)
         body_split = tk.Frame(container, bg=BG_MAIN)
         body_split.pack(fill="both", expand=True)
+        body_split.rowconfigure(0, weight=1)
+        body_split.columnconfigure(0, weight=1, minsize=500)
+        body_split.columnconfigure(1, weight=3, minsize=640)
 
-        # === LEFT PANEL: TABLE & FILTER (62% WIDTH) ===
+        # === LEFT PANEL: TABLE & FILTER (±40% WIDTH) ===
         left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        left_card.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         # Filter Bar
         filter_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=10)
@@ -133,12 +136,12 @@ class PriceTagView(tk.Frame):
         self.tree.heading("new_price", text="Harga Rak Baru")
         self.tree.heading("status", text="Status Cetak")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("barcode", width=125, anchor="w")
-        self.tree.column("name", width=210, anchor="w")
-        self.tree.column("old_price", width=105, anchor="e")
-        self.tree.column("new_price", width=115, anchor="e")
-        self.tree.column("status", width=100, anchor="center")
+        self.tree.column("no", width=32, anchor="center")
+        self.tree.column("barcode", width=105, anchor="w")
+        self.tree.column("name", width=150, anchor="w")
+        self.tree.column("old_price", width=90, anchor="e")
+        self.tree.column("new_price", width=100, anchor="e")
+        self.tree.column("status", width=85, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -171,10 +174,9 @@ class PriceTagView(tk.Frame):
         )
         btn_del_sel.pack(side="right")
 
-        # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (38% WIDTH) ===
-        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT, width=440)
-        right_card.pack(side="right", fill="both", expand=False, padx=(8, 0))
-        right_card.pack_propagate(False)
+        # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (±60% WIDTH — lebih lebar) ===
+        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        right_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         right_content = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=10, pady=8)
         right_content.pack(fill="both", expand=True)
@@ -1475,18 +1477,31 @@ class AddPriceTagQueueDialog(StandardModal):
     def __init__(self, parent, products, on_success):
         self.products = products or []
         self.on_success = on_success
+        self._search_token = 0
+        self._search_job = None
+        self._last_results = []
+        self._selected_prod = None
 
         super().__init__(
             parent,
             title="Tambah Produk ke Antrean Cetak Price Tag",
-            width=580,
-            height=440,
+            width=640,
+            height=540,
             icon_symbol="🏷️",
-            subtitle="Pilih produk toko untuk dimasukkan ke antrean cetak label rak barang",
+            subtitle="Ketik nama / SKU / kode / barcode (atau scan), hasil muncul otomatis lalu tekan Enter",
             resizable=False
         )
 
         self._build_ui()
+
+    def _value_text(self, p):
+        barcode = str(p.get("barcode") or "-")
+        ident = str(p.get("sku") or p.get("code") or "").strip()
+        left = f"[{barcode}]"
+        if ident:
+            left += f" {ident}"
+        price = float(p.get("sell_price") or 0)
+        return f"{left} {p.get('name') or ''} ({format_rupiah(price)})"
 
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
@@ -1499,17 +1514,43 @@ class AddPriceTagQueueDialog(StandardModal):
         card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16, relief="solid", bd=1)
         card.pack(fill="both", expand=True)
 
-        # Select Product
-        tk.Label(card, text="Pilih Produk dari Master Data *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
+        # 3. Cari / Pilih Produk (default kosong; hasil muncul saat diketik SKU/kode/barcode/nama)
+        tk.Label(
+            card, text="🔍 Cari Produk — ketik nama, SKU, kode, atau scan barcode *",
+            font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD
+        ).pack(anchor="w", pady=(0, 4))
 
-        prod_vals = [f"[{p.get('barcode', '-')}] {p.get('name', '')} ({format_rupiah(p.get('sell_price', 0))})" for p in self.products]
-        self.cb_prod = ttk.Combobox(card, values=prod_vals, state="readonly")
-        if prod_vals:
-            self.cb_prod.current(0)
-        self.cb_prod.pack(fill="x", pady=(0, 12), ipady=3)
-        self.cb_prod.bind("<<ComboboxSelected>>", self._on_product_selected)
+        self.ent_prod = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
+        )
+        self.ent_prod.pack(fill="x", pady=(0, 2), ipady=4)
+        self.ent_prod.bind("<KeyRelease>", self._on_search_key)
+        self.ent_prod.bind("<Return>", self._on_enter)
 
-        # Price Entry
+        # 4. Hasil pencarian (list/hasil bukan dropdown; muncul saat pencarian)
+        self.listbox_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
+        self.lb_results = tk.Listbox(
+            self.listbox_wrap, font=FONT_BODY, bg="#ffffff", fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_DEFAULT,
+            activestyle="dotbox", selectmode="single", height=6
+        )
+        self.lb_scroll = ttk.Scrollbar(self.listbox_wrap, orient="vertical", command=self.lb_results.yview)
+        self.lb_results.configure(yscrollcommand=self.lb_scroll.set)
+        self.lb_results.pack(side="left", fill="both", expand=True)
+        self.lb_scroll.pack(side="right", fill="y")
+        self.lb_results.bind("<<ListboxSelect>>", self._on_product_selected)
+        self.lb_results.bind("<Double-Button-1>", self._on_listbox_double)
+        self.lb_results.bind("<Return>", self._on_enter)
+
+        lbl_hint = tk.Label(
+            card,
+            text="* Default kosong — hasil pencarian muncul otomatis setelah kamu mengetik (debounce). Scan barcode lalu tekan Enter, atau klik salah satu hasil untuk mengunci pilihan.",
+            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, justify="left", anchor="w", wraplength=556
+        )
+        lbl_hint.pack(anchor="w", pady=(6, 10))
+
+        # 5. Harga Jual Entry
         tk.Label(card, text="Harga Jual pada Label Rak (Rp) *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
         self.ent_price = tk.Entry(
             card, font=FONT_SECTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
@@ -1517,26 +1558,152 @@ class AddPriceTagQueueDialog(StandardModal):
         )
         self.ent_price.pack(fill="x", pady=(0, 8), ipady=4)
 
-        if self.products:
-            self.ent_price.insert(0, str(int(self.products[0].get("sell_price", 0))))
-
         self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg="#eab308", bg=BG_MODAL_CARD)
         self.lbl_loading.pack(anchor="w", pady=(0, 4))
 
-    def _on_product_selected(self, event=None):
-        idx = self.cb_prod.current()
-        if 0 <= idx < len(self.products):
-            p = self.products[idx]
-            self.ent_price.delete(0, "end")
-            self.ent_price.insert(0, str(int(p.get("sell_price", 0))))
+        # Field default kosong — menunggu input ketik / scan dari pengguna
+        self.ent_prod.focus_set()
 
-    def _do_submit(self):
-        idx = self.cb_prod.current()
-        if idx < 0 or idx >= len(self.products):
-            messagebox.showwarning("Peringatan", "Pilih produk terlebih dahulu!", parent=self)
+    def _apply_results(self, res, prefer_first=False):
+        self._last_results = list(res)
+        self.listbox_wrap.pack(fill="x", pady=(0, 2))
+        self.lb_results.delete(0, "end")
+        for p in res:
+            self.lb_results.insert("end", self._value_text(p))
+        if res:
+            if prefer_first:
+                self.lb_results.selection_set(0)
+                self.lb_results.activate(0)
+            else:
+                self.lb_results.selection_clear(0, "end")
+        else:
+            self.lb_results.selection_clear(0, "end")
+
+    def _on_search_key(self, event=None):
+        if event is not None and getattr(event, "keysym", "") == "Return":
+            return
+        if event is not None and getattr(event, "keysym", "") in ("Up", "Down"):
+            self._move_listbox_selection(event.keysym)
+            return
+        self._selected_prod = None
+        if self._search_job is not None:
+            try:
+                self.after_cancel(self._search_job)
+            except Exception:
+                pass
+            self._search_job = None
+        q = self.ent_prod.get().strip()
+        self._search_job = self.after(320, lambda: self._do_search(q))
+
+    def _move_listbox_selection(self, direction):
+        count = self.lb_results.size()
+        if count == 0:
+            return
+        sel = self.lb_results.curselection()
+        idx = sel[0] if sel else 0
+        new_idx = max(0, idx - 1) if direction == "Up" else min(count - 1, idx + 1)
+        self.lb_results.selection_clear(0, "end")
+        self.lb_results.selection_set(new_idx)
+        self.lb_results.activate(new_idx)
+        self.lb_results.see(new_idx)
+
+    def _do_search(self, q):
+        token = self._search_token = self._search_token + 1
+
+        if not q:
+            self.lbl_loading.configure(text="")
+            self.listbox_wrap.pack_forget()
+            self._apply_results([], prefer_first=False)
             return
 
-        prod = self.products[idx]
+        self.lbl_loading.configure(text="⏳ Mencari produk...")
+
+        def _task():
+            return api_client.search_products_light(query=q, limit=50) or []
+
+        def _done(res):
+            if not self.winfo_exists() or token != self._search_token:
+                return
+            self.lbl_loading.configure(text="")
+            if not res:
+                self.listbox_wrap.pack_forget()
+                self._apply_results([], prefer_first=False)
+                return
+            self._apply_results(res, prefer_first=False)
+
+        def _err(err):
+            if self.winfo_exists() and token == self._search_token:
+                self.lbl_loading.configure(text="")
+                self.listbox_wrap.pack_forget()
+                self._apply_results([], prefer_first=False)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _on_listbox_double(self, event=None):
+        self._on_enter(event)
+
+    def _on_enter(self, event=None):
+        q = self.ent_prod.get().strip()
+        if not q:
+            return
+        if self._selected_prod is not None:
+            self.ent_price.focus_set()
+            return
+        # 1. Prioritas kecocokan persis (hasil scan barcode / SKU / kode produk)
+        for p in self._last_results:
+            for key in ("barcode", "sku", "code"):
+                val = str(p.get(key) or "")
+                if val and val.lower() == q.lower():
+                    self._select_product(p)
+                    return
+        # 2. Tanpa kecocokan persis, ambil hasil pertama dari daftar yang tampil
+        idx = self.lb_results.curselection()
+        if idx:
+            self._select_product(self._last_results[idx[0]])
+            return
+        # 3. Belum tercari? jalankan pencarian cepat lalu pilih hasil pertama
+        token = self._search_token = self._search_token + 1
+
+        def _task():
+            return api_client.search_products_light(query=q, limit=8) or []
+
+        def _done(res):
+            if not self.winfo_exists() or token != self._search_token:
+                return
+            if not res:
+                self.lbl_loading.configure(text="")
+                messagebox.showwarning("Tidak Ditemukan", f"Produk dengan kata kunci '{q}' tidak ditemukan.", parent=self)
+                return
+            self._apply_results(res, prefer_first=True)
+            self._select_product(res[0])
+
+        def _err(err):
+            if self.winfo_exists() and token == self._search_token:
+                self.lbl_loading.configure(text="")
+                messagebox.showerror("Gagal Mencari", str(err), parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _select_product(self, p):
+        self._selected_prod = p
+        self.ent_prod.delete(0, "end")
+        self.ent_prod.insert(0, self._value_text(p))
+        self.ent_price.delete(0, "end")
+        self.ent_price.insert(0, str(int(p.get("sell_price", 0))))
+        self.ent_price.focus_set()
+
+    def _on_product_selected(self, event=None):
+        idx = self.lb_results.curselection()
+        if idx and 0 <= idx[0] < len(self._last_results):
+            self._select_product(self._last_results[idx[0]])
+
+    def _do_submit(self):
+        prod = self._selected_prod
+        if not prod:
+            messagebox.showwarning("Peringatan", "Cari dan pilih produk terlebih dahulu!", parent=self)
+            self.ent_prod.focus_set()
+            return
+
         try:
             new_price = float(self.ent_price.get().strip())
             old_price = float(prod.get("sell_price", new_price))
@@ -1545,7 +1712,7 @@ class AddPriceTagQueueDialog(StandardModal):
             return
 
         self.btn_submit.configure(state="disabled", text="Memproses...")
-        self.cb_prod.configure(state="disabled")
+        self.ent_prod.configure(state="disabled")
         self.ent_price.configure(state="disabled")
         self.lbl_loading.configure(text="Sedang memasukkan produk ke antrean cetak...")
 
@@ -1564,7 +1731,7 @@ class AddPriceTagQueueDialog(StandardModal):
                 return
             self.lbl_loading.configure(text="")
             self.btn_submit.configure(state="normal", text="Masukkan ke Antrean")
-            self.cb_prod.configure(state="readonly")
+            self.ent_prod.configure(state="normal")
             self.ent_price.configure(state="normal")
             messagebox.showerror("Gagal", str(err), parent=self)
 
