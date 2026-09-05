@@ -198,7 +198,19 @@ class StationConfigDialog(StandardModal):
         self.hardware_info = get_hardware_info()
 
         self._build_ui()
+        self.bind("<Destroy>", self._on_destroy_cleanup)
         self._load_initial_data()
+
+    def _on_destroy_cleanup(self, event=None):
+        if event is None or event.widget == self:
+            try:
+                self.canvas_left.unbind_all("<MouseWheel>")
+            except Exception:
+                pass
+
+    def destroy(self):
+        self._on_destroy_cleanup()
+        super().destroy()
 
     def _build_ui(self):
         # 1. BOTTOM ACTION TOOLBAR
@@ -216,13 +228,32 @@ class StationConfigDialog(StandardModal):
         body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
         body.pack(fill="both", expand=True)
 
-        # --- LEFT PANEL: FORM & HARDWARE AUTO-DETECTION ---
-        left_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1, width=480)
+        # --- LEFT PANEL: FORM & HARDWARE AUTO-DETECTION (SCROLLABLE CANVAS) ---
+        left_panel = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1)
         left_panel.pack(side="left", fill="both", expand=False, padx=(SP_0, SP_6))
+
+        self.canvas_left = tk.Canvas(left_panel, bg=BG_SURFACE_CARD, highlightthickness=0, width=480)
+        scroll_left = ttk.Scrollbar(left_panel, orient="vertical", command=self.canvas_left.yview)
+        self.canvas_left.configure(yscrollcommand=scroll_left.set)
+
+        left_inner = tk.Frame(self.canvas_left, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        win_left_id = self.canvas_left.create_window((0, 0), window=left_inner, anchor="nw")
+
+        def _on_left_frame_config(e):
+            self.canvas_left.configure(scrollregion=self.canvas_left.bbox("all"))
+
+        def _on_canvas_config(e):
+            self.canvas_left.itemconfig(win_left_id, width=e.width)
+
+        left_inner.bind("<Configure>", _on_left_frame_config)
+        self.canvas_left.bind("<Configure>", _on_canvas_config)
+
+        scroll_left.pack(side="right", fill="y")
+        self.canvas_left.pack(side="left", fill="both", expand=True)
 
         # 1. Hardware Fingerprint Info Box (Auto-Detection - Compact 2-Row Grid)
         hw_box = tk.LabelFrame(
-            left_panel, text=" 🔍 Identifikasi Hardware & Perangkat Ini (Auto-Detect) ",
+            left_inner, text=" 🔍 Identifikasi Hardware & Perangkat Ini (Auto-Detect) ",
             font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
         hw_box.pack(fill="x", pady=(SP_0, SP_6))
@@ -254,7 +285,7 @@ class StationConfigDialog(StandardModal):
 
         # 2. Form Input Station Config (Card Container with Fluid Grid)
         form_box = tk.LabelFrame(
-            left_panel, text=" ⚙️ Konfigurasi Identitas Station POS ",
+            left_inner, text=" ⚙️ Konfigurasi Identitas Station POS ",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6
         )
         form_box.pack(fill="both", expand=True)
@@ -392,6 +423,24 @@ class StationConfigDialog(StandardModal):
         self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD)
 
         self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
+        # Scroll mouse di panel kiri (canvas) — pola sama dengan dialog scrollable lain
+        def _on_left_wheel(e):
+            try:
+                if e.delta:
+                    self.canvas_left.yview_scroll(int(-1 * (e.delta / 120)), "units")
+                else:
+                    self.canvas_left.yview_scroll(-1 if e.num == 4 else 1, "units")
+            except Exception:
+                pass
+
+        def _bind_wheel_recursive(w):
+            w.bind("<Enter>", lambda e: self.canvas_left.bind_all("<MouseWheel>", _on_left_wheel))
+            w.bind("<Leave>", lambda e: self.canvas_left.unbind_all("<MouseWheel>"))
+            for c in w.winfo_children():
+                _bind_wheel_recursive(c)
+
+        _bind_wheel_recursive(left_inner)
 
     def _redetect_hardware(self):
         self.hardware_info = get_hardware_info()
