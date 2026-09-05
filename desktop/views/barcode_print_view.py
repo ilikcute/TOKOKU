@@ -1392,7 +1392,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         # Left Container: Page Navigation
         p_nav = tk.Frame(ctrl_bar, bg="#00695c")
-        p_nav.pack(side="left")
+        p_nav.grid(row=0, column=0, sticky="w")
 
         btn_prev = create_btn_dark(
             p_nav, text="◀ Halaman Sebelumnya", size="sm", command=self._prev_page
@@ -1410,13 +1410,16 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         )
         btn_next.pack(side="left", padx=(4, 8))
 
+        # Nomor kolom tidak lagi dibatasi: baris terpisah agar tidak terpotong
+        ctrl_bar.columnconfigure(0, weight=1)
+
         # Right Container: Paper Format + Printer Selection & Action Buttons
         prn_frame = tk.Frame(ctrl_bar, bg="#00695c")
-        prn_frame.pack(side="right")
+        prn_frame.grid(row=1, column=0, sticky="e")
 
         tk.Label(prn_frame, text="Kertas/Modal:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
         self.cb_paper_format = ttk.Combobox(
-            prn_frame, values=self.paper_formats, state="readonly", width=24, font=FONT_MICRO
+            prn_frame, values=self.paper_formats, state="readonly", width=17, font=FONT_MICRO
         )
         self.cb_paper_format.set(self.mode)
         self.cb_paper_format.pack(side="left", padx=(0, 8))
@@ -1425,26 +1428,29 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         tk.Label(prn_frame, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
 
         printers = self.printer_list
-        self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=22, font=FONT_MICRO)
+        self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=16, font=FONT_MICRO)
         default_p = get_default_windows_printer() or printers[0]
         self.cb_printer.set(default_p if default_p in printers else printers[0])
         self.cb_printer.pack(side="left", padx=(0, 8))
         self.cb_printer.bind("<<ComboboxSelected>>", self._on_target_printer_changed)
 
-        self.lbl_printer_paper_hint = tk.Label(
-            prn_frame, text="", font=(FONT_NAME, 7, "bold"), fg=TEXT_ON_DARK, bg="#00695c"
-        )
-        self.lbl_printer_paper_hint.pack(side="left", padx=(0, 8))
-
         self.btn_pdf_preview = create_btn_outline(
-            prn_frame, text="👁️ Buka Preview PDF", size="sm", command=self._open_pdf_preview
+            prn_frame, text="👁️ Preview PDF", size="sm", command=self._open_pdf_preview
         )
         self.btn_pdf_preview.pack(side="left", padx=(0, 8))
 
         btn_do_print = create_btn_success(
-            prn_frame, text="🖨️ Cetak Dokumen", size="sm", command=self._execute_print
+            prn_frame, text="🖨️ Cetak", size="sm", command=self._execute_print
         )
         btn_do_print.pack(side="left")
+
+        # Hint kecocokan kertas & printer di baris terpisah agar tidak
+        # mendorong tombol Cetak keluar dari toolbar (baris penuh di bawah)
+        self.lbl_printer_paper_hint = tk.Label(
+            ctrl_bar, text="", font=(FONT_NAME, 7, "bold"), fg=TEXT_ON_DARK,
+            bg="#00695c", anchor="e"
+        )
+        self.lbl_printer_paper_hint.grid(row=2, column=0, sticky="e", pady=(2, 0))
 
         self._update_printer_paper_hint()
 
