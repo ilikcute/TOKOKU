@@ -160,7 +160,7 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
 def test_database_reset_dialog_gui():
     """
     ⚡ Verifikasi GUI: Pastikan DatabaseResetDialog terinstansiasi
-    dengan elemen peringatan, checkbox produk sampel, dan tombol konfirmasi.
+    dengan elemen peringatan, info seeder role/user, dan tombol konfirmasi.
     """
     import tkinter as tk
     from unittest.mock import MagicMock
@@ -180,7 +180,7 @@ def test_database_reset_dialog_gui():
         assert dlg is not None
         assert dlg.ent_confirm_word is not None
         assert dlg.ent_admin_pwd is not None
-        assert dlg.var_sample_products.get() is True
+        assert not hasattr(dlg, "var_sample_products")
         assert dlg.btn_submit is not None
         dlg.destroy()
     finally:

@@ -8,7 +8,6 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
     BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -32,7 +31,7 @@ from desktop.styles import (
     attach_focus_lifecycle,
 )
 from desktop.design_system import FONT_BODY, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label
-from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_danger, create_btn_outline
@@ -109,7 +108,7 @@ class DatabaseResetDialog(StandardModal):
             warn_box,
             text="• Seluruh transaksi penjualan kasir (POS), riwayat shift, arus kas, dan arsip closing akan DIHAPUS.\n"
                  "• Seluruh data pengadaan (PR, PO, BPB/LPB, Retur Pembelian) dan stok opname akan DIHAPUS.\n"
-                 "• Database dikembalikan ke kondisi awal (toko baru buka) dengan Role & User default.",
+                 "• Database dikembalikan ke kondisi awal (toko baru buka) hanya dengan Role & User default.",
             font=FONT_MICRO, fg="#7f1d1d", bg="#fef2f2", justify="left"
         )
         lbl_warn.pack(anchor="w", pady=(SP_4, SP_0))
@@ -120,7 +119,7 @@ class DatabaseResetDialog(StandardModal):
         info_box.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
 
         tk.Label(
-            info_box, text="🔑 Akun Default yang Akan Direstore Otomatis:",
+            info_box, text="🔑 Seeder Pasca-Reset: Role & User Default Saja",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(anchor="w")
 
@@ -135,31 +134,12 @@ class DatabaseResetDialog(StandardModal):
             font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, justify="left"
         ).pack(anchor="w", pady=(SP_2, SP_0))
 
-        # 3. Checkbox Options
-        opt_box = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_4)
-        opt_box.pack(fill="x", padx=SP_16, pady=(SP_0, SP_6))
+        tk.Label(
+            info_box, text="* Tidak ada seeder data lain (produk sampel & katalog dikosongkan).",
+            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED
+        ).pack(anchor="w", padx=(SP_2, SP_0))
 
-        self.var_sample_products = tk.BooleanVar(value=True)
-        chk_products = ctk.CTkCheckBox(
-            opt_box,
-            text="Sertakan Data Produk Sampel Retail (25 SKU Standar)",
-            variable=self.var_sample_products,
-            font=FONT_LABEL,
-            text_color=TEXT_PRIMARY,
-            fg_color=BG_MODAL_HEADER,
-            hover_color="#0d5f58"
-        )
-        chk_products.pack(anchor="w", pady=SP_2)
-
-        lbl_note = tk.Label(
-            opt_box,
-            text="* Hapus centang di atas jika Anda ingin katalog produk kosong (0 SKU) untuk input manual barang baru toko.",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
-        )
-        lbl_note.pack(anchor="w", padx=(SP_24, SP_0))
-        auto_wrap_label(lbl_note)
-
-        # 4. Confirmation Form Inputs
+        # 3. Confirmation Form Inputs
         form_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         form_box.pack(fill="x", padx=SP_16, pady=(SP_2, SP_8))
         form_box.columnconfigure(1, weight=1)
@@ -249,13 +229,9 @@ class DatabaseResetDialog(StandardModal):
             self.ent_admin_pwd.focus_set()
             return
 
-        include_products = self.var_sample_products.get()
-        prod_desc = "Disertakan 25 SKU produk sampel standar." if include_products else "Katalog produk kosong (0 SKU)."
-
         confirm_msg = (
             "🚨 KONFIRMASI TERAKHIR FACTORY RESET DATABASE 🚨\n\n"
-            "Anda akan MENGHAPUS SEMUA DATA TRANSAKSI dan merestore user/role default.\n"
-            f"Pilihan katalog: {prod_desc}\n\n"
+            "Anda akan MENGHAPUS SEMUA DATA dan merestore user/role default.\n\n"
             "Apakah Anda benar-benar yakin 100% ingin melanjutkan?"
         )
 
@@ -267,7 +243,7 @@ class DatabaseResetDialog(StandardModal):
         def _task():
             return api_client.factory_reset_database(
                 admin_password=admin_pwd,
-                include_sample_products=include_products,
+                include_sample_products=False,
                 reset_store_profile=True
             )
 
@@ -277,7 +253,7 @@ class DatabaseResetDialog(StandardModal):
             messagebox.showinfo(
                 "Reset Database Berhasil",
                 "✓ Database berhasil direset ke kondisi toko baru!\n\n"
-                "Seluruh Role & User default telah direstore:\n"
+                "Hanya Role & User default yang direstore:\n"
                 "• Admin: admin (Password: admin123)\n"
                 "• Kasir: kasir1 (Password: kasir123)\n\n"
                 "Aplikasi akan otomatis logout sekarang. Silakan login kembali menggunakan akun default.",
