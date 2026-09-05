@@ -12,6 +12,9 @@ from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
@@ -42,14 +45,14 @@ class ReportKKSOView(tk.Frame):
             self.load_sessions()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         head_left = tk.Frame(head_row, bg=BG_SURFACE)
@@ -58,7 +61,7 @@ class ReportKKSOView(tk.Frame):
         tk.Label(
             head_left,
             text="📑 LAPORAN HASIL STOCK OPNAME (KKSO)",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(anchor="w")
@@ -81,7 +84,7 @@ class ReportKKSOView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 3. KPI Summary Row (4 Cards)
-        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         kpi_row.pack(fill="x")
         for i in range(4):
             kpi_row.columnconfigure(i, weight=1)
@@ -92,27 +95,27 @@ class ReportKKSOView(tk.Frame):
         self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", COLOR_YELLOW)
 
         # 4. Filter Toolbar & Action Buttons
-        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        tb.pack(fill="x", pady=(0, 10))
+        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        tb.pack(fill="x", pady=(SP_0, SP_10))
 
 
-        tk.Label(tb, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_status = ttk.Combobox(
             tb,
             values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"],
             state="readonly", font=(FONT_NAME, 9), width=28
         )
         self.cb_status.set("Semua Status")
-        self.cb_status.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_status.pack(side="left", padx=(SP_0, SP_12), ipady=2)
         self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(4, 4))
+        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. KKSO / Petugas...", font=(FONT_NAME, 10), width=180, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_search.pack(side="left", padx=(0, 12))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_12))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
         attach_focus_lifecycle(self.ent_search)
 
@@ -120,21 +123,21 @@ class ReportKKSOView(tk.Frame):
         btn_print_ba = create_btn_success(
             tb, text="🖨️ Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
         )
-        btn_print_ba.pack(side="right", padx=(4, 0))
+        btn_print_ba.pack(side="right", padx=(SP_4, SP_0))
 
         btn_open_recon = create_btn_primary(
             tb, text="🔍 Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
         )
-        btn_open_recon.pack(side="right", padx=2)
+        btn_open_recon.pack(side="right", padx=SP_2)
 
         btn_history = create_btn_outline(
             tb, text="📜 Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
         )
-        btn_history.pack(side="right", padx=2)
+        btn_history.pack(side="right", padx=SP_2)
 
         # 5. Treeview Table
-        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        table_frame.pack(fill="both", expand=True, pady=(0, 10))
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
 
         cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "finalizer")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
@@ -179,14 +182,14 @@ class ReportKKSOView(tk.Frame):
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="ew", padx=3)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         inner.pack(fill="both", expand=True)
 
         tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(3, 0))
+        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
+        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
         return lbl_val
 
     def load_sessions(self):

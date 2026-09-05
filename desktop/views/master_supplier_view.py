@@ -20,6 +20,7 @@ from desktop.styles import (
     center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
+from desktop.spacing import SP_0, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -60,7 +61,7 @@ class MasterSupplierView(tk.Frame):
         unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         unified_card.pack(fill="x", pady=(0, 8))
 
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
         u_inner.pack(fill="x")
 
         # Row 1: Title & Action CRUD Buttons
@@ -154,8 +155,8 @@ class MasterSupplierView(tk.Frame):
 
         # Row tag styles
         self.tree.tag_configure("pkp_badge", foreground="#16a34a")
-        self.tree.tag_configure("non_pkp_badge", foreground="#64748b")
-        self.tree.tag_configure("tempo_badge", foreground="#0284c7")
+        self.tree.tag_configure("non_pkp_badge", foreground=TEXT_PLACEHOLDER)
+        self.tree.tag_configure("tempo_badge", foreground=COLOR_BLUE)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -320,7 +321,7 @@ class MasterSupplierView(tk.Frame):
         btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Supplier", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
@@ -333,7 +334,7 @@ class MasterSupplierView(tk.Frame):
         ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         suggest_code = f"SUP-{(len(self.suppliers) + 1):03d}"
         ent_code.insert(0, suggest_code)
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
         tk.Label(card, text="Status PKP *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
@@ -350,7 +351,7 @@ class MasterSupplierView(tk.Frame):
         # Row 2: PIC Sales & No Telepon
         tk.Label(card, text="Nama PIC / Sales", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         ent_pic = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_pic.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_pic.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_pic)
 
         tk.Label(card, text="No. Telp / WA *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
@@ -361,7 +362,7 @@ class MasterSupplierView(tk.Frame):
         # Row 3: Email & NPWP
         tk.Label(card, text="Email Perusahaan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         ent_email = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_email.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_email.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_email)
 
         tk.Label(card, text="Nomor NPWP", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
@@ -378,7 +379,7 @@ class MasterSupplierView(tk.Frame):
         # Row 5: Kota & Termin Pembayaran
         tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         ent_city = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_city.grid(row=5, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_city.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_city)
 
         tk.Label(card, text="Termin Bayar", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
@@ -523,7 +524,7 @@ class MasterSupplierView(tk.Frame):
         btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
@@ -535,7 +536,7 @@ class MasterSupplierView(tk.Frame):
         tk.Label(card, text="Kode Supplier *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_code.insert(0, supp.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
         tk.Label(card, text="Status PKP *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
@@ -554,7 +555,7 @@ class MasterSupplierView(tk.Frame):
         tk.Label(card, text="Nama PIC / Sales", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         ent_pic = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_pic.insert(0, supp.get("contact_person") or "")
-        ent_pic.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_pic.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_pic)
 
         tk.Label(card, text="No. Telp / WA *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
@@ -567,7 +568,7 @@ class MasterSupplierView(tk.Frame):
         tk.Label(card, text="Email Perusahaan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         ent_email = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_email.insert(0, supp.get("email") or "")
-        ent_email.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_email.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_email)
 
         tk.Label(card, text="Nomor NPWP", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
@@ -587,7 +588,7 @@ class MasterSupplierView(tk.Frame):
         tk.Label(card, text="Kota / Wilayah", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         ent_city = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_city.insert(0, supp.get("city") or "")
-        ent_city.grid(row=5, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=3)
+        ent_city.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_city)
 
         tk.Label(card, text="Termin Bayar", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)

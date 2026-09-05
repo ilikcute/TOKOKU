@@ -2,9 +2,29 @@ import tkinter as tk
 from tkinter import ttk
 
 from desktop.styles import (
-    BG_MODAL_CARD, FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    COLOR_PRIMARY, COLOR_BLUE, COLOR_GREEN
+    BG_INPUT_MUTED,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_HOVER,
+    BG_STATUS_BAR,
+    BG_SURFACE_CARD,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    FONT_BOLD,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
 )
+from desktop.design_system import FONT_LABEL, FONT_MICRO, FONT_SECTION, auto_wrap_label
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.modal_helper import StandardModal
 from desktop.config import client_config
 from desktop.views.activation_dialog import check_license_status, DEVELOPER_PHONE
@@ -33,28 +53,28 @@ class AboutDialog(StandardModal):
 
         # Tambahkan aksi bantuan cepat di bilah bawah sebelah kiri
         btn_shortcuts = tk.Button(
-            self.bottom_bar, text="⌨️ Tombol Pintas", font=(FONT_NAME, 9, "bold"),
-            bg="#0f766e", fg="#ffffff", activebackground="#115e59", activeforeground="#ffffff",
-            relief="flat", padx=10, pady=4, cursor="hand2", command=self._open_shortcuts_dialog
+            self.bottom_bar, text="⌨️ Tombol Pintas", font=FONT_LABEL,
+            bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
+            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_shortcuts_dialog
         )
-        btn_shortcuts.pack(side="left", padx=(0, 6))
+        btn_shortcuts.pack(side="left", padx=(SP_0, SP_6))
 
         btn_view_logs = tk.Button(
-            self.bottom_bar, text="📋 Lihat Log", font=(FONT_NAME, 9, "bold"),
-            bg="#e2e8f0", fg="#1e293b", activebackground="#cbd5e1", activeforeground="#0f172a",
-            relief="flat", padx=10, pady=4, cursor="hand2", command=self._open_log_viewer
+            self.bottom_bar, text="📋 Lihat Log", font=FONT_LABEL,
+            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, activebackground="#cbd5e1", activeforeground=TEXT_PRIMARY,
+            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_viewer
         )
-        btn_view_logs.pack(side="left", padx=(0, 6))
+        btn_view_logs.pack(side="left", padx=(SP_0, SP_6))
 
         btn_folder_logs = tk.Button(
-            self.bottom_bar, text="📂 Folder Log", font=(FONT_NAME, 9, "bold"),
-            bg="#0284c7", fg="#ffffff", activebackground="#0369a1", activeforeground="#ffffff",
-            relief="flat", padx=10, pady=4, cursor="hand2", command=self._open_log_folder
+            self.bottom_bar, text="📂 Folder Log", font=FONT_LABEL,
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_folder
         )
-        btn_folder_logs.pack(side="left", padx=(0, 6))
+        btn_folder_logs.pack(side="left", padx=(SP_0, SP_6))
 
         # Kontainer Scrollable agar seluruh informasi muat dengan sempurna di layar mana pun
-        container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=12)
+        container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         canvas = tk.Canvas(container, bg=BG_MODAL_CARD, highlightthickness=0)
@@ -91,20 +111,20 @@ class AboutDialog(StandardModal):
         self.bind("<Destroy>", self._on_destroy_cleanup)
 
         # 1. HERO BRAND BANNER
-        hero = tk.Frame(scroll_frame, bg="#f0fdfa", padx=16, pady=12, highlightbackground="#99f6e4", highlightthickness=1)
-        hero.pack(fill="x", pady=(0, 10))
+        hero = tk.Frame(scroll_frame, bg="#f0fdfa", padx=SP_16, pady=SP_12, highlightbackground="#99f6e4", highlightthickness=1)
+        hero.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_app = tk.Label(
-            hero, text="🏪 TOKOKU POS & RETAIL SYSTEM", font=(FONT_NAME, 13, "bold"),
-            fg="#0f766e", bg="#f0fdfa"
+            hero, text="🏪 TOKOKU POS & RETAIL SYSTEM", font=FONT_SECTION,
+            fg=COLOR_PRIMARY, bg="#f0fdfa"
         )
         lbl_app.pack(anchor="w")
 
         lbl_ver = tk.Label(
-            hero, text="Enterprise Edition • Versi 2.1.0 (Build 2026.09-LTS)", font=(FONT_NAME, 9, "bold"),
+            hero, text="Enterprise Edition • Versi 2.1.0 (Build 2026.09-LTS)", font=FONT_LABEL,
             fg="#0d9488", bg="#f0fdfa"
         )
-        lbl_ver.pack(anchor="w", pady=(2, 0))
+        lbl_ver.pack(anchor="w", pady=(SP_2, SP_0))
 
         # 2. STATUS LISENSI & STATION AKTIF
         lic = check_license_status()
@@ -114,8 +134,8 @@ class AboutDialog(StandardModal):
         server_url = client_config.get("server_url", "http://localhost:8000")
         printer_name = client_config.get("printer_name", "Default Windows Printer")
 
-        info_box = tk.Frame(scroll_frame, bg="#ffffff", padx=12, pady=10, highlightbackground="#e2e8f0", highlightthickness=1)
-        info_box.pack(fill="x", pady=(0, 10))
+        info_box = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
+        info_box.pack(fill="x", pady=(SP_0, SP_10))
         info_box.columnconfigure(0, weight=0, minsize=140)
         info_box.columnconfigure(1, weight=1)
 
@@ -133,22 +153,22 @@ class AboutDialog(StandardModal):
         for i, (k, v) in enumerate(rows):
             tk.Label(
                 info_box, text=k, font=(FONT_NAME, 8, "bold"),
-                fg="#64748b", bg="#ffffff", anchor="w"
-            ).grid(row=i, column=0, sticky="w", pady=2)
+                fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, anchor="w"
+            ).grid(row=i, column=0, sticky="w", pady=SP_2)
 
             tk.Label(
                 info_box, text=v, font=(FONT_NAME, 8, "bold" if "Lisensi" in k else "normal"),
-                fg="#0f766e" if "Lisensi" in k else "#1e293b", bg="#ffffff", anchor="w"
-            ).grid(row=i, column=1, sticky="w", pady=2, padx=(8, 0))
+                fg=COLOR_PRIMARY if "Lisensi" in k else TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
+            ).grid(row=i, column=1, sticky="w", pady=SP_2, padx=(SP_8, SP_0))
 
         # 3. FITUR UTAMA SISTEM
-        fitur_box = tk.Frame(scroll_frame, bg="#f8fafc", padx=12, pady=10, highlightbackground="#e2e8f0", highlightthickness=1)
-        fitur_box.pack(fill="x", pady=(0, 10))
+        fitur_box = tk.Frame(scroll_frame, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_10, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
+        fitur_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
-            fitur_box, text="✨ MODUL TERINTEGRASI APLIKASI:", font=(FONT_NAME, 9, "bold"),
-            fg="#0f766e", bg="#f8fafc"
-        ).pack(anchor="w", pady=(0, 4))
+            fitur_box, text="✨ MODUL TERINTEGRASI APLIKASI:", font=FONT_LABEL,
+            fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         moduls = [
             "• Terminal Kasir POS: Multi-Metode Bayar (Tunai, Debit EDC, QRIS, Transfer, Tempo/AR) & Retur Konsumen",
@@ -160,24 +180,26 @@ class AboutDialog(StandardModal):
             "• Notifikasi & Ketahanan: Realtime Bot Telegram & Auto-Sync Offline-First Resilience",
         ]
         for m in moduls:
-            tk.Label(
-                fitur_box, text=m, font=(FONT_NAME, 8),
-                fg="#334155", bg="#f8fafc", anchor="w"
-            ).pack(anchor="w", pady=1)
+            lbl = tk.Label(
+                fitur_box, text=m, font=FONT_MICRO,
+                fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w"
+            )
+            lbl.pack(anchor="w", pady=SP_2)
+            auto_wrap_label(lbl)
 
         # 4. DEVELOPER & SUPPORT INFO
-        dev_box = tk.Frame(scroll_frame, bg="#ffffff", padx=12, pady=8, highlightbackground="#e2e8f0", highlightthickness=1)
-        dev_box.pack(fill="x", pady=(0, 4))
+        dev_box = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
+        dev_box.pack(fill="x", pady=(SP_0, SP_4))
 
         tk.Label(
             dev_box, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)",
-            font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#ffffff"
+            font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
             dev_box, text=f"Layanan Bantuan & Dukungan Teknis: 📞 {DEVELOPER_PHONE}",
-            font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff"
-        ).pack(anchor="w", pady=(1, 0))
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+        ).pack(anchor="w", pady=(SP_2, SP_0))
 
     def _on_destroy_cleanup(self, event=None):
         if event is None or event.widget == self:

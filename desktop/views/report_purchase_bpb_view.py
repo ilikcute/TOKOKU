@@ -23,6 +23,9 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -30,6 +33,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.design_system import auto_wrap_label
 
 
 class BPBDetailModal(tk.Toplevel):
@@ -55,46 +59,46 @@ class BPBDetailModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=18, pady=12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
 
         tk.Label(
             header, text="📄 BUKTI PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
             header, text=f"No. {self.gr_data.get('receipt_no', '-')}",
             font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=12, pady=4, relief="solid", bd=1
+            padx=SP_12, pady=SP_4, relief="solid", bd=1
         )
         lbl_no.pack(side="right")
 
         # 2. Bottom Action Bar (Packed First for safety)
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=18, pady=12)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
             bottom_bar, text="✕ Tutup Rincian",
-            command=self.destroy, padx=16, pady=6
+            command=self.destroy, padx=SP_16, pady=SP_6
         )
         btn_close.pack(side="right")
 
         btn_export = create_btn_outline(
             bottom_bar, text="📊 Export ke Excel",
-            command=self._export_detail_excel, padx=14, pady=6
+            command=self._export_detail_excel, padx=SP_16, pady=SP_6
         )
-        btn_export.pack(side="right", padx=(0, 10))
+        btn_export.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. Main Content Container
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         main_frame.pack(fill="both", expand=True)
 
         # Meta Info Card (Structured 4-Column Grid)
         meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(0, 10))
+        meta_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         meta_grid.pack(fill="x")
 
         meta_grid.columnconfigure(1, weight=1)
@@ -128,11 +132,11 @@ class BPBDetailModal(tk.Toplevel):
         tk.Label(
             table_card, text="📦 DAFTAR BARANG YANG DITERIMA (READ-ONLY)",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD,
-            padx=14, pady=8
+padx=SP_16, pady=SP_8
         ).pack(anchor="w")
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=12)
-        tbl_box.pack(fill="both", expand=True, pady=(0, 8))
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12)
+        tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_8))
         tbl_box.grid_rowconfigure(0, weight=1)
         tbl_box.grid_columnconfigure(0, weight=1)
 
@@ -187,26 +191,28 @@ class BPBDetailModal(tk.Toplevel):
             ), tags=(get_zebra_tag(idx - 1),))
 
         # Bottom Summary inside Card
-        sum_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=14, pady=8)
+        sum_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         sum_box.pack(fill="x")
 
-        tk.Label(
+        lbl_bpb_summary = tk.Label(
             sum_box,
             text=f"Total Item: {len(items)} SKU  |  Total Qty Diterima: {total_qty:,} Pcs  |  Total Nilai Pembelian: {format_rupiah(self.gr_data.get('total_amount', 0))}",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
-            padx=12, pady=6, relief="solid", bd=1
-        ).pack(side="right")
+            padx=SP_12, pady=SP_6, relief="solid", bd=1
+        )
+        lbl_bpb_summary.pack(side="right")
+        auto_wrap_label(lbl_bpb_summary)
 
     def _add_grid_field(self, parent, row, col, label, val, is_bold=False, fg_val=TEXT_PRIMARY, span_val=1):
         tk.Label(
             parent, text=label, font=(FONT_NAME, 9, "bold"),
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w"
-        ).grid(row=row, column=col, sticky="w", padx=(0 if col == 0 else 16, 6), pady=3)
+        ).grid(row=row, column=col, sticky="w", padx=(SP_0 if col == 0 else SP_16, SP_6), pady=SP_4)
 
         tk.Label(
             parent, text=str(val), font=(FONT_NAME, 9, "bold" if is_bold else "normal"),
             fg=fg_val, bg=BG_SURFACE_CARD, anchor="w", wraplength=340, justify="left"
-        ).grid(row=row, column=col + 1, columnspan=span_val, sticky="w", pady=3)
+        ).grid(row=row, column=col + 1, columnspan=span_val, sticky="w", pady=SP_4)
 
     def _export_detail_excel(self):
         items = self.gr_data.get("items", [])
@@ -416,40 +422,42 @@ class ReportPurchaseBPBView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # ---------------------------------------------------------------------
         # 1. HEADER & FILTER CARD (Single Compact Card)
         # ---------------------------------------------------------------------
         top_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        top_card.pack(fill="x", pady=(0, 10))
+        top_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         top_inner.pack(fill="x")
 
         # Top Bar: Title & Export Actions
         title_bar = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        title_bar.pack(fill="x", pady=(0, 10))
+        title_bar.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_icon = tk.Label(
             title_bar, text="🚚", font=("Segoe UI Emoji", 14),
             bg=BG_SIDEBAR_HOVER, fg=COLOR_CYAN, width=2, height=1, relief="solid", bd=1
         )
-        lbl_icon.pack(side="left", padx=(0, 12))
+        lbl_icon.pack(side="left", padx=(SP_0, SP_12))
 
         t_box = tk.Frame(title_bar, bg=BG_SURFACE_CARD)
         t_box.pack(side="left", fill="y")
 
         tk.Label(
             t_box, text="LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        tk.Label(
+        lbl_bpb_subtitle = tk.Label(
             t_box, text="Arsip historis seluruh faktur pembelian dan barang masuk yang sudah diterbitkan BPB (Read-Only)",
             font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
+        )
+        lbl_bpb_subtitle.pack(anchor="w")
+        auto_wrap_label(lbl_bpb_subtitle)
 
         # Top Right Buttons
         btn_box = tk.Frame(title_bar, bg=BG_SURFACE_CARD)
@@ -457,28 +465,28 @@ class ReportPurchaseBPBView(tk.Frame):
 
         btn_detail = create_btn_primary(
             btn_box, text="👁️ Lihat Rincian BPB",
-            command=self._view_selected_detail, padx=14, pady=5
+            command=self._view_selected_detail, padx=SP_16, pady=SP_6
         )
-        btn_detail.pack(side="right", padx=(6, 0))
+        btn_detail.pack(side="right", padx=(SP_6, SP_0))
 
         btn_export = create_btn_success(
             btn_box, text="📊 Export ke Excel",
-            command=self._export_summary_excel, padx=12, pady=5
+            command=self._export_summary_excel, padx=SP_12, pady=SP_6
         )
         btn_export.pack(side="right")
 
         # Filter Controls Row
         filt_row = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        filt_row.pack(fill="x", pady=(2, 0))
+        filt_row.pack(fill="x", pady=(SP_2, SP_0))
 
         # Periode Mulai
-        tk.Label(filt_row, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(filt_row, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         
         self.ent_start_date = ctk.CTkEntry(
             filt_row, width=100, height=28, font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
-        self.ent_start_date.pack(side="left", padx=(0, 2))
+        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         today_30_days_ago = date.today() - timedelta(days=30)
         self.ent_start_date.insert(0, str(today_30_days_ago))
         attach_focus_lifecycle(self.ent_start_date)
@@ -487,16 +495,16 @@ class ReportPurchaseBPBView(tk.Frame):
             filt_row, text="📅", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
-        btn_pick_start.pack(side="left", padx=(0, 6))
+        btn_pick_start.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(filt_row, text="s.d", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(filt_row, text="s.d", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # Periode Sampai
         self.ent_end_date = ctk.CTkEntry(
             filt_row, width=100, height=28, font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
-        self.ent_end_date.pack(side="left", padx=(0, 2))
+        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, str(date.today()))
         attach_focus_lifecycle(self.ent_end_date)
 
@@ -504,13 +512,13 @@ class ReportPurchaseBPBView(tk.Frame):
             filt_row, text="📅", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
-        btn_pick_end.pack(side="left", padx=(0, 10))
+        btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
 
         # Supplier Combobox
-        tk.Label(filt_row, text="Supplier:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(filt_row, text="Supplier:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_supplier = ttk.Combobox(filt_row, values=["Semua Supplier"], state="readonly", width=18, font=(FONT_NAME, 9))
         self.cb_supplier.current(0)
-        self.cb_supplier.pack(side="left", padx=(0, 10), ipady=2)
+        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10), ipady=2)
         self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.apply_filters())
 
         # Search Bar
@@ -519,7 +527,7 @@ class ReportPurchaseBPBView(tk.Frame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6
         )
-        self.ent_search.pack(side="left", padx=(0, 6))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
         self.ent_search.bind("<KeyRelease>", lambda e: self.apply_filters())
         attach_focus_lifecycle(self.ent_search)
 
@@ -528,13 +536,13 @@ class ReportPurchaseBPBView(tk.Frame):
             filt_row, text="🔄 Filter", size="sm",
             command=self.load_data
         )
-        btn_filter.pack(side="left", padx=(0, 4))
+        btn_filter.pack(side="left", padx=(SP_0, SP_4))
 
         btn_today = create_btn_outline(
             filt_row, text="Hari Ini", size="sm",
             command=self._set_filter_today
         )
-        btn_today.pack(side="left", padx=(0, 4))
+        btn_today.pack(side="left", padx=(SP_0, SP_4))
 
         btn_this_month = create_btn_outline(
             filt_row, text="Bulan Ini", size="sm",
@@ -546,7 +554,7 @@ class ReportPurchaseBPBView(tk.Frame):
         # 2. KPI SUMMARY CARDS
         # ---------------------------------------------------------------------
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(0, 10))
+        kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         # 4 KPI Cards in a Grid
         for i in range(4):
@@ -575,7 +583,7 @@ class ReportPurchaseBPBView(tk.Frame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         tbl_box.pack(fill="both", expand=True)
 
         cols = ("no", "receipt_no", "receipt_date", "po_no", "delivery_note_no", "supplier_name", "store_name", "item_count", "total_qty", "total_amount", "received_by")
@@ -619,18 +627,18 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # Pagination Bar
         self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.frame.pack(fill="x", padx=12, pady=(0, 8))
+        self.paginator.frame.pack(fill="x", padx=SP_12, pady=(SP_0, SP_8))
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_col, bg_col):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="nsew", padx=(0 if col_idx == 0 else 6, 0))
+        card.grid(row=0, column=col_idx, sticky="nsew", padx=(SP_0 if col_idx == 0 else SP_6, SP_0))
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         inner.pack(fill="both", expand=True)
 
         tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(2, 0))
+        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
+        lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
         return lbl_val
 
     def load_data(self, reset_page=True):

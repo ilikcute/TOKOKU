@@ -21,6 +21,42 @@ def get_safe_tk_root():
     pytest.skip("Tkinter / Tcl display environment temporarily unavailable")
 
 
+def _open_pr_dialog(pr_view, root):
+    dialogs = [w for w in pr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dialogs:
+        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert dialogs
+    return dialogs[-1]
+
+
+def _pr_supplier_combobox(dlg):
+    combos = []
+    def _walk(w):
+        if isinstance(w, ttk.Combobox):
+            combos.append(w)
+        for child in w.winfo_children():
+            _walk(child)
+    _walk(dlg)
+    assert combos, "Supplier combobox not found in PR dialog"
+    return combos[0]
+
+
+def _pr_bulk_tree(dlg):
+    tvs = []
+    def _walk(w):
+        if isinstance(w, ttk.Treeview):
+            tvs.append(w)
+        for child in w.winfo_children():
+            _walk(child)
+    _walk(dlg)
+    assert tvs, "Bulk items Treeview not found in PR dialog"
+    return tvs[0]
+
+
+def _bulk_rows(tree):
+    return [tree.item(iid, "values") for iid in tree.get_children()]
+
+
 def test_procurement_separate_views_instantiation():
     root = get_safe_tk_root()
 
@@ -111,35 +147,21 @@ def test_pr_supplier_product_dynamic_filter():
     # Open PR dialog
     pr_view.open_add_pr_dialog()
 
-    # Find the dialog window from pr_view or root
-    dialogs = [w for w in pr_view.winfo_children() if isinstance(w, tk.Toplevel)]
-    if not dialogs:
-        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
-    assert len(dialogs) >= 1
-    dlg = dialogs[-1]
+    dlg = _open_pr_dialog(pr_view, root)
+    cb_pr_supp = _pr_supplier_combobox(dlg)
+    tree_bulk = _pr_bulk_tree(dlg)
 
-    # Find comboboxes
-    combos = []
-    def _find_combos(widget):
-        if isinstance(widget, ttk.Combobox):
-            combos.append(widget)
-        for child in widget.winfo_children():
-            _find_combos(child)
-
-    _find_combos(dlg)
-    assert len(combos) >= 2
-    cb_pr_supp = combos[0]
-    cb_prod = combos[1]
-
-    # Default is Bebas / All (4 products)
-    assert len(cb_prod.cget("values")) == 4
+    # Default is Bebas / All -> no supplier selected, tree empty
+    assert len(cb_pr_supp.cget("values")) == 3
+    assert cb_pr_supp.current() == 0
+    assert tree_bulk.get_children() == ()
 
     # Select Supplier 2 (PT Unilever Indonesia Tbk) -> index 2 in choices
     cb_pr_supp.current(2)
     cb_pr_supp.event_generate("<<ComboboxSelected>>")
 
-    # Now cb_prod should ONLY have 2 products from PT Unilever
-    unilever_vals = list(cb_prod.cget("values"))
+    # Now the bulk tree should ONLY have 2 products from PT Unilever
+    unilever_vals = [row[2] for row in _bulk_rows(tree_bulk)]
     assert len(unilever_vals) == 2
     assert "Sabun Mandi Lifebuoy" in unilever_vals[0]
     assert "Shampoo Sunsilk 170ml" in unilever_vals[1]
@@ -148,7 +170,7 @@ def test_pr_supplier_product_dynamic_filter():
     cb_pr_supp.current(1)
     cb_pr_supp.event_generate("<<ComboboxSelected>>")
 
-    sumber_vals = list(cb_prod.cget("values"))
+    sumber_vals = [row[2] for row in _bulk_rows(tree_bulk)]
     assert len(sumber_vals) == 2
     assert "Minyak Goreng 2L" in sumber_vals[0]
     assert "Gula Pasir 1kg" in sumber_vals[1]
@@ -199,33 +221,24 @@ def test_pr_soh_and_fraction_calculation():
 
     pr_view.open_add_pr_dialog()
 
-    dialogs = [w for w in pr_view.winfo_children() if isinstance(w, tk.Toplevel)]
-    if not dialogs:
-        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
-    assert len(dialogs) >= 1
-    dlg = dialogs[-1]
+    dlg = _open_pr_dialog(pr_view, root)
+    cb_pr_supp = _pr_supplier_combobox(dlg)
+    tree_bulk = _pr_bulk_tree(dlg)
 
-    # Find labels
-    labels = []
-    def _find_labels(w):
-        if isinstance(w, tk.Label):
-            labels.append(w)
-        for child in w.winfo_children():
-            _find_labels(child)
-    _find_labels(dlg)
+    cb_pr_supp.current(1)
+    cb_pr_supp.event_generate("<<ComboboxSelected>>")
 
-    label_texts = [lbl.cget("text") for lbl in labels]
-    # Verify SOH label exists with 15 PCS
-    soh_found = any("SOH: 15 PCS" in t for t in label_texts)
-    assert soh_found, f"SOH not found in labels: {label_texts}"
-
-    # Verify Fraction label exists with Kelipatan 10 PCS
-    frac_found = any("Kelipatan: 10 PCS" in t for t in label_texts)
-    assert frac_found, f"Fraction not found in labels: {label_texts}"
-
-    # Verify suggested order exists
-    sug_found = any("Saran Order: 140 PCS" in t for t in label_texts)  # (150 max - 15 SOH) = 135 -> rounded to next 10 = 140
-    assert sug_found, f"Suggested order not found in labels: {label_texts}"
+    rows = _bulk_rows(tree_bulk)
+    assert len(rows) == 1
+    row = rows[0]
+    # SOH column shows 15 PCS
+    assert row[4] == "15 PCS", f"SOH not found: {row}"
+    # Buffer column shows Min (ROP) - Max
+    assert row[5] == "20 - 150", f"Buffer not found: {row}"
+    # Fraction column shows Kelipatan / MOQ
+    assert row[6] == "Klp 10 | MOQ 10", f"Fraction not found: {row}"
+    # Qty column shows suggested order (150 max - 15 SOH = 135 -> rounded to next 10 = 140)
+    assert row[7] == "140", f"Suggested order not found: {row}"
 
     dlg.destroy()
     root.destroy()

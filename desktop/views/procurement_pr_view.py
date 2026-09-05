@@ -5,13 +5,17 @@ from datetime import date
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_HEADER,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
+    COLOR_SUCCESS, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
+)
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -46,20 +50,20 @@ class ProcurementPRView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Title Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         tk.Label(
             head_row,
             text="📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
@@ -76,57 +80,57 @@ class ProcurementPRView(tk.Frame):
         f = main_card
 
         # Toolbar
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_pr_filter = ttk.Combobox(tb, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=14)
         self.cb_pr_filter.current(0)
-        self.cb_pr_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
 
-        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_pr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_pr_supp_filter.current(0)
-        self.cb_pr_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_pr = ctk.CTkEntry(
             tb, placeholder_text="No. PR / Pemohon / Catatan...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
-        self.ent_search_pr.pack(side="left", padx=(0, 8))
+        self.ent_search_pr.pack(side="left", padx=(SP_0, SP_8))
         self.ent_search_pr.bind("<KeyRelease>", lambda e: self._render_pr())
         attach_focus_lifecycle(self.ent_search_pr)
 
         btn_reset_pr = create_btn_outline(tb, text="↺ Reset", command=self._reset_pr_filters)
-        btn_reset_pr.pack(side="left", padx=(0, 10))
+        btn_reset_pr.pack(side="left", padx=(SP_0, SP_10))
 
         btn_add = create_btn_success(
             tb, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog
         )
-        btn_add.pack(side="left", padx=3)
+        btn_add.pack(side="left", padx=SP_4)
 
         self.btn_appr = create_btn_primary(
             tb, text="✅ Setujui (Approve)", command=self.approve_selected_pr
         )
-        self.btn_appr.pack(side="left", padx=3)
+        self.btn_appr.pack(side="left", padx=SP_4)
 
         self.btn_rej = create_btn_danger(
             tb, text="❌ Tolak PR", command=self.reject_selected_pr
         )
-        self.btn_rej.pack(side="left", padx=3)
+        self.btn_rej.pack(side="left", padx=SP_4)
 
         btn_view = create_btn_secondary(
             tb, text="🔍 Detail PR", command=self.view_selected_pr_details
         )
-        btn_view.pack(side="left", padx=3)
+        btn_view.pack(side="left", padx=SP_4)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
-        tbl_box.pack(fill="both", expand=True, padx=12, pady=4)
+        tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
         cols = ("no", "req_no", "supplier", "req_date", "req_due", "requester", "items_count", "approver", "status", "notes")
         self.tree_pr = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
@@ -164,7 +168,7 @@ class ProcurementPRView(tk.Frame):
         # Pagination
         self.paginator_pr = TablePaginator(f, self._render_pr, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
-        self.paginator_pr.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
+        self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
     def _reset_pr_filters(self):
         self.cb_pr_filter.set("ALL")
@@ -276,41 +280,62 @@ class ProcurementPRView(tk.Frame):
         import math
         dlg = tk.Toplevel(self)
         dlg.title("Buat Pengajuan Permintaan Pembelian (PR)")
-        dlg.geometry("1020x720")
-        dlg.minsize(920, 620)
+        dlg.geometry("1280x800")
+        dlg.minsize(1024, 600)
         dlg.resizable(True, True)
-        dlg.configure(bg="#004d40")
+        dlg.configure(bg=BG_MODAL_HEADER)
+        center_window(dlg, 1280, 800, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+        # Ensure suppliers/products are loaded before populating dropdown
+        if not self.suppliers or not self.products:
+            try:
+                self.suppliers = api_client.get_suppliers() or []
+                self.products = api_client.get_products() or []
+            except Exception:
+                pass
+
+        # Maximize safely: grab_set must come BEFORE state("zoomed") to avoid
+        # "invalid command name frame2" on Windows (internal frame destroy/recreate)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 1020, 720, getattr(self, "main_app", None) or self.winfo_toplevel())
 
-        # 1. HEADER (DEEP TEAL WITH BADGE)
-        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
+        # Defer maximize to after initial layout is rendered
+        def _defer_maximize():
+            if not dlg.winfo_exists():
+                return
+            try:
+                dlg.wm_state("zoomed")
+            except Exception:
+                pass
+        dlg.after(120, _defer_maximize)
+
+        # 1. HEADER
+        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📝", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="📝", font=(FONT_NAME, 16),
+            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Pengajuan Permintaan Pembelian (PR)",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Buat Formulir Permintaan Pengadaan Barang Retail ke Purchasing",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
-        # 2. BOTTOM ACTION BUTTONS (PACK FIRST TO PREVENT CLIPPING)
-        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        # 2. BOTTOM ACTION BUTTONS
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = create_btn_secondary(
@@ -321,388 +346,376 @@ class ProcurementPRView(tk.Frame):
         btn_submit = create_btn_success(
             bottom_bar, text="Kirim Pengajuan (PR)", size="sm"
         )
-        btn_submit.pack(side="right", padx=(0, 10))
+        btn_submit.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=16, pady=12, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Header fields
-        top_row = tk.Frame(card, bg="#ffffff")
-        top_row.pack(fill="x", pady=(0, 6))
+        top_row = tk.Frame(card, bg=BG_SURFACE_CARD)
+        top_row.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(top_row, text="Target Supplier *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(top_row, text="Target Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         supp_choices = ["(Pilih Supplier / Bebas)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_pr_supp = ttk.Combobox(top_row, values=supp_choices, state="readonly", width=32)
         cb_pr_supp.current(0)
-        cb_pr_supp.pack(side="left", padx=(6, 16), ipady=2)
+        cb_pr_supp.pack(side="left", padx=(SP_6, SP_16), ipady=2)
 
-        tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=11, justify="center")
+        tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_due.insert(0, date.today().strftime("%Y-%m-%d"))
-        ent_due.pack(side="left", padx=(6, 2), ipady=3)
+        ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
         btn_due_cal = create_btn_outline(
             top_row, text="📅", size="sm",
             command=lambda: DatePickerModal(dlg, ent_due, ent_due.get(), title="Pilih Tanggal Dibutuhkan")
         )
-        btn_due_cal.pack(side="left", padx=(0, 10))
+        btn_due_cal.pack(side="left", padx=(SP_0, SP_10))
 
-        notes_row = tk.Frame(card, bg="#ffffff")
-        notes_row.pack(fill="x", pady=(0, 8))
+        notes_row = tk.Frame(card, bg=BG_SURFACE_CARD)
+        notes_row.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(notes_row, text="Catatan Keperluan:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        ent_notes = tk.Entry(notes_row, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(notes_row, text="Catatan Keperluan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_notes = tk.Entry(notes_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_notes.insert(0, "Pengisian stok reguler toko")
-        ent_notes.pack(side="left", fill="x", expand=True, padx=(6, 0), ipady=3)
+        ent_notes.pack(side="left", fill="x", expand=True, padx=(SP_6, SP_0), ipady=3)
 
-        # ---------------------------------------------------------------------
-        # Item Selector Box (Structured Responsive Layout)
-        # ---------------------------------------------------------------------
-        sel_box = tk.Frame(card, bg="#f8fafc", padx=12, pady=8, relief="solid", bd=1)
-        sel_box.pack(fill="x", pady=(0, 6))
+        # -------------------------------------------------------------------
+        # Bulk Selection State
+        # -------------------------------------------------------------------
+        bulk_items = []
+        checked_states = {}
 
-        # Baris A: Dropdown Produk & Pemasok & Lead Time
-        sel_r1 = tk.Frame(sel_box, bg="#f8fafc")
-        sel_r1.pack(fill="x", pady=(0, 4))
+        def _calc_suggested(prod):
+            soh = int(prod.get("total_stock", 0))
+            dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
+            dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+            frac = int(prod.get("order_fraction", 1) or 1)
+            moq = int(prod.get("min_order_qty", 1) or 1)
+            suggested = int(prod.get("suggested_order_qty", 0))
+            if suggested <= 0:
+                deficit = max(0, dyn_max - soh)
+                if soh <= dyn_min:
+                    suggested = max(int(math.ceil(deficit / frac) * frac), moq)
+                elif deficit > 0:
+                    suggested = int(math.ceil(deficit / frac) * frac)
+                else:
+                    suggested = 0
+            return suggested
 
-        tk.Label(sel_r1, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left", padx=(0, 6))
-        cb_prod = ttk.Combobox(sel_r1, values=[], state="readonly", width=36)
-        cb_prod.pack(side="left", padx=(0, 10), ipady=2)
+        def _load_supplier_products():
+            for w in tbl_ctrl_info.winfo_children():
+                w.destroy()
+            for r in tree_bulk.get_children():
+                tree_bulk.delete(r)
+            bulk_items.clear()
+            checked_states.clear()
 
-        lbl_prod_supp = tk.Label(sel_r1, text="🏢 Pemasok: -", font=(FONT_NAME, 9, "bold"), fg="#0284c7", bg="#f8fafc")
-        lbl_prod_supp.pack(side="left", padx=(0, 12))
-
-        lbl_lead_time = tk.Label(sel_r1, text="🚚 Lead Time: 3 Hari", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc")
-        lbl_lead_time.pack(side="left")
-
-        # Baris B: Acuan Stok On Hand (SOH), Laju Sales (ADS), Buffer ROP Dinamis, & Kelipatan (2-Row Metrics for Crisp Legibility)
-        sel_r2 = tk.Frame(sel_box, bg="#e2e8f0", padx=8, pady=4)
-        sel_r2.pack(fill="x", pady=(0, 6))
-
-        sel_r2_line1 = tk.Frame(sel_r2, bg="#e2e8f0")
-        sel_r2_line1.pack(fill="x", pady=(1, 2))
-
-        lbl_soh = tk.Label(
-            sel_r2_line1, text="📦 SOH: 0 PCS",
-            font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#e2e8f0"
-        )
-        lbl_soh.pack(side="left", padx=(0, 16))
-
-        lbl_ads = tk.Label(
-            sel_r2_line1, text="🚀 Sales (ADS): 0.0/hr",
-            font=(FONT_NAME, 8, "bold"), fg="#0369a1", bg="#e2e8f0"
-        )
-        lbl_ads.pack(side="left")
-
-        sel_r2_line2 = tk.Frame(sel_r2, bg="#e2e8f0")
-        sel_r2_line2.pack(fill="x", pady=(1, 1))
-
-        lbl_buffer = tk.Label(
-            sel_r2_line2, text="⚖️ Min (ROP): 0 | Max: 0",
-            font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#e2e8f0"
-        )
-        lbl_buffer.pack(side="left", padx=(0, 16))
-
-        lbl_fraction = tk.Label(
-            sel_r2_line2, text="📐 Kelipatan: 1 PCS | MOQ: 1 PCS",
-            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#e2e8f0"
-        )
-        lbl_fraction.pack(side="left")
-
-        # Baris C: Input Qty Diminta, Saran Order Cerdas, dan Tombol Tambah
-        sel_r3 = tk.Frame(sel_box, bg="#f8fafc")
-        sel_r3.pack(fill="x")
-
-        tk.Label(sel_r3, text="Qty Diminta *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left", padx=(0, 4))
-        ent_qty = tk.Entry(sel_r3, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=8)
-        ent_qty.insert(0, "10")
-        ent_qty.pack(side="left", padx=(0, 4), ipady=3)
-
-        lbl_unit_badge = tk.Label(sel_r3, text="PCS", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc")
-        lbl_unit_badge.pack(side="left", padx=(0, 10))
-
-        lbl_suggested = tk.Label(sel_r3, text="💡 Saran Kebutuhan: -", font=(FONT_NAME, 8, "bold"), fg="#059669", bg="#f8fafc")
-        lbl_suggested.pack(side="left")
-
-        items_table_data = []
-
-        def _on_prod_select(e=None):
-            if cb_prod.get() and not cb_prod.get().startswith("("):
-                p_id = int(cb_prod.get().split()[0])
-                prod = next((p for p in self.products if p["id"] == p_id), None)
-                if prod:
-                    s_name = prod.get("supplier_name", "-")
-                    lbl_prod_supp.configure(text=f"🏢 Pemasok: {s_name}")
-
-                    unit = prod.get("unit", "PCS")
-                    lbl_unit_badge.configure(text=unit)
-
-                    soh = int(prod.get("total_stock", 0))
-                    wh_stk = int(prod.get("total_warehouse_stock", 0))
-                    disp_stk = int(prod.get("total_display_stock", 0))
-
-                    ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
-                    lead_days = int(prod.get("lead_time_days", 3) or 3)
-                    lbl_lead_time.configure(text=f"🚚 Lead Time: {lead_days} Hari Kirim")
-
-                    # Sales movement velocity category
-                    if ads >= 5.0:
-                        speed_str = "Fast Moving 🔥"
-                        ads_fg = "#dc2626"
-                    elif ads >= 1.0:
-                        speed_str = "Moderate ⚡"
-                        ads_fg = "#0284c7"
-                    elif ads > 0.0:
-                        speed_str = "Slow Moving 🐢"
-                        ads_fg = "#64748b"
-                    else:
-                        speed_str = "No Sales / Baru 📦"
-                        ads_fg = "#64748b"
-
-                    lbl_ads.configure(text=f"🚀 Sales: {ads:.1f} {unit}/hr ({speed_str})", fg=ads_fg)
-
-                    dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
-                    dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
-
-                    frac = int(prod.get("order_fraction", 1) or 1)
-                    moq = int(prod.get("min_order_qty", 1) or 1)
-
-                    # Update SOH label with color status
-                    soh_color = "#059669" if soh > dyn_min else ("#d97706" if soh == dyn_min else "#dc2626")
-                    lbl_soh.configure(
-                        text=f"📦 SOH: {soh} {unit} (Gudang: {wh_stk}, Display: {disp_stk})",
-                        fg=soh_color
-                    )
-                    lbl_buffer.configure(text=f"⚖️ Min (ROP): {dyn_min} | Max: {dyn_max}")
-                    lbl_fraction.configure(text=f"📐 Kelipatan: {frac} {unit} | MOQ: {moq} {unit}")
-
-                    # Calculate / get suggested order qty
-                    suggested = int(prod.get("suggested_order_qty", 0))
-                    if suggested <= 0:
-                        deficit = max(0, dyn_max - soh)
-                        if soh <= dyn_min:
-                            suggested = max(int(math.ceil(deficit / frac) * frac), moq)
-                        elif deficit > 0:
-                            suggested = int(math.ceil(deficit / frac) * frac)
-                        else:
-                            suggested = 0
-
-                    if frac > 1 and suggested > 0:
-                        koli_cnt = suggested // frac
-                        koli_str = f" (~{koli_cnt} Dus/Karton)"
-                    else:
-                        koli_str = ""
-
-                    if suggested > 0:
-                        lbl_suggested.configure(
-                            text=f"💡 Saran Order: {suggested} {unit}{koli_str}",
-                            fg="#059669"
-                        )
-                        ent_qty.delete(0, "end")
-                        ent_qty.insert(0, str(suggested))
-                    else:
-                        lbl_suggested.configure(
-                            text="💡 Stok Aman (Belum Butuh Order)",
-                            fg="#475569"
-                        )
-                        ent_qty.delete(0, "end")
-                        ent_qty.insert(0, str(moq))
-            else:
-                lbl_prod_supp.configure(text="🏢 Pemasok: -")
-                lbl_lead_time.configure(text="🚚 Lead Time: -")
-                lbl_soh.configure(text="📦 SOH: -", fg="#0f172a")
-                lbl_ads.configure(text="🚀 Sales: -", fg="#0369a1")
-                lbl_buffer.configure(text="⚖️ Min (ROP): - | Max: -")
-                lbl_fraction.configure(text="📐 Kelipatan: - | MOQ: -")
-                lbl_suggested.configure(text="💡 Saran Kebutuhan: -")
-
-        cb_prod.bind("<<ComboboxSelected>>", _on_prod_select)
-
-        def _refresh_product_list():
             selected_supp_id = None
             if cb_pr_supp.current() > 0:
                 selected_supp_id = int(cb_pr_supp.get().split()[0])
 
-            if selected_supp_id:
-                filtered_prods = [p for p in self.products if p.get("supplier_id") == selected_supp_id]
-            else:
-                filtered_prods = self.products
-
-            if filtered_prods:
-                p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in filtered_prods]
-                cb_prod.configure(values=p_vals, state="readonly")
-                cb_prod.current(0)
-                btn_add_itm.configure(state="normal")
-                _on_prod_select()
-            else:
-                cb_prod.configure(values=["(Tidak ada produk untuk supplier ini)"], state="disabled")
-                cb_prod.set("(Tidak ada produk untuk supplier ini)")
-                lbl_prod_supp.configure(text="🏢 Pemasok: Tidak ditemukan")
-                lbl_lead_time.configure(text="🚚 Lead Time: -")
-                lbl_soh.configure(text="📦 SOH: -", fg="#0f172a")
-                lbl_ads.configure(text="🚀 Sales: -", fg="#0369a1")
-                lbl_buffer.configure(text="⚖️ Min (ROP): - | Max: -")
-                lbl_fraction.configure(text="📐 Kelipatan: - | MOQ: -")
-                lbl_suggested.configure(text="💡 Saran Kebutuhan: -")
-                btn_add_itm.configure(state="disabled")
-
-        def _on_target_supplier_change(e=None):
-            if items_table_data and cb_pr_supp.current() > 0:
-                new_s_id = int(cb_pr_supp.get().split()[0])
-                has_mismatch = any(it.get("supplier_id") and it.get("supplier_id") != new_s_id for it in items_table_data)
-                if has_mismatch:
-                    if messagebox.askyesno("Ganti Supplier", "Daftar item sebelumnya dari supplier berbeda akan dihapus. Lanjutkan?", parent=dlg):
-                        items_table_data.clear()
-                        _refresh_table()
-            _refresh_product_list()
-
-        cb_pr_supp.bind("<<ComboboxSelected>>", _on_target_supplier_change)
-
-        def _add_item():
-            if not cb_prod.get() or cb_prod.get().startswith("("):
-                messagebox.showwarning("Peringatan", "Pilih produk yang valid terlebih dahulu!", parent=dlg)
-                return
-            p_id = int(cb_prod.get().split()[0])
-            prod = next((p for p in self.products if p["id"] == p_id), None)
-            if not prod: return
-            try:
-                q = int(ent_qty.get().strip())
-                if q <= 0: raise Exception()
-            except Exception:
-                messagebox.showerror("Error", "Qty permintaan harus bilangan bulat > 0!", parent=dlg)
+            if not selected_supp_id:
+                lbl_status.configure(text="Pilih supplier terlebih dahulu untuk melihat produk yang perlu di-order")
+                btn_select_all.configure(state="disabled")
+                btn_deselect_all.configure(state="disabled")
+                _update_qty_editor(None)
                 return
 
-            frac = int(prod.get("order_fraction", 1) or 1)
-            moq = int(prod.get("min_order_qty", 1) or 1)
-            unit = prod.get("unit", "PCS")
-
-            # 1. Validasi Batas Minimal (MOQ)
-            if q < moq:
-                messagebox.showwarning(
-                    "Batas Minimum Order (MOQ)",
-                    f"Jumlah permintaan ({q} {unit}) kurang dari batas minimal pemesanan supplier ({moq} {unit})!",
-                    parent=dlg
-                )
-                return
-
-            # 2. Validasi Kelipatan / Fraction
-            if frac > 1 and (q % frac != 0):
-                rounded_q = math.ceil(q / frac) * frac
-                msg = (
-                    f"Produk '{prod['name']}' memiliki kelipatan pemesanan/kemasan {frac} {unit}.\n\n"
-                    f"Qty yang Anda input ({q} {unit}) bukan kelipatan {frac}.\n"
-                    f"Apakah Anda ingin membulatkan Qty ke {rounded_q} {unit}?"
-                )
-                if messagebox.askyesno("Konfirmasi Kelipatan Order", msg, parent=dlg):
-                    q = rounded_q
-                    ent_qty.delete(0, "end")
-                    ent_qty.insert(0, str(q))
-                else:
-                    return
-
-            soh = int(prod.get("total_stock", 0))
-            ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
-            dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
-            dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
-
-            existing = next((it for it in items_table_data if it["product_id"] == p_id), None)
-            if existing:
-                existing["qty"] += q
-            else:
-                items_table_data.append({
-                    "product_id": p_id,
+            filtered = [p for p in self.products if p.get("supplier_id") == selected_supp_id]
+            skipped_safe = 0
+            for prod in filtered:
+                soh = int(prod.get("total_stock", 0))
+                dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                if soh >= dyn_max:
+                    skipped_safe += 1
+                    continue
+                frac = int(prod.get("order_fraction", 1) or 1)
+                moq = int(prod.get("min_order_qty", 1) or 1)
+                unit = prod.get("unit", "PCS")
+                ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
+                dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
+                dyn_max_val = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                suggested = _calc_suggested(prod)
+                pid = prod["id"]
+                bulk_items.append({
+                    "product_id": pid,
                     "name": prod["name"],
-                    "supplier_id": prod.get("supplier_id"),
-                    "supplier_name": prod.get("supplier_name", "-"),
+                    "supplier_id": selected_supp_id,
                     "unit": unit,
                     "ads": ads,
                     "soh": soh,
                     "dyn_min": dyn_min,
-                    "dyn_max": dyn_max,
+                    "dyn_max": dyn_max_val,
                     "fraction": frac,
                     "moq": moq,
-                    "qty": q
+                    "qty": suggested if suggested > 0 else moq,
                 })
+                checked_states[pid] = True
 
-            _refresh_table()
-
-        btn_add_itm = create_btn_primary(
-            sel_r3, text="+ Tambahkan ke Daftar PR", size="sm", command=_add_item
-        )
-        btn_add_itm.pack(side="right")
-
-        # Initial populate
-        _refresh_product_list()
-
-        # Table of items to request with vertical and horizontal scrollbars
-        tbl_frame = tk.Frame(card, bg="#ffffff")
-        tbl_frame.pack(fill="both", expand=True, pady=(2, 4))
-
-        cols = ("no", "name", "supplier", "ads", "soh", "buffer", "fraction", "qty")
-        tree_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
-        tree_items.heading("no", text="No.")
-        tree_items.heading("name", text="Nama Produk")
-        tree_items.heading("supplier", text="Pemasok Asal")
-        tree_items.heading("ads", text="Laju Sales (ADS)")
-        tree_items.heading("soh", text="Stok SOH")
-        tree_items.heading("buffer", text="Min(ROP) - Max")
-        tree_items.heading("fraction", text="Kelipatan / MOQ")
-        tree_items.heading("qty", text="Qty Diminta")
-
-        tree_items.column("no", width=35, minwidth=35, anchor="center")
-        tree_items.column("name", width=220, minwidth=150, anchor="w")
-        tree_items.column("supplier", width=140, minwidth=110, anchor="w")
-        tree_items.column("ads", width=115, minwidth=95, anchor="center")
-        tree_items.column("soh", width=95, minwidth=80, anchor="center")
-        tree_items.column("buffer", width=120, minwidth=100, anchor="center")
-        tree_items.column("fraction", width=120, minwidth=100, anchor="center")
-        tree_items.column("qty", width=95, minwidth=80, anchor="center")
-
-        sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_items.yview)
-        tree_items.configure(yscrollcommand=sb_y.set)
-        setup_treeview_zebra_striping(tree_items)
-        tree_items.pack(side="left", fill="both", expand=True)
-        sb_y.pack(side="right", fill="y")
-
-        def _remove_selected_item():
-            sel = tree_items.selection()
-            if sel:
-                idx = int(sel[0])
-                if 0 <= idx < len(items_table_data):
-                    del items_table_data[idx]
-                    _refresh_table()
-
-        tbl_ctrl = tk.Frame(card, bg="#ffffff")
-        tbl_ctrl.pack(fill="x", pady=(2, 2))
-
-        btn_del_item = create_btn_danger(
-            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", size="sm",
-            command=_remove_selected_item
-        )
-        btn_del_item.pack(side="left")
-
-        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.pack(side="left", padx=10)
-
-        def _refresh_table():
-            for r in tree_items.get_children():
-                tree_items.delete(r)
-            for idx, it in enumerate(items_table_data):
-                tree_items.insert("", "end", iid=str(idx), values=(
+            for idx, it in enumerate(bulk_items):
+                tree_bulk.insert("", "end", iid=str(it["product_id"]), values=(
+                    "☑",
                     idx + 1,
                     it["name"],
-                    it.get("supplier_name", "-"),
-                    f"{it.get('ads', 0.0):.1f} {it['unit']}/hr",
-                    f"{it.get('soh', 0)} {it['unit']}",
-                    f"Min {it.get('dyn_min', 10)} | Max {it.get('dyn_max', 100)}",
-                    f"Klp {it.get('fraction', 1)} | Min {it.get('moq', 1)}",
-                    f"{it['qty']} {it['unit']}"
+                    f"{it['ads']:.1f} {it['unit']}/hr",
+                    f"{it['soh']} {it['unit']}",
+                    f"{it['dyn_min']} - {it['dyn_max']}",
+                    f"Klp {it['fraction']} | MOQ {it['moq']}",
+                    it["qty"],
+                    it["unit"],
                 ), tags=(get_zebra_tag(idx),))
 
+            btn_select_all.configure(state="normal")
+            btn_deselect_all.configure(state="normal")
+            _refresh_bulk_status()
+            _update_qty_editor(None)
+
+            if skipped_safe > 0:
+                lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order ({skipped_safe} produk stok aman disembunyikan)")
+            else:
+                lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order dari supplier ini")
+
+        def _toggle_check(pid):
+            if pid in checked_states:
+                checked_states[pid] = not checked_states[pid]
+                _refresh_bulk_row(pid)
+                _refresh_bulk_status()
+
+        def _refresh_bulk_row(pid):
+            try:
+                vals = list(tree_bulk.item(str(pid), "values"))
+                vals[0] = "☑" if checked_states.get(pid, False) else "☐"
+                tree_bulk.item(str(pid), values=vals)
+            except Exception:
+                pass
+
+        def _refresh_bulk_status():
+            total = len(bulk_items)
+            checked_count = sum(1 for v in checked_states.values() if v)
+            lbl_checked.configure(text=f"Dipilih: {checked_count}/{total} item")
+
+        def _on_tree_click(e):
+            region = tree_bulk.identify("region", e.x, e.y)
+            if region != "cell":
+                return
+            col = tree_bulk.identify_column(e.x)
+            item_id = tree_bulk.identify_row(e.y)
+            if not item_id:
+                return
+            if col == "#1":
+                pid = int(item_id)
+                _toggle_check(pid)
+            else:
+                pid = int(item_id)
+                _update_qty_editor(pid)
+
+        def _select_all():
+            for pid in checked_states:
+                checked_states[pid] = True
+                _refresh_bulk_row(pid)
+            _refresh_bulk_status()
+
+        def _deselect_all():
+            for pid in checked_states:
+                checked_states[pid] = False
+                _refresh_bulk_row(pid)
+            _refresh_bulk_status()
+
+        def _uncheck_checked():
+            for it in bulk_items:
+                pid = it["product_id"]
+                if checked_states.get(pid):
+                    checked_states[pid] = False
+                    _refresh_bulk_row(pid)
+            _refresh_bulk_status()
+
+        # Toolbar row
+        toolbar = tk.Frame(card, bg="#f0fdf4", padx=SP_10, pady=SP_6, relief="solid", bd=1)
+        toolbar.pack(fill="x", pady=(SP_0, SP_4))
+
+        btn_select_all = create_btn_primary(
+            toolbar, text="☑ Pilih Semua", size="sm", command=_select_all
+        )
+        btn_select_all.pack(side="left", padx=(SP_0, SP_6))
+
+        btn_deselect_all = create_btn_secondary(
+            toolbar, text="☐ Batalkan Semua", size="sm", command=_deselect_all
+        )
+        btn_deselect_all.pack(side="left", padx=(SP_0, SP_12))
+
+        btn_uncheck = create_btn_outline(
+            toolbar, text="☐ Hapus Centang", size="sm", command=_uncheck_checked
+        )
+        btn_uncheck.pack(side="left", padx=(SP_0, SP_12))
+
+        lbl_checked = tk.Label(
+            toolbar, text="Dipilih: 0/0 item",
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg="#f0fdf4"
+        )
+        lbl_checked.pack(side="left", padx=(SP_12, SP_0))
+
+        lbl_status = tk.Label(
+            toolbar, text="Pilih supplier terlebih dahulu",
+            font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg="#f0fdf4"
+        )
+        lbl_status.pack(side="right")
+
+        # Bulk items table
+        tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
+        tbl_frame.pack(fill="both", expand=True, pady=(SP_2, SP_4))
+
+        cols = ("check", "no", "name", "ads", "soh", "buffer", "fraction", "qty", "unit")
+        tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=12)
+        tree_bulk.heading("check", text="☑")
+        tree_bulk.heading("no", text="No.")
+        tree_bulk.heading("name", text="Nama Produk")
+        tree_bulk.heading("ads", text="Laju Sales (ADS)")
+        tree_bulk.heading("soh", text="Stok SOH")
+        tree_bulk.heading("buffer", text="ROP (Min) - Max")
+        tree_bulk.heading("fraction", text="Kelipatan / MOQ")
+        tree_bulk.heading("qty", text="Qty Order")
+        tree_bulk.heading("unit", text="Satuan")
+
+        tree_bulk.column("check", width=36, minwidth=36, anchor="center")
+        tree_bulk.column("no", width=40, minwidth=40, anchor="center")
+        tree_bulk.column("name", width=260, minwidth=180, anchor="w")
+        tree_bulk.column("ads", width=120, minwidth=100, anchor="center")
+        tree_bulk.column("soh", width=100, minwidth=80, anchor="center")
+        tree_bulk.column("buffer", width=110, minwidth=90, anchor="center")
+        tree_bulk.column("fraction", width=130, minwidth=100, anchor="center")
+        tree_bulk.column("qty", width=80, minwidth=60, anchor="center")
+        tree_bulk.column("unit", width=60, minwidth=50, anchor="center")
+
+        sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_bulk.yview)
+        tree_bulk.configure(yscrollcommand=sb_y.set)
+        tree_bulk.pack(side="left", fill="both", expand=True)
+        sb_y.pack(side="right", fill="y")
+
+        tree_bulk.bind("<ButtonRelease-1>", _on_tree_click)
+
+        # Qty editor row
+        editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6, relief="solid", bd=1)
+        editor_frame.pack(fill="x", pady=(SP_2, SP_2))
+
+        lbl_edit_name = tk.Label(
+            editor_frame, text="Klik baris untuk edit qty:",
+            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
+        )
+        lbl_edit_name.pack(side="left", padx=(SP_0, SP_6))
+
+        lbl_selected_name = tk.Label(
+            editor_frame, text="-",
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=30, anchor="w"
+        )
+        lbl_selected_name.pack(side="left", padx=(SP_0, SP_8))
+
+        tk.Label(editor_frame, text="Qty:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_2))
+        ent_edit_qty = tk.Entry(
+            editor_frame, font=(FONT_NAME, 10, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
+            width=8, justify="center"
+        )
+        ent_edit_qty.insert(0, "0")
+        ent_edit_qty.pack(side="left", padx=(SP_0, SP_4), ipady=2)
+
+        lbl_edit_unit = tk.Label(editor_frame, text="PCS", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_edit_unit.pack(side="left", padx=(SP_0, SP_8))
+
+        _selected_edit_pid = [None]
+
+        def _update_qty_editor(pid):
+            _selected_edit_pid[0] = pid
+            if pid is None:
+                lbl_selected_name.configure(text="-")
+                ent_edit_qty.delete(0, "end")
+                ent_edit_qty.insert(0, "0")
+                ent_edit_qty.configure(state="disabled")
+                btn_apply_qty.configure(state="disabled")
+                lbl_edit_unit.configure(text="PCS")
+                return
+            item = next((it for it in bulk_items if it["product_id"] == pid), None)
+            if not item:
+                return
+            lbl_selected_name.configure(text=item["name"])
+            ent_edit_qty.configure(state="normal")
+            ent_edit_qty.delete(0, "end")
+            ent_edit_qty.insert(0, str(item["qty"]))
+            lbl_edit_unit.configure(text=item["unit"])
+            btn_apply_qty.configure(state="normal")
+
+        def _apply_qty():
+            pid = _selected_edit_pid[0]
+            if pid is None:
+                return
+            item = next((it for it in bulk_items if it["product_id"] == pid), None)
+            if not item:
+                return
+            try:
+                q = int(ent_edit_qty.get().strip())
+                if q <= 0:
+                    raise Exception()
+            except Exception:
+                messagebox.showerror("Error", "Qty harus bilangan bulat > 0!", parent=dlg)
+                return
+
+            frac = item["fraction"]
+            moq = item["moq"]
+            unit = item["unit"]
+
+            if q < moq:
+                messagebox.showwarning(
+                    "MOQ",
+                    f"Qty ({q} {unit}) kurang dari MOQ ({moq} {unit})!",
+                    parent=dlg
+                )
+                return
+
+            if frac > 1 and (q % frac != 0):
+                rounded_q = math.ceil(q / frac) * frac
+                msg = (
+                    f"Kelipatan order {frac} {unit}.\n"
+                    f"Qty {q} {unit} bukan kelipatan {frac}.\n"
+                    f"Bulatkan ke {rounded_q} {unit}?"
+                )
+                if messagebox.askyesno("Konfirmasi Kelipatan", msg, parent=dlg):
+                    q = rounded_q
+                    ent_edit_qty.delete(0, "end")
+                    ent_edit_qty.insert(0, str(q))
+                else:
+                    return
+
+            item["qty"] = q
+            try:
+                vals = list(tree_bulk.item(str(pid), "values"))
+                vals[7] = str(q)
+                tree_bulk.item(str(pid), values=vals)
+            except Exception:
+                pass
+
+        btn_apply_qty = create_btn_primary(
+            editor_frame, text="💾 Update Qty", size="sm", command=_apply_qty
+        )
+        btn_apply_qty.pack(side="left", padx=(SP_8, SP_0))
+        btn_apply_qty.configure(state="disabled")
+
+        def _apply_qty_enter(e):
+            _apply_qty()
+        ent_edit_qty.bind("<Return>", _apply_qty_enter)
+        ent_edit_qty.configure(state="disabled")
+
+        # Listen to supplier change
+        def _on_target_supplier_change(e=None):
+            _load_supplier_products()
+
+        cb_pr_supp.bind("<<ComboboxSelected>>", _on_target_supplier_change)
+
+        # Submit handler
         def _submit():
-            if not items_table_data:
-                messagebox.showwarning("Peringatan", "Daftar item pengajuan masih kosong!", parent=dlg)
+            selected = [it for it in bulk_items if checked_states.get(it["product_id"], False)]
+            if not selected:
+                messagebox.showwarning("Peringatan", "Tidak ada item yang dipilih! Centang produk yang ingin diajukan.", parent=dlg)
                 return
 
             supp_id = None
@@ -721,13 +734,13 @@ class ProcurementPRView(tk.Frame):
                     {
                         "product_id": it["product_id"],
                         "requested_qty": it["qty"],
-                        "notes": f"SOH: {it.get('soh', 0)} {it.get('unit','PCS')}"
+                        "notes": f"SOH: {it.get('soh', 0)} {it.get('unit', 'PCS')}"
                     }
-                    for it in items_table_data
+                    for it in selected
                 ]
             }
 
-            lbl_loading.configure(text="Mengirim PR...")
+            lbl_loading.configure(text=f"Mengirim PR ({len(selected)} item)...")
             btn_submit.configure(state="disabled", text="Memproses...")
 
             def _task():
@@ -750,7 +763,13 @@ class ProcurementPRView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_submit.configure(command=_submit)
-        center_window(dlg, 1020, 720, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+        # Loading label
+        tbl_ctrl_info = tk.Frame(card, bg=BG_SURFACE_CARD)
+        tbl_ctrl_info.pack(fill="x", pady=(SP_0, SP_0))
+
+        lbl_loading = tk.Label(tbl_ctrl_info, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        lbl_loading.pack(side="left", padx=SP_4)
 
     def approve_selected_pr(self):
         sel = self.tree_pr.selection()

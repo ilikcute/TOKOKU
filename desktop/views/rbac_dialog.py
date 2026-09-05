@@ -3,14 +3,41 @@ from tkinter import ttk, messagebox
 import json
 
 from desktop.styles import (
-    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED, BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, attach_focus_lifecycle,
-    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CANVAS, BG_MODAL_CARD
+    BG_HEADER_WHITE,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN_CANVAS,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_ACTIVE,
+    BG_SIDEBAR_HOVER,
+    BG_SIDEBAR_TEAL,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_RED,
+    COLOR_YELLOW,
+    FONT_BOLD,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_DARK,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_WHITE,
+    attach_focus_lifecycle,
+    center_window,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_permissions
 from desktop.views.modal_helper import StandardModal
@@ -52,38 +79,38 @@ class RolePermissionDialog(StandardModal):
         btn_save = create_btn_success(
             self.bottom_bar, text="💾 Simpan Hak Akses", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(0, 8))
+        btn_save.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. TOP INFO BOX (Role Name & Description)
-        info_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        info_card.pack(fill="x", padx=12, pady=(10, 4))
+        info_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_4))
 
-        tk.Label(info_card, text="Nama Role:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=3)
-        self.ent_role_name = tk.Entry(info_card, font=(FONT_NAME, 9, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=24, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_role_name.grid(row=0, column=1, sticky="w", padx=8, pady=3, ipady=2)
+        tk.Label(info_card, text="Nama Role:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        self.ent_role_name = tk.Entry(info_card, font=FONT_LABEL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=24, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_role_name.grid(row=0, column=1, sticky="w", padx=SP_8, pady=SP_4, ipady=2)
         attach_focus_lifecycle(self.ent_role_name)
         if self.role:
             self.ent_role_name.insert(0, self.role.get("name", ""))
             if self.role.get("name", "").lower() == "admin":
                 self.ent_role_name.configure(state="disabled")
 
-        tk.Label(info_card, text="Deskripsi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=1, column=0, sticky="w", pady=3)
-        self.ent_role_desc = tk.Entry(info_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=42, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_role_desc.grid(row=1, column=1, sticky="w", padx=8, pady=3, ipady=2)
+        tk.Label(info_card, text="Deskripsi:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        self.ent_role_desc = tk.Entry(info_card, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=42, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_role_desc.grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_4, ipady=2)
         attach_focus_lifecycle(self.ent_role_desc)
         if self.role:
             self.ent_role_desc.insert(0, self.role.get("description", ""))
 
         # Quick Selection Bar
-        quick_bar = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=12)
-        quick_bar.pack(fill="x", pady=(4, 4))
+        quick_bar = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_12)
+        quick_bar.pack(fill="x", pady=(SP_4, SP_4))
 
-        tk.Label(quick_bar, text="Daftar Hak Akses Form & Modul:", font=(FONT_NAME, 9, "bold"), fg=TEXT_DARK, bg=BG_MODAL_CANVAS).pack(side="left")
+        tk.Label(quick_bar, text="Daftar Hak Akses Form & Modul:", font=FONT_LABEL, fg=TEXT_DARK, bg=BG_MODAL_CANVAS).pack(side="left")
 
         btn_uncheck = create_btn_outline(
             quick_bar, text="✗ Kosongkan", size="sm", command=self._uncheck_all
         )
-        btn_uncheck.pack(side="right", padx=(4, 0))
+        btn_uncheck.pack(side="right", padx=(SP_4, SP_0))
 
         btn_check_all = create_btn_outline(
             quick_bar, text="✓ Pilih Semua", size="sm", command=self._check_all
@@ -91,12 +118,12 @@ class RolePermissionDialog(StandardModal):
         btn_check_all.pack(side="right")
 
         # Scrollable Permissions Checklist
-        canvas_card = tk.Frame(self.card_container, bg="#ffffff", relief="solid", bd=1)
-        canvas_card.pack(fill="both", expand=True, padx=12, pady=(4, 10))
+        canvas_card = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, relief="solid", bd=1)
+        canvas_card.pack(fill="both", expand=True, padx=SP_12, pady=(SP_4, SP_10))
 
-        canvas = tk.Canvas(canvas_card, bg="#ffffff", highlightthickness=0)
+        canvas = tk.Canvas(canvas_card, bg=BG_SURFACE_CARD, highlightthickness=0)
         scrollbar = ttk.Scrollbar(canvas_card, orient="vertical", command=canvas.yview)
-        scroll_content = tk.Frame(canvas, bg="#ffffff", padx=14, pady=10)
+        scroll_content = tk.Frame(canvas, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
 
         scroll_content.bind(
             "<Configure>",
@@ -139,10 +166,10 @@ class RolePermissionDialog(StandardModal):
 
         for g_name, items in groups.items():
             g_frame = tk.LabelFrame(
-                scroll_content, text=f" {g_name} ", font=(FONT_NAME, 9, "bold"),
-                fg="#004d40", bg="#ffffff", padx=10, pady=6
+                scroll_content, text=f" {g_name} ", font=FONT_LABEL,
+                fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6
             )
-            g_frame.pack(fill="x", pady=5)
+            g_frame.pack(fill="x", pady=SP_6)
 
             for item in items:
                 k = item["key"]
@@ -151,11 +178,11 @@ class RolePermissionDialog(StandardModal):
                 self.check_vars[k] = var
 
                 cb = tk.Checkbutton(
-                    g_frame, text=lbl_txt, variable=var, font=(FONT_NAME, 9),
-                    bg="#ffffff", fg="#0f172a", activebackground="#ffffff", activeforeground="#0f172a",
+                    g_frame, text=lbl_txt, variable=var, font=FONT_CAPTION,
+                    bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
                     anchor="w"
                 )
-                cb.pack(fill="x", pady=2)
+                cb.pack(fill="x", pady=SP_2)
 
     def _check_all(self):
         for v in self.check_vars.values():
@@ -247,16 +274,16 @@ class UserFormDialog(StandardModal):
         btn_save = create_btn_success(
             self.bottom_bar, text="💾 Simpan Pengguna", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(0, 8))
+        btn_save.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. MAIN CARD CONTAINER
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=22, pady=16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True)
 
         # 1. Username
-        tk.Label(card, text="Username *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_username = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_username.grid(row=0, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        tk.Label(card, text="Username *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=SP_4)
+        self.ent_username = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_username.grid(row=0, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_username)
         if self.user:
             self.ent_username.insert(0, self.user.get("username", ""))
@@ -264,34 +291,34 @@ class UserFormDialog(StandardModal):
 
         # 2. Password
         pwd_lbl = "Password Baru" if self.user else "Password *"
-        tk.Label(card, text=pwd_lbl, font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_password = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_password.grid(row=1, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        tk.Label(card, text=pwd_lbl, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=SP_4)
+        self.ent_password = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_password.grid(row=1, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_password)
         if self.user:
-            tk.Label(card, text="*Kosongkan jika tidak ingin mengubah password", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=2, column=1, sticky="w", padx=6)
+            tk.Label(card, text="*Kosongkan jika tidak ingin mengubah password", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=2, column=1, sticky="w", padx=SP_6)
 
         # 3. Nama Lengkap
         row_offset = 3 if self.user else 2
-        tk.Label(card, text="Nama Lengkap *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=4)
-        self.ent_fullname = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_fullname.grid(row=row_offset, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        tk.Label(card, text="Nama Lengkap *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=SP_4)
+        self.ent_fullname = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_fullname.grid(row=row_offset, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_fullname)
         if self.user:
             self.ent_fullname.insert(0, self.user.get("full_name", ""))
 
         # 4. Email
-        tk.Label(card, text="Email", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+1, column=0, sticky="w", pady=4)
-        self.ent_email = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_email.grid(row=row_offset+1, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        tk.Label(card, text="Email", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+1, column=0, sticky="w", pady=SP_4)
+        self.ent_email = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_email.grid(row=row_offset+1, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_email)
         if self.user and self.user.get("email"):
             self.ent_email.insert(0, self.user.get("email", ""))
 
         # 5. Role / Hak Akses
-        tk.Label(card, text="Hak Akses (Role) *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+2, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Hak Akses (Role) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+2, column=0, sticky="w", pady=SP_4)
         self.cb_role = ttk.Combobox(card, state="readonly", width=26)
-        self.cb_role.grid(row=row_offset+2, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        self.cb_role.grid(row=row_offset+2, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
 
         role_names = [r["name"] for r in self.roles] if self.roles else ["Admin", "Supervisor", "Cashier", "Warehouse"]
         self.cb_role["values"] = role_names
@@ -305,9 +332,9 @@ class UserFormDialog(StandardModal):
             self.cb_role.current(2 if len(role_names) > 2 else 0)
 
         # 6. Cabang Toko
-        tk.Label(card, text="Cabang Toko", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+3, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Cabang Toko", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+3, column=0, sticky="w", pady=SP_4)
         self.cb_store = ttk.Combobox(card, state="readonly", width=26)
-        self.cb_store.grid(row=row_offset+3, column=1, sticky="w", padx=6, pady=4, ipady=3)
+        self.cb_store.grid(row=row_offset+3, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
 
         store_vals = ["Semua Cabang (Pusat)"] + [f"{s['id']} - {s['name']}" for s in self.stores]
         self.cb_store["values"] = store_vals
@@ -325,9 +352,9 @@ class UserFormDialog(StandardModal):
 
         # 7. Status Akun
         if self.user:
-            tk.Label(card, text="Status Akun", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+4, column=0, sticky="w", pady=4)
+            tk.Label(card, text="Status Akun", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+4, column=0, sticky="w", pady=SP_4)
             self.cb_status = ttk.Combobox(card, state="readonly", width=26, values=["Aktif", "Nonaktif"])
-            self.cb_status.grid(row=row_offset+4, column=1, sticky="w", padx=6, pady=4, ipady=3)
+            self.cb_status.grid(row=row_offset+4, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
             self.cb_status.set("Aktif" if self.user.get("is_active", True) else "Nonaktif")
 
     def _do_save(self):
@@ -439,39 +466,39 @@ class RBACDialog(StandardModal):
     def _build_ui(self):
         # NOTEBOOK (TAB 1: DAFTAR PENGGUNA, TAB 2: PENGATURAN ROLE & HAK AKSES)
         self.notebook = ttk.Notebook(self.card_container)
-        self.notebook.pack(fill="both", expand=True, padx=4, pady=4)
+        self.notebook.pack(fill="both", expand=True, padx=SP_4, pady=SP_4)
 
         # --- TAB 1: DAFTAR PENGGUNA ---
-        tab_users = tk.Frame(self.notebook, bg="#ffffff", padx=12, pady=10)
+        tab_users = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         self.notebook.add(tab_users, text="Daftar Pengguna Sistem")
 
         # Users Toolbar
-        u_toolbar = tk.Frame(tab_users, bg="#ffffff", pady=6)
+        u_toolbar = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_6)
         u_toolbar.pack(fill="x", side="top")
 
         btn_add_u = create_btn_success(
             u_toolbar, text="+ Tambah Pengguna Baru", size="sm", command=self._open_add_user_dialog
         )
-        btn_add_u.pack(side="left", padx=(0, 8))
+        btn_add_u.pack(side="left", padx=(SP_0, SP_8))
 
         btn_edit_u = create_btn_primary(
             u_toolbar, text="Edit Pengguna", size="sm", command=self._open_edit_user_dialog
         )
-        btn_edit_u.pack(side="left", padx=(0, 8))
+        btn_edit_u.pack(side="left", padx=(SP_0, SP_8))
 
         btn_del_u = create_btn_danger(
             u_toolbar, text="Hapus Pengguna", size="sm", command=self._do_delete_user
         )
-        btn_del_u.pack(side="left", padx=(0, 8))
+        btn_del_u.pack(side="left", padx=(SP_0, SP_8))
 
         btn_refresh_u = create_btn_secondary(
             u_toolbar, text="Segarkan Data", size="sm", command=self._load_users
         )
-        btn_refresh_u.pack(side="left", padx=(0, 8))
+        btn_refresh_u.pack(side="left", padx=(SP_0, SP_8))
 
         # Users Table
-        u_tree_frame = tk.Frame(tab_users, bg="#ffffff")
-        u_tree_frame.pack(fill="both", expand=True, pady=(6, 0))
+        u_tree_frame = tk.Frame(tab_users, bg=BG_SURFACE_CARD)
+        u_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
 
         cols = ("no", "username", "fullname", "role", "store", "email", "status")
         self.tree_users = ttk.Treeview(u_tree_frame, columns=cols, show="headings", height=13)
@@ -501,40 +528,40 @@ class RBACDialog(StandardModal):
         self.tree_users.bind("<Double-1>", lambda e: self._open_edit_user_dialog())
 
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator_users = TablePaginator(tab_users, self._render_users_table, page_size=15, bg="#ffffff")
-        self.paginator_users.pack(fill="x", side="bottom", pady=(6, 0))
+        self.paginator_users = TablePaginator(tab_users, self._render_users_table, page_size=15, bg=BG_SURFACE_CARD)
+        self.paginator_users.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
         # --- TAB 2: PENGATURAN ROLE & HAK AKSES ---
-        tab_roles = tk.Frame(self.notebook, bg="#ffffff", padx=12, pady=10)
+        tab_roles = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         self.notebook.add(tab_roles, text="Pengaturan Hak Akses Role (RBAC)")
 
         # Role Actions Toolbar
-        r_toolbar = tk.Frame(tab_roles, bg="#ffffff", pady=6)
+        r_toolbar = tk.Frame(tab_roles, bg=BG_SURFACE_CARD, pady=SP_6)
         r_toolbar.pack(fill="x", side="top")
 
         btn_add_r = create_btn_success(
             r_toolbar, text="+ Tambah Role Baru", size="sm", command=self._open_add_role_dialog
         )
-        btn_add_r.pack(side="left", padx=(0, 8))
+        btn_add_r.pack(side="left", padx=(SP_0, SP_8))
 
         btn_edit_r = create_btn_primary(
             r_toolbar, text="✏️ Atur Hak Akses Role", size="sm", command=self._open_edit_role_dialog
         )
-        btn_edit_r.pack(side="left", padx=(0, 8))
+        btn_edit_r.pack(side="left", padx=(SP_0, SP_8))
 
         btn_del_r = create_btn_danger(
             r_toolbar, text="Hapus Role", size="sm", command=self._do_delete_role
         )
-        btn_del_r.pack(side="left", padx=(0, 8))
+        btn_del_r.pack(side="left", padx=(SP_0, SP_8))
 
         btn_refresh_r = create_btn_secondary(
             r_toolbar, text="Segarkan Role", size="sm", command=self._load_roles
         )
-        btn_refresh_r.pack(side="left", padx=(0, 8))
+        btn_refresh_r.pack(side="left", padx=(SP_0, SP_8))
 
         # Role Table Frame
-        r_tree_frame = tk.Frame(tab_roles, bg="#ffffff")
-        r_tree_frame.pack(fill="both", expand=True, pady=(6, 0))
+        r_tree_frame = tk.Frame(tab_roles, bg=BG_SURFACE_CARD)
+        r_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
 
         r_cols = ("no", "name", "desc", "perms_count", "summary")
         self.tree_roles = ttk.Treeview(r_tree_frame, columns=r_cols, show="headings", height=13)
@@ -559,8 +586,8 @@ class RBACDialog(StandardModal):
         scroll_r_y.pack(side="right", fill="y")
         self.tree_roles.bind("<Double-1>", lambda e: self._open_edit_role_dialog())
 
-        self.paginator_roles = TablePaginator(tab_roles, self._render_roles_table, page_size=15, bg="#ffffff")
-        self.paginator_roles.pack(fill="x", side="bottom", pady=(6, 0))
+        self.paginator_roles = TablePaginator(tab_roles, self._render_roles_table, page_size=15, bg=BG_SURFACE_CARD)
+        self.paginator_roles.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
     # =========================================================================
     # DATA LOADER & USER ACTIONS

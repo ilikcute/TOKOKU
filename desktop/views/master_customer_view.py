@@ -23,6 +23,7 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
 )
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
@@ -67,7 +68,7 @@ class MasterCustomerView(tk.Frame):
         unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         unified_card.pack(fill="x", pady=(0, 8))
 
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
         u_inner.pack(fill="x")
 
         # Row 1: Title & Action CRUD Buttons
@@ -165,8 +166,8 @@ class MasterCustomerView(tk.Frame):
         self.tree.column("status", width=65, anchor="center")
 
         # Row tag styles for membership tier & status
-        self.tree.tag_configure("tier_regular", foreground="#475569")
-        self.tree.tag_configure("tier_silver", foreground="#0284c7")
+        self.tree.tag_configure("tier_regular", foreground=TEXT_MUTED)
+        self.tree.tag_configure("tier_silver", foreground=COLOR_BLUE)
         self.tree.tag_configure("tier_gold", foreground="#d97706")
         self.tree.tag_configure("tier_platinum", foreground="#7c3aed")
         self.tree.tag_configure("status_inactive", foreground="#dc2626")
@@ -332,7 +333,7 @@ class MasterCustomerView(tk.Frame):
         btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Pelanggan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=145)
@@ -349,7 +350,7 @@ class MasterCustomerView(tk.Frame):
         # Row 1: No. HP / WhatsApp & Jenis Kelamin
         tk.Label(card, text="No. HP / WhatsApp *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
         ent_phone = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_phone.grid(row=1, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_phone.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_phone)
 
         tk.Label(card, text="Jenis Kelamin", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=2, sticky="w", pady=4)
@@ -360,7 +361,7 @@ class MasterCustomerView(tk.Frame):
         # Row 2: No. KTP / NIK & Tanggal Lahir
         tk.Label(card, text="No. KTP / NIK", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         ent_nik = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_nik.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_nik.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_nik)
 
         tk.Label(card, text="Tanggal Lahir", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
@@ -386,7 +387,7 @@ class MasterCustomerView(tk.Frame):
         # Row 3: Alamat Domisili & Kota
         tk.Label(card, text="Alamat Domisili", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         ent_addr = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_addr.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_addr.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_addr)
 
         tk.Label(card, text="Kota Domisili", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
@@ -401,7 +402,7 @@ class MasterCustomerView(tk.Frame):
         attach_focus_lifecycle(ent_email)
 
         # Row 5: Keanggotaan & Loyalty Sub-Card
-        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 6))
         sub_card.columnconfigure(0, weight=0, minsize=140)
         sub_card.columnconfigure(1, weight=1)
@@ -409,15 +410,15 @@ class MasterCustomerView(tk.Frame):
         sub_card.columnconfigure(3, weight=1)
 
         # Sub Row 0: Kode Member & Tgl Daftar
-        tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(sub_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_code.insert(0, f"CUST-{(len(self.customers)+1):04d}")
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=3, ipady=3)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
-        tk.Label(sub_card, text="Tgl Pendaftaran", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=3)
+        tk.Label(sub_card, text="Tgl Pendaftaran", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=SP_4)
         f_join = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
-        f_join.grid(row=0, column=3, sticky="ew", pady=3)
+        f_join.grid(row=0, column=3, sticky="ew", pady=SP_4)
 
         ent_join = tk.Entry(f_join, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_join.insert(0, date.today().strftime("%Y-%m-%d"))
@@ -431,22 +432,22 @@ class MasterCustomerView(tk.Frame):
         btn_pick_join.pack(side="left", padx=(4, 0))
 
         # Sub Row 1: Tier Member & Diskon + Poin
-        tk.Label(sub_card, text="Tier Member *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(sub_card, text="Tier Member *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
         cb_tier = ttk.Combobox(sub_card, values=["REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly")
         cb_tier.current(0)
-        cb_tier.grid(row=1, column=1, sticky="ew", padx=(0, 15), pady=3, ipady=3)
+        cb_tier.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
 
-        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=3)
+        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
         f_disc_pts = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
-        f_disc_pts.grid(row=1, column=3, sticky="ew", pady=3)
+        f_disc_pts.grid(row=1, column=3, sticky="ew", pady=SP_4)
 
-        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 3))
+        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_disc = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_disc.insert(0, "0.0")
         ent_disc.pack(side="left", padx=(0, 8), ipady=2)
         attach_focus_lifecycle(ent_disc)
 
-        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 3))
+        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=6, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_points.insert(0, "0")
         ent_points.pack(side="left", ipady=2)
@@ -573,7 +574,7 @@ class MasterCustomerView(tk.Frame):
         btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=18, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=145)
@@ -592,7 +593,7 @@ class MasterCustomerView(tk.Frame):
         tk.Label(card, text="No. HP / WhatsApp *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
         ent_phone = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_phone.insert(0, cust.get("phone", ""))
-        ent_phone.grid(row=1, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_phone.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_phone)
 
         tk.Label(card, text="Jenis Kelamin", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=2, sticky="w", pady=4)
@@ -604,7 +605,7 @@ class MasterCustomerView(tk.Frame):
         tk.Label(card, text="No. KTP / NIK", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         ent_nik = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_nik.insert(0, cust.get("id_card_number") or "")
-        ent_nik.grid(row=2, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_nik.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_nik)
 
         tk.Label(card, text="Tanggal Lahir", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
@@ -632,7 +633,7 @@ class MasterCustomerView(tk.Frame):
         tk.Label(card, text="Alamat Domisili", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         ent_addr = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_addr.insert(0, cust.get("address") or "")
-        ent_addr.grid(row=3, column=1, sticky="ew", padx=(0, 15), pady=4, ipady=4)
+        ent_addr.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_addr)
 
         tk.Label(card, text="Kota Domisili", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
@@ -649,7 +650,7 @@ class MasterCustomerView(tk.Frame):
         attach_focus_lifecycle(ent_email)
 
         # Row 5: Keanggotaan & Loyalty Sub-Card
-        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 6))
         sub_card.columnconfigure(0, weight=0, minsize=140)
         sub_card.columnconfigure(1, weight=1)
@@ -657,34 +658,34 @@ class MasterCustomerView(tk.Frame):
         sub_card.columnconfigure(3, weight=1)
 
         # Sub Row 0: Kode Member & Status
-        tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(sub_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_code.insert(0, cust.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 15), pady=3, ipady=3)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
-        tk.Label(sub_card, text="Status Pelanggan", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=3)
+        tk.Label(sub_card, text="Status Pelanggan", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=SP_4)
         cb_status = ttk.Combobox(sub_card, values=["Aktif", "Nonaktif"], state="readonly")
         cb_status.set("Aktif" if cust.get("is_active", True) else "Nonaktif")
-        cb_status.grid(row=0, column=3, sticky="ew", pady=3, ipady=3)
+        cb_status.grid(row=0, column=3, sticky="ew", pady=SP_4, ipady=3)
 
         # Sub Row 1: Tier Member & Diskon + Saldo Poin
-        tk.Label(sub_card, text="Tier Member *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(sub_card, text="Tier Member *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
         cb_tier = ttk.Combobox(sub_card, values=["REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly")
         cb_tier.set(cust.get("tier", "REGULAR"))
-        cb_tier.grid(row=1, column=1, sticky="ew", padx=(0, 15), pady=3, ipady=3)
+        cb_tier.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
 
-        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=3)
+        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
         f_disc_pts = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
-        f_disc_pts.grid(row=1, column=3, sticky="ew", pady=3)
+        f_disc_pts.grid(row=1, column=3, sticky="ew", pady=SP_4)
 
-        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 3))
+        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_disc = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_disc.insert(0, str(cust.get("discount_percent", 0.0)))
         ent_disc.pack(side="left", padx=(0, 8), ipady=2)
         attach_focus_lifecycle(ent_disc)
 
-        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 3))
+        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=6, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_points.insert(0, str(cust.get("points_balance", 0)))
         ent_points.pack(side="left", ipady=2)
@@ -800,27 +801,27 @@ class MasterCustomerView(tk.Frame):
         btn_save.pack(side="right", padx=(0, 8))
 
         # Card
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=16, pady=14)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=16, pady=SP_16)
         card.pack(fill="both", expand=True)
 
         r1 = tk.Frame(card, bg=BG_MODAL_CARD)
         r1.pack(fill="x", pady=(0, 8))
-        tk.Label(r1, text="Jenis Penyesuaian:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
+        tk.Label(r1, text="Jenis Penyesuaian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left")
         cb_type = ttk.Combobox(r1, values=["(+) Tambah Poin Reward / Bonus", "(-) Kurangi / Tukar Poin Diskon"], state="readonly", width=30)
         cb_type.current(0)
         cb_type.pack(side="left", padx=(8, 0), ipady=2)
 
         r2 = tk.Frame(card, bg=BG_MODAL_CARD)
         r2.pack(fill="x", pady=(0, 8))
-        tk.Label(r2, text="Jumlah Poin *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
-        ent_qty = tk.Entry(r2, font=(FONT_NAME, 11, "bold"), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=12)
+        tk.Label(r2, text="Jumlah Poin *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left")
+        ent_qty = tk.Entry(r2, font=(FONT_NAME, 11, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=12)
         ent_qty.insert(0, "100")
         ent_qty.pack(side="left", padx=(8, 0), ipady=3)
 
         r3 = tk.Frame(card, bg=BG_MODAL_CARD)
         r3.pack(fill="x", pady=(0, 8))
-        tk.Label(r3, text="Alasan Penyesuaian *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg=BG_MODAL_CARD).pack(side="left")
-        ent_reason = tk.Entry(r3, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7")
+        tk.Label(r3, text="Alasan Penyesuaian *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left")
+        ent_reason = tk.Entry(r3, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_reason.insert(0, "Reward Program Promosi Toko")
         ent_reason.pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
 

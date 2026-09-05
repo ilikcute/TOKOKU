@@ -6,9 +6,26 @@ import threading
 import time
 
 from desktop.styles import (
-    FONT_NAME, FONT_MONO_NAME, format_rupiah, center_window, set_window_icon,
-    BG_MODAL_CARD, BG_MODAL_CANVAS
+    BG_INPUT_MUTED,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_STATUS_BAR,
+    BG_SURFACE_CARD,
+    COLOR_BLUE,
+    COLOR_PRIMARY,
+    FONT_MONO_NAME,
+    FONT_NAME,
+    TEXT_MUTED,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    center_window,
+    format_rupiah,
+    set_window_icon,
 )
+from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
@@ -49,115 +66,115 @@ class InventoryRecalculationDialog(StandardModal):
         self.btn_start = create_btn_danger(
             self.bottom_bar, text="▶️ Mulai Rekalkulasi & Sinkronisasi", size="sm", command=self._start_recalculation
         )
-        self.btn_start.pack(side="right", padx=(0, 8))
+        self.btn_start.pack(side="right", padx=(SP_0, SP_8))
 
         lbl_bot_hint = tk.Label(
             self.bottom_bar, text="🛡️ Proses berjalan aman di latar belakang tanpa mengubah faktur transaksi fisik.",
-            font=(FONT_NAME, 9), fg="#64748b", bg=BG_MODAL_CANVAS
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_CANVAS
         )
         lbl_bot_hint.pack(side="left")
 
         # 2. MAIN WHITE CONTAINER CARD
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=16, pady=12, relief="solid", bd=1)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
         card.pack(fill="both", expand=True)
 
         # --- A. KPI SUMMARY CARDS (4 Columns) ---
-        kpi_row = tk.Frame(card, bg="#ffffff")
-        kpi_row.pack(fill="x", pady=(0, 10))
+        kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
+        kpi_row.pack(fill="x", pady=(SP_0, SP_10))
         kpi_row.columnconfigure(0, weight=1)
         kpi_row.columnconfigure(1, weight=1)
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
 
-        self.kpi_box_days = self._create_kpi_card(kpi_row, 0, "Hari Rekonstruksi", "-", "#0284c7", "#f0f9ff")
+        self.kpi_box_days = self._create_kpi_card(kpi_row, 0, "Hari Rekonstruksi", "-", COLOR_BLUE, "#f0f9ff")
         self.kpi_box_healed = self._create_kpi_card(kpi_row, 1, "Selisih Dipulihkan", "-", "#16a34a", "#f0fdf4")
         self.kpi_box_prods = self._create_kpi_card(kpi_row, 2, "Total Produk Toko", "-", "#8b5cf6", "#f5f3ff")
-        self.kpi_box_status = self._create_kpi_card(kpi_row, 3, "Integritas Persediaan", "SIAP", "#0f766e", "#f0fdfa")
+        self.kpi_box_status = self._create_kpi_card(kpi_row, 3, "Integritas Persediaan", "SIAP", BG_MODAL_HEADER, "#f0fdfa")
 
         # --- B. PARAMETER & SCOPE CONFIGURATION BOX ---
-        cfg_frame = tk.Frame(card, bg="#f8fafc", padx=14, pady=10, relief="solid", bd=1)
-        cfg_frame.pack(fill="x", pady=(0, 10))
+        cfg_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
+        cfg_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         # Row 1: Cabang Toko & Tanggal Kustom
-        r1 = tk.Frame(cfg_frame, bg="#f8fafc")
-        r1.pack(fill="x", pady=(0, 8))
+        r1 = tk.Frame(cfg_frame, bg=BG_INPUT_MUTED)
+        r1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(r1, text="Cabang Toko:", font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left", padx=(0, 6))
+        tk.Label(r1, text="Cabang Toko:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_6))
         self.cb_store = ttk.Combobox(r1, state="readonly", width=30)
-        self.cb_store.pack(side="left", padx=(0, 25))
+        self.cb_store.pack(side="left", padx=(SP_0, SP_24))
 
-        self.lbl_custom_date = tk.Label(r1, text="Tanggal Mulai (YYYY-MM-DD):", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc")
-        self.lbl_custom_date.pack(side="left", padx=(0, 6))
+        self.lbl_custom_date = tk.Label(r1, text="Tanggal Mulai (YYYY-MM-DD):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_custom_date.pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_start_date = tk.Entry(
-            r1, font=(FONT_NAME, 10, "bold"), bg="#ffffff", fg="#0f172a",
+            r1, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, width=14
         )
         self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
         self.ent_start_date.pack(side="left")
-        self.ent_start_date.configure(state="disabled", bg="#e2e8f0")
+        self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
 
         # Row 2: Cakupan Audit Radio Buttons
-        r2 = tk.Frame(cfg_frame, bg="#f8fafc")
+        r2 = tk.Frame(cfg_frame, bg=BG_INPUT_MUTED)
         r2.pack(fill="x")
 
-        tk.Label(r2, text="Cakupan Audit:", font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left", padx=(0, 10))
+        tk.Label(r2, text="Cakupan Audit:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_10))
 
         self.scope_var = tk.StringVar(value="30_DAYS")
         rb_30 = tk.Radiobutton(
             r2, text="30 Hari Terakhir (Disarankan)", variable=self.scope_var, value="30_DAYS",
-            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0f766e", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PRIMARY, command=self._on_scope_change
         )
-        rb_30.pack(side="left", padx=(0, 12))
+        rb_30.pack(side="left", padx=(SP_0, SP_12))
 
         rb_90 = tk.Radiobutton(
             r2, text="90 Hari Terakhir", variable=self.scope_var, value="90_DAYS",
-            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#8b5cf6", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg="#8b5cf6", command=self._on_scope_change
         )
-        rb_90.pack(side="left", padx=(0, 12))
+        rb_90.pack(side="left", padx=(SP_0, SP_12))
 
         rb_custom = tk.Radiobutton(
             r2, text="Rentang Tanggal Kustom", variable=self.scope_var, value="CUSTOM",
-            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#d97706", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg="#d97706", command=self._on_scope_change
         )
-        rb_custom.pack(side="left", padx=(0, 12))
+        rb_custom.pack(side="left", padx=(SP_0, SP_12))
 
         rb_full = tk.Radiobutton(
             r2, text="Penuh Dari Awal Transaksi (Disaster Recovery)", variable=self.scope_var, value="FULL",
-            font=(FONT_NAME, 9, "bold"), bg="#f8fafc", fg="#0284c7", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, command=self._on_scope_change
         )
         rb_full.pack(side="left")
 
         # --- C. PROGRESS BAR & STATUS ---
-        prog_top = tk.Frame(card, bg="#ffffff")
-        prog_top.pack(fill="x", pady=(0, 4))
+        prog_top = tk.Frame(card, bg=BG_SURFACE_CARD)
+        prog_top.pack(fill="x", pady=(SP_0, SP_4))
 
         self.lbl_status = tk.Label(
             prog_top, text="Status: Menunggu eksekusi pengguna...",
-            font=(FONT_NAME, 10, "bold"), fg="#1e293b", bg="#ffffff"
+            font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
         self.lbl_status.pack(side="left")
 
         self.lbl_pct = tk.Label(
-            prog_top, text="0%", font=(FONT_NAME, 10, "bold"), fg="#0f766e", bg="#ffffff"
+            prog_top, text="0%", font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         self.lbl_pct.pack(side="right")
 
         self.progressbar = ttk.Progressbar(card, mode="indeterminate")
-        self.progressbar.pack(fill="x", pady=(0, 10))
+        self.progressbar.pack(fill="x", pady=(SP_0, SP_10))
 
         # --- D. REAL-TIME TERMINAL LOG CONSOLE ---
         tk.Label(
             card, text="LOG AUDIT & REKONSTRUKSI PERSISTEN (REAL-TIME CONSOLE):",
-            font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#ffffff"
-        ).pack(anchor="w", pady=(0, 4))
+            font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
-        log_box = tk.Frame(card, bg="#0f172a", relief="solid", bd=1)
+        log_box = tk.Frame(card, bg=TEXT_PRIMARY, relief="solid", bd=1)
         log_box.pack(fill="both", expand=True)
 
         self.txt_log = tk.Text(
-            log_box, bg="#0f172a", fg="#38bdf8", font=(FONT_MONO_NAME, 9),
-            wrap="word", relief="flat", padx=12, pady=10
+            log_box, bg=TEXT_PRIMARY, fg="#38bdf8", font=(FONT_MONO_NAME, 9),
+            wrap="word", relief="flat", padx=SP_12, pady=SP_10
         )
         scroll_log = ttk.Scrollbar(log_box, orient="vertical", command=self.txt_log.yview)
         self.txt_log.configure(yscrollcommand=scroll_log.set)
@@ -168,20 +185,20 @@ class InventoryRecalculationDialog(StandardModal):
         self._log("Siap. Pilih cakupan audit dan klik 'Mulai Rekalkulasi & Sinkronisasi'.")
 
     def _create_kpi_card(self, parent, col, title, value, fg_color, bg_color):
-        f = tk.Frame(parent, bg=bg_color, padx=12, pady=8, relief="solid", bd=1)
-        f.grid(row=0, column=col, sticky="nsew", padx=3)
-        tk.Label(f, text=title.upper(), font=(FONT_NAME, 8, "bold"), fg="#64748b", bg=bg_color).pack(anchor="w")
-        lbl = tk.Label(f, text=value, font=(FONT_NAME, 13, "bold"), fg=fg_color, bg=bg_color)
-        lbl.pack(anchor="w", pady=(2, 0))
+        f = tk.Frame(parent, bg=bg_color, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        f.grid(row=0, column=col, sticky="nsew", padx=SP_4)
+        tk.Label(f, text=title.upper(), font=(FONT_NAME, 8, "bold"), fg=TEXT_PLACEHOLDER, bg=bg_color).pack(anchor="w")
+        lbl = tk.Label(f, text=value, font=FONT_SECTION, fg=fg_color, bg=bg_color)
+        lbl.pack(anchor="w", pady=(SP_2, SP_0))
         return lbl
 
     def _on_scope_change(self):
         mode = self.scope_var.get()
         if mode == "CUSTOM":
-            self.ent_start_date.configure(state="normal", bg="#ffffff")
+            self.ent_start_date.configure(state="normal", bg=BG_SURFACE_CARD)
             self.ent_start_date.focus_set()
         else:
-            self.ent_start_date.configure(state="disabled", bg="#e2e8f0")
+            self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
 
     def _load_stores(self):
         def _task():

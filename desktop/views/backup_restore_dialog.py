@@ -9,13 +9,39 @@ import customtkinter as ctk
 from datetime import datetime
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_CARD, BG_MODAL_CANVAS, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_PRIMARY, COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_RED_HOVER, COLOR_YELLOW,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
+    BG_CARD,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_RED_HOVER,
+    COLOR_YELLOW,
+    FONT_BOLD,
+    FONT_MONO,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_MUTED,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    attach_focus_lifecycle,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_32, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
@@ -73,7 +99,7 @@ class BackupRestoreDialog(StandardModal):
 
         # Notebook Container
         self.notebook = ttk.Notebook(card)
-        self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
+        self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
 
         # Tab 1: Backup Manual
         self.tab_backup = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
@@ -98,28 +124,28 @@ class BackupRestoreDialog(StandardModal):
         tab = self.tab_backup
 
         # Form Controls Frame
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=10)
+        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10)
         form_frame.pack(fill="x")
 
         # Row 1: Folder Tujuan
         tk.Label(
             form_frame, text="Folder Tujuan Backup:",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
-        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
+        ).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
 
         dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        dest_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        dest_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_10))
 
         default_dest = os.path.join(PROJECT_ROOT, "backups")
         self.ent_backup_dest = ctk.CTkEntry(
             dest_box,
-            font=(FONT_NAME, 10),
+            font=FONT_BODY,
             fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT,
             height=32
         )
-        self.ent_backup_dest.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.ent_backup_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_backup_dest.insert(0, default_dest)
         attach_focus_lifecycle(self.ent_backup_dest)
 
@@ -131,24 +157,24 @@ class BackupRestoreDialog(StandardModal):
 
         # Row 2: Database Options
         opt_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        opt_box.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        opt_box.grid(row=2, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_12))
 
         self.var_bk_mysql = tk.BooleanVar(value=True)
         self.var_bk_sqlite = tk.BooleanVar(value=True)
         self.var_bk_verify = tk.BooleanVar(value=True)
 
         cb_my = ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql)
-        cb_my.pack(side="left", padx=(0, 16))
+        cb_my.pack(side="left", padx=(SP_0, SP_16))
 
         cb_sq = ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite)
-        cb_sq.pack(side="left", padx=(0, 16))
+        cb_sq.pack(side="left", padx=(SP_0, SP_16))
 
         cb_vf = ttk.Checkbutton(opt_box, text="Uji Validasi Restore Terisolasi", variable=self.var_bk_verify)
         cb_vf.pack(side="left")
 
         # Row 3: Action Trigger & Progress
         act_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        act_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        act_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
         self.btn_run_backup = create_btn_success(
             act_box, text="⚡ Jalankan Backup Sekarang",
@@ -160,25 +186,25 @@ class BackupRestoreDialog(StandardModal):
             act_box, text="Siap menjalankan pencadangan.",
             font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
         )
-        self.lbl_backup_status.pack(side="left", padx=(14, 0))
+        self.lbl_backup_status.pack(side="left", padx=(SP_16, SP_0))
 
         # Divider
-        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=12, pady=4)
+        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
 
         # History Header & Action Buttons
-        hist_header = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=6)
+        hist_header = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6)
         hist_header.pack(fill="x")
 
         tk.Label(
             hist_header, text="📋 Riwayat File Backup Terkini:",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
         ).pack(side="left")
 
         btn_open_folder = create_btn_outline(
             hist_header, text="📂 Buka Folder",
             command=self._open_backup_folder, size="sm"
         )
-        btn_open_folder.pack(side="right", padx=(6, 0))
+        btn_open_folder.pack(side="right", padx=(SP_6, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
             hist_header, text="🔄 Refresh",
@@ -187,7 +213,7 @@ class BackupRestoreDialog(StandardModal):
         btn_refresh_hist.pack(side="right")
 
         # Treeview History
-        tree_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=4)
+        tree_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
         tree_frame.pack(fill="both", expand=True)
 
         cols = ("filename", "db_type", "size", "created_at", "checksum")
@@ -295,45 +321,49 @@ class BackupRestoreDialog(StandardModal):
         tab = self.tab_restore
 
         # Warning / Safety Card
-        warn_card = tk.Frame(tab, bg="#fffbeb", padx=14, pady=10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
-        warn_card.pack(fill="x", padx=12, pady=(10, 8))
+        warn_card = tk.Frame(tab, bg="#fffbeb", padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
+        warn_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_8))
 
-        tk.Label(
+        lbl_safety = tk.Label(
             warn_card, text="🛡️ PERLINDUNGAN BERLAPIS & SAFETY NET RESTORE:",
-            font=(FONT_NAME, 9, "bold"), fg="#92400e", bg="#fffbeb"
-        ).pack(anchor="w")
+            font=FONT_LABEL, fg="#92400e", bg="#fffbeb"
+        )
+        lbl_safety.pack(anchor="w")
+        auto_wrap_label(lbl_safety)
 
-        tk.Label(
+        lbl_restore = tk.Label(
             warn_card,
             text="• Operasi Restore menimpa database aktif dengan kondisi dari file backup yang dipilih.\n"
                  "• Zero-Data-Loss: Sistem secara otomatis membuat Safety Net Backup kondisi database saat ini sebelum menimpa data.\n"
                  "• Verifikasi Checksum SHA-256 wajib lolos untuk mencegah restore file yang rusak/korup.\n"
                  "• Operasi ini dilindungi hak akses khusus Administrator.",
-            font=(FONT_NAME, 8), fg="#78350f", bg="#fffbeb", justify="left"
-        ).pack(anchor="w", pady=(4, 0))
+            font=FONT_MICRO, fg="#78350f", bg="#fffbeb", justify="left"
+        )
+        lbl_restore.pack(anchor="w", pady=(SP_4, SP_0))
+        auto_wrap_label(lbl_restore)
 
         # Form File Picker
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=8)
+        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
         form_frame.pack(fill="x")
 
         tk.Label(
             form_frame, text="Pilih File Backup yang Ingin Direstore (.sql atau .db):",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
-        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
+        ).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
 
         picker_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        picker_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        picker_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
         self.ent_restore_file = ctk.CTkEntry(
             picker_box,
             placeholder_text="Klik 'Pilih File Backup...' untuk memilih file .sql atau .db",
-            font=(FONT_NAME, 10),
+            font=FONT_BODY,
             fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT,
             height=32
         )
-        self.ent_restore_file.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.ent_restore_file.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         attach_focus_lifecycle(self.ent_restore_file)
 
         btn_browse_file = create_btn_primary(
@@ -343,20 +373,20 @@ class BackupRestoreDialog(StandardModal):
         btn_browse_file.pack(side="left")
 
         # Metadata Preview Box
-        self.meta_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        self.meta_card.pack(fill="x", padx=12, pady=(0, 12))
+        self.meta_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        self.meta_card.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12))
 
-        self.lbl_meta_type = tk.Label(self.meta_card, text="Tipe Database : -", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_meta_type = tk.Label(self.meta_card, text="Tipe Database : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_type.pack(anchor="w")
 
-        self.lbl_meta_size = tk.Label(self.meta_card, text="Ukuran File   : -", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_meta_size = tk.Label(self.meta_card, text="Ukuran File   : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_size.pack(anchor="w")
 
-        self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_checksum.pack(anchor="w")
 
         # Restore Action Bar
-        act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=4)
+        act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
         act_frame.pack(fill="x")
 
         self.btn_run_restore = create_btn_danger(
@@ -369,7 +399,7 @@ class BackupRestoreDialog(StandardModal):
             act_frame, text="Pilih file backup untuk memulai.",
             font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
         )
-        self.lbl_restore_status.pack(side="left", padx=(14, 0))
+        self.lbl_restore_status.pack(side="left", padx=(SP_16, SP_0))
 
     def _browse_restore_file(self):
         f = filedialog.askopenfilename(
@@ -447,26 +477,26 @@ class BackupRestoreDialog(StandardModal):
 
         tk.Label(
             pwd_win, text="🔐 OTORISASI OPERASI RESTORE",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_MODAL_CARD
-        ).pack(pady=(16, 4))
+            font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_MODAL_CARD
+        ).pack(pady=(SP_16, SP_4))
 
         tk.Label(
             pwd_win,
             text="Untuk mencegah kesalahan tidak disengaja, masukkan password\nakun Administrator Anda untuk melanjutkan proses restore:",
-            font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center"
-        ).pack(pady=(0, 12))
+            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center"
+        ).pack(pady=(SP_0, SP_12))
 
         ent_pwd = ctk.CTkEntry(
             pwd_win, placeholder_text="Masukkan password Admin...",
-            font=(FONT_NAME, 10), show="•",
+            font=FONT_BODY, show="•",
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT, width=320, height=34
         )
-        ent_pwd.pack(pady=(0, 16))
+        ent_pwd.pack(pady=(SP_0, SP_16))
         attach_focus_lifecycle(ent_pwd)
 
         btn_box = tk.Frame(pwd_win, bg=BG_MODAL_CARD)
-        btn_box.pack(fill="x", padx=30)
+        btn_box.pack(fill="x", padx=SP_32)
 
         def _do_verify():
             pwd = ent_pwd.get().strip()
@@ -493,7 +523,7 @@ class BackupRestoreDialog(StandardModal):
             self._execute_restore_confirmed(fpath)
 
         btn_confirm = create_btn_danger(btn_box, text="🔓 Otorisasi & Restore", command=_do_verify, size="md")
-        btn_confirm.pack(side="right", padx=(8, 0))
+        btn_confirm.pack(side="right", padx=(SP_8, SP_0))
 
         btn_cancel = create_btn_outline(btn_box, text="Batal", command=pwd_win.destroy, size="md")
         btn_cancel.pack(side="right")
@@ -560,7 +590,7 @@ class BackupRestoreDialog(StandardModal):
         tab = self.tab_schedule
         cfg = load_schedule_config()
 
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=10)
+        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10)
         form_frame.pack(fill="x")
 
         # Row 1: Enable Toggle
@@ -569,34 +599,34 @@ class BackupRestoreDialog(StandardModal):
             form_frame, text="Aktifkan Backup Otomatis Terjadwal (Windows Task Scheduler)",
             variable=self.var_sch_enabled, command=self._toggle_sch_controls
         )
-        cb_en.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        cb_en.grid(row=0, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
 
         # Row 2: Frequency & Time
         time_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        time_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        time_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
 
-        tk.Label(time_box, text="Frekuensi:", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(time_box, text="Frekuensi:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.cb_frequency = ttk.Combobox(time_box, values=["DAILY", "WEEKLY"], width=10, state="readonly")
         self.cb_frequency.set(cfg.get("frequency", "DAILY"))
-        self.cb_frequency.pack(side="left", padx=(0, 16))
+        self.cb_frequency.pack(side="left", padx=(SP_0, SP_16))
 
-        tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_6))
         time_values = [f"{h:02d}:00" for h in range(24)] + ["23:00", "23:30", "00:00", "01:00", "02:00", "03:00"]
         self.cb_time = ttk.Combobox(time_box, values=sorted(list(set(time_values))), width=8)
         self.cb_time.set(cfg.get("time", "23:00"))
         self.cb_time.pack(side="left")
 
         # Row 3: Target Directory
-        tk.Label(form_frame, text="Folder Tujuan Otomatis:", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=2, column=0, sticky="w", pady=(4, 2))
+        tk.Label(form_frame, text="Folder Tujuan Otomatis:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=2, column=0, sticky="w", pady=(SP_4, SP_2))
         sch_dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        sch_dest_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        sch_dest_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
         self.ent_sch_dest = ctk.CTkEntry(
-            sch_dest_box, font=(FONT_NAME, 10),
+            sch_dest_box, font=FONT_BODY,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT, height=32
         )
-        self.ent_sch_dest.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.ent_sch_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_sch_dest.insert(0, cfg.get("destination_dir", "backups"))
         attach_focus_lifecycle(self.ent_sch_dest)
 
@@ -605,54 +635,54 @@ class BackupRestoreDialog(StandardModal):
 
         # Row 4: Retention Options
         ret_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        ret_box.grid(row=4, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ret_box.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
 
         self.var_sch_ret_enabled = tk.BooleanVar(value=cfg.get("retention_enabled", True))
         cb_ret = ttk.Checkbutton(ret_box, text="Pembersihan Otomatis File Lama (Retensi):", variable=self.var_sch_ret_enabled)
-        cb_ret.pack(side="left", padx=(0, 8))
+        cb_ret.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(ret_box, text="Maksimal", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(ret_box, text="Maksimal", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_max_files = ttk.Spinbox(ret_box, from_=1, to=100, width=5)
         self.sp_max_files.set(cfg.get("retention_max_files", 14))
-        self.sp_max_files.pack(side="left", padx=(0, 4))
-        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 4))
+        self.sp_max_files.pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         self.sp_max_days = ttk.Spinbox(ret_box, from_=1, to=365, width=5)
         self.sp_max_days.set(cfg.get("retention_days", 30))
-        self.sp_max_days.pack(side="left", padx=(0, 4))
-        tk.Label(ret_box, text="Hari", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
+        self.sp_max_days.pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(ret_box, text="Hari", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
 
         # Row 5: Telegram Notification
         self.var_sch_tg = tk.BooleanVar(value=cfg.get("telegram_notification", True))
         cb_tg = ttk.Checkbutton(form_frame, text="Kirim Notifikasi Laporan Hasil & Peringatan ke Telegram", variable=self.var_sch_tg)
-        cb_tg.grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        cb_tg.grid(row=5, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_10))
 
         # Divider
-        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=12, pady=4)
+        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
 
         # OS Task Scheduler Status Card
-        os_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        os_card.pack(fill="x", padx=12, pady=6)
+        os_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        os_card.pack(fill="x", padx=SP_12, pady=SP_6)
 
-        tk.Label(os_card, text="🖥️ Status Windows Task Scheduler:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(os_card, text="🖥️ Status Windows Task Scheduler:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
         info_grid = tk.Frame(os_card, bg=BG_INPUT_MUTED)
-        info_grid.pack(fill="x", pady=(4, 0))
+        info_grid.pack(fill="x", pady=(SP_4, SP_0))
 
-        self.lbl_sch_os_status = tk.Label(info_grid, text="Status Task   : Memeriksa...", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_sch_os_status.grid(row=0, column=0, sticky="w", padx=(0, 20))
+        self.lbl_sch_os_status = tk.Label(info_grid, text="Status Task   : Memeriksa...", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_status.grid(row=0, column=0, sticky="w", padx=(SP_0, SP_20))
 
-        self.lbl_sch_os_user = tk.Label(info_grid, text="Run As User   : -", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_user = tk.Label(info_grid, text="Run As User   : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_sch_os_user.grid(row=0, column=1, sticky="w")
 
-        self.lbl_sch_os_next = tk.Label(info_grid, text="Jadwal Berikut: -", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(0, 20), pady=(2, 0))
+        self.lbl_sch_os_next = tk.Label(info_grid, text="Jadwal Berikut: -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(SP_0, SP_20), pady=(SP_2, SP_0))
 
-        self.lbl_sch_os_last = tk.Label(info_grid, text="Hasil Terakhir: -", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_sch_os_last.grid(row=1, column=1, sticky="w", pady=(2, 0))
+        self.lbl_sch_os_last = tk.Label(info_grid, text="Hasil Terakhir: -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_last.grid(row=1, column=1, sticky="w", pady=(SP_2, SP_0))
 
         # Action Buttons
-        sch_act = tk.Frame(tab, bg=BG_MODAL_CARD, padx=12, pady=8)
+        sch_act = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
         sch_act.pack(fill="x")
 
         btn_save_sch = create_btn_primary(
@@ -665,13 +695,13 @@ class BackupRestoreDialog(StandardModal):
             sch_act, text="⚡ Uji Trigger Sekarang",
             command=self._do_trigger_sch_now, size="md"
         )
-        btn_trigger_now.pack(side="left", padx=(8, 0))
+        btn_trigger_now.pack(side="left", padx=(SP_8, SP_0))
 
         btn_refresh_sch = create_btn_outline(
             sch_act, text="🔄 Refresh Status OS",
             command=self._load_scheduler_ui_status, size="md"
         )
-        btn_refresh_sch.pack(side="left", padx=(8, 0))
+        btn_refresh_sch.pack(side="left", padx=(SP_8, SP_0))
 
     def _browse_sch_dest(self):
         d = filedialog.askdirectory(initialdir=self.ent_sch_dest.get(), parent=self)

@@ -5,6 +5,7 @@ from desktop.views.pos_view import POSView
 from desktop.thermal_printer import (
     print_receipt_silent, ESC_INIT, GS_CUT_FULL, ESC_DRAWER_KICK
 )
+from desktop.styles import TEXT_PRIMARY
 
 
 _shared_tk_root = None
@@ -135,10 +136,10 @@ def test_change_return_modal_large_bold_black_font():
     # 1. Verify window exists
     assert modal.winfo_exists()
 
-    # 2. Verify large and bold black font (#000000)
+    # 2. Verify large and bold primary-text font (token TEXT_PRIMARY)
     lbl = modal.lbl_big_change
     assert "27.500" in lbl.cget("text")
-    assert lbl.cget("fg") == "#000000"  # Tebal Hitam!
+    assert lbl.cget("fg") == TEXT_PRIMARY  # Tebal Hitam -> TEXT_PRIMARY
     font_conf = lbl.cget("font")
     # Font format can be tuple or string containing '46' and 'bold'
     font_str = str(font_conf)

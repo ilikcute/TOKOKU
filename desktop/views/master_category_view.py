@@ -13,6 +13,7 @@ from desktop.styles import (
     center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -44,7 +45,7 @@ class MasterCategoryView(tk.Frame):
         unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         unified_card.pack(fill="x", pady=(0, 8))
 
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
         u_inner.pack(fill="x")
 
         # Row 1: Title & Action CRUD Buttons

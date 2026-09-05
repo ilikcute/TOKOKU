@@ -8,14 +8,43 @@ import subprocess
 import json
 
 from desktop.styles import (
-    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    BG_INPUT_MUTED, BG_INPUT_FIELD, BG_SURFACE_CARD, BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY,
-    FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    set_window_icon, center_window,
-    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CANVAS, BG_MODAL_CARD
+    BG_HEADER_WHITE,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN_CANVAS,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_SIDEBAR_ACTIVE,
+    BG_SIDEBAR_HOVER,
+    BG_SIDEBAR_TEAL,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
+    FONT_BOLD,
+    FONT_MONO,
+    FONT_MONO_NAME,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_DARK,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_WHITE,
+    center_window,
+    get_zebra_tag,
+    set_window_icon,
+    setup_treeview_zebra_striping,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
@@ -176,81 +205,81 @@ class StationConfigDialog(StandardModal):
         btn_save = create_btn_success(
             self.bottom_bar, text="💾 Simpan Konfigurasi Station", size="sm", command=self._do_save_station
         )
-        btn_save.pack(side="right", padx=(0, 10))
+        btn_save.pack(side="right", padx=(SP_0, SP_10))
 
         btn_set_active = create_btn_primary(
             self.bottom_bar, text="⚡ Set Station Ini Sebagai Terminal Lokal", size="sm", command=self._apply_local_station
         )
-        btn_set_active.pack(side="left", padx=8)
+        btn_set_active.pack(side="left", padx=SP_8)
 
         # 2. MAIN SPLIT BODY (LEFT: FORM & HW SPECS, RIGHT: STATIONS TABLE)
-        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=8, pady=8)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
         body.pack(fill="both", expand=True)
 
         # --- LEFT PANEL: FORM & HARDWARE AUTO-DETECTION ---
-        left_panel = tk.Frame(body, bg="#ffffff", padx=14, pady=10, relief="solid", bd=1, width=480)
-        left_panel.pack(side="left", fill="both", expand=False, padx=(0, 6))
+        left_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1, width=480)
+        left_panel.pack(side="left", fill="both", expand=False, padx=(SP_0, SP_6))
 
         # 1. Hardware Fingerprint Info Box (Auto-Detection - Compact 2-Row Grid)
         hw_box = tk.LabelFrame(
             left_panel, text=" 🔍 Identifikasi Hardware & Perangkat Ini (Auto-Detect) ",
-            font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f8fafc", padx=10, pady=6
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
-        hw_box.pack(fill="x", pady=(0, 6))
+        hw_box.pack(fill="x", pady=(SP_0, SP_6))
         hw_box.columnconfigure(1, weight=1)
         hw_box.columnconfigure(3, weight=1)
 
         # Row 0: Host & OS
-        tk.Label(hw_box, text="Host:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").grid(row=0, column=0, sticky="w", pady=1)
-        self.lbl_hw_hostname = tk.Label(hw_box, text=self.hardware_info["hostname"], font=(FONT_NAME, 8, "bold"), fg="#0284c7", bg="#f8fafc")
-        self.lbl_hw_hostname.grid(row=0, column=1, sticky="w", padx=4, pady=1)
+        tk.Label(hw_box, text="Host:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
+        self.lbl_hw_hostname = tk.Label(hw_box, text=self.hardware_info["hostname"], font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
+        self.lbl_hw_hostname.grid(row=0, column=1, sticky="w", padx=SP_4, pady=SP_2)
 
-        tk.Label(hw_box, text="OS:", font=(FONT_NAME, 8, "bold"), fg="#475569", bg="#f8fafc").grid(row=0, column=2, sticky="w", pady=1, padx=(6, 0))
-        self.lbl_hw_os = tk.Label(hw_box, text=self.hardware_info["os_info"][:18], font=(FONT_NAME, 8), fg="#0f172a", bg="#f8fafc")
-        self.lbl_hw_os.grid(row=0, column=3, sticky="w", padx=4, pady=1)
+        tk.Label(hw_box, text="OS:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
+        self.lbl_hw_os = tk.Label(hw_box, text=self.hardware_info["os_info"][:18], font=FONT_MICRO, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_hw_os.grid(row=0, column=3, sticky="w", padx=SP_4, pady=SP_2)
 
         # Row 1: MAC & IP + Deteksi Ulang Button
-        tk.Label(hw_box, text="MAC:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=1)
+        tk.Label(hw_box, text="MAC:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
         self.lbl_hw_mac = tk.Label(hw_box, text=self.hardware_info["mac_address"], font=(FONT_MONO_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED)
-        self.lbl_hw_mac.grid(row=1, column=1, sticky="w", padx=4, pady=1)
+        self.lbl_hw_mac.grid(row=1, column=1, sticky="w", padx=SP_4, pady=SP_2)
 
-        tk.Label(hw_box, text="IP:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=1, padx=(6, 0))
+        tk.Label(hw_box, text="IP:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
         self.lbl_hw_ip = tk.Label(hw_box, text=self.hardware_info["ip_address"], font=(FONT_MONO_NAME, 8), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_hw_ip.grid(row=1, column=3, sticky="w", padx=4, pady=1)
+        self.lbl_hw_ip.grid(row=1, column=3, sticky="w", padx=SP_4, pady=SP_2)
 
         btn_redetect = create_btn_outline(
             hw_box, text="🔄 Deteksi Ulang", size="sm", command=self._redetect_hardware
         )
-        btn_redetect.grid(row=0, column=4, rowspan=2, sticky="e", padx=(8, 2))
+        btn_redetect.grid(row=0, column=4, rowspan=2, sticky="e", padx=(SP_8, SP_2))
 
         # 2. Form Input Station Config (Card Container with Fluid Grid)
         form_box = tk.LabelFrame(
             left_panel, text=" ⚙️ Konfigurasi Identitas Station POS ",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=6
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6
         )
         form_box.pack(fill="both", expand=True)
         form_box.columnconfigure(0, weight=0, minsize=145)
         form_box.columnconfigure(1, weight=1)
 
         # Row 0: Station ID / Code
-        tk.Label(form_box, text="Kode / Station ID:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=2)
-        self.ent_code = tk.Entry(form_box, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="solid", bd=1)
-        self.ent_code.grid(row=0, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Kode / Station ID:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
+        self.ent_code = tk.Entry(form_box, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="solid", bd=1)
+        self.ent_code.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
 
         # Row 1: Nama Station
-        tk.Label(form_box, text="Nama Station POS:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=2)
-        self.ent_name = tk.Entry(form_box, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        self.ent_name.grid(row=1, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Nama Station POS:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
+        self.ent_name = tk.Entry(form_box, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_name.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
 
         # Row 2: Cabang Toko Assignment
-        tk.Label(form_box, text="Cabang / Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=2)
-        self.cb_store = ttk.Combobox(form_box, state="readonly", font=(FONT_NAME, 9))
-        self.cb_store.grid(row=2, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Cabang / Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
+        self.cb_store = ttk.Combobox(form_box, state="readonly", font=FONT_CAPTION)
+        self.cb_store.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
 
         # Row 3: Tipe Station
-        tk.Label(form_box, text="Tipe Station POS:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=2)
+        tk.Label(form_box, text="Tipe Station POS:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
         self.cb_type = ttk.Combobox(
-            form_box, state="readonly", font=(FONT_NAME, 9),
+            form_box, state="readonly", font=FONT_CAPTION,
             values=[
                 "KASIR_STANDALONE",
                 "KASIR_CLIENT_LAN",
@@ -258,35 +287,35 @@ class StationConfigDialog(StandardModal):
                 "BACKOFFICE_ADMIN"
             ]
         )
-        self.cb_type.grid(row=3, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        self.cb_type.grid(row=3, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
         self.cb_type.current(0)
 
         # Row 4: Default Printer Thermal (AUTO-DETECTED DROPDOWN)
-        tk.Label(form_box, text="Default Printer (Auto):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=4, column=0, sticky="w", pady=2)
-        self.cb_printer = ttk.Combobox(form_box, font=(FONT_NAME, 9), values=self.hardware_info["printers"])
-        self.cb_printer.grid(row=4, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Default Printer (Auto):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=4, column=0, sticky="w", pady=SP_2)
+        self.cb_printer = ttk.Combobox(form_box, font=FONT_CAPTION, values=self.hardware_info["printers"])
+        self.cb_printer.grid(row=4, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
         if self.hardware_info["default_printer"]:
             self.cb_printer.set(self.hardware_info["default_printer"])
 
         # Row 5: Scanner Port (AUTO-DETECTED DROPDOWN)
-        tk.Label(form_box, text="Port Scanner (Auto):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=5, column=0, sticky="w", pady=2)
-        self.cb_scanner = ttk.Combobox(form_box, font=(FONT_NAME, 9), values=self.hardware_info["scanner_ports"])
-        self.cb_scanner.grid(row=5, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Port Scanner (Auto):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=5, column=0, sticky="w", pady=SP_2)
+        self.cb_scanner = ttk.Combobox(form_box, font=FONT_CAPTION, values=self.hardware_info["scanner_ports"])
+        self.cb_scanner.grid(row=5, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
         self.cb_scanner.current(0)
 
         # Row 6: Status Station
-        tk.Label(form_box, text="Status Station:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=6, column=0, sticky="w", pady=2)
+        tk.Label(form_box, text="Status Station:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=6, column=0, sticky="w", pady=SP_2)
         self.cb_status = ttk.Combobox(
-            form_box, state="readonly", font=(FONT_NAME, 9),
+            form_box, state="readonly", font=FONT_CAPTION,
             values=["Aktif (Terdaftar)", "Nonaktif (Perbaikan / Cadangan)"]
         )
-        self.cb_status.grid(row=6, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        self.cb_status.grid(row=6, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
         self.cb_status.current(0)
 
         # Row 7: Catatan Hardware
-        tk.Label(form_box, text="Catatan Hardware:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=7, column=0, sticky="w", pady=2)
-        self.ent_notes = tk.Entry(form_box, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        self.ent_notes.grid(row=7, column=1, sticky="ew", padx=6, pady=2, ipady=2)
+        tk.Label(form_box, text="Catatan Hardware:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=7, column=0, sticky="w", pady=SP_2)
+        self.ent_notes = tk.Entry(form_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_notes.grid(row=7, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
 
         # Checkbox Apply Local
         self.var_apply_local = tk.BooleanVar(value=True)
@@ -294,19 +323,19 @@ class StationConfigDialog(StandardModal):
             form_box, text="Gunakan sebagai identitas aktif Station di komputer ini",
             variable=self.var_apply_local, font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
-        chk_app.grid(row=8, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        chk_app.grid(row=8, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 
         # --- RIGHT PANEL: TERMINALS LIST TABLE ---
-        right_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=14, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        right_panel.pack(side="right", fill="both", expand=True, padx=(6, 0))
+        right_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        right_panel.pack(side="right", fill="both", expand=True, padx=(SP_6, SP_0))
 
         # Top Bar Table
         tb_top = tk.Frame(right_panel, bg=BG_SURFACE_CARD)
-        tb_top.pack(fill="x", pady=(0, 6))
+        tb_top.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
             tb_top, text="📋 Daftar Station POS",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         # Cleanly formatted action buttons on right side
@@ -316,7 +345,7 @@ class StationConfigDialog(StandardModal):
         btn_new_st = create_btn_success(
             btn_box_top, text="+ Tambah", size="sm", command=self._reset_to_new_station
         )
-        btn_new_st.pack(side="left", padx=(0, 6))
+        btn_new_st.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_st = create_btn_danger(
             btn_box_top, text="🗑️ Hapus", size="sm", command=self._do_delete_station
@@ -326,7 +355,7 @@ class StationConfigDialog(StandardModal):
         # Treeview Table with Expanded Column Widths & Dual Scrollbars
         cols = ("no", "code", "name", "store", "type", "printer", "status")
         
-        tree_container = tk.Frame(right_panel, bg="#ffffff")
+        tree_container = tk.Frame(right_panel, bg=BG_SURFACE_CARD)
         tree_container.pack(side="top", fill="both", expand=True)
 
         self.tree = ttk.Treeview(tree_container, columns=cols, show="headings", height=12)
@@ -360,9 +389,9 @@ class StationConfigDialog(StandardModal):
 
         # Pagination Control (15 Baris / Halaman)
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg="#ffffff")
+        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD)
 
-        self.paginator.pack(fill="x", side="bottom", pady=(6, 0))
+        self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
     def _redetect_hardware(self):
         self.hardware_info = get_hardware_info()

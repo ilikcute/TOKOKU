@@ -2,9 +2,21 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from desktop.styles import (
+    BG_INPUT_MUTED,
     BG_MODAL_CARD,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL
+    BG_STATUS_BAR,
+    BORDER_FOCUS,
+    FONT_BOLD,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL
+from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_20, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
@@ -47,7 +59,7 @@ class StoreProfileDialog(StandardModal):
 
     def _build_ui(self):
         # MAIN CARD CONTAINER
-        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=20, pady=16)
+        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16)
         card_container.pack(fill="both", expand=True)
 
         # Grid configuration for fluid responsive width
@@ -56,16 +68,16 @@ class StoreProfileDialog(StandardModal):
 
         # 0. Selector Toko / Cabang
         tk.Label(
-            card_container, text="Pilih Cabang / Toko", font=(FONT_NAME, 10, "bold"),
-            fg="#0f172a", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=0, column=0, sticky="w", pady=(2, 6))
+            card_container, text="Pilih Cabang / Toko", font=FONT_EMPHASIS,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=0, column=0, sticky="w", pady=(SP_2, SP_6))
 
         sel_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        sel_box.grid(row=0, column=1, sticky="ew", pady=(2, 6))
+        sel_box.grid(row=0, column=1, sticky="ew", pady=(SP_2, SP_6))
         sel_box.columnconfigure(0, weight=1)
 
-        self.cb_store_select = ttk.Combobox(sel_box, state="readonly", font=(FONT_NAME, 9))
-        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(0, 8), ipady=2)
+        self.cb_store_select = ttk.Combobox(sel_box, state="readonly", font=FONT_CAPTION)
+        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8), ipady=2)
         self.cb_store_select.bind("<<ComboboxSelected>>", self._on_store_selected)
 
         btn_new_branch = create_btn_success(
@@ -74,82 +86,82 @@ class StoreProfileDialog(StandardModal):
         btn_new_branch.grid(row=0, column=1, sticky="e")
 
         # Divider
-        div = tk.Frame(card_container, bg="#e2e8f0", height=1)
-        div.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 10))
+        div = tk.Frame(card_container, bg=BG_STATUS_BAR, height=1)
+        div.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_4, SP_10))
 
         # 1. Kode Toko
         tk.Label(
-            card_container, text="Kode Cabang / Toko", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=2, column=0, sticky="w", pady=4)
+            card_container, text="Kode Cabang / Toko", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=2, column=0, sticky="w", pady=SP_4)
         self.ent_code = tk.Entry(
-            card_container, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_code.grid(row=2, column=1, sticky="ew", pady=4, ipady=4)
+        self.ent_code.grid(row=2, column=1, sticky="ew", pady=SP_4, ipady=4)
 
         # 2. Nama Toko
         tk.Label(
-            card_container, text="Nama Toko / Usaha", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=3, column=0, sticky="w", pady=4)
+            card_container, text="Nama Toko / Usaha", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=3, column=0, sticky="w", pady=SP_4)
         self.ent_name = tk.Entry(
-            card_container, font=(FONT_NAME, 10, "bold"), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            card_container, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_name.grid(row=3, column=1, sticky="ew", pady=4, ipady=4)
+        self.ent_name.grid(row=3, column=1, sticky="ew", pady=SP_4, ipady=4)
 
         # 3. Tipe Entitas
         tk.Label(
-            card_container, text="Tipe Entitas", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=4, column=0, sticky="w", pady=4)
+            card_container, text="Tipe Entitas", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=4, column=0, sticky="w", pady=SP_4)
         self.cb_type = ttk.Combobox(
-            card_container, state="readonly", font=(FONT_NAME, 9),
+            card_container, state="readonly", font=FONT_CAPTION,
             values=["STORE (Toko Retail)", "WAREHOUSE (Gudang Pusat / DC)"]
         )
-        self.cb_type.grid(row=4, column=1, sticky="ew", pady=4, ipady=3)
+        self.cb_type.grid(row=4, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_type.current(0)
 
         # 4. Alamat Lengkap Toko
         tk.Label(
-            card_container, text="Alamat Lengkap Toko", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=5, column=0, sticky="w", pady=4)
+            card_container, text="Alamat Lengkap Toko", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=5, column=0, sticky="w", pady=SP_4)
         self.ent_address = tk.Entry(
-            card_container, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_address.grid(row=5, column=1, sticky="ew", pady=4, ipady=4)
+        self.ent_address.grid(row=5, column=1, sticky="ew", pady=SP_4, ipady=4)
 
         # 5. Nomor Telepon / WA
         tk.Label(
-            card_container, text="No. Telepon / WhatsApp", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=6, column=0, sticky="w", pady=4)
+            card_container, text="No. Telepon / WhatsApp", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=6, column=0, sticky="w", pady=SP_4)
         self.ent_phone = tk.Entry(
-            card_container, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7"
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_phone.grid(row=6, column=1, sticky="ew", pady=4, ipady=4)
+        self.ent_phone.grid(row=6, column=1, sticky="ew", pady=SP_4, ipady=4)
 
         # 6. Status Cabang
         tk.Label(
-            card_container, text="Status Operasional", font=(FONT_NAME, 9, "bold"),
-            fg="#334155", bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=7, column=0, sticky="w", pady=4)
+            card_container, text="Status Operasional", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=7, column=0, sticky="w", pady=SP_4)
         self.cb_status = ttk.Combobox(
-            card_container, state="readonly", font=(FONT_NAME, 9),
+            card_container, state="readonly", font=FONT_CAPTION,
             values=["Aktif (Beroperasi)", "Nonaktif (Tutup)"]
         )
-        self.cb_status.grid(row=7, column=1, sticky="ew", pady=4, ipady=3)
+        self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
 
         # ACTION BUTTON IN BOTTOM BAR
         btn_save = create_btn_primary(
             self.bottom_bar, text="💾 Simpan Profil Toko", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(8, 0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
 
     def _load_stores_data(self):
         def _fetch():

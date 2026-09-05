@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import tkinter as tk
+from tkinter import ttk
 from unittest.mock import MagicMock
 
 from main import app
@@ -278,28 +279,42 @@ def test_pr_dialog_gui_with_forecasting_indicators():
     assert len(dialogs) >= 1
     dlg = dialogs[-1]
 
-    # Collect labels
-    labels = []
-    def _find_labels(w):
-        if isinstance(w, tk.Label):
-            labels.append(w)
+    tvs = []
+    def _find_tree(w):
+        if isinstance(w, ttk.Treeview):
+            tvs.append(w)
         for child in w.winfo_children():
-            _find_labels(child)
-    _find_labels(dlg)
+            _find_tree(child)
+    _find_tree(dlg)
+    assert tvs
+    tree_bulk = tvs[0]
 
-    texts = [lbl.cget("text") for lbl in labels]
+    combos = []
+    def _find_combos(w):
+        if isinstance(w, ttk.Combobox):
+            combos.append(w)
+        for child in w.winfo_children():
+            _find_combos(child)
+    _find_combos(dlg)
+    assert combos
+    cb_pr_supp = combos[0]
 
-    # Verify Lead Time label
-    assert any("Lead Time: 4 Hari Kirim" in t for t in texts)
+    cb_pr_supp.current(1)
+    cb_pr_supp.event_generate("<<ComboboxSelected>>")
 
-    # Verify Sales ADS and Fast Moving label
-    assert any("10.0 BKS/hr (Fast Moving 🔥)" in t for t in texts)
-
-    # Verify Dynamic Buffer ROP
-    assert any("Min (ROP): 70 | Max: 170" in t for t in texts)
-
-    # Verify Smart Suggested Order
-    assert any("Saran Order: 156 BKS (~13 Dus/Karton)" in t for t in texts)
+    rows = [tree_bulk.item(iid, "values") for iid in tree_bulk.get_children()]
+    assert len(rows) == 1
+    row = rows[0]
+    # ADS column shows avg daily sales
+    assert row[3] == "10.0 BKS/hr", f"ADS not found: {row}"
+    # SOH column shows stock on hand
+    assert row[4] == "15 BKS", f"SOH not found: {row}"
+    # Buffer column shows Dynamic Buffer ROP
+    assert row[5] == "70 - 170", f"Dynamic buffer not found: {row}"
+    # Fraction column shows Kelipatan / MOQ
+    assert row[6] == "Klp 12 | MOQ 12", f"Fraction not found: {row}"
+    # Qty column shows Smart Suggested Order
+    assert row[7] == "156", f"Suggested order not found: {row}"
 
     dlg.destroy()
     root.destroy()

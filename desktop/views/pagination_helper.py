@@ -1,11 +1,14 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-from desktop.styles import FONT_NAME
+from desktop.spacing import SP_2, SP_4, SP_8, SP_16
+from desktop.styles import FONT_NAME, TEXT_MUTED, COLOR_PRIMARY
+from desktop.views.button_helper import UIButton
 
 class TablePaginator:
     """
     Komponen Paginasi Selectable (15 / 25 / 50 / 100 / Semua) untuk Seluruh Tabel Treeview TOKOKU POS
     Dilengkapi pengaman performa rendering untuk dataset besar (>500 baris).
+    Memakai UIButton + Spacing Scale dari Design System agar tampil seragam di semua view.
     """
     PAGE_SIZE_OPTIONS = ["15", "25", "50", "100", "Semua"]
     MAX_UNCONFIRMED_ALL_ITEMS = 500
@@ -28,7 +31,7 @@ class TablePaginator:
         self.bg = bg
         self.fg = fg
 
-        self.frame = tk.Frame(parent_frame, bg=self.bg, pady=4)
+        self.frame = tk.Frame(parent_frame, bg=self.bg, pady=SP_4)
         self._build_ui()
 
     def _build_ui(self):
@@ -37,54 +40,50 @@ class TablePaginator:
             self.frame, text="Menampilkan 0 data", font=(FONT_NAME, 8, "bold"),
             fg=self.fg, bg=self.bg
         )
-        self.lbl_info.pack(side="left", padx=8)
+        self.lbl_info.pack(side="left", padx=SP_8)
 
-        # 2. Right: Pagination Buttons & Page Indicator
+        # 2. Right: Pagination Buttons & Page Indicator (UIButton seragam)
         btn_box = tk.Frame(self.frame, bg=self.bg)
-        btn_box.pack(side="right", padx=8)
+        btn_box.pack(side="right", padx=SP_8)
 
-        self.btn_first = tk.Button(
-            btn_box, text="⏮️ Awal", font=(FONT_NAME, 8, "bold"),
-            bg="#f1f5f9", fg="#334155", relief="flat", cursor="hand2", padx=6, pady=2,
+        self.btn_first = UIButton(
+            btn_box, text="⏮️ Awal", variant="outline", size="sm",
             command=self.go_first
         )
-        self.btn_first.pack(side="left", padx=2)
+        self.btn_first.pack(side="left", padx=SP_2)
 
-        self.btn_prev = tk.Button(
-            btn_box, text="◀️ Prev", font=(FONT_NAME, 8, "bold"),
-            bg="#f1f5f9", fg="#334155", relief="flat", cursor="hand2", padx=6, pady=2,
+        self.btn_prev = UIButton(
+            btn_box, text="◀️ Prev", variant="outline", size="sm",
             command=self.go_prev
         )
-        self.btn_prev.pack(side="left", padx=2)
+        self.btn_prev.pack(side="left", padx=SP_2)
 
         self.lbl_page = tk.Label(
             btn_box, text="Hal 1 / 1", font=(FONT_NAME, 8, "bold"),
-            fg="#0284c7", bg=self.bg, padx=8
+            fg=COLOR_PRIMARY, bg=self.bg, padx=SP_8
         )
         self.lbl_page.pack(side="left")
 
-        self.btn_next = tk.Button(
-            btn_box, text="Next ▶️", font=(FONT_NAME, 8, "bold"),
-            bg="#f1f5f9", fg="#334155", relief="flat", cursor="hand2", padx=6, pady=2,
+        self.btn_next = UIButton(
+            btn_box, text="Next ▶️", variant="outline", size="sm",
             command=self.go_next
         )
-        self.btn_next.pack(side="left", padx=2)
+        self.btn_next.pack(side="left", padx=SP_2)
 
-        self.btn_last = tk.Button(
-            btn_box, text="Akhir ⏭️", font=(FONT_NAME, 8, "bold"),
-            bg="#f1f5f9", fg="#334155", relief="flat", cursor="hand2", padx=6, pady=2,
+        self.btn_last = UIButton(
+            btn_box, text="Akhir ⏭️", variant="outline", size="sm",
             command=self.go_last
         )
-        self.btn_last.pack(side="left", padx=2)
+        self.btn_last.pack(side="left", padx=SP_2)
 
         # 3. Middle-Right: Page Size Selector Dropdown (15 / 25 / 50 / 100 / Semua)
         size_box = tk.Frame(self.frame, bg=self.bg)
-        size_box.pack(side="right", padx=(0, 16))
+        size_box.pack(side="right", padx=(0, SP_16))
 
         tk.Label(
             size_box, text="Baris / Hal:", font=(FONT_NAME, 8),
-            fg="#64748b", bg=self.bg
-        ).pack(side="left", padx=(0, 4))
+            fg=TEXT_MUTED, bg=self.bg
+        ).pack(side="left", padx=(0, SP_4))
 
         self.cb_page_size = ttk.Combobox(
             size_box, values=self.PAGE_SIZE_OPTIONS, state="readonly",
@@ -210,4 +209,3 @@ class TablePaginator:
             self.btn_prev.configure(state="disabled")
             self.btn_next.configure(state="disabled")
             self.btn_last.configure(state="disabled")
-

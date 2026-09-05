@@ -23,6 +23,9 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -55,77 +58,77 @@ class PurchaseReturnDetailModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=18, pady=12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
 
         tk.Label(
             header, text="↩️ RINCIAN RETUR PEMBELIAN KE SUPPLIER",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
             header, text=f"No. {self.ret_data.get('return_no', '-')}",
             font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=12, pady=4, relief="solid", bd=1
+            padx=SP_12, pady=SP_4, relief="solid", bd=1
         )
         lbl_no.pack(side="right")
 
         # Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=18, pady=12)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=16, pady=6
+            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6
         )
         btn_close.pack(side="right")
 
         btn_export = create_btn_outline(
-            bottom_bar, text="📊 Export Detail ke Excel", command=self._export_detail_excel, padx=14, pady=6
+            bottom_bar, text="📊 Export Detail ke Excel", command=self._export_detail_excel, padx=SP_16, pady=SP_6
         )
-        btn_export.pack(side="right", padx=(0, 10))
+        btn_export.pack(side="right", padx=(SP_0, SP_10))
 
         # Main Container
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         main_frame.pack(fill="both", expand=True)
 
         # Meta Info Card
         meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(0, 12))
+        meta_card.pack(fill="x", pady=(SP_0, SP_12))
 
-        meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         meta_grid.pack(fill="x")
         meta_grid.columnconfigure(1, weight=1)
         meta_grid.columnconfigure(3, weight=1)
 
         # Row 1
-        tk.Label(meta_grid, text="Nomor Dokumen Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=3)
-        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Nomor Dokumen Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Tanggal Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=3)
-        tk.Label(meta_grid, text=self.ret_data.get("return_date", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Tanggal Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("return_date", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Row 2
-        tk.Label(meta_grid, text="Supplier Tujuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=3)
-        tk.Label(meta_grid, text=f"{self.ret_data.get('supplier_name', '-')} ({self.ret_data.get('supplier_code', '-')})", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Supplier Tujuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=f"{self.ret_data.get('supplier_name', '-')} ({self.ret_data.get('supplier_code', '-')})", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Rujukan Penerimaan (BPB):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=3)
-        tk.Label(meta_grid, text=self.ret_data.get("receipt_no", "-"), font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Rujukan Penerimaan (BPB):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("receipt_no", "-"), font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Row 3
-        tk.Label(meta_grid, text="Petugas Input:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=3)
-        tk.Label(meta_grid, text=self.ret_data.get("processed_by", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Petugas Input:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("processed_by", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Alasan Utama:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=3)
-        tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=(FONT_NAME, 9, "italic"), fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=8, pady=3)
+        tk.Label(meta_grid, text="Alasan Utama:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=(FONT_NAME, 9, "italic"), fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Product Table Card
         prod_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         prod_card.pack(fill="both", expand=True)
 
-        p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         p_inner.pack(fill="both", expand=True)
 
-        tk.Label(p_inner, text="📦 DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
+        tk.Label(p_inner, text="📦 DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
 
         cols = ("no", "name", "barcode", "qty", "unit", "price", "subtotal", "reason")
         tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=7)
@@ -164,12 +167,12 @@ class PurchaseReturnDetailModal(tk.Toplevel):
             ), tags=(get_zebra_tag(idx - 1),))
 
         # Total Card
-        tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1)
-        tot_card.pack(fill="x", pady=(10, 0))
+        tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        tot_card.pack(fill="x", pady=(SP_10, SP_0))
 
         tot_amount = self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items))
         tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
-        tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 13, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+        tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
 
     def _export_detail_excel(self):
         items = self.ret_data.get("items", [])
@@ -246,20 +249,20 @@ class ReportPurchaseReturnView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         tk.Label(
             head_row,
             text="↩️ LAPORAN RETUR PEMBELIAN KE SUPPLIER",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
@@ -271,7 +274,7 @@ class ReportPurchaseReturnView(tk.Frame):
 
         # 2. KPI Cards Frame (3 Kolom Ringkasan)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(0, 10))
+        kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
         for i in range(3):
             kpi_frame.columnconfigure(i, weight=1)
 
@@ -283,14 +286,14 @@ class ReportPurchaseReturnView(tk.Frame):
         ]
         for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
             card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-            card.grid(row=0, column=col_idx, sticky="ew", padx=4 if col_idx == 1 else 0)
+            card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4 if col_idx == 1 else SP_0)
 
-            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
             inner.pack(fill="both", expand=True)
 
             tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 14, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
-            lbl_val.pack(anchor="w", pady=(4, 0))
+            lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.kpi_cards[key] = lbl_val
 
         # 3. Main Content Card
@@ -298,80 +301,80 @@ class ReportPurchaseReturnView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 4. Toolbar Filter
-        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         tb.pack(fill="x")
 
         # Start Date
-        tk.Label(tb, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start_date = ctk.CTkEntry(
             tb, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_start_date.pack(side="left", padx=(0, 2))
+        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
             tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
-        btn_start_cal.pack(side="left", padx=(0, 6))
+        btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # End Date
         self.ent_end_date = ctk.CTkEntry(
             tb, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_end_date.pack(side="left", padx=(0, 2))
+        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
             tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
-        btn_end_cal.pack(side="left", padx=(0, 10))
+        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Supplier Filter
-        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_supplier = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_supplier.current(0)
-        self.cb_supplier.pack(side="left", padx=(0, 10), ipady=2)
+        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10), ipady=2)
         self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.apply_filter())
 
         # Search Query
-        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. Retur / BPB / Supplier...", font=(FONT_NAME, 10), width=180, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_search.pack(side="left", padx=(0, 8))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
         self.ent_search.bind("<Return>", lambda e: self.apply_filter())
         attach_focus_lifecycle(self.ent_search)
 
         btn_filter = create_btn_primary(
             tb, text="Terapkan Filter", command=self.load_data, size="sm"
         )
-        btn_filter.pack(side="left", padx=2)
+        btn_filter.pack(side="left", padx=SP_2)
 
         btn_reset = create_btn_secondary(
             tb, text="Reset", command=self._reset_filters, size="sm"
         )
-        btn_reset.pack(side="left", padx=2)
+        btn_reset.pack(side="left", padx=SP_2)
 
         # Export Buttons
         btn_export_excel = create_btn_success(
             tb, text="📊 Export Excel", command=self._export_excel, size="sm"
         )
-        btn_export_excel.pack(side="right", padx=(4, 0))
+        btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_csv = create_btn_outline(
             tb, text="📄 CSV", command=self._export_csv, size="sm"
         )
-        btn_export_csv.pack(side="right", padx=(0, 4))
+        btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # 5. Treeview Table & Scrollbars
-        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=12)
-        table_frame.pack(fill="both", expand=True, pady=(0, 6))
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_12)
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_6))
 
 
         columns = (
@@ -415,7 +418,7 @@ class ReportPurchaseReturnView(tk.Frame):
             main_card, on_page_changed_callback=self._render_table_page,
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", padx=12, pady=6)
+        self.paginator.pack(fill="x", padx=SP_12, pady=SP_6)
 
     def _open_datepicker(self, target_entry, companion_entry=None):
         try:

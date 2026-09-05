@@ -6,6 +6,7 @@ import math
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
+    BG_MODAL_HEADER, BG_MODAL_CANVAS,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
@@ -13,6 +14,9 @@ from desktop.styles import (
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
+)
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -49,20 +53,20 @@ class ProcurementPOView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Title Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=15, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         tk.Label(
             head_row,
             text="📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
@@ -79,52 +83,52 @@ class ProcurementPOView(tk.Frame):
         f = main_card
 
         # Toolbar
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_po_filter = ttk.Combobox(tb, values=["ALL", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"], state="readonly", width=14)
         self.cb_po_filter.current(0)
-        self.cb_po_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_po_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
 
-        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_po_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_po_supp_filter.current(0)
-        self.cb_po_supp_filter.pack(side="left", padx=(0, 8), ipady=2)
+        self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_po_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_po = ctk.CTkEntry(
             tb, placeholder_text="No. PO / Supplier / Pembuat...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
-        self.ent_search_po.pack(side="left", padx=(0, 8))
+        self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
         self.ent_search_po.bind("<KeyRelease>", lambda e: self._render_po())
         attach_focus_lifecycle(self.ent_search_po)
 
         btn_reset_po = create_btn_outline(tb, text="↺ Reset", command=self._reset_po_filters)
-        btn_reset_po.pack(side="left", padx=(0, 10))
+        btn_reset_po.pack(side="left", padx=(SP_0, SP_10))
 
         btn_add = create_btn_success(
             tb, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog
         )
-        btn_add.pack(side="left", padx=3)
+        btn_add.pack(side="left", padx=SP_4)
 
         btn_view = create_btn_primary(
             tb, text="🔍 Detail PO", command=self.view_selected_po_details
         )
-        btn_view.pack(side="left", padx=3)
+        btn_view.pack(side="left", padx=SP_4)
 
         btn_print = create_btn_secondary(
             tb, text="🖨️ Cetak PO", command=self.print_selected_po
         )
-        btn_print.pack(side="left", padx=3)
+        btn_print.pack(side="left", padx=SP_4)
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
-        tbl_box.pack(fill="both", expand=True, padx=12, pady=4)
+        tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
         cols = ("no", "po_no", "supplier", "order_date", "exp_date", "term", "due_date", "total", "status", "created_by")
         self.tree_po = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
@@ -161,7 +165,7 @@ class ProcurementPOView(tk.Frame):
         # Pagination
         self.paginator_po = TablePaginator(f, self._render_po, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
-        self.paginator_po.pack(fill="x", side="bottom", padx=12, pady=(0, 8))
+        self.paginator_po.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
     def _reset_po_filters(self):
         self.cb_po_filter.set("ALL")
@@ -245,7 +249,7 @@ class ProcurementPOView(tk.Frame):
         dlg.geometry("980x680")
         dlg.minsize(920, 600)
         dlg.resizable(True, True)
-        dlg.configure(bg="#004d40")
+        dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
@@ -253,30 +257,30 @@ class ProcurementPOView(tk.Frame):
         center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
+        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📑", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="📑", font=(FONT_NAME, 16),
+            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Penerbitan Purchase Order (PO)",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Terbitkan Surat Pesanan Resmi PO ke Supplier Mitra",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM)
-        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = create_btn_secondary(
@@ -287,50 +291,50 @@ class ProcurementPOView(tk.Frame):
         btn_save_po = create_btn_success(
             bottom_bar, text="Terbitkan Purchase Order (PO)", size="sm"
         )
-        btn_save_po.pack(side="right", padx=(0, 10))
+        btn_save_po.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=18, pady=12, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Row 1: Supplier & Termin Bayar
-        r1 = tk.Frame(card, bg="#ffffff")
-        r1.pack(fill="x", pady=(0, 6))
+        r1 = tk.Frame(card, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(r1, text="Pilih Supplier *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r1, text="Pilih Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=28)
         if s_vals: cb_supp.current(0)
-        cb_supp.pack(side="left", padx=(6, 12), ipady=2)
+        cb_supp.pack(side="left", padx=(SP_6, SP_12), ipady=SP_2)
 
-        tk.Label(r1, text="Termin Bayar *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r1, text="Termin Bayar *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         cb_term = ttk.Combobox(r1, values=["CASH", "TEMPO"], state="readonly", width=9)
         cb_term.current(0)
-        cb_term.pack(side="left", padx=(6, 12), ipady=2)
+        cb_term.pack(side="left", padx=(SP_6, SP_12), ipady=SP_2)
 
-        lbl_supp_info = tk.Label(r1, text="", font=(FONT_NAME, 8, "italic"), fg="#0369a1", bg="#ffffff")
+        lbl_supp_info = tk.Label(r1, text="", font=(FONT_NAME, 8, "italic"), fg="#0369a1", bg=BG_SURFACE_CARD)
         lbl_supp_info.pack(side="left")
 
         # Row 2: Referensi PR & Estimasi Tgl Kirim (dengan DatePicker)
-        r2 = tk.Frame(card, bg="#ffffff")
-        r2.pack(fill="x", pady=(0, 6))
+        r2 = tk.Frame(card, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(r2, text="Ref. PR Pengajuan:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
+        tk.Label(r2, text="Ref. PR Pengajuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         pr_vals = ["(Tanpa PR - PO Langsung)"] + [f"{p['id']} - {p['request_no']} ({p.get('supplier_name','-')})" for p in self.pr_list if p.get("status") == "APPROVED"]
         cb_pr_ref = ttk.Combobox(r2, values=pr_vals, state="readonly", width=34)
         cb_pr_ref.current(0)
-        cb_pr_ref.pack(side="left", padx=(6, 16), ipady=2)
+        cb_pr_ref.pack(side="left", padx=(SP_6, SP_16), ipady=SP_2)
 
-        tk.Label(r2, text="Est. Tgl Kirim *:", font=(FONT_NAME, 9, "bold"), fg="#334155", bg="#ffffff").pack(side="left")
-        ent_exp_date = tk.Entry(r2, font=(FONT_NAME, 10), bg="#f8fafc", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=11, justify="center")
+        tk.Label(r2, text="Est. Tgl Kirim *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_exp_date = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_exp_date.insert(0, (date.today() + timedelta(days=3)).strftime("%Y-%m-%d"))
-        ent_exp_date.pack(side="left", padx=(6, 2), ipady=3)
+        ent_exp_date.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
         btn_exp_cal = create_btn_outline(
             r2, text="📅", size="sm",
             command=lambda: DatePickerModal(dlg, ent_exp_date, ent_exp_date.get(), title="Pilih Tanggal Estimasi Kirim")
         )
-        btn_exp_cal.pack(side="left", padx=(0, 10))
+        btn_exp_cal.pack(side="left", padx=(SP_0, SP_10))
 
         def _refresh_po_product_list():
             selected_supp_id = None
@@ -448,34 +452,34 @@ class ProcurementPOView(tk.Frame):
         cb_pr_ref.bind("<<ComboboxSelected>>", _on_pr_ref_select)
 
         # Row 3: Product Selector Frame
-        prod_box = tk.Frame(card, bg="#f8fafc", padx=12, pady=8, relief="solid", bd=1)
-        prod_box.pack(fill="x", pady=(0, 6))
+        prod_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        prod_box.pack(fill="x", pady=(SP_0, SP_6))
 
-        pr_r1 = tk.Frame(prod_box, bg="#f8fafc")
-        pr_r1.pack(fill="x", pady=(0, 4))
+        pr_r1 = tk.Frame(prod_box, bg=BG_INPUT_MUTED)
+        pr_r1.pack(fill="x", pady=(SP_0, SP_4))
 
-        tk.Label(pr_r1, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
+        tk.Label(pr_r1, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
         cb_prod = ttk.Combobox(pr_r1, values=[], state="readonly", width=32)
-        cb_prod.pack(side="left", padx=(6, 12), ipady=2)
+        cb_prod.pack(side="left", padx=(SP_6, SP_12), ipady=SP_2)
 
-        lbl_lead_note = tk.Label(pr_r1, text="", font=(FONT_NAME, 8, "bold"), fg="#0284c7", bg="#f8fafc")
+        lbl_lead_note = tk.Label(pr_r1, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
         lbl_lead_note.pack(side="left", fill="x", expand=True)
 
-        pr_r2 = tk.Frame(prod_box, bg="#f8fafc")
+        pr_r2 = tk.Frame(prod_box, bg=BG_INPUT_MUTED)
         pr_r2.pack(fill="x")
 
-        tk.Label(pr_r2, text="Qty Order *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        ent_qty = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=8)
+        tk.Label(pr_r2, text="Qty Order *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_qty = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=8)
         ent_qty.insert(0, "10")
-        ent_qty.pack(side="left", padx=(6, 4), ipady=3)
+        ent_qty.pack(side="left", padx=(SP_6, SP_4), ipady=3)
 
-        lbl_unit = tk.Label(pr_r2, text="PCS", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc")
-        lbl_unit.pack(side="left", padx=(0, 12))
+        lbl_unit = tk.Label(pr_r2, text="PCS", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_unit.pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(pr_r2, text="Harga Beli Satuan (Rp) *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
-        ent_price = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg="#ffffff", fg="#0f172a", relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=14)
+        tk.Label(pr_r2, text="Harga Beli Satuan (Rp) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_price = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=14)
         ent_price.insert(0, "0")
-        ent_price.pack(side="left", padx=(6, 12), ipady=3)
+        ent_price.pack(side="left", padx=(SP_6, SP_12), ipady=3)
 
         def _on_prod_select(e=None):
             if cb_prod.get() and not cb_prod.get().startswith("("):
@@ -570,8 +574,8 @@ class ProcurementPOView(tk.Frame):
         _on_supp_change()
 
         # Table of PO items with Scrollbar
-        tbl_frame = tk.Frame(card, bg="#ffffff")
-        tbl_frame.pack(fill="both", expand=True, pady=(2, 4))
+        tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
+        tbl_frame.pack(fill="both", expand=True, pady=(SP_2, SP_4))
 
         cols = ("no", "name", "qty", "buy_price", "subtotal")
         tree_po_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=5)
@@ -613,7 +617,7 @@ class ProcurementPOView(tk.Frame):
             edit_dlg.title(f"Ubah Qty - {it['name']}")
             edit_dlg.geometry("440x260")
             edit_dlg.resizable(False, False)
-            edit_dlg.configure(bg="#f8fafc")
+            edit_dlg.configure(bg=BG_INPUT_MUTED)
             edit_dlg.transient(dlg)
             try:
                 edit_dlg.grab_set()
@@ -622,24 +626,24 @@ class ProcurementPOView(tk.Frame):
             center_window(edit_dlg, 440, 260, dlg)
 
             # Header
-            ed_header = tk.Frame(edit_dlg, bg="#004d40", padx=15, pady=10)
+            ed_header = tk.Frame(edit_dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
             ed_header.pack(fill="x")
             tk.Label(
                 ed_header, text="Ubah Kuantitas (Qty) Pesanan PO",
-                font=(FONT_NAME, 11, "bold"), fg="#ffffff", bg="#004d40"
+                font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
             ).pack(anchor="w")
             tk.Label(
                 ed_header, text=f"{it['name']} ({unit})",
-                font=(FONT_NAME, 9), fg="#b2dfdb", bg="#004d40"
+                font=(FONT_NAME, 9), fg="#b2dfdb", bg=BG_MODAL_HEADER
             ).pack(anchor="w")
 
             # Body
-            ed_body = tk.Frame(edit_dlg, bg="#f8fafc", padx=20, pady=12)
+            ed_body = tk.Frame(edit_dlg, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_12)
             ed_body.pack(fill="both", expand=True)
 
             # Info box
-            info_box = tk.Frame(ed_body, bg="#e0f2fe", padx=10, pady=6, relief="solid", bd=1)
-            info_box.pack(fill="x", pady=(0, 10))
+            info_box = tk.Frame(ed_body, bg="#e0f2fe", padx=SP_10, pady=SP_6, relief="solid", bd=1)
+            info_box.pack(fill="x", pady=(SP_0, SP_10))
             tk.Label(
                 info_box,
                 text=f"📦 Batas Min. Order (MOQ): {moq} {unit}    |    🔢 Kelipatan: {frac} {unit}\nHarga Satuan: {format_rupiah(it['buy_price'])}",
@@ -647,16 +651,16 @@ class ProcurementPOView(tk.Frame):
             ).pack(anchor="w")
 
             # Input field
-            ed_row = tk.Frame(ed_body, bg="#f8fafc")
-            ed_row.pack(fill="x", pady=5)
-            tk.Label(ed_row, text="Qty Order Baru *:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#f8fafc").pack(side="left")
+            ed_row = tk.Frame(ed_body, bg=BG_INPUT_MUTED)
+            ed_row.pack(fill="x", pady=SP_6)
+            tk.Label(ed_row, text="Qty Order Baru *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
             ent_edit_qty = tk.Entry(
-                ed_row, font=(FONT_NAME, 11, "bold"), bg="#ffffff", fg="#0f172a",
-                relief="solid", bd=1, highlightthickness=1, highlightcolor="#0284c7", width=10, justify="center"
+                ed_row, font=(FONT_NAME, 11, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+                relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=10, justify="center"
             )
             ent_edit_qty.insert(0, str(cur_qty))
-            ent_edit_qty.pack(side="left", padx=(8, 4), ipady=3)
-            tk.Label(ed_row, text=unit, font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc").pack(side="left")
+            ent_edit_qty.pack(side="left", padx=(SP_8, SP_4), ipady=3)
+            tk.Label(ed_row, text=unit, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
             ent_edit_qty.focus_set()
             ent_edit_qty.selection_range(0, "end")
 
@@ -696,11 +700,11 @@ class ProcurementPOView(tk.Frame):
                 edit_dlg.destroy()
 
             # Buttons
-            ed_btns = tk.Frame(ed_body, bg="#f8fafc")
-            ed_btns.pack(fill="x", pady=(12, 0))
+            ed_btns = tk.Frame(ed_body, bg=BG_INPUT_MUTED)
+            ed_btns.pack(fill="x", pady=(SP_12, SP_0))
             create_btn_primary(
                 ed_btns, text="Simpan Qty", size="sm", command=_save_edit
-            ).pack(side="right", padx=(6, 0))
+            ).pack(side="right", padx=(SP_6, SP_0))
 
             create_btn_secondary(
                 ed_btns, text="Batal", size="sm", command=edit_dlg.destroy
@@ -719,14 +723,14 @@ class ProcurementPOView(tk.Frame):
                     del po_items_data[idx]
                     _refresh_po_table()
 
-        tbl_ctrl = tk.Frame(card, bg="#ffffff")
-        tbl_ctrl.pack(fill="x", pady=(2, 2))
+        tbl_ctrl = tk.Frame(card, bg=BG_SURFACE_CARD)
+        tbl_ctrl.pack(fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_outline(
             tbl_ctrl, text="✏️ Ubah Qty Order", size="sm",
             command=_edit_po_item_qty
         )
-        btn_edit_item.pack(side="left", padx=(0, 6))
+        btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_item = create_btn_danger(
             tbl_ctrl, text="🗑️ Hapus Baris Terpilih", size="sm",
@@ -734,10 +738,10 @@ class ProcurementPOView(tk.Frame):
         )
         btn_del_item.pack(side="left")
 
-        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg="#ffffff")
-        lbl_loading.pack(side="left", padx=10)
+        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        lbl_loading.pack(side="left", padx=SP_10)
 
-        lbl_total = tk.Label(tbl_ctrl, text="Total Estimasi PO: Rp 0", font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#ffffff")
+        lbl_total = tk.Label(tbl_ctrl, text="Total Estimasi PO: Rp 0", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
         def _refresh_po_table():
@@ -846,7 +850,7 @@ class ProcurementPOView(tk.Frame):
         dlg.geometry("980x680")
         dlg.minsize(900, 600)
         dlg.resizable(True, True)
-        dlg.configure(bg="#004d40")
+        dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
@@ -854,30 +858,30 @@ class ProcurementPOView(tk.Frame):
         center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
-        header = tk.Frame(dlg, bg="#004d40", height=60, padx=20, pady=10)
+        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📦", font=(FONT_NAME, 18),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            header, text="📦", font=(FONT_NAME, 16),
+            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 14))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
-        title_box = tk.Frame(header, bg="#004d40")
+        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text=f"Detail Purchase Order: {po.get('po_no', '-')}",
-            font=(FONT_NAME, 15, "bold"), fg="#38bdf8", bg="#004d40"
+            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Rincian Dokumen Resmi Surat Pesanan Barang ke Supplier Mitra",
-            font=(FONT_NAME, 9), fg="#94a3b8", bg="#004d40"
+            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg="#004d40", padx=16, pady=10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
@@ -889,15 +893,15 @@ class ProcurementPOView(tk.Frame):
             bottom_bar, text="🖨️ Cetak Lembar PO", size="sm",
             command=lambda: self.print_selected_po(po)
         )
-        btn_print_inside.pack(side="right", padx=(0, 10))
+        btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg="#ffffff", padx=18, pady=14, relief="solid", bd=1)
-        card.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="solid", bd=1)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Information Section (3 columns grid layout)
-        info_frame = tk.Frame(card, bg="#f8fafc", padx=16, pady=12, relief="solid", bd=1)
-        info_frame.pack(fill="x", pady=(0, 10))
+        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        info_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         info_frame.columnconfigure(0, weight=1)
         info_frame.columnconfigure(1, weight=1)
@@ -910,64 +914,64 @@ class ProcurementPOView(tk.Frame):
             "PARTIAL": ("#fef3c7", "#b45309"),
             "CANCELLED": ("#fee2e2", "#b91c1c")
         }
-        st_bg, st_fg = status_colors.get(po.get("status"), ("#f1f5f9", "#475569"))
+        st_bg, st_fg = status_colors.get(po.get("status"), (BG_MODAL_CANVAS, TEXT_MUTED))
 
         # Column 1: Dokumen & Tanggal
-        col1 = tk.Frame(info_frame, bg="#f8fafc")
-        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        col1 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
+        col1.grid(row=0, column=0, sticky="nsew", padx=(SP_0, SP_16))
 
-        c1_r1 = tk.Frame(col1, bg="#f8fafc")
-        c1_r1.pack(fill="x", pady=2)
-        tk.Label(c1_r1, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r1, text=po.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+        c1_r1 = tk.Frame(col1, bg=BG_INPUT_MUTED)
+        c1_r1.pack(fill="x", pady=SP_2)
+        tk.Label(c1_r1, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r1, text=po.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
-        c1_r2 = tk.Frame(col1, bg="#f8fafc")
-        c1_r2.pack(fill="x", pady=2)
-        tk.Label(c1_r2, text="Tgl Order:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r2, text=po.get("order_date", "-"), font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+        c1_r2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
+        c1_r2.pack(fill="x", pady=SP_2)
+        tk.Label(c1_r2, text="Tgl Order:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r2, text=po.get("order_date", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
-        c1_r3 = tk.Frame(col1, bg="#f8fafc")
-        c1_r3.pack(fill="x", pady=2)
-        tk.Label(c1_r3, text="Est. Kirim:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r3, text=po.get("expected_delivery_date", "-"), font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+        c1_r3 = tk.Frame(col1, bg=BG_INPUT_MUTED)
+        c1_r3.pack(fill="x", pady=SP_2)
+        tk.Label(c1_r3, text="Est. Kirim:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r3, text=po.get("expected_delivery_date", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Column 2: Supplier & Termin
-        col2 = tk.Frame(info_frame, bg="#f8fafc")
-        col2.grid(row=0, column=1, sticky="nsew", padx=(0, 14))
+        col2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
+        col2.grid(row=0, column=1, sticky="nsew", padx=(SP_0, SP_16))
 
-        c2_r1 = tk.Frame(col2, bg="#f8fafc")
-        c2_r1.pack(fill="x", pady=2)
-        tk.Label(c2_r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r1, text=po.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg="#0f172a", bg="#f8fafc", anchor="w").pack(side="left")
+        c2_r1 = tk.Frame(col2, bg=BG_INPUT_MUTED)
+        c2_r1.pack(fill="x", pady=SP_2)
+        tk.Label(c2_r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r1, text=po.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
-        c2_r2 = tk.Frame(col2, bg="#f8fafc")
-        c2_r2.pack(fill="x", pady=2)
-        tk.Label(c2_r2, text="Termin:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        c2_r2 = tk.Frame(col2, bg=BG_INPUT_MUTED)
+        c2_r2.pack(fill="x", pady=SP_2)
+        tk.Label(c2_r2, text="Termin:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         term_txt = f"{po.get('payment_term', 'CASH')} (Tempo: {po.get('payment_due_date', '-')})"
-        tk.Label(c2_r2, text=term_txt, font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+        tk.Label(c2_r2, text=term_txt, font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
-        c2_r3 = tk.Frame(col2, bg="#f8fafc")
-        c2_r3.pack(fill="x", pady=2)
-        tk.Label(c2_r3, text="Catatan:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r3, text=po.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg="#64748b", bg="#f8fafc", anchor="w").pack(side="left")
+        c2_r3 = tk.Frame(col2, bg=BG_INPUT_MUTED)
+        c2_r3.pack(fill="x", pady=SP_2)
+        tk.Label(c2_r3, text="Catatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r3, text=po.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Column 3: Status PO & Pembuat PO
-        col3 = tk.Frame(info_frame, bg="#f8fafc")
+        col3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         col3.grid(row=0, column=2, sticky="nsew")
 
-        c3_r1 = tk.Frame(col3, bg="#f8fafc")
-        c3_r1.pack(fill="x", pady=2)
-        tk.Label(c3_r1, text="Status PO:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
+        c3_r1 = tk.Frame(col3, bg=BG_INPUT_MUTED)
+        c3_r1.pack(fill="x", pady=SP_2)
+        tk.Label(c3_r1, text="Status PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         lbl_status = tk.Label(
             c3_r1, text=f"  {po.get('status', '-')}  ",
-            font=(FONT_NAME, 9, "bold"), fg=st_fg, bg=st_bg, relief="solid", bd=1, padx=6, pady=2
+            font=(FONT_NAME, 9, "bold"), fg=st_fg, bg=st_bg, relief="solid", bd=1, padx=SP_6, pady=SP_2
         )
         lbl_status.pack(side="left")
 
-        c3_r2 = tk.Frame(col3, bg="#f8fafc")
-        c3_r2.pack(fill="x", pady=2)
-        tk.Label(c3_r2, text="Pembuat PO:", font=(FONT_NAME, 9, "bold"), fg="#475569", bg="#f8fafc", width=11, anchor="w").pack(side="left")
-        tk.Label(c3_r2, text=po.get("created_by_name", po.get("created_by", "Admin")), font=(FONT_NAME, 9), fg="#1e293b", bg="#f8fafc", anchor="w").pack(side="left")
+        c3_r2 = tk.Frame(col3, bg=BG_INPUT_MUTED)
+        c3_r2.pack(fill="x", pady=SP_2)
+        tk.Label(c3_r2, text="Pembuat PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c3_r2, text=po.get("created_by_name", po.get("created_by", "Admin")), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Rekapan Summary Box
         items = po.get("items", [])
@@ -979,8 +983,8 @@ class ProcurementPOView(tk.Frame):
             unit_counts[u] = unit_counts.get(u, 0) + int(it.get("ordered_qty", 0) or 0)
         unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
 
-        recap_box = tk.Frame(card, bg="#f0fdf4", padx=14, pady=8, relief="solid", bd=1)
-        recap_box.pack(fill="x", pady=(0, 10))
+        recap_box = tk.Frame(card, bg="#f0fdf4", padx=SP_16, pady=SP_8, relief="solid", bd=1)
+        recap_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
             recap_box,
@@ -995,7 +999,7 @@ class ProcurementPOView(tk.Frame):
         ).pack(side="right")
 
         # Table of Items
-        tbl_frame = tk.Frame(card, bg="#ffffff")
+        tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
 
         cols = ("no", "barcode", "name", "qty", "price", "subtotal")

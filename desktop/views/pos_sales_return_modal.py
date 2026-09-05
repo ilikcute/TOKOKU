@@ -5,14 +5,37 @@ import uuid
 from datetime import datetime
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_PRIMARY, COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_YELLOW,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
+    FONT_BOLD,
+    FONT_NAME,
+    FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+    TEXT_MUTED,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    attach_focus_lifecycle,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, auto_wrap_label
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
@@ -57,35 +80,70 @@ class POSSalesReturnModal(StandardModal):
         self._build_content()
 
     def _build_content(self):
-        card = self.card_container
+        # SCROLLABLE BODY (konten lebih tinggi dari modal => scroll, tombol tetap terlihat)
+        body = self.card_container
+        scroll = tk.Canvas(body, bg=BG_MODAL_CARD, highlightthickness=0)
+        vbar = ttk.Scrollbar(body, orient="vertical", command=scroll.yview)
+        scroll.configure(yscrollcommand=vbar.set)
+        vbar.pack(side="right", fill="y")
+        scroll.pack(side="left", fill="both", expand=True)
+
+        inner = tk.Frame(scroll, bg=BG_MODAL_CARD)
+        inner_id = scroll.create_window((0, 0), window=inner, anchor="nw")
+
+        def _on_inner_cfg(_e=None):
+            scroll.configure(scrollregion=scroll.bbox("all"))
+
+        def _on_canvas_cfg(e):
+            scroll.itemconfigure(inner_id, width=max(1, e.width))
+
+        def _on_wheel(e):
+            try:
+                if e.delta:
+                    scroll.yview_scroll(int(-1 * (e.delta / 120)), "units")
+                else:
+                    scroll.yview_scroll(-1 if e.num == 4 else 1, "units")
+            except Exception:
+                pass
+
+        inner.bind("<Configure>", _on_inner_cfg)
+        scroll.bind("<Configure>", _on_canvas_cfg)
+        for w in (scroll, inner, self.bottom_bar):
+            w.bind("<Enter>", lambda e: scroll.bind_all("<MouseWheel>", _on_wheel))
+            w.bind("<Leave>", lambda e: scroll.unbind_all("<MouseWheel>"))
+        self.bind("<Destroy>", self._on_destroy_cleanup)
+
+        card = inner
 
         # Validasi Shift Kasir
         active_shift = getattr(self.main_app, "active_shift", None) if self.main_app else None
         if not active_shift:
-            warn_box = tk.Frame(card, bg="#fef2f2", padx=12, pady=10, relief="solid", bd=1, highlightbackground=COLOR_RED)
-            warn_box.pack(fill="x", padx=12, pady=10)
-            tk.Label(
+            warn_box = tk.Frame(card, bg="#fef2f2", padx=SP_12, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_RED)
+            warn_box.pack(fill="x", padx=SP_12, pady=SP_10)
+            lbl_warn = tk.Label(
                 warn_box,
                 text="⚠️ PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
-                font=(FONT_NAME, 10, "bold"), fg=COLOR_RED, bg="#fef2f2"
-            ).pack(anchor="w")
+                font=FONT_EMPHASIS, fg=COLOR_RED, bg="#fef2f2", anchor="w"
+            )
+            lbl_warn.pack(anchor="w")
+            auto_wrap_label(lbl_warn)
 
         # --- 1. SECTION PENCARIAN NOTA STRUK ---
-        search_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        search_card.pack(fill="x", padx=12, pady=(10, 6))
+        search_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        search_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_6))
 
         tk.Label(
             search_card, text="No. Struk / Nota Transaksi Asal *:",
-            font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
-        ).pack(side="left", padx=(2, 8))
+            font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+        ).pack(side="left", padx=(SP_2, SP_8))
 
         self.ent_trx_no = ctk.CTkEntry(
             search_card, placeholder_text="Ketik / Scan No. Struk (Contoh: TRX-20260827-0001)...",
-            font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT,
             corner_radius=6, height=32, width=380
         )
-        self.ent_trx_no.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.ent_trx_no.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_trx_no.bind("<Return>", lambda e: self._do_search_transaction())
         attach_focus_lifecycle(self.ent_trx_no)
 
@@ -93,8 +151,8 @@ class POSSalesReturnModal(StandardModal):
         self.btn_search.pack(side="left")
 
         # --- 2. META INFO TRANSAKSI ASAL ---
-        self.info_frame = tk.Frame(card, bg=BG_MODAL_CARD, padx=12, pady=4)
-        self.info_frame.pack(fill="x", padx=12, pady=(0, 4))
+        self.info_frame = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
+        self.info_frame.pack(fill="x", padx=SP_12, pady=(SP_0, SP_4))
 
         self.lbl_trx_meta = tk.Label(
             self.info_frame, text="Silakan masukkan nomor nota transaksi asal untuk memuat daftar belanjaan.",
@@ -104,7 +162,7 @@ class POSSalesReturnModal(StandardModal):
 
         # --- 3. TABEL DAFTAR BARANG NOTA ASAL ---
         table_box = tk.Frame(card, bg=BG_MODAL_CARD)
-        table_box.pack(fill="both", expand=True, padx=12, pady=4)
+        table_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
         cols = ("no", "check", "barcode", "name", "qty_orig", "qty_ret", "price", "subtotal")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=9)
@@ -137,54 +195,54 @@ class POSSalesReturnModal(StandardModal):
         self.tree.bind("<space>", lambda e: self._toggle_selected_item())
 
         # Qty Adjust Toolbar
-        adjust_bar = tk.Frame(card, bg=BG_MODAL_CARD, padx=12, pady=2)
-        adjust_bar.pack(fill="x", padx=12)
+        adjust_bar = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_2)
+        adjust_bar.pack(fill="x", padx=SP_12)
 
         btn_toggle = create_btn_outline(adjust_bar, text="☑️ Centang / Batal Item [Spasi]", command=self._toggle_selected_item, size="sm")
-        btn_toggle.pack(side="left", padx=(0, 6))
+        btn_toggle.pack(side="left", padx=(SP_0, SP_6))
 
         btn_plus = create_btn_outline(adjust_bar, text="➕ Tambah Qty (+)", command=lambda: self._adjust_selected_qty(1), size="sm")
-        btn_plus.pack(side="left", padx=2)
+        btn_plus.pack(side="left", padx=SP_2)
 
         btn_minus = create_btn_outline(adjust_bar, text="➖ Kurang Qty (-)", command=lambda: self._adjust_selected_qty(-1), size="sm")
-        btn_minus.pack(side="left", padx=2)
+        btn_minus.pack(side="left", padx=SP_2)
 
         tk.Label(
-            adjust_bar, text="* Klik ganda atau tekan Spasi untuk mencentang barang yang dikembalikan",
+            adjust_bar, text="* Klik ganda atau tekan Spasi untuk mencentang",
             font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
         ).pack(side="right")
 
         # --- 4. FORM ALASAN, REFUND, & TOTAL REFUND CARD ---
-        settle_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=14, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        settle_box.pack(fill="x", padx=12, pady=(6, 8))
+        settle_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        settle_box.pack(fill="x", padx=SP_12, pady=(SP_6, SP_8))
 
         settle_box.columnconfigure(1, weight=1)
         settle_box.columnconfigure(3, weight=1)
 
         # Row 0: Alasan Retur & Metode Refund
-        tk.Label(settle_box, text="Alasan Retur *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=4)
+        tk.Label(settle_box, text="Alasan Retur *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_4)
         self.cb_reason = ttk.Combobox(
-            settle_box, state="readonly", width=26, font=(FONT_NAME, 9),
+            settle_box, state="readonly", width=26, font=FONT_CAPTION,
             values=["Barang Rusak / Cacat", "Kemasan Bocor / Pecah", "Kadaluarsa (Expired)", "Salah Varian / Ukuran", "Konsumen Batal Beli", "Lainnya"]
         )
         self.cb_reason.set("Barang Rusak / Cacat")
-        self.cb_reason.grid(row=0, column=1, sticky="w", padx=6, pady=4)
+        self.cb_reason.grid(row=0, column=1, sticky="w", padx=SP_6, pady=SP_4)
 
-        tk.Label(settle_box, text="Cara Pengembalian Dana *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(14, 0), pady=4)
+        tk.Label(settle_box, text="Cara Pengembalian Dana *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(SP_16, SP_0), pady=SP_4)
         self.cb_refund_method = ttk.Combobox(
-            settle_box, state="readonly", width=18, font=(FONT_NAME, 9),
+            settle_box, state="readonly", width=18, font=FONT_CAPTION,
             values=["CASH", "QRIS", "DEBIT", "CREDIT"]
         )
         self.cb_refund_method.set("CASH")
-        self.cb_refund_method.grid(row=0, column=3, sticky="w", padx=6, pady=4)
+        self.cb_refund_method.grid(row=0, column=3, sticky="w", padx=SP_6, pady=SP_4)
 
         # Row 1: Catatan Tambahan & Grand Total Refund Display
-        tk.Label(settle_box, text="Catatan / Memo:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_notes = tk.Entry(settle_box, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        self.ent_notes.grid(row=1, column=1, sticky="ew", padx=6, pady=4, ipady=3)
+        tk.Label(settle_box, text="Catatan / Memo:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_4)
+        self.ent_notes = tk.Entry(settle_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_notes.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_4, ipady=3)
 
-        total_badge = tk.Frame(settle_box, bg="#ecfdf5", padx=12, pady=4, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
-        total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=6, pady=4)
+        total_badge = tk.Frame(settle_box, bg="#ecfdf5", padx=SP_12, pady=SP_4, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
+        total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=SP_6, pady=SP_4)
 
         tk.Label(total_badge, text="TOTAL DANA DIKEMBALIKAN:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg="#ecfdf5").pack(anchor="w")
         self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 14, "bold"), fg=COLOR_GREEN, bg="#ecfdf5")
@@ -195,9 +253,20 @@ class POSSalesReturnModal(StandardModal):
             self.bottom_bar, text="↩️ Proses Retur & Pengembalian Dana",
             command=self._submit_return, size="sm"
         )
-        self.btn_submit_return.pack(side="right", padx=(0, 8))
+        self.btn_submit_return.pack(side="right", padx=(SP_0, SP_8))
 
         self.after(60, lambda: self.ent_trx_no.focus_set())
+
+    def _on_destroy_cleanup(self, event=None):
+        if event is None or event.widget == self:
+            try:
+                self.unbind_all("<MouseWheel>")
+            except Exception:
+                pass
+
+    def destroy(self):
+        self._on_destroy_cleanup()
+        super().destroy()
 
     def _do_search_transaction(self):
         trx_no = self.ent_trx_no.get().strip()
@@ -238,7 +307,7 @@ class POSSalesReturnModal(StandardModal):
             f"Kasir: {trx.get('cashier_name', '-')} | Pelanggan: {trx.get('customer_name', 'Umum')} | "
             f"Metode: {trx.get('payment_method')} | Total Belanja Asli: {format_rupiah(trx.get('grand_total', 0))}"
         )
-        self.lbl_trx_meta.configure(text=meta_text, fg=COLOR_PRIMARY, font=(FONT_NAME, 9, "bold"))
+        self.lbl_trx_meta.configure(text=meta_text, fg=COLOR_PRIMARY, font=FONT_LABEL)
 
         for r in self.tree.get_children():
             self.tree.delete(r)

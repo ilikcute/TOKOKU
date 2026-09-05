@@ -14,6 +14,7 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
@@ -45,7 +46,7 @@ class MasterRackView(tk.Frame):
         unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         unified_card.pack(fill="x", pady=(0, 8))
 
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=7)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
         u_inner.pack(fill="x")
 
         # Row 1: Title & Action CRUD Buttons
@@ -218,7 +219,7 @@ class MasterRackView(tk.Frame):
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=14, pady=10)
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=10)
         inner.pack(fill="both", expand=True)
 
         top_bar = tk.Frame(inner, bg=BG_MODAL_CARD)
@@ -328,7 +329,7 @@ class MasterRackView(tk.Frame):
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=14, pady=10)
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=10)
         inner.pack(fill="both", expand=True)
 
         txt_frame = tk.Frame(inner, bg=BG_MODAL_CARD)
@@ -488,7 +489,7 @@ class MasterRackView(tk.Frame):
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=18, pady=14)
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
         inner.pack(fill="both", expand=True)
 
         inner.columnconfigure(0, weight=0, minsize=140)

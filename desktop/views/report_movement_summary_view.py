@@ -22,6 +22,9 @@ from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -51,14 +54,14 @@ class ReportMovementSummaryView(tk.Frame):
             self.load_summary_data()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         head_left = tk.Frame(head_row, bg=BG_SURFACE)
@@ -67,7 +70,7 @@ class ReportMovementSummaryView(tk.Frame):
         tk.Label(
             head_left,
             text="📊 LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(anchor="w")
@@ -90,72 +93,72 @@ class ReportMovementSummaryView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 3. Filter Section Box
-        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filter_frame.pack(fill="x")
 
         # Mode Selection & Date Range
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row1.pack(fill="x", pady=(0, 8))
+        row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.mode_var = tk.StringVar(value="DAILY")
         rb_month = tk.Radiobutton(
             row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
-        rb_month.pack(side="left", padx=(0, 10))
+        rb_month.pack(side="left", padx=(SP_0, SP_10))
         rb_daily = tk.Radiobutton(
             row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
-        rb_daily.pack(side="left", padx=(0, 20))
+        rb_daily.pack(side="left", padx=(SP_0, SP_20))
 
         # Monthly inputs frame
         self.f_month_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
         self.f_month_inputs.pack(side="left")
 
-        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_year = ctk.CTkEntry(
             self.f_month_inputs, font=(FONT_NAME, 10), width=65, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_year.pack(side="left", padx=(0, 10))
+        self.ent_year.pack(side="left", padx=(SP_0, SP_10))
 
-        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_month = ctk.CTkEntry(
             self.f_month_inputs, font=(FONT_NAME, 10), width=50, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_month.pack(side="left", padx=(0, 12))
+        self.ent_month.pack(side="left", padx=(SP_0, SP_12))
 
         # Daily inputs frame
         self.f_daily_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
 
-        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_daily_from = ctk.CTkEntry(
             self.f_daily_inputs, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_daily_from.pack(side="left", padx=(0, 2))
+        self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_from_cal = create_btn_outline(
             self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
         )
-        btn_daily_from_cal.pack(side="left", padx=(0, 8))
+        btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_daily_to = ctk.CTkEntry(
             self.f_daily_inputs, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_daily_to.pack(side="left", padx=(0, 2))
+        self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_to_cal = create_btn_outline(
             self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
         )
-        btn_daily_to_cal.pack(side="left", padx=(0, 12))
+        btn_daily_to_cal.pack(side="left", padx=(SP_0, SP_12))
 
         btn_load = create_btn_primary(
             row1, text="🔍 Tampilkan Rekap Mutasi", size="sm", command=self.load_summary_data
@@ -164,36 +167,36 @@ class ReportMovementSummaryView(tk.Frame):
 
         # Row 2: Search Entry & Action Export Buttons
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row2.pack(fill="x", pady=(4, 0))
+        row2.pack(fill="x", pady=(SP_4, SP_0))
 
-        tk.Label(row2, text="🔍 Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(row2, text="🔍 Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.ent_search = ctk.CTkEntry(
             row2, placeholder_text="Pencarian barcode / nama produk...", font=(FONT_NAME, 10), width=240, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_10))
         self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
         attach_focus_lifecycle(self.ent_search)
 
         btn_open_card = create_btn_outline(
             row2, text="📋 Buka Kartu Stok Item", size="sm", command=self._open_selected_stock_card
         )
-        btn_open_card.pack(side="left", padx=4)
+        btn_open_card.pack(side="left", padx=SP_4)
 
         btn_export_excel = create_btn_success(
             row2, text="📊 Export Excel", size="sm", command=self._export_excel
         )
-        btn_export_excel.pack(side="right", padx=(4, 0))
+        btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_csv = create_btn_outline(
             row2, text="📄 CSV", size="sm", command=self._export_csv
         )
-        btn_export_csv.pack(side="right", padx=(0, 4))
+        btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # 4. 5 KPI Summary Cards
-        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        kpi_row.pack(fill="x", pady=(0, 8))
+        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        kpi_row.pack(fill="x", pady=(SP_0, SP_8))
         for i in range(5):
             kpi_row.columnconfigure(i, weight=1)
 
@@ -204,8 +207,8 @@ class ReportMovementSummaryView(tk.Frame):
         self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", COLOR_PURPLE)
 
         # 5. Treeview Matrix Table
-        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        table_frame.pack(fill="both", expand=True, pady=(0, 10))
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
 
         cols = (
             "no", "barcode", "name", "opening",
@@ -263,14 +266,14 @@ class ReportMovementSummaryView(tk.Frame):
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="ew", padx=2)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=SP_2)
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=10, pady=8)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         inner.pack(fill="both", expand=True)
 
         tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(1, 0))
+        lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
         return lbl_val
 
     def _toggle_mode_inputs(self):

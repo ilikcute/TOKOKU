@@ -10,10 +10,15 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_RED, COLOR_PURPLE,
+    BG_MODAL_HEADER, COLOR_PRIMARY, COLOR_SUCCESS,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.design_system import (
+    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO
+)
+from desktop.spacing import SP_4, SP_6, SP_16, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.pagination_helper import TablePaginator
@@ -48,7 +53,7 @@ class BarcodePrintView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=14, pady=10)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=10)
         container.pack(fill="both", expand=True)
 
         # 1. HEADER CONTROL TOOLBAR CARD
@@ -67,12 +72,12 @@ class BarcodePrintView(tk.Frame):
 
         tk.Label(
             title_box, text="📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Pencetakan Barcode 1D (Code 128) untuk Barang Curah / Tanpa Barcode Pabrikan & Buku Saku POS",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         act_frame = tk.Frame(r1, bg=BG_SURFACE_CARD)
@@ -86,17 +91,17 @@ class BarcodePrintView(tk.Frame):
         btn_add_manual = create_btn_success(
             act_frame, text="➕ Tambah Produk Manual", command=self._open_add_manual_dialog
         )
-        btn_add_manual.pack(side="right", padx=3)
+        btn_add_manual.pack(side="right", padx=SP_4)
 
         btn_delete_sel = create_btn_danger(
             act_frame, text="🗑️ Hapus dari Antrean", command=self._delete_selected_from_queue
         )
-        btn_delete_sel.pack(side="right", padx=3)
+        btn_delete_sel.pack(side="right", padx=SP_4)
 
         btn_clear = create_btn_outline(
             act_frame, text="🧹 Kosongkan Antrean", command=self._clear_all_selections
         )
-        btn_clear.pack(side="right", padx=3)
+        btn_clear.pack(side="right", padx=SP_4)
 
         # 2. MAIN SPLIT CONTENT (LEFT: TABLE & SELECTOR, RIGHT: LIVE PAPER MOCKUP)
         body_split = tk.PanedWindow(container, orient="horizontal", bg=BG_MAIN, bd=0, sashwidth=4, sashrelief="flat")
@@ -128,7 +133,7 @@ class BarcodePrintView(tk.Frame):
 
         tk.Label(f_box, text="Filter Antrean:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.ent_search = ctk.CTkEntry(
-            f_box, placeholder_text="Cari di antrean...", font=(FONT_NAME, 9),
+            f_box, placeholder_text="Cari di antrean...", font=FONT_CAPTION,
             height=26, width=180, fg_color=BG_INPUT_FIELD, border_color=BORDER_DEFAULT
         )
         self.ent_search.pack(side="left", padx=(0, 6))
@@ -227,11 +232,11 @@ class BarcodePrintView(tk.Frame):
 
         tk.Label(
             m_top, text="👁️ PREVIEW TAMPILAN CETAK",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.cb_paper_mode = ttk.Combobox(
-            m_top, state="readonly", font=(FONT_NAME, 8), width=32,
+            m_top, state="readonly", font=FONT_MICRO, width=32,
             values=[
                 "📖 Handbook Kasir A4 (Grid 4 Kolom)",
                 "📖 Handbook Kasir A4 (Grid 3 Kolom)",
@@ -245,28 +250,28 @@ class BarcodePrintView(tk.Frame):
         self.cb_paper_mode.bind("<<ComboboxSelected>>", lambda e: self._render_live_mockup())
 
         # Options Checkboxes Bar
-        opt_bar = tk.Frame(inner, bg="#f8fafc", padx=8, pady=4, relief="solid", bd=1)
+        opt_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
         opt_bar.pack(fill="x", pady=(0, 6))
 
         self.var_show_price = tk.BooleanVar(value=True)
         chk_price = tk.Checkbutton(
             opt_bar, text="Harga & Satuan", variable=self.var_show_price,
-            font=(FONT_NAME, 8), bg="#f8fafc", command=self._render_live_mockup
+            font=FONT_MICRO, bg=BG_INPUT_MUTED, command=self._render_live_mockup
         )
         chk_price.pack(side="left", padx=(0, 8))
 
         self.var_show_store = tk.BooleanVar(value=True)
         chk_store = tk.Checkbutton(
             opt_bar, text="Nama Toko", variable=self.var_show_store,
-            font=(FONT_NAME, 8), bg="#f8fafc", command=self._render_live_mockup
+            font=FONT_MICRO, bg=BG_INPUT_MUTED, command=self._render_live_mockup
         )
         chk_store.pack(side="left")
 
         # Scrollable Paper Preview Canvas
-        p_canvas_frame = tk.Frame(inner, bg="#334155", relief="solid", bd=1)
+        p_canvas_frame = tk.Frame(inner, bg=TEXT_MUTED, relief="solid", bd=1)
         p_canvas_frame.pack(fill="both", expand=True)
 
-        self.paper_canvas = tk.Canvas(p_canvas_frame, bg="#475569", highlightthickness=0)
+        self.paper_canvas = tk.Canvas(p_canvas_frame, bg=TEXT_MUTED, highlightthickness=0)
         p_scrollbar_y = ttk.Scrollbar(p_canvas_frame, orient="vertical", command=self.paper_canvas.yview)
         p_scrollbar_x = ttk.Scrollbar(p_canvas_frame, orient="horizontal", command=self.paper_canvas.xview)
         self.paper_canvas.configure(yscrollcommand=p_scrollbar_y.set, xscrollcommand=p_scrollbar_x.set)
@@ -378,17 +383,17 @@ class BarcodePrintView(tk.Frame):
         dlg.title("Atur Jumlah Cetak Stiker")
         dlg.geometry("360x180")
         dlg.resizable(False, False)
-        dlg.configure(bg="#004d40")
+        dlg.configure(bg=BG_MODAL_HEADER)
         dlg.transient(self)
         dlg.grab_set()
 
-        card = tk.Frame(dlg, bg="#ffffff", padx=16, pady=14)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=16, pady=SP_16)
         card.pack(fill="both", expand=True, padx=10, pady=10)
 
-        tk.Label(card, text=f"Jumlah Stiker Barcode:", font=(FONT_NAME, 9, "bold"), fg="#1e293b", bg="#ffffff").pack(anchor="w")
-        tk.Label(card, text=prod_name, font=(FONT_NAME, 8), fg="#64748b", bg="#ffffff").pack(anchor="w", pady=(0, 8))
+        tk.Label(card, text=f"Jumlah Stiker Barcode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(card, text=prod_name, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
 
-        ent_qty = tk.Entry(card, font=(FONT_NAME, 12, "bold"), width=8, justify="center", bg="#f8fafc", relief="solid", bd=1)
+        ent_qty = tk.Entry(card, font=FONT_SECTION, width=8, justify="center", bg=BG_INPUT_MUTED, relief="solid", bd=1)
         ent_qty.insert(0, str(curr_qty))
         ent_qty.pack(pady=4)
         ent_qty.focus()
@@ -410,11 +415,11 @@ class BarcodePrintView(tk.Frame):
             except Exception:
                 messagebox.showerror("Invalid", "Masukkan angka kuantitas yang valid!", parent=dlg)
 
-        btn_f = tk.Frame(card, bg="#ffffff")
+        btn_f = tk.Frame(card, bg=BG_SURFACE_CARD)
         btn_f.pack(fill="x", pady=(10, 0))
 
-        tk.Button(btn_f, text="Batal", font=(FONT_NAME, 9), bg="#64748b", fg="#ffffff", relief="flat", command=dlg.destroy).pack(side="right", padx=(4, 0))
-        tk.Button(btn_f, text="Simpan", font=(FONT_NAME, 9, "bold"), bg="#059669", fg="#ffffff", relief="flat", command=_save).pack(side="right")
+        tk.Button(btn_f, text="Batal", font=FONT_CAPTION, bg=TEXT_PLACEHOLDER, fg=TEXT_ON_DARK, relief="flat", command=dlg.destroy).pack(side="right", padx=(4, 0))
+        tk.Button(btn_f, text="Simpan", font=FONT_LABEL, bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", command=_save).pack(side="right")
         center_window(dlg, 360, 180, self.winfo_toplevel())
 
     def _select_all_visible(self):
@@ -524,19 +529,19 @@ class BarcodePrintView(tk.Frame):
 
         selected_items = [item for item in self.queue_data.values() if item["selected"]]
         if not selected_items:
-            empty_box = tk.Frame(self.paper_sheet, bg="#ffffff", padx=30, pady=60)
+            empty_box = tk.Frame(self.paper_sheet, bg="#ffffff", padx=SP_32, pady=SP_32)
             empty_box.pack(fill="both", expand=True)
             tk.Label(empty_box, text="📋", font=(FONT_NAME, 36), bg="#ffffff").pack(pady=(0, 6))
-            tk.Label(empty_box, text="Antrean Cetak Barcode Kosong", font=(FONT_NAME, 11, "bold"), fg="#475569", bg="#ffffff").pack()
+            tk.Label(empty_box, text="Antrean Cetak Barcode Kosong", font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg="#ffffff").pack()
             tk.Label(
                 empty_box,
                 text="Klik tombol '+ Tambah Produk Manual' di atas untuk memilih\nproduk curah / tanpa barcode yang ingin dicetak labelnya.",
-                font=(FONT_NAME, 8), fg="#94a3b8", bg="#ffffff", justify="center"
+                font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg="#ffffff", justify="center"
             ).pack(pady=(6, 12))
             
             btn_add_from_mockup = tk.Button(
-                empty_box, text="➕ Tambah Produk Sekarang", font=(FONT_NAME, 9, "bold"),
-                bg="#059669", fg="#ffffff", relief="flat", cursor="hand2", padx=14, pady=5,
+                empty_box, text="➕ Tambah Produk Sekarang", font=FONT_LABEL,
+                bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", cursor="hand2", padx=SP_16, pady=SP_6,
                 command=self._open_add_manual_dialog
             )
             btn_add_from_mockup.pack()
@@ -559,9 +564,9 @@ class BarcodePrintView(tk.Frame):
                 break
 
         # Paper container header info
-        p_hdr = tk.Frame(self.paper_sheet, bg="#f8fafc", padx=8, pady=4, relief="solid", bd=1)
+        p_hdr = tk.Frame(self.paper_sheet, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
         p_hdr.pack(fill="x", pady=(0, 8))
-        tk.Label(p_hdr, text=f"📄 {mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg="#0f766e", bg="#f8fafc").pack(side="left")
+        tk.Label(p_hdr, text=f"📄 {mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Grid Card Frame
         grid_frame = tk.Frame(self.paper_sheet, bg="#ffffff")
@@ -680,7 +685,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.geometry("720x560")
         self.minsize(620, 480)
         self.resizable(True, True)
-        self.configure(bg="#004d40")
+        self.configure(bg=BG_MODAL_HEADER)
         self.transient(parent_view)
         self.grab_set()
 
@@ -693,44 +698,44 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
     def _build_ui(self):
         # Header
-        header = tk.Frame(self, bg="#004d40", height=60, padx=16, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
             header, text="🏷️", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg="#004d40", width=2, height=1, relief="solid", bd=1
+            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 12))
 
-        title_f = tk.Frame(header, bg="#004d40")
+        title_f = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_f.pack(side="left", fill="y")
 
         tk.Label(
             title_f, text="Tambah Produk Manual ke Antrean Barcode",
-            font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40"
+            font=FONT_SECTION, fg="#38bdf8", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_f, text="Pilih produk dari master data atau buat entri kustom barang curah",
-            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # Notebook Tabs
         self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill="both", expand=True, padx=14, pady=8)
+        self.notebook.pack(fill="both", expand=True, padx=SP_16, pady=8)
 
         # Tab 1: Pilih dari Master Produk
-        self.tab_catalog = tk.Frame(self.notebook, bg="#ffffff", padx=12, pady=10)
+        self.tab_catalog = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=12, pady=10)
         self.notebook.add(self.tab_catalog, text="🔍 Pilih dari Master Data")
         self._build_catalog_tab(self.tab_catalog)
 
         # Tab 2: Entri Produk Curah / Custom Ad-Hoc
-        self.tab_custom = tk.Frame(self.notebook, bg="#ffffff", padx=16, pady=12)
+        self.tab_custom = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=16, pady=12)
         self.notebook.add(self.tab_custom, text="✏️ Input Produk Curah Baru / Custom")
         self._build_custom_tab(self.tab_custom)
 
         # Bottom Close Button
-        bot = tk.Frame(self, bg="#004d40", padx=16, pady=8)
+        bot = tk.Frame(self, bg=BG_MODAL_HEADER, padx=16, pady=8)
         bot.pack(fill="x", side="bottom")
 
         create_btn_secondary(
@@ -741,7 +746,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         # Loading banner
         self.lbl_loading_banner = tk.Label(
             parent, text="", font=(FONT_NAME, 8, "bold"),
-            fg=COLOR_BLUE, bg="#f0f9ff", padx=8, pady=3, relief="solid", bd=1
+            fg=COLOR_BLUE, bg="#f0f9ff", padx=8, pady=SP_4, relief="solid", bd=1
         )
 
         # Filter row
@@ -749,11 +754,11 @@ class AddManualBarcodeDialog(tk.Toplevel):
         f_row.pack(fill="x", pady=(0, 6))
 
         tk.Label(f_row, text="Cari Produk:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.ent_cat_search = tk.Entry(f_row, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=22)
+        self.ent_cat_search = tk.Entry(f_row, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=22)
         self.ent_cat_search.pack(side="left", padx=(0, 6), ipady=3)
         self.ent_cat_search.bind("<KeyRelease>", lambda e: self._filter_catalog())
 
-        self.cb_dialog_cat = ttk.Combobox(f_row, state="readonly", width=14, font=(FONT_NAME, 8))
+        self.cb_dialog_cat = ttk.Combobox(f_row, state="readonly", width=14, font=FONT_MICRO)
         self.cb_dialog_cat.set("Semua Kategori")
         self.cb_dialog_cat.pack(side="left", padx=(0, 6))
         self.cb_dialog_cat.bind("<<ComboboxSelected>>", lambda e: self._filter_catalog())
@@ -801,12 +806,12 @@ class AddManualBarcodeDialog(tk.Toplevel):
         act_box = tk.Frame(parent, bg=BG_INPUT_MUTED, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         act_box.pack(fill="x", pady=(8, 0))
 
-        tk.Label(act_box, text="Jumlah Stiker (Qty):", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
-        self.ent_cat_qty = tk.Entry(act_box, font=(FONT_NAME, 10, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        tk.Label(act_box, text="Jumlah Stiker (Qty):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
+        self.ent_cat_qty = tk.Entry(act_box, font=FONT_EMPHASIS, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_cat_qty.insert(0, "1")
         self.ent_cat_qty.pack(side="left", padx=(0, 12), ipady=2)
 
-        self.lbl_cat_count = tk.Label(act_box, text="0 produk", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_cat_count = tk.Label(act_box, text="0 produk", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_cat_count.pack(side="left")
 
         btn_add = create_btn_success(
@@ -933,41 +938,41 @@ class AddManualBarcodeDialog(tk.Toplevel):
         grid_f.columnconfigure(1, weight=1)
 
         # Row 0: Nama Produk
-        tk.Label(grid_f, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=6)
-        self.ent_cust_name = tk.Entry(grid_f, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        tk.Label(grid_f, text="Nama Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=6)
+        self.ent_cust_name = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_cust_name.grid(row=0, column=1, sticky="ew", pady=6, ipady=3)
         self.ent_cust_name.insert(0, "Beras Ramos Repack 5 Kg")
 
         # Row 1: Barcode Batang
-        tk.Label(grid_f, text="Barcode Batang *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=6)
-        self.ent_cust_barcode = tk.Entry(grid_f, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        tk.Label(grid_f, text="Barcode Batang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=6)
+        self.ent_cust_barcode = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_cust_barcode.grid(row=1, column=1, sticky="ew", pady=6, ipady=3)
         self.ent_cust_barcode.insert(0, "8997012300050")
 
         # Row 2: Kode Produk (8 Digit)
-        tk.Label(grid_f, text="Kode Produk (8 Digit)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=6)
-        self.ent_cust_code = tk.Entry(grid_f, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        tk.Label(grid_f, text="Kode Produk (8 Digit)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=6)
+        self.ent_cust_code = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_cust_code.grid(row=2, column=1, sticky="ew", pady=6, ipady=3)
         self.ent_cust_code.insert(0, f"000000{len(self.parent_view.queue_data) + 1:02d}")
 
         # Row 3: Harga Jual & Satuan
-        tk.Label(grid_f, text="Harga Jual (Rp)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=6)
+        tk.Label(grid_f, text="Harga Jual (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=6)
         
         p_row = tk.Frame(grid_f, bg=BG_SURFACE_CARD)
         p_row.grid(row=3, column=1, sticky="ew", pady=6)
 
-        self.ent_cust_price = tk.Entry(p_row, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_GREEN, width=14, relief="solid", bd=1)
+        self.ent_cust_price = tk.Entry(p_row, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, width=14, relief="solid", bd=1)
         self.ent_cust_price.pack(side="left", padx=(0, 10), ipady=3)
         self.ent_cust_price.insert(0, "65000")
 
-        tk.Label(p_row, text="Satuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(p_row, text="Satuan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_cust_unit = ttk.Combobox(p_row, values=["KG", "PCS", "BKS", "SAK", "POUCH", "BTL", "PACK", "GRAM"], width=8, state="readonly")
         self.cb_cust_unit.current(0)
         self.cb_cust_unit.pack(side="left")
 
         # Row 4: Jumlah Cetak (Qty Stiker)
-        tk.Label(grid_f, text="Jumlah Stiker (Qty) *", font=(FONT_NAME, 9, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=6)
-        self.ent_cust_qty = tk.Entry(grid_f, font=(FONT_NAME, 11, "bold"), width=6, justify="center", bg="#f0fdfa", fg=BG_SIDEBAR_TEAL, relief="solid", bd=1)
+        tk.Label(grid_f, text="Jumlah Stiker (Qty) *", font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=6)
+        self.ent_cust_qty = tk.Entry(grid_f, font=FONT_SUB_SECTION, width=6, justify="center", bg="#f0fdfa", fg=BG_SIDEBAR_TEAL, relief="solid", bd=1)
         self.ent_cust_qty.insert(0, "5")
         self.ent_cust_qty.grid(row=4, column=1, sticky="w", pady=6, ipady=3)
 
@@ -1038,7 +1043,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.geometry(f"{w}x{h}")
         self.minsize(860, 580)
         self.resizable(True, True)
-        self.configure(bg="#004d40")
+        self.configure(bg=BG_MODAL_HEADER)
         self.transient(parent)
         self.grab_set()
 
@@ -1074,20 +1079,20 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. HEADER BAR
-        header = tk.Frame(self, bg="#004d40", height=58, padx=16, pady=6)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=58, padx=16, pady=6)
         header.pack(fill="x", side="top")
 
-        title_f = tk.Frame(header, bg="#004d40")
+        title_f = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_f.pack(side="left")
 
         tk.Label(
             title_f, text="🖨️ HASIL CETAK BARCODE & HANDBOOK KASIR",
-            font=(FONT_NAME, 12, "bold"), fg="#38bdf8", bg="#004d40"
+            font=FONT_SECTION, fg="#38bdf8", bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_f, text=f"Total: {len(self.all_expanded_products)} label ({self.total_pages} halaman) | Layout: {self.mode}",
-            font=(FONT_NAME, 8), fg="#94a3b8", bg="#004d40"
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. CONTROL TOOLBAR WITH RESPONSIVE / UNCLIPPED LAYOUT
@@ -1105,7 +1110,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         self.lbl_page_info = tk.Label(
             p_nav, text=f"Halaman 1 / {self.total_pages}",
-            font=(FONT_NAME, 9, "bold"), fg="#ffffff", bg="#00695c"
+            font=FONT_LABEL, fg=TEXT_ON_DARK, bg="#00695c"
         )
         self.lbl_page_info.pack(side="left", padx=6)
 
@@ -1118,10 +1123,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         prn_frame = tk.Frame(ctrl_bar, bg="#00695c")
         prn_frame.pack(side="right")
 
-        tk.Label(prn_frame, text="Pilih Printer:", font=(FONT_NAME, 8, "bold"), fg="#ffffff", bg="#00695c").pack(side="left", padx=(0, 4))
+        tk.Label(prn_frame, text="Pilih Printer:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
         
         printers = detect_installed_printers() or ["Default Windows Printer"]
-        self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=22, font=(FONT_NAME, 8))
+        self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=22, font=FONT_MICRO)
         self.cb_printer.current(0)
         self.cb_printer.pack(side="left", padx=(0, 8))
 
@@ -1131,10 +1136,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         btn_do_print.pack(side="left")
 
         # 3. MAIN PAPER CONTAINER (CANVAS WITH SCROLLBARS & AUTO-CENTERING)
-        body = tk.Frame(self, bg="#334155")
+        body = tk.Frame(self, bg=TEXT_MUTED)
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
-        self.canvas = tk.Canvas(body, bg="#1e293b", highlightthickness=0)
+        self.canvas = tk.Canvas(body, bg=TEXT_SECONDARY, highlightthickness=0)
         sb_y = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
         sb_x = ttk.Scrollbar(body, orient="horizontal", command=self.canvas.xview)
         self.canvas.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
@@ -1150,12 +1155,12 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.canvas.bind("<Configure>", self._on_canvas_resize)
 
         # 4. BOTTOM STATUS & CLOSE BUTTON
-        bot_bar = tk.Frame(self, bg="#004d40", padx=16, pady=8)
+        bot_bar = tk.Frame(self, bg=BG_MODAL_HEADER, padx=16, pady=8)
         bot_bar.pack(fill="x", side="bottom")
 
         tk.Button(
-            bot_bar, text="Tutup", font=(FONT_NAME, 9, "bold"),
-            bg="#64748b", fg="#ffffff", relief="flat", cursor="hand2", padx=14, pady=4,
+            bot_bar, text="Tutup", font=FONT_LABEL,
+            bg=TEXT_PLACEHOLDER, fg=TEXT_ON_DARK, relief="flat", cursor="hand2", padx=SP_16, pady=4,
             command=self.destroy
         ).pack(side="right")
 

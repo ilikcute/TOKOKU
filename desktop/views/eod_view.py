@@ -12,6 +12,9 @@ from desktop.styles import (
     format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_z_report_text
@@ -20,6 +23,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import auto_wrap_label
 
 
 class EODView(tk.Frame):
@@ -37,49 +41,51 @@ class EODView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Banner
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
             head_inner, text="📊", font=(FONT_NAME, 16),
-            bg="#0284c7", fg="#ffffff", width=2, height=1, relief="solid", bd=1
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 12))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
 
         t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
         t_box.pack(side="left", fill="y")
 
         tk.Label(
             t_box, text="PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        tk.Label(
+        lbl_eod_subtitle = tk.Label(
             t_box, text="Konsolidasi harian seluruh shift kasir, penguncian transaksi harian permanen, dan rekonsiliasi kas register",
             font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
+        )
+        lbl_eod_subtitle.pack(anchor="w")
+        auto_wrap_label(lbl_eod_subtitle)
 
         # 2. Form Eksekusi Tutup Hari
         exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        exec_card.pack(fill="x", pady=(0, 10))
+        exec_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         exec_inner.pack(fill="x")
 
         tk.Label(
             exec_inner, text="EKSEKUSI PENUTUPAN HARI INI (CLOSE THE DAY):",
             font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(0, 6))
+        ).pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
-        input_row.pack(fill="x", pady=(0, 8))
+        input_row.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_date = ctk.CTkEntry(
@@ -87,7 +93,7 @@ class EODView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=120
         )
         self.ent_eod_date.insert(0, date.today().strftime("%Y-%m-%d"))
-        self.ent_eod_date.pack(side="left", padx=(6, 16))
+        self.ent_eod_date.pack(side="left", padx=(SP_6, SP_16))
 
         tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_notes = ctk.CTkEntry(
@@ -95,7 +101,7 @@ class EODView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=260
         )
         self.ent_eod_notes.insert(0, "Tutup buku kasir harian")
-        self.ent_eod_notes.pack(side="left", padx=(6, 16))
+        self.ent_eod_notes.pack(side="left", padx=(SP_6, SP_16))
 
         self.btn_eod_exec = create_btn_danger(
             input_row, text="🔒 Eksekusi Tutup Hari & Cetak Z-Report", command=self._do_close_the_day
@@ -106,20 +112,22 @@ class EODView(tk.Frame):
         self.progress_eod = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat
-        guide_box = tk.Frame(exec_inner, bg="#f8fafc", relief="solid", bd=1, padx=12, pady=8)
-        guide_box.pack(fill="x", pady=(4, 0))
-        tk.Label(
+        guide_box = tk.Frame(exec_inner, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_12, pady=SP_8)
+        guide_box.pack(fill="x", pady=(SP_4, SP_0))
+        lbl_eod_guide = tk.Label(
             guide_box,
             text="💡 Petunjuk: Pastikan seluruh sesi kasir pada hari terkait telah ditutup (X-Report). "
                  "Setelah proses Tutup Hari dijalankan, sistem akan mengunci transaksi hari ini dan mencetak Laporan Resmi Z-Report.",
-            font=(FONT_NAME, 8), fg="#475569", bg="#f8fafc", justify="left"
-        ).pack(anchor="w")
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
+        )
+        lbl_eod_guide.pack(anchor="w")
+        auto_wrap_label(lbl_eod_guide)
 
         # 3. Riwayat Penutupan Hari (Z-Report History)
         hist_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         hist_card.pack(fill="both", expand=True)
 
-        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         hist_head.pack(fill="x")
 
         tk.Label(
@@ -130,7 +138,7 @@ class EODView(tk.Frame):
         btn_reprint_z = create_btn_primary(
             hist_head, text="🖨️ Cetak Ulang Z-Report Terpilih", command=self._view_selected_z_report
         )
-        btn_reprint_z.pack(side="right", padx=(4, 0))
+        btn_reprint_z.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
             hist_head, text="🔄 Segarkan Riwayat", command=self.load_data
@@ -138,7 +146,7 @@ class EODView(tk.Frame):
         btn_refresh_hist.pack(side="right")
 
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=16, pady=(0, 4))
+        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "other_income", "expenses", "discrepancy", "closed_by", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=12)
@@ -178,7 +186,7 @@ class EODView(tk.Frame):
 
         self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
-        self.paginator.pack(fill="x", side="bottom", padx=16, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def load_data(self):
         """Memuat riwayat Z-Report harian dari API"""
@@ -237,8 +245,8 @@ class EODView(tk.Frame):
         store_id = client_config.get("store_id", 1)
         self.btn_eod_exec.configure(state="disabled", text="⏳ Memproses Tutup Hari...")
         self.lbl_eod_info.configure(text="Sedang merekonsiliasi seluruh shift, mengunci transaksi, dan menyusun snapshot stok...")
-        self.lbl_eod_info.pack(fill="x", pady=(4, 2))
-        self.progress_eod.pack(fill="x", pady=(0, 6))
+        self.lbl_eod_info.pack(fill="x", pady=(SP_4, SP_2))
+        self.progress_eod.pack(fill="x", pady=(SP_0, SP_6))
         self.progress_eod.start(10)
 
         def _task():

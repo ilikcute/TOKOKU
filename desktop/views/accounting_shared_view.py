@@ -12,13 +12,29 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
-    BORDER_DEFAULT, BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
-    COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY,
+    BG_INPUT_FIELD,
+    BG_MAIN,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_HOVER,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
     FONT_NAME,
-    format_rupiah, center_window, setup_treeview_zebra_striping, get_zebra_tag
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    center_window,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -54,36 +70,36 @@ class AccountingLedgerDetailModal(tk.Toplevel):
     def _build_ui(self):
         cfg = self.CONFIG
 
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=18, pady=12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
         tk.Label(
             header, text=cfg["header_title"],
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
         tk.Label(
             header, text=f"No. {self.data.get(cfg['number_key'], '-')}",
-            font=(FONT_NAME, 10, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=10, pady=3, relief="solid", bd=1
+            font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
+            padx=SP_10, pady=SP_4, relief="solid", bd=1
         ).pack(side="right")
 
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=18, pady=12)
+        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
         create_btn_secondary(
-            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=16, pady=6
+            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6
         ).pack(side="right")
         if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
             create_btn_success(
                 bottom_bar, text=cfg["pay_btn_text"],
-                command=self._open_pay_modal, padx=14, pady=6
-            ).pack(side="right", padx=(0, 10))
+                command=self._open_pay_modal, padx=SP_16, pady=SP_6
+            ).pack(side="right", padx=(SP_0, SP_10))
 
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         main_frame.pack(fill="both", expand=True)
 
         meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8,
                                  border_width=1, border_color=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(0, 10))
-        grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        meta_card.pack(fill="x", pady=(SP_0, SP_10))
+        grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
@@ -97,29 +113,29 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         sts_val = self.data.get("status", "-")
         notes_val = self.data.get("notes", "-")
 
-        tk.Label(grid, text=cfg["party_label"], font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=2)
-        tk.Label(grid, text=party_name, font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(6, 12), pady=2)
-        tk.Label(grid, text=cfg["status_label"], font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=2)
+        tk.Label(grid, text=cfg["party_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=party_name, font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=cfg["status_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_2)
         sts_color = COLOR_GREEN if sts_val == "PAID" else (COLOR_YELLOW if sts_val == "PARTIAL" else COLOR_RED)
-        tk.Label(grid, text=sts_val, font=(FONT_NAME, 10, "bold"), fg=sts_color, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(6, 0), pady=2)
+        tk.Label(grid, text=sts_val, font=FONT_EMPHASIS, fg=sts_color, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
-        tk.Label(grid, text=cfg["date_label"], font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=2)
-        tk.Label(grid, text=inv_dt, font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(6, 12), pady=2)
-        tk.Label(grid, text="Jatuh Tempo:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=2)
-        tk.Label(grid, text=due_dt, font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(6, 0), pady=2)
+        tk.Label(grid, text=cfg["date_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=inv_dt, font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text="Jatuh Tempo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
+        tk.Label(grid, text=due_dt, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
-        tk.Label(grid, text=cfg["total_label"], font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=2)
-        tk.Label(grid, text=format_rupiah(tot_amt), font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(6, 12), pady=2)
-        tk.Label(grid, text=cfg["paid_label"], font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=2)
-        tk.Label(grid, text=format_rupiah(paid_amt), font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(6, 0), pady=2)
+        tk.Label(grid, text=cfg["total_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=format_rupiah(tot_amt), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=cfg["paid_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_2)
+        tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
-        tk.Label(grid, text="Sisa Tagihan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=2)
-        tk.Label(grid, text=format_rupiah(rem_amt), font=(FONT_NAME, 11, "bold"),
-                 fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=(6, 12), pady=2)
-        tk.Label(grid, text="Catatan:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=2)
-        tk.Label(grid, text=notes_val, font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=(6, 0), pady=2)
+        tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION,
+                 fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=SP_2)
+        tk.Label(grid, text=notes_val, font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
-        tk.Label(main_frame, text=cfg["hist_label"], font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(4, 4))
+        tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
         tbl_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8,
                                 border_width=1, border_color=BORDER_DEFAULT)
@@ -136,8 +152,8 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         self.tree_inst.configure(yscrollcommand=sb.set)
         setup_treeview_zebra_striping(self.tree_inst)
 
-        self.tree_inst.pack(fill="both", expand=True, side="left", padx=(8, 0), pady=8)
-        sb.pack(fill="y", side="right", padx=(0, 8), pady=8)
+        self.tree_inst.pack(fill="both", expand=True, side="left", padx=(SP_8, SP_0), pady=SP_8)
+        sb.pack(fill="y", side="right", padx=(SP_0, SP_8), pady=SP_8)
 
         self._render_installments()
 
@@ -181,23 +197,23 @@ class AccountingLedgerView(tk.Frame):
     def _create_kpi_card(self, parent, title: str, default_val: str, color: str):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=6,
                             border_width=1, border_color=BORDER_DEFAULT, width=170, height=52)
-        card.pack(side="left", padx=4)
+        card.pack(side="left", padx=SP_4)
         card.pack_propagate(False)
-        tk.Label(card, text=title, font=(FONT_NAME, 7, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=8, pady=(4, 0))
-        lbl_v = tk.Label(card, text=default_val, font=(FONT_NAME, 10, "bold"), fg=color, bg=BG_SURFACE_CARD)
-        lbl_v.pack(anchor="w", padx=8, pady=(0, 4))
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_8, pady=(SP_4, SP_0))
+        lbl_v = tk.Label(card, text=default_val, font=FONT_EMPHASIS, fg=color, bg=BG_SURFACE_CARD)
+        lbl_v.pack(anchor="w", padx=SP_8, pady=(SP_0, SP_4))
         return lbl_v
 
     def _build_ui(self):
         cfg = self.CONFIG
 
-        top_container = tk.Frame(self, bg=BG_MAIN, padx=14, pady=6)
-        top_container.pack(fill="x", side="top", pady=(4, 2))
+        top_container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_6)
+        top_container.pack(fill="x", side="top", pady=(SP_4, SP_2))
 
         title_box = tk.Frame(top_container, bg=BG_MAIN)
         title_box.pack(side="left", fill="y")
         tk.Label(title_box, text=cfg["title"], font=(FONT_NAME, 14, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN).pack(anchor="w")
-        tk.Label(title_box, text=cfg["subtitle"], font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_MAIN).pack(anchor="w")
+        tk.Label(title_box, text=cfg["subtitle"], font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MAIN).pack(anchor="w")
 
         cards_frame = tk.Frame(top_container, bg=BG_MAIN)
         cards_frame.pack(side="right")
@@ -206,43 +222,43 @@ class AccountingLedgerView(tk.Frame):
         self.card_count = self._create_kpi_card(cards_frame, cfg["kpi_count_title"], cfg["kpi_count_zero"], COLOR_CYAN)
 
         flt_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        flt_card.pack(fill="x", padx=14, pady=(0, 8))
-        flt_bar = tk.Frame(flt_card, bg=BG_SURFACE_CARD, padx=12, pady=8)
+        flt_card.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
+        flt_bar = tk.Frame(flt_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         flt_bar.pack(fill="x")
 
-        tk.Label(flt_bar, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(flt_bar, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.cb_status = ttk.Combobox(flt_bar, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], state="readonly", width=13)
         self.cb_status.current(0)
-        self.cb_status.pack(side="left", padx=(4, 12), ipady=2)
+        self.cb_status.pack(side="left", padx=(SP_4, SP_12), ipady=2)
         self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text=cfg["party_filter_label"], font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(flt_bar, text=cfg["party_filter_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         cb_party = ttk.Combobox(flt_bar, values=[cfg["party_all_opt"]], state="readonly", width=22)
         cb_party.current(0)
         setattr(self, cfg["cb_party_attr"], cb_party)
-        cb_party.pack(side="left", padx=(4, 12), ipady=2)
+        cb_party.pack(side="left", padx=(SP_4, SP_12), ipady=2)
         cb_party.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = tk.Entry(flt_bar, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=18)
-        self.ent_search.pack(side="left", padx=(4, 8), ipady=2)
+        tk.Label(flt_bar, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_search = tk.Entry(flt_bar, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=18)
+        self.ent_search.pack(side="left", padx=(SP_4, SP_8), ipady=2)
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text="Dari:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_start_date = tk.Entry(flt_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
-        self.ent_start_date.pack(side="left", padx=(2, 2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(0, 6))
+        tk.Label(flt_bar, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_start_date = tk.Entry(flt_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
+        self.ent_start_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
+        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(flt_bar, text="s/d:", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_end_date = tk.Entry(flt_bar, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
-        self.ent_end_date.pack(side="left", padx=(2, 2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(0, 10))
+        tk.Label(flt_bar, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_end_date = tk.Entry(flt_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
+        self.ent_end_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
+        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
 
-        create_btn_primary(flt_bar, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(0, 6))
+        create_btn_primary(flt_bar, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
         create_btn_secondary(flt_bar, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")
 
         tbl_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        tbl_card.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+        tbl_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_6))
 
         cols = tuple(k for k, *_ in cfg["tree_columns"])
         self.tree = ttk.Treeview(tbl_card, columns=cols, show="headings", height=15)
@@ -257,21 +273,21 @@ class AccountingLedgerView(tk.Frame):
         self.tree.configure(xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(fill="both", expand=True, side="left", padx=(10, 0), pady=(10, 6))
-        sb.pack(fill="y", side="right", padx=(0, 10), pady=(10, 6))
-        sb_x.pack(fill="x", side="bottom", padx=(10, 10))
+        self.tree.pack(fill="both", expand=True, side="left", padx=(SP_10, SP_0), pady=(SP_10, SP_6))
+        sb.pack(fill="y", side="right", padx=(SP_0, SP_10), pady=(SP_10, SP_6))
+        sb_x.pack(fill="x", side="bottom", padx=(SP_10, SP_10))
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
 
-        bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=14, pady=4)
-        bottom_frame.pack(fill="x", side="bottom", pady=(0, 8))
+        bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
+        bottom_frame.pack(fill="x", side="bottom", pady=(SP_0, SP_8))
 
         btn_box = tk.Frame(bottom_frame, bg=BG_MAIN)
         btn_box.pack(side="left")
         self.btn_pay = create_btn_success(btn_box, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm")
-        self.btn_pay.pack(side="left", padx=(0, 8))
+        self.btn_pay.pack(side="left", padx=(SP_0, SP_8))
         self.btn_detail = create_btn_primary(btn_box, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
-        self.btn_detail.pack(side="left", padx=(0, 8))
+        self.btn_detail.pack(side="left", padx=(SP_0, SP_8))
         self.btn_export = create_btn_outline(btn_box, text="📊 Export Excel", command=self._export_to_excel, size="sm")
         self.btn_export.pack(side="left")
 

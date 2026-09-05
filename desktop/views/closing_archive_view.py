@@ -12,6 +12,9 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import (
@@ -44,28 +47,28 @@ class ClosingArchiveView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
             head_inner, text="📑", font=(FONT_NAME, 16),
-            bg="#0f766e", fg="#ffffff", width=2, height=1, relief="solid", bd=1
+            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 12))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
 
         t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
         t_box.pack(side="left", fill="y")
 
         tk.Label(
             t_box, text="ARSIP LAPORAN & RIWAYAT PENUTUPAN PERIODE",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
@@ -75,12 +78,12 @@ class ClosingArchiveView(tk.Frame):
 
         # 2. Filter & Selection Toolbar Card
         filter_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", pady=(0, 10))
+        filter_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         f_inner.pack(fill="x")
 
-        tk.Label(f_inner, text="Kategori Arsip:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 10))
+        tk.Label(f_inner, text="Kategori Arsip:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
 
         self.arch_mode_var = tk.StringVar(value="SHIFT")
         
@@ -88,24 +91,24 @@ class ClosingArchiveView(tk.Frame):
             f_inner, text="⏱️ X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#d97706", activebackground=BG_SURFACE_CARD, command=self.load_data
         )
-        rb_shift.pack(side="left", padx=(0, 8))
+        rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
             f_inner, text="📊 Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#0284c7", activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
-        rb_daily.pack(side="left", padx=(0, 8))
+        rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
             f_inner, text="📅 EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#7c3aed", activebackground=BG_SURFACE_CARD, command=self.load_data
         )
-        rb_monthly.pack(side="left", padx=(0, 15))
+        rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
         btn_view_report = create_btn_primary(
             f_inner, text="🖨️ Cetak Ulang Laporan Resmi", command=self._view_selected_report
         )
-        btn_view_report.pack(side="right", padx=(4, 0))
+        btn_view_report.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh = create_btn_secondary(
             f_inner, text="🔄 Segarkan Data", command=self.load_data
@@ -117,7 +120,7 @@ class ClosingArchiveView(tk.Frame):
         table_card.pack(fill="both", expand=True)
 
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=16, pady=(12, 4))
+        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_12, SP_4))
 
         self.cols_shift = ("no", "shift_no", "register", "cashier", "start_time", "end_time", "grand_total", "discrepancy", "status")
         self.tree = ttk.Treeview(table_box, columns=self.cols_shift, show="headings", selectmode="browse", height=15)
@@ -137,7 +140,7 @@ class ClosingArchiveView(tk.Frame):
 
         self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
-        self.paginator.pack(fill="x", side="bottom", padx=16, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def _configure_tree_headings_daily(self):
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")

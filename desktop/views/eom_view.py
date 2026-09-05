@@ -12,6 +12,9 @@ from desktop.styles import (
     format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
     setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_eom_report_text
@@ -20,6 +23,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import auto_wrap_label
 
 
 class EOMView(tk.Frame):
@@ -37,49 +41,51 @@ class EOMView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Banner
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
             head_inner, text="📅", font=(FONT_NAME, 16),
-            bg="#7c3aed", fg="#ffffff", width=2, height=1, relief="solid", bd=1
+            bg="#7c3aed", fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
-        lbl_badge.pack(side="left", padx=(0, 12))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
 
         t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
         t_box.pack(side="left", fill="y")
 
         tk.Label(
             t_box, text="PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        tk.Label(
+        lbl_eom_subtitle = tk.Label(
             t_box, text="Konsolidasi omset bulanan dari seluruh Z-Report harian, penguncian saldo persediaan bulanan, dan penerbitan Laporan EOM",
             font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
+        )
+        lbl_eom_subtitle.pack(anchor="w")
+        auto_wrap_label(lbl_eom_subtitle)
 
         # 2. Form Eksekusi Tutup Bulan (EOM)
         exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        exec_card.pack(fill="x", pady=(0, 10))
+        exec_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         exec_inner.pack(fill="x")
 
         tk.Label(
             exec_inner, text="EKSEKUSI PENUTUPAN BUKU BULANAN (MONTH END CLOSING):",
             font=(FONT_NAME, 10, "bold"), fg="#7c3aed", bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(0, 6))
+        ).pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
-        input_row.pack(fill="x", pady=(0, 8))
+        input_row.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(input_row, text="Tahun *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eom_year = ctk.CTkEntry(
@@ -87,7 +93,7 @@ class EOMView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=75
         )
         self.ent_eom_year.insert(0, str(date.today().year))
-        self.ent_eom_year.pack(side="left", padx=(6, 14))
+        self.ent_eom_year.pack(side="left", padx=(SP_6, SP_16))
 
         tk.Label(input_row, text="Bulan (1-12) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eom_month = ctk.CTkEntry(
@@ -95,7 +101,7 @@ class EOMView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=60
         )
         self.ent_eom_month.insert(0, str(date.today().month))
-        self.ent_eom_month.pack(side="left", padx=(6, 16))
+        self.ent_eom_month.pack(side="left", padx=(SP_6, SP_16))
 
         tk.Label(input_row, text="Catatan Tutup Bulan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eom_notes = ctk.CTkEntry(
@@ -103,7 +109,7 @@ class EOMView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=220
         )
         self.ent_eom_notes.insert(0, "Tutup buku bulanan toko")
-        self.ent_eom_notes.pack(side="left", padx=(6, 16))
+        self.ent_eom_notes.pack(side="left", padx=(SP_6, SP_16))
 
         self.btn_eom_exec = create_btn_danger(
             input_row, text="🔒 Eksekusi Tutup Bulan (EOM)", command=self._do_close_the_month
@@ -114,20 +120,22 @@ class EOMView(tk.Frame):
         self.progress_eom = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat EOM
-        eom_guide = tk.Frame(exec_inner, bg="#f5f3ff", relief="solid", bd=1, padx=12, pady=8)
-        eom_guide.pack(fill="x", pady=(4, 0))
+        eom_guide = tk.Frame(exec_inner, bg="#f5f3ff", relief="solid", bd=1, padx=SP_12, pady=SP_8)
+        eom_guide.pack(fill="x", pady=(SP_4, SP_0))
         txt = (
             "📌 Ketentuan Tutup Buku Bulanan (EOM):\n"
             "• Pastikan seluruh tanggal aktif dalam bulan tersebut telah diselesaikan proses TUTUP HARI (EOD / Z-Report).\n"
             "• Sistem mengunci saldo persediaan bulanan untuk kebutuhan audit akuntansi & pajak, serta menerbitkan Laporan Resmi EOM."
         )
-        tk.Label(eom_guide, text=txt, font=(FONT_NAME, 8), fg="#5b21b6", bg="#f5f3ff", justify="left").pack(anchor="w")
+        lbl_eom_guide = tk.Label(eom_guide, text=txt, font=(FONT_NAME, 8), fg="#5b21b6", bg="#f5f3ff", justify="left")
+        lbl_eom_guide.pack(anchor="w")
+        auto_wrap_label(lbl_eom_guide)
 
         # 3. Riwayat Penutupan Bulan (EOM History)
         hist_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         hist_card.pack(fill="both", expand=True)
 
-        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=16, pady=10)
+        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         hist_head.pack(fill="x")
 
         tk.Label(
@@ -138,7 +146,7 @@ class EOMView(tk.Frame):
         btn_reprint_eom = create_btn_primary(
             hist_head, text="🖨️ Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
         )
-        btn_reprint_eom.pack(side="right", padx=(4, 0))
+        btn_reprint_eom.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
             hist_head, text="🔄 Segarkan Riwayat", command=self.load_data
@@ -146,7 +154,7 @@ class EOMView(tk.Frame):
         btn_refresh_hist.pack(side="right")
 
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=16, pady=(0, 4))
+        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
         cols = ("no", "closing_no", "period", "days", "shifts", "trxs", "grand_total", "inv_val", "closed_by", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=12)
@@ -184,7 +192,7 @@ class EOMView(tk.Frame):
 
         self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
-        self.paginator.pack(fill="x", side="bottom", padx=16, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def load_data(self):
         """Memuat riwayat EOM bulanan dari API"""
@@ -248,8 +256,8 @@ class EOMView(tk.Frame):
 
         self.btn_eom_exec.configure(state="disabled", text="⏳ Memproses Tutup Bulan...")
         self.lbl_eom_info.configure(text="Sedang mengkonsolidasi seluruh Z-Report harian dan mengunci snapshot persediaan bulanan...")
-        self.lbl_eom_info.pack(fill="x", pady=(4, 2))
-        self.progress_eom.pack(fill="x", pady=(0, 6))
+        self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_2))
+        self.progress_eom.pack(fill="x", pady=(SP_0, SP_6))
         self.progress_eom.start(10)
 
         def _task():

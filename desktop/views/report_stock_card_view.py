@@ -22,6 +22,9 @@ from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
 )
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -47,14 +50,14 @@ class ReportStockCardView(tk.Frame):
         self._init_defaults()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=15, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
         # 1. Header Card
         header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(0, 10))
+        header_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=16, pady=10)
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
         head_left = tk.Frame(head_row, bg=BG_SURFACE)
@@ -63,7 +66,7 @@ class ReportStockCardView(tk.Frame):
         tk.Label(
             head_left,
             text="📋 LAPORAN KARTU STOK PERSEDIAAN BARANG",
-            font=(FONT_NAME, 13, "bold"),
+            font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(anchor="w")
@@ -86,18 +89,18 @@ class ReportStockCardView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # Filter Section Box
-        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14, pady=10)
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filter_frame.pack(fill="x")
 
         # Row 1: Product Selector (Search-as-you-type)
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row1.pack(fill="x", pady=(0, 8))
+        row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="📦 Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(row1, text="📦 Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # Search entry with dropdown
         self.search_frame = tk.Frame(row1, bg=BG_SURFACE_CARD)
-        self.search_frame.pack(side="left", padx=(0, 12))
+        self.search_frame.pack(side="left", padx=(SP_0, SP_12))
 
         self.ent_search_prod = tk.Entry(
             self.search_frame, font=(FONT_NAME, 9), width=45,
@@ -123,70 +126,70 @@ class ReportStockCardView(tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x")
 
-        tk.Label(row2, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(row2, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start = ctk.CTkEntry(
             row2, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_start.pack(side="left", padx=(0, 2))
+        self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
         btn_start_cal = create_btn_outline(
             row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
         )
-        btn_start_cal.pack(side="left", padx=(0, 6))
+        btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_end = ctk.CTkEntry(
             row2, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
-        self.ent_end.pack(side="left", padx=(0, 2))
+        self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 
         btn_end_cal = create_btn_outline(
             row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
         )
-        btn_end_cal.pack(side="left", padx=(0, 10))
+        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         btn_query = create_btn_primary(
             row2, text="🔍 Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
         )
-        btn_query.pack(side="left", padx=(0, 12))
+        btn_query.pack(side="left", padx=(SP_0, SP_12))
 
         # Presets
-        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(6, 4))
+        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_6, SP_4))
         for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
             create_btn_outline(
                 row2, text=label, size="sm", command=lambda d=days: self._set_date_preset(d)
-            ).pack(side="left", padx=2)
+            ).pack(side="left", padx=SP_2)
 
         # Row 3: Movement Type Filter
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row3.pack(fill="x", pady=(6, 0))
+        row3.pack(fill="x", pady=(SP_6, SP_0))
 
-        tk.Label(row3, text="🔍 Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(row3, text="🔍 Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.cb_movement_type = ttk.Combobox(
             row3, values=["Semua Mutasi", "Pembelian (BPB)", "Penjualan", "Retur Pembelian", "Retur Penjualan", "Stok Opname (+)", "Stok Opname (-)", "Transfer Masuk", "Transfer Keluar", "Lainnya"],
             state="readonly", width=20, font=(FONT_NAME, 9)
         )
         self.cb_movement_type.current(0)
-        self.cb_movement_type.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12), ipady=2)
         self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: self._render_card())
 
         # Export Buttons
         btn_export_excel = create_btn_success(
             row2, text="📊 Export Excel", command=self._export_excel, size="sm"
         )
-        btn_export_excel.pack(side="right", padx=(4, 0))
+        btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_csv = create_btn_outline(
             row2, text="📄 CSV", command=self._export_csv, size="sm"
         )
-        btn_export_csv.pack(side="right", padx=(0, 4))
+        btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(main_card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6, highlightbackground=BORDER_DEFAULT)
-        self.info_banner.pack(fill="x", padx=14, pady=(6, 8))
+        self.info_banner = tk.Frame(main_card, bg="#f0fdf4", relief="solid", bd=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
+        self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_6, SP_8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
             font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
@@ -194,8 +197,8 @@ class ReportStockCardView(tk.Frame):
         self.lbl_prod_info.pack(side="left")
 
         # 4 KPI Summary Cards
-        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        kpi_row.pack(fill="x", pady=(0, 8))
+        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        kpi_row.pack(fill="x", pady=(SP_0, SP_8))
         for i in range(4):
             kpi_row.columnconfigure(i, weight=1)
 
@@ -205,8 +208,8 @@ class ReportStockCardView(tk.Frame):
         self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", COLOR_BLUE, COLOR_BLUE)
 
         # Treeview Table Box
-        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=14)
-        table_frame.pack(fill="both", expand=True, pady=(0, 10))
+        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
 
         cols = ("no", "datetime", "doc_no", "type", "qty_in", "qty_out", "running_balance", "user", "notes")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
@@ -243,14 +246,14 @@ class ReportStockCardView(tk.Frame):
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, border_color):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="ew", padx=3)
+        card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         inner.pack(fill="both", expand=True)
 
         tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 13, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(3, 0))
+        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
+        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
         return lbl_val
 
     def _open_datepicker(self, target_entry, companion_entry=None):
@@ -336,7 +339,7 @@ class ReportStockCardView(tk.Frame):
         self.prod_listbox = tk.Listbox(
             self.search_frame, font=(FONT_NAME, 8), width=55, height=min(8, len(self._dropdown_products)),
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, selectbackground=COLOR_BLUE,
-            selectforeground="#FFFFFF", relief="solid", bd=1, highlightthickness=0
+            selectforeground=TEXT_ON_DARK, relief="solid", bd=1, highlightthickness=0
         )
         self.prod_listbox.pack()
         for p in self._dropdown_products:

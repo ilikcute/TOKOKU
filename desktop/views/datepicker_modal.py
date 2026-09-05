@@ -3,9 +3,24 @@ from tkinter import ttk, messagebox
 import calendar
 from datetime import datetime, date
 from desktop.styles import (
-    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, BORDER_DEFAULT,
-    FONT_NAME, center_window, set_window_icon
+    BG_INPUT_MUTED,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_STATUS_BAR,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    COLOR_BLUE,
+    COLOR_PRIMARY,
+    FONT_NAME,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    center_window,
+    set_window_icon,
 )
+from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_SECTION
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary
 )
@@ -63,17 +78,17 @@ class DatePickerModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header (Top)
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=52, padx=16, pady=10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=52, padx=SP_16, pady=SP_10)
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
 
         tk.Label(
-            header, text="📅 PILIH TANGGAL (KALENDER)", font=(FONT_NAME, 12, "bold"),
-            fg="#ffffff", bg=BG_MODAL_HEADER
+            header, text="📅 PILIH TANGGAL (KALENDER)", font=FONT_SECTION,
+            fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         # 2. Bottom Bar FIRST (Guarantees buttons are never cut off)
-        bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=14, pady=10)
+        bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_clear = create_btn_secondary(
@@ -92,26 +107,26 @@ class DatePickerModal(tk.Toplevel):
             bottom_bar, text="📅 Hari Ini", size="sm",
             command=self._select_today
         )
-        btn_today.pack(side="right", padx=(0, 8))
+        btn_today.pack(side="right", padx=(SP_0, SP_8))
 
         # 3. Main Card (Middle Expandable)
-        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=14, pady=(10, 6))
+        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_10, SP_6))
 
         # Year & Month Selector Bar
-        sel_bar = tk.Frame(card, bg="#ffffff")
-        sel_bar.pack(fill="x", pady=(0, 8))
+        sel_bar = tk.Frame(card, bg=BG_SURFACE_CARD)
+        sel_bar.pack(fill="x", pady=(SP_0, SP_8))
 
         # Month combobox
-        self.cb_month = ttk.Combobox(sel_bar, values=self.MONTH_NAMES, state="readonly", width=14, font=(FONT_NAME, 9))
+        self.cb_month = ttk.Combobox(sel_bar, values=self.MONTH_NAMES, state="readonly", width=14, font=FONT_CAPTION)
         self.cb_month.current(self.sel_month - 1)
-        self.cb_month.pack(side="left", padx=(0, 6), ipady=3)
+        self.cb_month.pack(side="left", padx=(SP_0, SP_6), ipady=3)
         self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_nav_change())
 
         # Year combobox
         current_year = date.today().year
         year_list = [str(y) for y in range(1930, current_year + 10)]
-        self.cb_year = ttk.Combobox(sel_bar, values=year_list, state="readonly", width=8, font=(FONT_NAME, 9))
+        self.cb_year = ttk.Combobox(sel_bar, values=year_list, state="readonly", width=8, font=FONT_CAPTION)
         year_idx = year_list.index(str(self.sel_year)) if str(self.sel_year) in year_list else len(year_list) - 1
         self.cb_year.current(year_idx)
         self.cb_year.pack(side="left", ipady=3)
@@ -119,31 +134,31 @@ class DatePickerModal(tk.Toplevel):
 
         # Month Navigation Buttons (< and >)
         btn_next = tk.Button(
-            sel_bar, text="▶", font=(FONT_NAME, 9, "bold"),
-            bg="#f1f5f9", fg="#334155", activebackground="#e2e8f0", relief="flat", cursor="hand2", padx=8, pady=2,
+            sel_bar, text="▶", font=FONT_LABEL,
+            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="flat", cursor="hand2", padx=SP_8, pady=SP_2,
             command=self._next_month
         )
         btn_next.pack(side="right")
 
         btn_prev = tk.Button(
-            sel_bar, text="◀", font=(FONT_NAME, 9, "bold"),
-            bg="#f1f5f9", fg="#334155", activebackground="#e2e8f0", relief="flat", cursor="hand2", padx=8, pady=2,
+            sel_bar, text="◀", font=FONT_LABEL,
+            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="flat", cursor="hand2", padx=SP_8, pady=SP_2,
             command=self._prev_month
         )
-        btn_prev.pack(side="right", padx=(0, 4))
+        btn_prev.pack(side="right", padx=(SP_0, SP_4))
 
         # Calendar Days Frame
-        self.days_frame = tk.Frame(card, bg="#ffffff")
+        self.days_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
         self.days_frame.pack(fill="both", expand=True)
 
         self._render_calendar_grid()
 
         # Selected Date Preview Label
         self.lbl_selected_preview = tk.Label(
-            card, text="", font=(FONT_NAME, 9, "bold"),
-            fg="#0f766e", bg="#f0fdf4", padx=8, pady=5, relief="solid", bd=1
+            card, text="", font=FONT_LABEL,
+            fg=COLOR_PRIMARY, bg="#f0fdf4", padx=SP_8, pady=SP_6, relief="solid", bd=1
         )
-        self.lbl_selected_preview.pack(fill="x", pady=(6, 0))
+        self.lbl_selected_preview.pack(fill="x", pady=(SP_6, SP_0))
         self._update_preview()
 
     def _on_nav_change(self):
@@ -198,8 +213,8 @@ class DatePickerModal(tk.Toplevel):
 
         day_headers = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
         for col_idx, h in enumerate(day_headers):
-            fg_color = "#ef4444" if col_idx == 0 else "#475569"
-            lbl = tk.Label(self.days_frame, text=h, font=(FONT_NAME, 9, "bold"), fg=fg_color, bg="#ffffff", pady=3)
+            fg_color = "#ef4444" if col_idx == 0 else TEXT_MUTED
+            lbl = tk.Label(self.days_frame, text=h, font=FONT_LABEL, fg=fg_color, bg=BG_SURFACE_CARD, pady=SP_4)
             lbl.grid(row=0, column=col_idx, sticky="nsew")
 
         for col_idx in range(7):
@@ -213,29 +228,29 @@ class DatePickerModal(tk.Toplevel):
         for r_idx, week in enumerate(month_days):
             for c_idx, day_num in enumerate(week):
                 if day_num == 0:
-                    lbl = tk.Label(self.days_frame, text="", bg="#ffffff")
-                    lbl.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=1, pady=1)
+                    lbl = tk.Label(self.days_frame, text="", bg=BG_SURFACE_CARD)
+                    lbl.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_2, pady=SP_2)
                 else:
                     is_selected = (day_num == self.sel_day)
                     is_today = (self.sel_year == today.year and self.sel_month == today.month and day_num == today.day)
 
                     if is_selected:
-                        btn_bg = "#0284c7"
-                        btn_fg = "#ffffff"
+                        btn_bg=COLOR_BLUE
+                        btn_fg=TEXT_ON_DARK
                     elif is_today:
                         btn_bg = "#e0f2fe"
                         btn_fg = "#0369a1"
                     else:
-                        btn_bg = "#f8fafc"
-                        btn_fg = "#ef4444" if c_idx == 0 else "#0f172a"
+                        btn_bg=BG_INPUT_MUTED
+                        btn_fg = "#ef4444" if c_idx == 0 else TEXT_PRIMARY
 
                     btn = tk.Button(
                         self.days_frame, text=str(day_num), font=(FONT_NAME, 9, "bold" if (is_selected or is_today) else "normal"),
-                        bg=btn_bg, fg=btn_fg, activebackground="#38bdf8", activeforeground="#ffffff",
+                        bg=btn_bg, fg=btn_fg, activebackground="#38bdf8", activeforeground=TEXT_ON_DARK,
                         relief="solid" if is_selected else "flat", bd=1 if is_selected else 0,
                         cursor="hand2", command=lambda d=day_num: self._on_day_clicked(d)
                     )
-                    btn.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=2, pady=1, ipady=2)
+                    btn.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_2, pady=SP_2, ipady=2)
 
     def _on_day_clicked(self, day_num):
         self.sel_day = day_num
