@@ -38,13 +38,18 @@ from desktop.views.telegram_config_dialog import TelegramConfigDialog
 from desktop.views.shortcuts_dialog import ShortcutsDialog
 from desktop.views.about_dialog import AboutDialog
 
-# RBAC Menu & Centralized Navigation Registry
+# RBAC Menu & Centralized Navigation Registry (Single Source of Truth)
 from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
 from desktop.navigation_registry import (
-    TAB_PERMISSION_MAP,
-    TAB_DEFINITIONS,
+    FEATURE_REGISTRY,
+    MENU_CASCADES,
+    SIDEBAR_ORDER,
     SIDEBAR_RULES,
+    TAB_DEFINITIONS,
+    TAB_PERMISSION_MAP,
     LazyViewRegistry,
+    get_feature,
+    get_feature_permissions,
     get_tab_permissions,
     get_tab_title
 )
@@ -151,112 +156,58 @@ class MainWindow(tk.Tk):
     def _build_menu_bar(self):
         self.menubar = AutoNumberedMenuBar(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
 
-        # 1. Aplikasi
-        self.menu_app = AutoNumberedMenu(self.menubar)
-        self.menu_app.add_action("🏠", "Halaman Utama / Dashboard", command=lambda: self.switch_to_tab("dashboard"), perm_keys=["dashboard_analytics", "pos"])
-        self.menu_app.add_action("🔑", "Ganti Kasir / Logout Sesi", command=self._do_logout, perm_keys=None)
-        self.menu_app.add_action("🔐", "Aktivasi Aplikasi", command=self._open_activation_dialog, perm_keys=None)
-        self.menu_app.add_separator()
-        self.menu_app.add_action("❌", "Keluar Aplikasi", command=self._do_exit_app, perm_keys=None)
-        self.menubar.add_cascade_menu("Aplikasi", menu=self.menu_app)
+        for cascade_def in MENU_CASCADES:
+            attr_name = cascade_def["attr"]
+            cascade_label = cascade_def["label"]
+            item_keys = cascade_def["items"]
 
-        # 2. Pengaturan
-        self.menu_setting = AutoNumberedMenu(self.menubar)
-        self.menu_setting.add_action("💾", "Koneksi Database MySQL", command=self._open_database_config_dialog, perm_keys=["settings_db"])
-        self.menu_setting.add_action("📦", "Backup & Restore Database", command=self._open_backup_restore_dialog, perm_keys=["settings_db"])
-        self.menu_setting.add_action("🔐", "Hak Akses & Pengguna", command=self._open_rbac_dialog, perm_keys=["settings_rbac"])
-        self.menu_setting.add_action("🏪", "Profil Toko", command=self._open_store_profile_dialog, perm_keys=["settings_profile"])
-        self.menu_setting.add_action("🧾", "Tampilan Nota Struk", command=self._open_receipt_template_dialog, perm_keys=["settings_receipt"])
-        self.menu_setting.add_separator()
+            menu = AutoNumberedMenu(self.menubar)
+            setattr(self, attr_name, menu)
 
-        # Submenu Pilihan Tema ttkbootstrap
-        self.menu_theme = AutoNumberedMenu(self.menu_setting)
-        self.menu_theme.add_sub_action("🌟", "5.a", "Flatly (Modern Clean Light - Default)", command=lambda: self._change_theme("flatly"), perm_keys=["settings_profile", "settings_station"])
-        self.menu_theme.add_sub_action("🌙", "5.b", "Darkly (Sleek Dark Mode)", command=lambda: self._change_theme("darkly"), perm_keys=["settings_profile", "settings_station"])
-        self.menu_theme.add_sub_action("📖", "5.c", "Litera (Clean Typography Light)", command=lambda: self._change_theme("litera"), perm_keys=["settings_profile", "settings_station"])
-        self.menu_setting.add_cascade_menu("🎨", "Tema Tampilan (ttkbootstrap)", menu=self.menu_theme, perm_keys=["settings_profile", "settings_station"])
+            for feat_key in item_keys:
+                feat = FEATURE_REGISTRY[feat_key]
 
-        self.menu_setting.add_action("⚙️", "Konfigurasi Station POS", command=self._open_station_config_dialog, perm_keys=["settings_station"])
-        self.menu_setting.add_action("🔧", "Rekalkulasi & Sinkronisasi Saldo Persediaan", command=self._run_inventory_recalculation, perm_keys=["inventory_recalculation"])
-        self.menu_setting.add_separator()
-        self.menu_setting.add_action("⚠️", "Reset & Restore Database Toko Baru (Khusus Admin)", command=self._open_database_reset_dialog, perm_keys=["settings_database_reset"])
-        self.menubar.add_cascade_menu("Pengaturan", menu=self.menu_setting)
+                # Sisipkan separator sebelum item jika diminta konfigurasi
+                if feat.get("separator_before"):
+                    menu.add_separator()
 
-        # 3. Operasional
-        self.menu_ops = AutoNumberedMenu(self.menubar)
-        self.menu_ops.add_action("🏷️", "Cetak Price Tag (Label Rak)", command=lambda: self.switch_to_tab("pricetag"), perm_keys=["pricetag_manage"])
-        self.menu_ops.add_action("📊", "Cetak Barcode Produk & Handbook Kasir", command=lambda: self.switch_to_tab("barcode_print"), perm_keys=["barcode_print"])
-        self.menu_ops.add_action("📝", "Stock Opname Fisik (KKSO / Koreksi Stok)", command=lambda: self.switch_to_tab("inventory"), perm_keys=["inventory_opname"])
-        self.menubar.add_cascade_menu("Operasional", menu=self.menu_ops)
+                # Kasus khusus: Submenu Tema ttkbootstrap
+                if feat_key == "settings_theme":
+                    self.menu_theme = AutoNumberedMenu(menu)
+                    for sub in feat.get("sub_items", []):
+                        sub_theme = sub["theme"]
+                        self.menu_theme.add_sub_action(
+                            sub.get("icon", ""),
+                            sub["code"],
+                            sub["title"],
+                            command=lambda t=sub_theme: self._change_theme(t),
+                            perm_keys=sub.get("perm")
+                        )
+                    menu.add_cascade_menu(
+                        feat.get("icon", ""),
+                        feat["title"],
+                        menu=self.menu_theme,
+                        perm_keys=feat.get("perm")
+                    )
+                    continue
 
-        # 4. Master Data
-        self.menu_master = AutoNumberedMenu(self.menubar)
-        self.menu_master.add_action("📦", "Master Data Produk", command=lambda: self.switch_to_tab("master_products"), perm_keys=["master_products"])
-        self.menu_master.add_action("👥", "Master Data Pelanggan", command=lambda: self.switch_to_tab("master_customers"), perm_keys=["master_customers"])
-        self.menu_master.add_action("🏢", "Master Data Supplier", command=lambda: self.switch_to_tab("master_suppliers"), perm_keys=["master_suppliers"])
-        self.menu_master.add_action("⚖️", "Master Data Satuan", command=lambda: self.switch_to_tab("master_units"), perm_keys=["master_units"])
-        self.menu_master.add_action("📁", "Master Data Kategori", command=lambda: self.switch_to_tab("master_categories"), perm_keys=["master_categories"])
-        self.menu_master.add_action("🏬", "Master Data Rak Display & Gudang", command=lambda: self.switch_to_tab("master_racks"), perm_keys=["master_racks"])
-        self.menu_master.add_action("🎁", "Master Data Promosi & Diskon", command=lambda: self.switch_to_tab("master_promos"), perm_keys=["master_promos"])
-        self.menubar.add_cascade_menu("Master Data", menu=self.menu_master)
+                # Resolusi aksi perintah (metode MainWindow atau switch_to_tab)
+                if "action" in feat:
+                    cmd = getattr(self, feat["action"])
+                elif "tab" in feat:
+                    target_tab = feat["tab"]
+                    cmd = lambda t=target_tab: self.switch_to_tab(t)
+                else:
+                    cmd = None
 
-        # 5. Pembelian & Pengadaan (Supply Chain)
-        self.menu_buy = AutoNumberedMenu(self.menubar)
-        self.menu_buy.add_action("📋", "Pengajuan Permintaan Pembelian (PR)", command=lambda: self.switch_to_tab("procurement_pr"), perm_keys=["purchase_request"])
-        self.menu_buy.add_action("📑", "Purchase Order (PO Supplier Resmi)", command=lambda: self.switch_to_tab("procurement_po"), perm_keys=["purchase_order"])
-        self.menu_buy.add_action("🚚", "Penerimaan Barang Supplier (BPB / LPB)", command=lambda: self.switch_to_tab("procurement_gr"), perm_keys=["purchase_receipt"])
-        self.menu_buy.add_action("↩️", "Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("procurement_return"), perm_keys=["purchase_return"])
-        self.menubar.add_cascade_menu("Pembelian", menu=self.menu_buy)
+                menu.add_action(
+                    feat.get("icon", ""),
+                    feat["title"],
+                    command=cmd,
+                    perm_keys=feat.get("perm")
+                )
 
-        # 6. Keuangan & Utang-Piutang
-        self.menu_accounting = AutoNumberedMenu(self.menubar)
-        self.menu_accounting.add_action("📑", "Buku Utang Usaha (Accounts Payable)", command=lambda: self.switch_to_tab("accounting_ap"), perm_keys=["accounting_ap"])
-        self.menu_accounting.add_action("💳", "Buku Piutang Dagang (Accounts Receivable)", command=lambda: self.switch_to_tab("accounting_ar"), perm_keys=["accounting_ar"])
-        self.menubar.add_cascade_menu("Keuangan", menu=self.menu_accounting)
-
-        # 7. Penjualan
-        self.menu_pos = AutoNumberedMenu(self.menubar)
-        self.menu_pos.add_action("🛒", "Layar Transaksi Kasir POS [F1]", command=lambda: self.switch_to_tab("pos"), perm_keys=["pos"])
-        self.menu_pos.add_action("🔄", "Retur Penjualan Kasir [F6]", command=lambda: self.switch_to_tab("pos_sales_return"), perm_keys=["pos_return"])
-        self.menubar.add_cascade_menu("Penjualan", menu=self.menu_pos)
-
-        # 8. Tutup Periode & Tutup Buku
-        self.menu_period = AutoNumberedMenu(self.menubar)
-        self.menu_period.add_action("⏱️", "Sesi Shift Kasir (Buka/Tutup & X-Report)", command=lambda: self.switch_to_tab("shift"), perm_keys=["shift_open", "shift_close"])
-        self.menu_period.add_action("📊", "Tutup Hari / End of Day (Z-Report)", command=lambda: self.switch_to_tab("eod"), perm_keys=["eod_z_report"])
-        self.menu_period.add_action("📅", "Tutup Bulan / Month End (EOM Report)", command=lambda: self.switch_to_tab("eom"), perm_keys=["eom_closing"])
-        self.menu_period.add_separator()
-        self.menu_period.add_action("📑", "Arsip Riwayat Penutupan Periode", command=lambda: self.switch_to_tab("closing_archive"), perm_keys=["period_archive"])
-        self.menubar.add_cascade_menu("Tutup Periode", menu=self.menu_period)
-
-        # 9. Transaksi Lain-lain
-        self.menu_trx_lain = AutoNumberedMenu(self.menubar)
-        self.menu_trx_lain.add_action("💰", "Kas Masuk & Kas Keluar Laci (Non-POS)", command=self._open_cash_movement_modal, perm_keys=["shift_cash_move"])
-        self.menubar.add_cascade_menu("Transaksi Lain-lain", menu=self.menu_trx_lain)
-
-        # 10. Laporan-laporan
-        self.menu_reports = AutoNumberedMenu(self.menubar)
-        self.menu_reports.add_action("📊", "Laporan Penjualan & Transaksi Kasir", command=lambda: self.switch_to_tab("report_sales"), perm_keys=["report_sales"])
-        self.menu_reports.add_action("🔄", "Laporan Retur Penjualan Konsumen", command=lambda: self.switch_to_tab("report_sales_return"), perm_keys=["report_sales_return"])
-        self.menu_reports.add_action("🚚", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)", command=lambda: self.switch_to_tab("report_purchase_bpb"), perm_keys=["report_purchase_bpb"])
-        self.menu_reports.add_action("↩️", "Laporan Retur Pembelian ke Supplier", command=lambda: self.switch_to_tab("report_purchase_return"), perm_keys=["report_purchase_return"])
-        self.menu_reports.add_action("📑", "Laporan Utang Usaha ke Supplier (AP)", command=lambda: self.switch_to_tab("accounting_ap"), perm_keys=["accounting_ap"])
-        self.menu_reports.add_action("💳", "Laporan Piutang Dagang Konsumen (AR)", command=lambda: self.switch_to_tab("accounting_ar"), perm_keys=["accounting_ar"])
-        self.menu_reports.add_action("📦", "Laporan Saldo & Posisi Stok Barang", command=lambda: self.switch_to_tab("inventory"), perm_keys=["inventory_opname", "report_stock_card"])
-        self.menu_reports.add_action("📋", "Kartu Stok Persediaan Barang", command=lambda: self.switch_to_tab("report_stock_card"), perm_keys=["report_stock_card"])
-        self.menu_reports.add_action("📊", "Laporan Rekapitulasi Mutasi Stok", command=lambda: self.switch_to_tab("report_movement_summary"), perm_keys=["report_movement_summary"])
-        self.menu_reports.add_action("📑", "Laporan Hasil Stock Opname (KKSO)", command=lambda: self.switch_to_tab("report_kkso"), perm_keys=["inventory_kkso_report"])
-        self.menubar.add_cascade_menu("Laporan-laporan", menu=self.menu_reports)
-
-        # 11. About
-        self.menu_about = AutoNumberedMenu(self.menubar)
-        self.menu_about.add_action("ℹ️", "Tentang TOKOKU POS", command=self._show_about_dialog, perm_keys=None)
-        self.menu_about.add_action("⌨️", "Tombol Pintas Keyboard Kasir", command=self._show_shortcuts_dialog, perm_keys=None)
-        self.menu_about.add_separator()
-        self.menu_about.add_action("📋", "Lihat Log Aktivitas Program", command=self._show_log_viewer_modal, perm_keys=None)
-        self.menu_about.add_action("📂", "Buka Folder File Log (logs/)", command=self._open_log_folder, perm_keys=None)
-        self.menubar.add_cascade_menu("About", menu=self.menu_about)
-
+            self.menubar.add_cascade_menu(cascade_label, menu=menu)
 
         self.config(menu=self.menubar)
 
@@ -392,20 +343,30 @@ class MainWindow(tk.Tk):
         self.btn_container.pack(fill="x", padx=8, pady=8)
 
         self.nav_buttons = {}
-        self.nav_items_def = [
-            ("login", "👤", "LOGIN", self._toggle_login_action),
-            ("dashboard", "🏠", "DASHBOARD", lambda: self.switch_to_tab("dashboard")),
-            ("pos", "🛒", "PENJUALAN [F1]", lambda: self.switch_to_tab("pos")),
-            ("retur_sales", "↩️", "RETUR PENJUALAN [F6]", self.open_pos_sales_return),
-            ("pembelian", "🚚", "PEMBELIAN (PO)", lambda: self._open_procurement_tab(2)),
-            ("retur_buy", "↪️", "RETUR PEMBELIAN", lambda: self._open_procurement_tab(3)),
-            ("inventory", "📦", "STOK & INVENTORI", lambda: self.switch_to_tab("inventory")),
-            ("master_data", "📁", "MASTER DATA", lambda: self.switch_to_tab("master_products")),
-            ("pricetag", "🏷️", "LABEL HARGA", lambda: self.switch_to_tab("pricetag")),
-            ("shift", "⏱️", "SESI SHIFT", lambda: self.switch_to_tab("shift")),
-            ("eod", "📊", "TUTUP HARI (EOD)", lambda: self.switch_to_tab("eod")),
-            ("keluar", "🚪", "KELUAR", self._do_exit_app)
-        ]
+        self.nav_items_def = []
+        for key in SIDEBAR_ORDER:
+            feat = FEATURE_REGISTRY[key]
+            sb = feat.get("sidebar", {})
+            sb_title = sb.get("title", feat.get("title", key.upper()))
+            sb_icon = sb.get("icon", feat.get("icon", ""))
+            action_key = sb.get("action", key)
+
+            if action_key == "_toggle_login_action":
+                cmd = self._toggle_login_action
+            elif action_key == "_do_exit_app":
+                cmd = self._do_exit_app
+            elif action_key == "open_pos_sales_return":
+                cmd = self.open_pos_sales_return
+            elif action_key == "_open_procurement_po":
+                cmd = lambda: self._open_procurement_tab(2)
+            elif action_key == "_open_procurement_return":
+                cmd = lambda: self._open_procurement_tab(3)
+            elif action_key == "master_products":
+                cmd = lambda: self.switch_to_tab("master_products")
+            else:
+                cmd = lambda k=action_key: self.switch_to_tab(k)
+
+            self.nav_items_def.append((key, sb_icon, sb_title, cmd))
 
         for key, icon, title, cmd in self.nav_items_def:
             # Elegant Compact Pill Row Card
@@ -577,11 +538,23 @@ class MainWindow(tk.Tk):
             font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff"
         ).pack()
 
-    def _guard(self, perm_keys=None, deny_msg=None, admin_only=False) -> bool:
+    def _guard(self, perm_keys=None, deny_msg=None, admin_only=False, feature_key=None) -> bool:
         """
         Helper terpadu untuk memeriksa autentikasi dan otorisasi sebelum membuka dialog/fitur.
+        Dapat menerima `feature_key` untuk mengambil konfigurasi izin dan judul secara otomatis dari FEATURE_REGISTRY.
         Mengembalikan True jika aksi diizinkan, False jika diblokir.
         """
+        if feature_key:
+            feat = get_feature(feature_key)
+            if feat:
+                if perm_keys is None:
+                    perm_keys = feat.get("perm")
+                if not admin_only and feat.get("admin_only"):
+                    admin_only = True
+                if deny_msg is None:
+                    title = feat.get("title", feature_key)
+                    deny_msg = f"Role akun Anda tidak memiliki hak akses ke fitur '{title}'!"
+
         if not self.current_user:
             messagebox.showwarning("Akses Ditolak", "Silakan login terlebih dahulu!", parent=self)
             self._open_login_modal()
@@ -695,8 +668,8 @@ class MainWindow(tk.Tk):
     # =========================================================================
     def _open_procurement_tab(self, sub_tab_idx=0):
         if not self._guard(
-            ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
-            "Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
+            feature_key="procurement",
+            deny_msg="Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
         ):
             return
         self.switch_to_tab("procurement")
@@ -794,7 +767,7 @@ class MainWindow(tk.Tk):
 
     def _open_cash_movement_modal(self):
         """Membuka modal pencatatan Kas Masuk / Kas Keluar Non-POS."""
-        if not self._guard(["shift_cash_move"], "Role akun Anda tidak memiliki hak akses ke Transaksi Arus Kas Kasir (Cash Drop / Paid Out)!"):
+        if not self._guard(feature_key="cash_movement", deny_msg="Role akun Anda tidak memiliki hak akses ke Transaksi Arus Kas Kasir (Cash Drop / Paid Out)!"):
             return
         if not self.active_shift:
             messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!\nSilakan buka shift kasir terlebih dahulu.", parent=self)
@@ -1046,13 +1019,13 @@ class MainWindow(tk.Tk):
         ActivationDialog(self, is_mandatory=is_mandatory, on_success_callback=_on_activated)
 
     def _open_database_config_dialog(self):
-        if not self._guard(["settings_db"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
+        if not self._guard(feature_key="settings_db", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
             return
         DatabaseConfigDialog(self)
 
     def _open_database_reset_dialog(self):
         if not self._guard(
-            admin_only=True,
+            feature_key="settings_database_reset",
             deny_msg="Menu Reset Database hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!"
         ):
             return
@@ -1061,12 +1034,12 @@ class MainWindow(tk.Tk):
         DatabaseResetDialog(self, main_app=self)
 
     def _open_rbac_dialog(self):
-        if not self._guard(["settings_rbac"], "Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!"):
+        if not self._guard(feature_key="settings_rbac", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!"):
             return
         RBACDialog(self)
 
     def _open_store_profile_dialog(self):
-        if not self._guard(["settings_profile"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Profil Toko!"):
+        if not self._guard(feature_key="settings_profile", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Profil Toko!"):
             return
 
         def _on_profile_saved(updated_data):
@@ -1081,12 +1054,12 @@ class MainWindow(tk.Tk):
         StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
 
     def _open_receipt_template_dialog(self):
-        if not self._guard(["settings_receipt"], "Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
+        if not self._guard(feature_key="settings_receipt", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
             return
         ReceiptTemplateDialog(self)
 
     def _open_station_config_dialog(self):
-        if not self._guard(["settings_station"], "Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!"):
+        if not self._guard(feature_key="settings_station", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!"):
             return
 
         def _on_station_saved(saved_data):
@@ -1097,19 +1070,19 @@ class MainWindow(tk.Tk):
         StationConfigDialog(self, on_saved=_on_station_saved)
 
     def _open_telegram_config_dialog(self):
-        if not self._guard(["settings_telegram"], "Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!"):
+        if not self._guard(feature_key="settings_telegram", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!"):
             return
         TelegramConfigDialog(self)
 
     def _open_shift_modal(self):
-        if not self._guard(["shift_open", "shift_close"], "Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
+        if not self._guard(feature_key="shift_open", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
             return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_start_shift_dialog"):
             self.after(200, self.views["shift"]._open_start_shift_dialog)
 
     def _open_close_shift_modal(self):
-        if not self._guard(["shift_close"], "Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
+        if not self._guard(feature_key="shift_close", deny_msg="Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
             return
         self.switch_to_tab("shift")
         if hasattr(self.views["shift"], "_open_close_shift_dialog"):
@@ -1268,14 +1241,14 @@ class MainWindow(tk.Tk):
         self.switch_to_tab(tab_key)
 
     def _open_kkso_report_dialog(self):
-        if not self._guard(["inventory_kkso_report"], "Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
+        if not self._guard(feature_key="report_kkso", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
             return
         from desktop.views.inventory_view import KKSOReportDialog, center_window
         dlg = KKSOReportDialog(self)
         center_window(dlg, 1140, 720, self)
 
     def _open_stock_card_dialog(self):
-        if not self._guard(["report_stock_card"], "Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
+        if not self._guard(feature_key="report_stock_card", deny_msg="Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
             return
         from desktop.views.inventory_view import StockCardDialog, center_window
         store_id = client_config.get("store_id", 1)
@@ -1289,7 +1262,7 @@ class MainWindow(tk.Tk):
         center_window(dlg, 1140, 740, self)
 
     def _open_movement_summary_dialog(self):
-        if not self._guard(["report_movement_summary"], "Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
+        if not self._guard(feature_key="report_movement_summary", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
             return
         from desktop.views.inventory_view import StockMovementSummaryDialog, center_window
         store_id = client_config.get("store_id", 1)
@@ -1303,14 +1276,14 @@ class MainWindow(tk.Tk):
         center_window(dlg, 1240, 760, self)
 
     def _run_inventory_recalculation(self):
-        if not self._guard(["inventory_recalculation"], "Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
+        if not self._guard(feature_key="inventory_recalculation", deny_msg="Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
             return
         from desktop.views.recalculation_dialog import InventoryRecalculationDialog
         store_id = client_config.get("store_id", 1)
         InventoryRecalculationDialog(self, store_id=store_id)
 
     def _open_backup_restore_dialog(self):
-        if not self._guard(["settings_db"], "Role akun Anda tidak memiliki hak akses ke Backup & Restore Database!"):
+        if not self._guard(feature_key="settings_backup_restore", deny_msg="Role akun Anda tidak memiliki hak akses ke Backup & Restore Database!"):
             return
         from desktop.views.backup_restore_dialog import BackupRestoreDialog
         BackupRestoreDialog(self, main_app=self)

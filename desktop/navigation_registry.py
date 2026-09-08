@@ -1,7 +1,7 @@
 """
 Navigation & Permission Registry (Single Source of Truth)
-Memusatkan konfigurasi hak akses, judul header, routing view, dan navigasi sidebar
-untuk seluruh modul antarmuka TOKOKU POS Kasir Desktop.
+Memusatkan seluruh konfigurasi hak akses (RBAC), judul header, menu cascade,
+routing view, dan navigasi sidebar untuk seluruh modul antarmuka TOKOKU POS Kasir Desktop.
 """
 
 import importlib
@@ -11,286 +11,908 @@ from desktop.logger import get_logger
 logger = get_logger("tokoku.gui.navigation")
 
 # =============================================================================
-# DEFINISI UTAMA SELURUH TAB / TAMPILAN SISTEM (SINGLE SOURCE OF TRUTH)
+# FEATURE REGISTRY: SATU-SATUNYA SUMBER KEBENARAN (SINGLE SOURCE OF TRUTH)
 # =============================================================================
-TAB_DEFINITIONS: Dict[str, Dict[str, Any]] = {
-    # 1. Dashboard & POS
+FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
+    # -------------------------------------------------------------------------
+    # 1. Menu Aplikasi & Fitur Inti
+    # -------------------------------------------------------------------------
     "dashboard": {
-        "title": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
-        "perm_keys": ["dashboard_analytics", "pos"],
-        "module": "desktop.views.dashboard_view",
-        "class_name": "DashboardView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Halaman Utama / Dashboard",
+        "icon": "🏠",
+        "perm": ["dashboard_analytics", "pos"],
+        "category": "Aplikasi",
+        "tab": "dashboard",
+        "sidebar": {
+            "order": 2,
+            "title": "DASHBOARD",
+            "icon": "🏠",
+            "action": "dashboard"
+        },
+        "view": {
+            "header_title": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
+            "module": "desktop.views.dashboard_view",
+            "class_name": "DashboardView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
-    "pos": {
-        "title": "🛒 TERMINAL KASIR PENJUALAN (POS)",
-        "perm_keys": ["pos"],
-        "module": "desktop.views.pos_view",
-        "class_name": "POSView",
-        "loader": "load_pos",
-        "aliases": []
+    "logout": {
+        "title": "Ganti Kasir / Logout Sesi",
+        "icon": "🔑",
+        "perm": None,
+        "category": "Aplikasi",
+        "action": "_do_logout"
     },
-    "sales_return": {
-        "title": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-        "perm_keys": ["pos_return"],
-        "module": "desktop.views.pos_sales_return_view",
-        "class_name": "POSSalesReturnView",
-        "loader": "load_data",
-        "aliases": ["pos_sales_return", "pos_return"]
+    "activation": {
+        "title": "Aktivasi Aplikasi",
+        "icon": "🔐",
+        "perm": None,
+        "category": "Aplikasi",
+        "action": "_open_activation_dialog"
+    },
+    "exit": {
+        "title": "Keluar Aplikasi",
+        "icon": "❌",
+        "perm": None,
+        "category": "Aplikasi",
+        "separator_before": True,
+        "action": "_do_exit_app"
     },
 
-    # 2. Shift & Operasional
-    "shift": {
-        "title": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
-        "perm_keys": ["shift_open", "shift_close"],
-        "module": "desktop.views.shift_view",
-        "class_name": "ShiftView",
-        "loader": "refresh_shift_ui",
-        "aliases": []
+    # -------------------------------------------------------------------------
+    # 2. Pengaturan Sistem
+    # -------------------------------------------------------------------------
+    "settings_db": {
+        "title": "Koneksi Database MySQL",
+        "icon": "💾",
+        "perm": ["settings_db"],
+        "category": "Pengaturan",
+        "action": "_open_database_config_dialog"
     },
-    "inventory": {
-        "title": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
-        "perm_keys": ["inventory_opname"],
-        "module": "desktop.views.inventory_view",
-        "class_name": "InventoryView",
-        "loader": "load_data",
-        "aliases": []
+    "settings_backup_restore": {
+        "title": "Backup & Restore Database",
+        "icon": "📦",
+        "perm": ["settings_db"],
+        "category": "Pengaturan",
+        "action": "_open_backup_restore_dialog"
     },
+    "settings_rbac": {
+        "title": "Hak Akses & Pengguna",
+        "icon": "🔐",
+        "perm": ["settings_rbac"],
+        "category": "Pengaturan",
+        "action": "_open_rbac_dialog"
+    },
+    "settings_profile": {
+        "title": "Profil Toko",
+        "icon": "🏪",
+        "perm": ["settings_profile"],
+        "category": "Pengaturan",
+        "action": "_open_store_profile_dialog"
+    },
+    "settings_receipt": {
+        "title": "Tampilan Nota Struk",
+        "icon": "🧾",
+        "perm": ["settings_receipt"],
+        "category": "Pengaturan",
+        "action": "_open_receipt_template_dialog"
+    },
+    "settings_theme": {
+        "title": "Tema Tampilan (ttkbootstrap)",
+        "icon": "🎨",
+        "perm": ["settings_profile", "settings_station"],
+        "category": "Pengaturan",
+        "separator_before": True,
+        "sub_items": [
+            {"code": "5.a", "theme": "flatly", "title": "Flatly (Modern Clean Light - Default)", "icon": "🌟", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.b", "theme": "darkly", "title": "Darkly (Sleek Dark Mode)", "icon": "🌙", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.c", "theme": "litera", "title": "Litera (Clean Typography Light)", "icon": "📖", "perm": ["settings_profile", "settings_station"]}
+        ]
+    },
+    "settings_station": {
+        "title": "Konfigurasi Station POS",
+        "icon": "⚙️",
+        "perm": ["settings_station"],
+        "category": "Pengaturan",
+        "action": "_open_station_config_dialog"
+    },
+    "inventory_recalculation": {
+        "title": "Rekalkulasi & Sinkronisasi Saldo Persediaan",
+        "icon": "🔧",
+        "perm": ["inventory_recalculation"],
+        "category": "Pengaturan",
+        "action": "_run_inventory_recalculation"
+    },
+    "settings_database_reset": {
+        "title": "Reset & Restore Database Toko Baru (Khusus Admin)",
+        "icon": "⚠️",
+        "perm": ["settings_database_reset"],
+        "category": "Pengaturan",
+        "separator_before": True,
+        "action": "_open_database_reset_dialog",
+        "admin_only": True
+    },
+    "settings_telegram": {
+        "title": "Konfigurasi Bot Telegram",
+        "icon": "🤖",
+        "perm": ["settings_telegram"],
+        "category": "Pengaturan",
+        "action": "_open_telegram_config_dialog"
+    },
+
+    # -------------------------------------------------------------------------
+    # 3. Operasional Toko
+    # -------------------------------------------------------------------------
     "pricetag": {
-        "title": "🏷️ ANTREAN LABEL HARGA",
-        "perm_keys": ["pricetag_manage"],
-        "module": "desktop.views.pricetag_view",
-        "class_name": "PriceTagView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Cetak Price Tag (Label Rak)",
+        "icon": "🏷️",
+        "perm": ["pricetag_manage"],
+        "category": "Operasional",
+        "tab": "pricetag",
+        "sidebar": {
+            "order": 9,
+            "title": "LABEL HARGA",
+            "icon": "🏷️",
+            "action": "pricetag"
+        },
+        "view": {
+            "header_title": "🏷️ ANTREAN LABEL HARGA",
+            "module": "desktop.views.pricetag_view",
+            "class_name": "PriceTagView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "barcode_print": {
-        "title": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
-        "perm_keys": ["barcode_print"],
-        "module": "desktop.views.barcode_print_view",
-        "class_name": "BarcodePrintView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Cetak Barcode Produk & Handbook Kasir",
+        "icon": "📊",
+        "perm": ["barcode_print"],
+        "category": "Operasional",
+        "tab": "barcode_print",
+        "view": {
+            "header_title": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
+            "module": "desktop.views.barcode_print_view",
+            "class_name": "BarcodePrintView",
+            "loader": "load_data",
+            "aliases": []
+        }
+    },
+    "inventory": {
+        "title": "Stock Opname Fisik (KKSO / Koreksi Stok)",
+        "icon": "📝",
+        "perm": ["inventory_opname"],
+        "category": "Operasional",
+        "tab": "inventory",
+        "sidebar": {
+            "order": 7,
+            "title": "STOK & INVENTORI",
+            "icon": "📦",
+            "action": "inventory"
+        },
+        "view": {
+            "header_title": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
+            "module": "desktop.views.inventory_view",
+            "class_name": "InventoryView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
 
-    # 3. Master Data
+    # -------------------------------------------------------------------------
+    # 4. Master Data
+    # -------------------------------------------------------------------------
     "master_products": {
-        "title": "📦 MASTER DATA PRODUK",
-        "perm_keys": ["master_products"],
-        "module": "desktop.views.master_product_view",
-        "class_name": "MasterProductView",
-        "loader": "load_data",
-        "aliases": ["master_data"]
+        "title": "Master Data Produk",
+        "icon": "📦",
+        "perm": ["master_products"],
+        "category": "Master Data",
+        "tab": "master_products",
+        "view": {
+            "header_title": "📦 MASTER DATA PRODUK",
+            "module": "desktop.views.master_product_view",
+            "class_name": "MasterProductView",
+            "loader": "load_data",
+            "aliases": ["master_data"]
+        }
     },
     "master_customers": {
-        "title": "👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
-        "perm_keys": ["master_customers"],
-        "module": "desktop.views.master_customer_view",
-        "class_name": "MasterCustomerView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Pelanggan",
+        "icon": "👥",
+        "perm": ["master_customers"],
+        "category": "Master Data",
+        "tab": "master_customers",
+        "view": {
+            "header_title": "👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
+            "module": "desktop.views.master_customer_view",
+            "class_name": "MasterCustomerView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "master_suppliers": {
-        "title": "🏢 MASTER DATA SUPPLIER & PEMASOK",
-        "perm_keys": ["master_suppliers"],
-        "module": "desktop.views.master_supplier_view",
-        "class_name": "MasterSupplierView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Supplier",
+        "icon": "🏢",
+        "perm": ["master_suppliers"],
+        "category": "Master Data",
+        "tab": "master_suppliers",
+        "view": {
+            "header_title": "🏢 MASTER DATA SUPPLIER & PEMASOK",
+            "module": "desktop.views.master_supplier_view",
+            "class_name": "MasterSupplierView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "master_units": {
-        "title": "⚖️ MASTER DATA SATUAN PRODUK",
-        "perm_keys": ["master_units"],
-        "module": "desktop.views.master_unit_view",
-        "class_name": "MasterUnitView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Satuan",
+        "icon": "⚖️",
+        "perm": ["master_units"],
+        "category": "Master Data",
+        "tab": "master_units",
+        "view": {
+            "header_title": "⚖️ MASTER DATA SATUAN PRODUK",
+            "module": "desktop.views.master_unit_view",
+            "class_name": "MasterUnitView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "master_categories": {
-        "title": "📁 MASTER DATA KATEGORI PRODUK",
-        "perm_keys": ["master_categories"],
-        "module": "desktop.views.master_category_view",
-        "class_name": "MasterCategoryView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Kategori",
+        "icon": "📁",
+        "perm": ["master_categories"],
+        "category": "Master Data",
+        "tab": "master_categories",
+        "view": {
+            "header_title": "📁 MASTER DATA KATEGORI PRODUK",
+            "module": "desktop.views.master_category_view",
+            "class_name": "MasterCategoryView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "master_racks": {
-        "title": "🏬 MASTER DATA RAK DISPLAY & GUDANG",
-        "perm_keys": ["master_racks"],
-        "module": "desktop.views.master_rack_view",
-        "class_name": "MasterRackView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Rak Display & Gudang",
+        "icon": "🏬",
+        "perm": ["master_racks"],
+        "category": "Master Data",
+        "tab": "master_racks",
+        "view": {
+            "header_title": "🏬 MASTER DATA RAK DISPLAY & GUDANG",
+            "module": "desktop.views.master_rack_view",
+            "class_name": "MasterRackView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "master_promos": {
-        "title": "🎁 MASTER DATA PROMOSI & DISKON",
-        "perm_keys": ["master_promos"],
-        "module": "desktop.views.master_promo_view",
-        "class_name": "MasterPromoView",
-        "loader": "load_data",
-        "aliases": []
+        "title": "Master Data Promosi & Diskon",
+        "icon": "🎁",
+        "perm": ["master_promos"],
+        "category": "Master Data",
+        "tab": "master_promos",
+        "view": {
+            "header_title": "🎁 MASTER DATA PROMOSI & DISKON",
+            "module": "desktop.views.master_promo_view",
+            "class_name": "MasterPromoView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
 
-    # 4. Pengadaan & Pembelian (Procurement)
-    "procurement": {
-        "title": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
-        "perm_keys": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
-        "module": "desktop.views.procurement_view",
-        "class_name": "ProcurementView",
-        "loader": "load_all_data",
-        "aliases": []
-    },
+    # -------------------------------------------------------------------------
+    # 5. Pembelian & Pengadaan (Supply Chain)
+    # -------------------------------------------------------------------------
     "procurement_pr": {
-        "title": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
-        "perm_keys": ["purchase_request"],
-        "module": "desktop.views.procurement_pr_view",
-        "class_name": "ProcurementPRView",
-        "loader": "load_data",
-        "aliases": ["purchase_requests"]
+        "title": "Pengajuan Permintaan Pembelian (PR)",
+        "icon": "📋",
+        "perm": ["purchase_request"],
+        "category": "Pembelian",
+        "tab": "procurement_pr",
+        "view": {
+            "header_title": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
+            "module": "desktop.views.procurement_pr_view",
+            "class_name": "ProcurementPRView",
+            "loader": "load_data",
+            "aliases": ["purchase_requests"]
+        }
     },
     "procurement_po": {
-        "title": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
-        "perm_keys": ["purchase_order"],
-        "module": "desktop.views.procurement_po_view",
-        "class_name": "ProcurementPOView",
-        "loader": "load_data",
-        "aliases": ["purchase_orders"]
+        "title": "Purchase Order (PO Supplier Resmi)",
+        "icon": "📑",
+        "perm": ["purchase_order"],
+        "category": "Pembelian",
+        "tab": "procurement_po",
+        "view": {
+            "header_title": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
+            "module": "desktop.views.procurement_po_view",
+            "class_name": "ProcurementPOView",
+            "loader": "load_data",
+            "aliases": ["purchase_orders"]
+        }
     },
     "procurement_gr": {
-        "title": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-        "perm_keys": ["purchase_receipt"],
-        "module": "desktop.views.procurement_gr_view",
-        "class_name": "ProcurementGRView",
-        "loader": "load_data",
-        "aliases": ["goods_receipts"]
+        "title": "Penerimaan Barang Supplier (BPB / LPB)",
+        "icon": "🚚",
+        "perm": ["purchase_receipt"],
+        "category": "Pembelian",
+        "tab": "procurement_gr",
+        "view": {
+            "header_title": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            "module": "desktop.views.procurement_gr_view",
+            "class_name": "ProcurementGRView",
+            "loader": "load_data",
+            "aliases": ["goods_receipts"]
+        }
     },
     "procurement_return": {
-        "title": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-        "perm_keys": ["purchase_return"],
-        "module": "desktop.views.procurement_return_view",
-        "class_name": "ProcurementReturnView",
-        "loader": "load_data",
-        "aliases": ["purchase_returns"]
+        "title": "Retur Pembelian ke Supplier",
+        "icon": "↩️",
+        "perm": ["purchase_return"],
+        "category": "Pembelian",
+        "tab": "procurement_return",
+        "view": {
+            "header_title": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
+            "module": "desktop.views.procurement_return_view",
+            "class_name": "ProcurementReturnView",
+            "loader": "load_data",
+            "aliases": ["purchase_returns"]
+        }
+    },
+    "procurement": {
+        "title": "Pengadaan & Siklus Pembelian Barang",
+        "icon": "🚚",
+        "perm": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
+        "category": "Pembelian",
+        "tab": "procurement",
+        "view": {
+            "header_title": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
+            "module": "desktop.views.procurement_view",
+            "class_name": "ProcurementView",
+            "loader": "load_all_data",
+            "aliases": []
+        }
     },
 
-    # 5. Penutupan Periode & Arsip
-    "eod": {
-        "title": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-        "perm_keys": ["eod_z_report"],
-        "module": "desktop.views.eod_view",
-        "class_name": "EODView",
-        "loader": "load_data",
-        "aliases": []
-    },
-    "eom": {
-        "title": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
-        "perm_keys": ["eom_closing"],
-        "module": "desktop.views.eom_view",
-        "class_name": "EOMView",
-        "loader": "load_data",
-        "aliases": []
-    },
-    "closing_archive": {
-        "title": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
-        "perm_keys": ["period_archive"],
-        "module": "desktop.views.closing_archive_view",
-        "class_name": "ClosingArchiveView",
-        "loader": "load_data",
-        "aliases": []
-    },
-
+    # -------------------------------------------------------------------------
     # 6. Keuangan & Akuntansi
+    # -------------------------------------------------------------------------
     "accounting_ap": {
-        "title": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
-        "perm_keys": ["accounting_ap"],
-        "module": "desktop.views.accounting_ap_view",
-        "class_name": "AccountingAPView",
-        "loader": "load_data",
-        "aliases": ["accounts_payable"]
+        "title": "Buku Utang Usaha (Accounts Payable)",
+        "icon": "📑",
+        "perm": ["accounting_ap"],
+        "category": "Keuangan",
+        "tab": "accounting_ap",
+        "view": {
+            "header_title": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
+            "module": "desktop.views.accounting_ap_view",
+            "class_name": "AccountingAPView",
+            "loader": "load_data",
+            "aliases": ["accounts_payable"]
+        }
     },
     "accounting_ar": {
-        "title": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
-        "perm_keys": ["accounting_ar"],
-        "module": "desktop.views.accounting_ar_view",
-        "class_name": "AccountingARView",
-        "loader": "load_data",
-        "aliases": ["accounts_receivable"]
+        "title": "Buku Piutang Dagang (Accounts Receivable)",
+        "icon": "💳",
+        "perm": ["accounting_ar"],
+        "category": "Keuangan",
+        "tab": "accounting_ar",
+        "view": {
+            "header_title": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
+            "module": "desktop.views.accounting_ar_view",
+            "class_name": "AccountingARView",
+            "loader": "load_data",
+            "aliases": ["accounts_receivable"]
+        }
     },
 
-    # 7. Laporan-laporan
-    "report_purchase_bpb": {
-        "title": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
-        "perm_keys": ["report_purchase_bpb"],
-        "module": "desktop.views.report_purchase_bpb_view",
-        "class_name": "ReportPurchaseBPBView",
-        "loader": "load_data",
-        "aliases": []
+    # -------------------------------------------------------------------------
+    # 7. Penjualan & Kasir
+    # -------------------------------------------------------------------------
+    "pos": {
+        "title": "Layar Transaksi Kasir POS [F1]",
+        "icon": "🛒",
+        "perm": ["pos"],
+        "category": "Penjualan",
+        "tab": "pos",
+        "sidebar": {
+            "order": 3,
+            "title": "PENJUALAN [F1]",
+            "icon": "🛒",
+            "action": "pos"
+        },
+        "view": {
+            "header_title": "🛒 TERMINAL KASIR PENJUALAN (POS)",
+            "module": "desktop.views.pos_view",
+            "class_name": "POSView",
+            "loader": "load_pos",
+            "aliases": []
+        }
     },
+    "sales_return": {
+        "title": "Retur Penjualan Kasir [F6]",
+        "icon": "🔄",
+        "perm": ["pos_return"],
+        "category": "Penjualan",
+        "tab": "sales_return",
+        "view": {
+            "header_title": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            "module": "desktop.views.pos_sales_return_view",
+            "class_name": "POSSalesReturnView",
+            "loader": "load_data",
+            "aliases": ["pos_sales_return", "pos_return"]
+        }
+    },
+
+    # -------------------------------------------------------------------------
+    # 8. Tutup Periode & Tutup Buku
+    # -------------------------------------------------------------------------
+    "shift": {
+        "title": "Sesi Shift Kasir (Buka/Tutup & X-Report)",
+        "icon": "⏱️",
+        "perm": ["shift_open", "shift_close"],
+        "category": "Tutup Periode",
+        "tab": "shift",
+        "sidebar": {
+            "order": 10,
+            "title": "SESI SHIFT",
+            "icon": "⏱️",
+            "action": "shift"
+        },
+        "view": {
+            "header_title": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
+            "module": "desktop.views.shift_view",
+            "class_name": "ShiftView",
+            "loader": "refresh_shift_ui",
+            "aliases": []
+        }
+    },
+    "shift_open": {
+        "title": "Buka Shift Kasir Baru",
+        "icon": "⏱️",
+        "perm": ["shift_open", "shift_close"],
+        "category": "Tutup Periode",
+        "action": "_open_shift_modal"
+    },
+    "shift_close": {
+        "title": "Tutup Sesi Shift Kasir",
+        "icon": "🔒",
+        "perm": ["shift_close"],
+        "category": "Tutup Periode",
+        "action": "_open_close_shift_modal"
+    },
+    "eod": {
+        "title": "Tutup Hari / End of Day (Z-Report)",
+        "icon": "📊",
+        "perm": ["eod_z_report"],
+        "category": "Tutup Periode",
+        "tab": "eod",
+        "sidebar": {
+            "order": 11,
+            "title": "TUTUP HARI (EOD)",
+            "icon": "📊",
+            "action": "eod"
+        },
+        "view": {
+            "header_title": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
+            "module": "desktop.views.eod_view",
+            "class_name": "EODView",
+            "loader": "load_data",
+            "aliases": []
+        }
+    },
+    "eom": {
+        "title": "Tutup Bulan / Month End (EOM Report)",
+        "icon": "📅",
+        "perm": ["eom_closing"],
+        "category": "Tutup Periode",
+        "tab": "eom",
+        "view": {
+            "header_title": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
+            "module": "desktop.views.eom_view",
+            "class_name": "EOMView",
+            "loader": "load_data",
+            "aliases": []
+        }
+    },
+    "closing_archive": {
+        "title": "Arsip Riwayat Penutupan Periode",
+        "icon": "📑",
+        "perm": ["period_archive"],
+        "category": "Tutup Periode",
+        "separator_before": True,
+        "tab": "closing_archive",
+        "view": {
+            "header_title": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
+            "module": "desktop.views.closing_archive_view",
+            "class_name": "ClosingArchiveView",
+            "loader": "load_data",
+            "aliases": []
+        }
+    },
+
+    # -------------------------------------------------------------------------
+    # 9. Transaksi Lain-lain
+    # -------------------------------------------------------------------------
+    "cash_movement": {
+        "title": "Kas Masuk & Kas Keluar Laci (Non-POS)",
+        "icon": "💰",
+        "perm": ["shift_cash_move"],
+        "category": "Transaksi Lain-lain",
+        "action": "_open_cash_movement_modal"
+    },
+
+    # -------------------------------------------------------------------------
+    # 10. Laporan-laporan
+    # -------------------------------------------------------------------------
     "report_sales": {
-        "title": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
-        "perm_keys": ["report_sales"],
-        "module": "desktop.views.report_sales_view",
-        "class_name": "ReportSalesView",
-        "loader": "load_data",
-        "aliases": ["sales_report", "report_sales_view"]
+        "title": "Laporan Penjualan & Transaksi Kasir",
+        "icon": "📊",
+        "perm": ["report_sales"],
+        "category": "Laporan-laporan",
+        "tab": "report_sales",
+        "view": {
+            "header_title": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
+            "module": "desktop.views.report_sales_view",
+            "class_name": "ReportSalesView",
+            "loader": "load_data",
+            "aliases": ["sales_report", "report_sales_view"]
+        }
     },
     "report_sales_return": {
-        "title": "🔄 LAPORAN RETUR PENJUALAN KONSUMEN",
-        "perm_keys": ["report_sales_return"],
-        "module": "desktop.views.report_sales_return_view",
-        "class_name": "ReportSalesReturnView",
-        "loader": "load_data",
-        "aliases": ["sales_return_report", "report_sales_return_view"]
+        "title": "Laporan Retur Penjualan Konsumen",
+        "icon": "🔄",
+        "perm": ["report_sales_return"],
+        "category": "Laporan-laporan",
+        "tab": "report_sales_return",
+        "view": {
+            "header_title": "🔄 LAPORAN RETUR PENJUALAN KONSUMEN",
+            "module": "desktop.views.report_sales_return_view",
+            "class_name": "ReportSalesReturnView",
+            "loader": "load_data",
+            "aliases": ["sales_return_report", "report_sales_return_view"]
+        }
+    },
+    "report_purchase_bpb": {
+        "title": "Laporan Pembelian & Penerimaan Barang (BPB / LPB)",
+        "icon": "🚚",
+        "perm": ["report_purchase_bpb"],
+        "category": "Laporan-laporan",
+        "tab": "report_purchase_bpb",
+        "view": {
+            "header_title": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
+            "module": "desktop.views.report_purchase_bpb_view",
+            "class_name": "ReportPurchaseBPBView",
+            "loader": "load_data",
+            "aliases": []
+        }
     },
     "report_purchase_return": {
-        "title": "↩️ LAPORAN RETUR PEMBELIAN KE SUPPLIER",
-        "perm_keys": ["report_purchase_return"],
-        "module": "desktop.views.report_purchase_return_view",
-        "class_name": "ReportPurchaseReturnView",
-        "loader": "load_data",
-        "aliases": ["purchase_return_report", "report_purchase_return_view"]
+        "title": "Laporan Retur Pembelian ke Supplier",
+        "icon": "↩️",
+        "perm": ["report_purchase_return"],
+        "category": "Laporan-laporan",
+        "tab": "report_purchase_return",
+        "view": {
+            "header_title": "↩️ LAPORAN RETUR PEMBELIAN KE SUPPLIER",
+            "module": "desktop.views.report_purchase_return_view",
+            "class_name": "ReportPurchaseReturnView",
+            "loader": "load_data",
+            "aliases": ["purchase_return_report", "report_purchase_return_view"]
+        }
+    },
+    "report_accounting_ap": {
+        "title": "Laporan Utang Usaha ke Supplier (AP)",
+        "icon": "📑",
+        "perm": ["accounting_ap"],
+        "category": "Laporan-laporan",
+        "tab": "accounting_ap"
+    },
+    "report_accounting_ar": {
+        "title": "Laporan Piutang Dagang Konsumen (AR)",
+        "icon": "💳",
+        "perm": ["accounting_ar"],
+        "category": "Laporan-laporan",
+        "tab": "accounting_ar"
+    },
+    "report_stock_inventory": {
+        "title": "Laporan Saldo & Posisi Stok Barang",
+        "icon": "📦",
+        "perm": ["inventory_opname", "report_stock_card"],
+        "category": "Laporan-laporan",
+        "tab": "inventory"
     },
     "report_stock_card": {
-        "title": "📋 KARTU STOK PERSEDIAAN BARANG",
-        "perm_keys": ["report_stock_card"],
-        "module": "desktop.views.report_stock_card_view",
-        "class_name": "ReportStockCardView",
-        "loader": "load_data",
-        "aliases": ["stock_card", "stock_card_report", "report_stock_card_view"]
+        "title": "Kartu Stok Persediaan Barang",
+        "icon": "📋",
+        "perm": ["report_stock_card"],
+        "category": "Laporan-laporan",
+        "tab": "report_stock_card",
+        "view": {
+            "header_title": "📋 KARTU STOK PERSEDIAAN BARANG",
+            "module": "desktop.views.report_stock_card_view",
+            "class_name": "ReportStockCardView",
+            "loader": "load_data",
+            "aliases": ["stock_card", "stock_card_report", "report_stock_card_view"]
+        }
     },
     "report_movement_summary": {
-        "title": "📊 LAPORAN REKAPITULASI MUTASI STOK",
-        "perm_keys": ["report_movement_summary"],
-        "module": "desktop.views.report_movement_summary_view",
-        "class_name": "ReportMovementSummaryView",
-        "loader": "load_data",
-        "aliases": ["movement_summary", "movement_summary_report", "report_movement_summary_view"]
+        "title": "Laporan Rekapitulasi Mutasi Stok",
+        "icon": "📊",
+        "perm": ["report_movement_summary"],
+        "category": "Laporan-laporan",
+        "tab": "report_movement_summary",
+        "view": {
+            "header_title": "📊 LAPORAN REKAPITULASI MUTASI STOK",
+            "module": "desktop.views.report_movement_summary_view",
+            "class_name": "ReportMovementSummaryView",
+            "loader": "load_data",
+            "aliases": ["movement_summary", "movement_summary_report", "report_movement_summary_view"]
+        }
     },
     "report_kkso": {
-        "title": "📑 LAPORAN HASIL STOCK OPNAME (KKSO)",
-        "perm_keys": ["inventory_kkso_report"],
-        "module": "desktop.views.report_kkso_view",
-        "class_name": "ReportKKSOView",
-        "loader": "load_data",
-        "aliases": ["kkso", "kkso_report", "report_kkso_view"]
+        "title": "Laporan Hasil Stock Opname (KKSO)",
+        "icon": "📑",
+        "perm": ["inventory_kkso_report"],
+        "category": "Laporan-laporan",
+        "tab": "report_kkso",
+        "view": {
+            "header_title": "📑 LAPORAN HASIL STOCK OPNAME (KKSO)",
+            "module": "desktop.views.report_kkso_view",
+            "class_name": "ReportKKSOView",
+            "loader": "load_data",
+            "aliases": ["kkso", "kkso_report", "report_kkso_view"]
+        }
+    },
+
+    # -------------------------------------------------------------------------
+    # 11. About & Bantuan
+    # -------------------------------------------------------------------------
+    "about_app": {
+        "title": "Tentang TOKOKU POS",
+        "icon": "ℹ️",
+        "perm": None,
+        "category": "About",
+        "action": "_show_about_dialog"
+    },
+    "shortcuts": {
+        "title": "Tombol Pintas Keyboard Kasir",
+        "icon": "⌨️",
+        "perm": None,
+        "category": "About",
+        "action": "_show_shortcuts_dialog"
+    },
+    "log_viewer": {
+        "title": "Lihat Log Aktivitas Program",
+        "icon": "📋",
+        "perm": None,
+        "category": "About",
+        "separator_before": True,
+        "action": "_show_log_viewer_modal"
+    },
+    "log_folder": {
+        "title": "Buka Folder File Log (logs/)",
+        "icon": "📂",
+        "perm": None,
+        "category": "About",
+        "action": "_open_log_folder"
+    },
+
+    # -------------------------------------------------------------------------
+    # Sidebar-specific Composite Items
+    # -------------------------------------------------------------------------
+    "login": {
+        "title": "Login / Logout",
+        "icon": "👤",
+        "perm": None,
+        "sidebar": {
+            "order": 1,
+            "title": "LOGIN",
+            "icon": "👤",
+            "action": "_toggle_login_action"
+        }
+    },
+    "retur_sales": {
+        "title": "Retur Penjualan Kasir [F6]",
+        "icon": "↩️",
+        "perm": ["pos_return"],
+        "sidebar": {
+            "order": 4,
+            "title": "RETUR PENJUALAN [F6]",
+            "icon": "↩️",
+            "action": "open_pos_sales_return"
+        }
+    },
+    "pembelian": {
+        "title": "Pembelian (PO)",
+        "icon": "🚚",
+        "perm": ["purchase_order", "purchase_receipt", "purchase_request"],
+        "sidebar": {
+            "order": 5,
+            "title": "PEMBELIAN (PO)",
+            "icon": "🚚",
+            "action": "_open_procurement_po"
+        }
+    },
+    "retur_buy": {
+        "title": "Retur Pembelian",
+        "icon": "↪️",
+        "perm": ["purchase_return"],
+        "sidebar": {
+            "order": 6,
+            "title": "RETUR PEMBELIAN",
+            "icon": "↪️",
+            "action": "_open_procurement_return"
+        }
+    },
+    "master_data": {
+        "title": "Master Data",
+        "icon": "📁",
+        "perm": [
+            "master_products", "master_customers", "master_suppliers",
+            "master_units", "master_categories", "master_racks", "master_promos"
+        ],
+        "sidebar": {
+            "order": 8,
+            "title": "MASTER DATA",
+            "icon": "📁",
+            "action": "master_products"
+        }
+    },
+    "keluar": {
+        "title": "Keluar Aplikasi",
+        "icon": "🚪",
+        "perm": None,
+        "sidebar": {
+            "order": 12,
+            "title": "KELUAR",
+            "icon": "🚪",
+            "action": "_do_exit_app"
+        }
     }
 }
 
-# Bangun pemetaan balik dari Alias ke Canonical Key
+
+# =============================================================================
+# STRUKTUR MENU CASCADES (TOP-LEVEL MENUBAR A - K)
+# =============================================================================
+MENU_CASCADES: List[Dict[str, Any]] = [
+    {
+        "attr": "menu_app",
+        "label": "Aplikasi",
+        "items": ["dashboard", "logout", "activation", "exit"]
+    },
+    {
+        "attr": "menu_setting",
+        "label": "Pengaturan",
+        "items": [
+            "settings_db", "settings_backup_restore", "settings_rbac",
+            "settings_profile", "settings_receipt", "settings_theme",
+            "settings_station", "inventory_recalculation", "settings_database_reset"
+        ]
+    },
+    {
+        "attr": "menu_ops",
+        "label": "Operasional",
+        "items": ["pricetag", "barcode_print", "inventory"]
+    },
+    {
+        "attr": "menu_master",
+        "label": "Master Data",
+        "items": [
+            "master_products", "master_customers", "master_suppliers",
+            "master_units", "master_categories", "master_racks", "master_promos"
+        ]
+    },
+    {
+        "attr": "menu_buy",
+        "label": "Pembelian",
+        "items": ["procurement_pr", "procurement_po", "procurement_gr", "procurement_return"]
+    },
+    {
+        "attr": "menu_accounting",
+        "label": "Keuangan",
+        "items": ["accounting_ap", "accounting_ar"]
+    },
+    {
+        "attr": "menu_pos",
+        "label": "Penjualan",
+        "items": ["pos", "sales_return"]
+    },
+    {
+        "attr": "menu_period",
+        "label": "Tutup Periode",
+        "items": ["shift", "eod", "eom", "closing_archive"]
+    },
+    {
+        "attr": "menu_trx_lain",
+        "label": "Transaksi Lain-lain",
+        "items": ["cash_movement"]
+    },
+    {
+        "attr": "menu_reports",
+        "label": "Laporan-laporan",
+        "items": [
+            "report_sales", "report_sales_return", "report_purchase_bpb",
+            "report_purchase_return", "report_accounting_ap", "report_accounting_ar",
+            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso"
+        ]
+    },
+    {
+        "attr": "menu_about",
+        "label": "About",
+        "items": ["about_app", "shortcuts", "log_viewer", "log_folder"]
+    }
+]
+
+
+# =============================================================================
+# URUTAN NAVIGASI SIDEBAR RESMI
+# =============================================================================
+SIDEBAR_ORDER: List[str] = [
+    "login", "dashboard", "pos", "retur_sales", "pembelian",
+    "retur_buy", "inventory", "master_data", "pricetag",
+    "shift", "eod", "keluar"
+]
+
+
+# =============================================================================
+# DERIVED REGISTRIES (DIHASILKAN SECARA OTOMATIS DARI FEATURE_REGISTRY)
+# =============================================================================
+
+# 1. TAB_DEFINITIONS: Seluruh view dan konfigurasinya
+TAB_DEFINITIONS: Dict[str, Dict[str, Any]] = {}
+for feat_key, feat in FEATURE_REGISTRY.items():
+    view_meta = feat.get("view")
+    if view_meta:
+        tab_key = feat.get("tab", feat_key)
+        TAB_DEFINITIONS[tab_key] = {
+            "title": view_meta.get("header_title", f"{feat.get('icon', '')} {feat['title']}".strip()),
+            "perm_keys": feat.get("perm"),
+            "module": view_meta["module"],
+            "class_name": view_meta["class_name"],
+            "loader": view_meta.get("loader", "load_data"),
+            "aliases": view_meta.get("aliases", [])
+        }
+
+# 2. Bangun pemetaan balik dari Alias ke Canonical Key
 ALIAS_TO_CANONICAL: Dict[str, str] = {}
 for canonical, defn in TAB_DEFINITIONS.items():
     ALIAS_TO_CANONICAL[canonical] = canonical
     for alias in defn.get("aliases", []):
         ALIAS_TO_CANONICAL[alias] = canonical
 
-# Map izin tab datar (kompatibel penuh dengan kode lama TAB_PERMISSION_MAP)
+# 3. TAB_PERMISSION_MAP: Map izin tab datar (kompatibel penuh dengan kode lama)
 TAB_PERMISSION_MAP: Dict[str, List[str]] = {}
 for canonical, defn in TAB_DEFINITIONS.items():
-    perms = defn.get("perm_keys", [])
+    perms = defn.get("perm_keys") or []
     TAB_PERMISSION_MAP[canonical] = perms
     for alias in defn.get("aliases", []):
         TAB_PERMISSION_MAP[alias] = perms
+
+# 4. SIDEBAR_RULES: Aturan izin tombol sidebar (diambil langsung dari FEATURE_REGISTRY)
+SIDEBAR_RULES: Dict[str, Optional[List[str]]] = {
+    item: FEATURE_REGISTRY[item].get("sidebar", {}).get("perm", FEATURE_REGISTRY[item].get("perm"))
+    for item in SIDEBAR_ORDER
+    if item in FEATURE_REGISTRY and "sidebar" in FEATURE_REGISTRY[item]
+}
+
+
+# =============================================================================
+# HELPER FUNCTIONS UNTUK RESOLUSI IZIN & FITUR
+# =============================================================================
+def get_feature(key: str) -> Optional[Dict[str, Any]]:
+    """Mengambil dictionary metadata fitur lengkap berdasarkan feature key."""
+    return FEATURE_REGISTRY.get(key)
+
+
+def get_feature_permissions(key: str) -> Optional[List[str]]:
+    """Mengambil daftar permission keys untuk fitur tertentu dari FEATURE_REGISTRY."""
+    feat = FEATURE_REGISTRY.get(key)
+    if feat:
+        return feat.get("perm")
+    return None
 
 
 def get_canonical_tab_key(tab_name: str) -> str:
@@ -301,6 +923,8 @@ def get_canonical_tab_key(tab_name: str) -> str:
 def get_tab_permissions(tab_name: str) -> Optional[List[str]]:
     """Mengambil daftar permission keys yang dibutuhkan untuk sebuah tab."""
     canonical = get_canonical_tab_key(tab_name)
+    if canonical in FEATURE_REGISTRY and "perm" in FEATURE_REGISTRY[canonical]:
+        return FEATURE_REGISTRY[canonical]["perm"]
     if canonical in TAB_DEFINITIONS:
         return TAB_DEFINITIONS[canonical].get("perm_keys")
     return None
@@ -309,31 +933,16 @@ def get_tab_permissions(tab_name: str) -> Optional[List[str]]:
 def get_tab_title(tab_name: str) -> str:
     """Mengambil judul header lengkap untuk sebuah tab."""
     canonical = get_canonical_tab_key(tab_name)
+    if canonical in FEATURE_REGISTRY:
+        feat = FEATURE_REGISTRY[canonical]
+        if "view" in feat and "header_title" in feat["view"]:
+            return feat["view"]["header_title"]
+        if "title" in feat:
+            icon = feat.get("icon", "")
+            return f"{icon} {feat['title']}".strip()
     if canonical in TAB_DEFINITIONS:
         return TAB_DEFINITIONS[canonical].get("title", "TOKOKU SYSTEM")
     return "TOKOKU SYSTEM"
-
-
-# =============================================================================
-# DEFINISI NAVIGASI SIDEBAR TERPADU
-# =============================================================================
-SIDEBAR_RULES: Dict[str, Optional[List[str]]] = {
-    "login": None,       # Selalu tampil (login/logout toggle)
-    "keluar": None,      # Selalu tampil
-    "dashboard": TAB_DEFINITIONS["dashboard"]["perm_keys"],
-    "pos": TAB_DEFINITIONS["pos"]["perm_keys"],
-    "retur_sales": TAB_DEFINITIONS["sales_return"]["perm_keys"],
-    "pembelian": ["purchase_order", "purchase_receipt", "purchase_request"],
-    "retur_buy": TAB_DEFINITIONS["procurement_return"]["perm_keys"],
-    "inventory": TAB_DEFINITIONS["inventory"]["perm_keys"],
-    "master_data": [
-        "master_products", "master_customers", "master_suppliers",
-        "master_units", "master_categories", "master_racks", "master_promos"
-    ],
-    "pricetag": TAB_DEFINITIONS["pricetag"]["perm_keys"],
-    "shift": TAB_DEFINITIONS["shift"]["perm_keys"],
-    "eod": TAB_DEFINITIONS["eod"]["perm_keys"]
-}
 
 
 # =============================================================================
