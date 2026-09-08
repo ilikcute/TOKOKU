@@ -489,12 +489,16 @@ class POSView(tk.Frame):
         tk.Label(h_left, text="🏪 INFORMASI KASIR - TOKOKU POS.NET", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w")
 
         reg_info = "Terminal Kasir 01"
+        info_color = TEXT_SECONDARY
         if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
             sh = self.main_app.active_shift
             cashier_name = self.main_app.current_user.get("full_name", "Kasir") if self.main_app.current_user else "Kasir"
             reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', 'REG-01')}"
+            if sh.get("is_cross_day"):
+                reg_info += f" | ⚠️ SHIFT LINTAS HARI ({sh.get('start_date', '')}) - SEGERA TUTUP!"
+                info_color = "#ef4444"
 
-        self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=FONT_SMALL, fg=info_color, bg=BG_SURFACE_CARD)
         self.lbl_shift_info.pack(anchor="w")
 
         h_right = tk.Frame(header_frame, bg=BG_SURFACE_CARD)
@@ -1619,6 +1623,22 @@ class POSView(tk.Frame):
             messagebox.showwarning("Shift Tidak Aktif", "Buka sesi shift kasir terlebih dahulu sebelum transaksi!", parent=self)
             self.main_app.switch_to_tab("shift")
             return
+
+        # Pre-checkout cross-day shift guard
+        if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+            if self.main_app.active_shift.get("is_cross_day"):
+                start_d = self.main_app.active_shift.get("start_date") or "hari sebelumnya"
+                days = self.main_app.active_shift.get("days_open", 1)
+                messagebox.showerror(
+                    "Akses POS Dikunci (Shift Lintas Hari)",
+                    f"⛔ PEMBAYARAN DITOLAK!\n\n"
+                    f"Sesi shift kasir ini dibuka pada tanggal {start_d} ({days} hari yang lalu) dan telah melewati pergantian hari operasional.\n\n"
+                    f"Shift lintas tanggal tidak dapat digunakan untuk transaksi baru demi menjaga akurasi rekonsiliasi kas laci dan Tutup Hari (EOD).\n\n"
+                    f"Silakan tutup shift ini terlebih dahulu [F7], lalu buka shift baru hari ini.",
+                    parent=self
+                )
+                self.main_app.switch_to_tab("shift")
+                return
 
         # Pre-checkout live stock validation guard (revalidated against server preview)
         insufficient_items = [

@@ -464,6 +464,19 @@ def pos_checkout(
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Transaksi ditolak: Sesi shift kasir ini tidak aktif atau sudah ditutup!")
 
+            today_dt = date.today()
+            if shift.start_time and shift.start_time.date() != today_dt:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Transaksi ditolak: Sesi shift ini dibuka pada {shift.start_time.date()}, "
+                        f"bukan hari ini ({today_dt}). Untuk menjaga akurasi laporan kas, rekonsiliasi kas laci, "
+                        f"dan Tutup Hari (EOD), shift lintas tanggal tidak dapat digunakan lagi. "
+                        f"Silakan tutup shift ini terlebih dahulu [F7], lalu buka shift baru."
+                    )
+                )
+
             # Generate Nomor Transaksi Unik
             trx_no = f"TRX-{datetime.now().strftime('%Y%m%d%H%M%S')}-{payload.store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
 

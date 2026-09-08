@@ -838,6 +838,12 @@ class APIClient:
             params["store_id"] = store_id
         return self.request("GET", "/api/eod/history", params=params)
 
+    def get_pending_eod_status(self, store_id=None):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/eod/pending-status", params=params)
+
     def get_z_report(self, closing_no):
         return self.request("GET", f"/api/eod/{closing_no}")
 

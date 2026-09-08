@@ -187,10 +187,18 @@ class ShiftView(tk.Frame):
             btn.pack_forget()
 
         if shift:
-            self.lbl_shift_status.configure(
-                text=f"🟢 SHIFT AKTIF: {shift['shift_number']} ({shift['register_no']}) - Kasir: {shift['user_name']}",
-                fg=COLOR_GREEN
-            )
+            if shift.get("is_cross_day"):
+                days = shift.get("days_open", 1)
+                start_d = shift.get("start_date") or ""
+                self.lbl_shift_status.configure(
+                    text=f"⚠️ SHIFT KEDALUWARSA / LINTAS HARI ({start_d}, +{days}h): #{shift['shift_number']} ({shift['register_no']}) - HARAP TUTUP SEGERA!",
+                    fg="#ef4444"
+                )
+            else:
+                self.lbl_shift_status.configure(
+                    text=f"🟢 SHIFT AKTIF: {shift['shift_number']} ({shift['register_no']}) - Kasir: {shift['user_name']}",
+                    fg=COLOR_GREEN
+                )
             self.cards["lbl_no"].configure(text=f"{shift['shift_number']} - {shift['register_no']}")
             self.cards["lbl_float"].configure(text=format_rupiah(shift.get('initial_cash_float', 0)))
             self.cards["lbl_cash"].configure(text=format_rupiah(shift.get('total_cash_sales', 0)))

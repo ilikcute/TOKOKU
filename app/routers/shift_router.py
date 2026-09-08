@@ -95,6 +95,11 @@ def get_active_shift(
     d_sales = _safe_float(shift.total_debit_sales)
     cr_sales = _safe_float(shift.total_credit_sales)
 
+    today_dt = date.today()
+    shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
+    is_cross_day = bool(shift_start_dt != today_dt)
+    days_open = max(0, (today_dt - shift_start_dt).days)
+
     return {
         "has_active_shift": True,
         "shift": {
@@ -106,6 +111,9 @@ def get_active_shift(
             "user_id": shift.user_id,
             "user_name": shift.user.full_name if shift.user else "-",
             "start_time": shift.start_time,
+            "start_date": shift_start_dt.strftime("%Y-%m-%d"),
+            "is_cross_day": is_cross_day,
+            "days_open": days_open,
             "initial_cash_float": _safe_float(shift.initial_cash_float),
             "total_cash_sales": c_sales,
             "total_qris_sales": q_sales,

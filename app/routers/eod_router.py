@@ -231,6 +231,57 @@ def close_the_day(
         }
     }
 
+@router.get("/pending-status")
+def get_pending_eod_status(
+    store_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Cek proaktif apakah ada hari lampau atau shift kasir yang belum di-Tutup Hari (Pending EOD).
+    Digunakan oleh GUI kasir & dashboard untuk menampilkan alert / notifikasi penutupan harian.
+    """
+    today_dt = date.today()
+    target_store_id = store_id or 1
+
+    # 1. Cek shift OPEN dari tanggal-tanggal sebelum hari ini
+    stale_shifts = db.query(ShiftLog).filter(
+        ShiftLog.store_id == target_store_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN,
+        func.date(ShiftLog.start_time) < today_dt
+    ).all()
+
+    # 2. Cek tanggal transaksi lampau (< today) yang belum ada rekonsiliasi DailyClosing
+    past_trx_dates = db.query(func.date(Transaction.created_at).label("trx_date")).filter(
+        Transaction.store_id == target_store_id,
+        func.date(Transaction.created_at) < today_dt
+    ).distinct().subquery()
+
+    closed_dates = db.query(DailyClosing.closing_date).filter(
+        DailyClosing.store_id == target_store_id
+    ).subquery()
+
+    unclosed_rows = db.query(past_trx_dates.c.trx_date).filter(
+        ~past_trx_dates.c.trx_date.in_(closed_dates)
+    ).order_by(past_trx_dates.c.trx_date.desc()).limit(7).all()
+
+    unclosed_dates = [str(r[0]) for r in unclosed_rows if r[0]]
+
+    has_pending = bool(stale_shifts or unclosed_dates)
+    if unclosed_dates:
+        message = f"Ditemukan {len(unclosed_dates)} tanggal operasional lampau yang belum Tutup Hari (EOD): {', '.join(unclosed_dates[:3])}..."
+    elif stale_shifts:
+        message = f"Ditemukan {len(stale_shifts)} sesi shift kasir dari hari sebelumnya yang belum ditutup!"
+    else:
+        message = "Semua penutupan harian (EOD) telah terselesaikan dengan baik."
+
+    return {
+        "has_pending_eod": has_pending,
+        "stale_shifts_count": len(stale_shifts),
+        "unclosed_dates": unclosed_dates,
+        "message": message
+    }
+
 @router.get("/history")
 def list_daily_closings(
     store_id: Optional[int] = None,

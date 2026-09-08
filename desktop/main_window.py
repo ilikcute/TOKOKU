@@ -735,6 +735,23 @@ class MainWindow(tk.Tk):
             logger.warning(f"Tab '{tab_name}' tidak ditemukan di registry tampilan.")
             return
 
+        # Guard: Jika kasir mencoba masuk ke POS namun memiliki shift lintas hari, TOLAK sebelum render view!
+        if tab_name == "pos":
+            if self.active_shift and self.active_shift.get("is_cross_day"):
+                start_d = self.active_shift.get("start_date") or self.active_shift.get("start_time") or "hari sebelumnya"
+                days = self.active_shift.get("days_open", 1)
+                messagebox.showerror(
+                    "Akses POS Dikunci (Shift Lintas Hari)",
+                    f"⛔ AKSES KE LAYAR KASIR POS DITOLAK!\n\n"
+                    f"Sesi shift Anda #{self.active_shift.get('shift_number')} dibuka pada {start_d} ({days} hari yang lalu) dan telah melewati pergantian hari operasional.\n\n"
+                    f"Untuk menjaga keakuratan rekonsiliasi kas laci, laporan Z-Report, dan Tutup Hari (EOD), "
+                    f"Anda WAJIB menutup shift ini terlebih dahulu sebelum dapat membuka transaksi baru.\n\n"
+                    f"Sistem akan mengarahkan Anda ke menu Shift Kasir [F7] untuk proses penutupan.",
+                    parent=self
+                )
+                self.switch_to_tab("shift")
+                return
+
         self.active_view_key = tab_name
         logger.info(f"Navigasi ke tampilan tab: '{tab_name}'")
         view = self.views[tab_name]
@@ -967,6 +984,7 @@ class MainWindow(tk.Tk):
         self._update_auth_ui_state()
         self._load_stores()
         self.refresh_active_shift()
+        self.check_pending_eod_notification()
 
         # Otomatis aktifkan Kiosk Fullscreen
         self.enter_kiosk_mode()
@@ -1179,10 +1197,17 @@ class MainWindow(tk.Tk):
                 return
             if res and res.get("has_active_shift"):
                 self.active_shift = res["shift"]
-                self.lbl_shift_badge.configure(
-                    text=f"🟢 {self.active_shift['shift_number']} ({self.active_shift['register_no']})",
-                    fg="#15803d", bg="#dcfce7"
-                )
+                if self.active_shift.get("is_cross_day"):
+                    days = self.active_shift.get("days_open", 1)
+                    self.lbl_shift_badge.configure(
+                        text=f"⚠️ Shift Lintas Hari (+{days}h) - Segera Tutup!",
+                        fg="#b91c1c", bg="#fee2e2"
+                    )
+                else:
+                    self.lbl_shift_badge.configure(
+                        text=f"🟢 {self.active_shift['shift_number']} ({self.active_shift['register_no']})",
+                        fg="#15803d", bg="#dcfce7"
+                    )
             else:
                 self.active_shift = None
                 self.lbl_shift_badge.configure(text="🟠 Shift Ditutup", fg="#9a3412", bg="#ffedd5")
@@ -1193,6 +1218,48 @@ class MainWindow(tk.Tk):
                 self.views["shift"].refresh_shift_ui()
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
+
+    def check_pending_eod_notification(self):
+        """Memeriksa apakah ada hari operasional lampau yang belum Tutup Hari (EOD) dan menampilkan notifikasi."""
+        if not self.current_user:
+            return
+        store_id = client_config.get("store_id", 1)
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        if getattr(self, "_eod_warned_today", None) == today_str:
+            return
+
+        def _fetch():
+            return api_client.get_pending_eod_status(store_id=store_id)
+
+        def _on_done(res):
+            if not self.winfo_exists() or not res or not res.get("has_pending_eod"):
+                return
+
+            self._eod_warned_today = today_str
+            unclosed_dates = res.get("unclosed_dates", [])
+            stale_shifts_count = res.get("stale_shifts_count", 0)
+
+            msg_lines = ["⚠️ PERINGATAN PENUTUPAN HARIAN (END OF DAY):"]
+            if unclosed_dates:
+                msg_lines.append(f"\n• Ditemukan {len(unclosed_dates)} tanggal transaksi lampau yang belum dilakukan Tutup Hari (Z-Report):")
+                for d in unclosed_dates[:3]:
+                    msg_lines.append(f"   - Tanggal: {d}")
+                if len(unclosed_dates) > 3:
+                    msg_lines.append(f"   - dan {len(unclosed_dates) - 3} tanggal lainnya...")
+            if stale_shifts_count > 0:
+                msg_lines.append(f"\n• Ditemukan {stale_shifts_count} sesi shift kasir dari hari sebelumnya yang masih berstatus OPEN.")
+
+            msg_lines.append("\nHarap segera lakukan Tutup Hari di menu Tutup Buku (EOD) untuk menyelesaikan rekonsiliasi kas laci dan mengunci pembukuan harian.")
+
+            role = (self.current_user.get("role") or "").lower()
+            if role in ("admin", "supervisor") or self.has_permission(["eod_z_report"]):
+                msg_lines.append("\nApakah Anda ingin membuka menu Tutup Hari (EOD) sekarang?")
+                if messagebox.askyesno("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self):
+                    self.switch_to_tab("eod")
+            else:
+                messagebox.showwarning("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, root=self)
 
     def _open_period_closing_tab(self, sub_tab="eod"):
         if not self._guard():
