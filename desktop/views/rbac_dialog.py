@@ -43,7 +43,7 @@ from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline, create_btn_warning
 )
 
 # Master permissions dictionary fallback directly linked to central registry
@@ -295,11 +295,11 @@ class UserFormDialog(StandardModal):
         self.ent_password = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_password.grid(row=1, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_password)
-        if self.user:
-            tk.Label(card, text="*Kosongkan jika tidak ingin mengubah password", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=2, column=1, sticky="w", padx=SP_6)
+        pwd_hint = "*Kosongkan jika tidak ingin mengubah password (min. 8 huruf+angka)" if self.user else "*Min. 8 karakter (kombinasi huruf & angka)"
+        tk.Label(card, text=pwd_hint, font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=2, column=1, sticky="w", padx=SP_6)
 
         # 3. Nama Lengkap
-        row_offset = 3 if self.user else 2
+        row_offset = 3
         tk.Label(card, text="Nama Lengkap *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=SP_4)
         self.ent_fullname = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_fullname.grid(row=row_offset, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
@@ -371,6 +371,15 @@ class UserFormDialog(StandardModal):
         if not self.user and not pwd:
             messagebox.showwarning("Peringatan", "Password wajib diisi untuk pengguna baru!", parent=self)
             return
+
+        if pwd:
+            if len(pwd) < 8 or not (any(c.isalpha() for c in pwd) and any(c.isdigit() for c in pwd)):
+                messagebox.showwarning(
+                    "Kebijakan Kata Sandi",
+                    "Kata sandi harus minimal 8 karakter dan mengandung kombinasi huruf serta angka!",
+                    parent=self
+                )
+                return
 
         # Find role_id
         role_id = 1
@@ -490,6 +499,11 @@ class RBACDialog(StandardModal):
             u_toolbar, text="Hapus Pengguna", size="sm", command=self._do_delete_user
         )
         btn_del_u.pack(side="left", padx=(SP_0, SP_8))
+
+        btn_unlock_u = create_btn_warning(
+            u_toolbar, text="🔓 Buka Kunci", size="sm", command=self._do_unlock_user
+        )
+        btn_unlock_u.pack(side="left", padx=(SP_0, SP_8))
 
         btn_refresh_u = create_btn_secondary(
             u_toolbar, text="Segarkan Data", size="sm", command=self._load_users
@@ -647,7 +661,13 @@ class RBACDialog(StandardModal):
         page_items, start_idx = self.paginator_users.get_slice(self.users)
 
         for idx, u in enumerate(page_items):
-            status_txt = "Aktif" if u.get("is_active", True) else "Nonaktif"
+            if u.get("is_locked"):
+                rem = u.get("remaining_lock_minutes", 15)
+                status_txt = f"🔒 Terkunci ({rem}m)"
+            elif u.get("is_active", True):
+                status_txt = "Aktif"
+            else:
+                status_txt = "Nonaktif"
             role_txt = u.get("role_name", "-")
 
             self.tree_users.insert("", "end", iid=str(u["id"]), values=(
@@ -746,6 +766,33 @@ class RBACDialog(StandardModal):
 
             def _on_err(e):
                 messagebox.showerror("Error", f"Gagal menghapus pengguna: {e}", parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _do_unlock_user(self):
+        user = self._get_selected_user()
+        if not user:
+            return
+
+        if not user.get("is_locked"):
+            messagebox.showinfo("Informasi", f"Akun pengguna '{user['username']}' sedang tidak terkunci.", parent=self)
+            return
+
+        if messagebox.askyesno(
+            "Konfirmasi Buka Kunci",
+            f"Buka kunci akun untuk pengguna '{user['username']}'?\n\n"
+            "Percobaan login gagal akan di-reset ke 0 dan pengguna bisa langsung login kembali.",
+            parent=self
+        ):
+            def _task():
+                return api_client.unlock_user(user["id"])
+
+            def _on_done(res):
+                messagebox.showinfo("Sukses", f"Kunci akun '{user['username']}' berhasil dibuka!", parent=self)
+                self._load_users()
+
+            def _on_err(e):
+                messagebox.showerror("Error", f"Gagal membuka kunci pengguna: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 

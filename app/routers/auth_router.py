@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from typing import List
-
+from datetime import datetime, timedelta
+import logging
 import json
+
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
 from app.schemas import Token, LoginSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
@@ -14,6 +16,7 @@ from app.permissions_registry import (
     get_default_role_permissions
 )
 
+logger = logging.getLogger("tokoku.security.auth")
 router = APIRouter(prefix="/api/auth", tags=["Authentication & Users"])
 
 # -----------------------------------------------------------------------------
@@ -21,14 +24,75 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication & Users"])
 # -----------------------------------------------------------------------------
 @router.post("/login", response_model=Token)
 def login(payload: LoginSchema, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.username == payload.username.strip()).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    clean_username = payload.username.strip()
+    user = db.query(User).filter(User.username == clean_username).first()
+    now = datetime.now()
+
+    if not user:
+        logger.warning(f"[SECURITY] Percobaan login dengan username tidak dikenal: '{clean_username}'")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau password salah!"
         )
+
+    # Cek apakah akun sedang dalam periode penguncian (lockout)
+    if user.locked_until:
+        if user.locked_until > now:
+            remaining_seconds = int((user.locked_until - now).total_seconds())
+            remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+            logger.warning(
+                f"[SECURITY] Percobaan login ke akun terkunci '{user.username}'. "
+                f"Terkunci hingga {user.locked_until} (sisa ~{remaining_minutes} menit)."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun terkunci sementara karena 5x kesalahan login berturut-turut. "
+                       f"Silakan coba lagi dalam {remaining_minutes} menit atau hubungi Admin/Supervisor."
+            )
+        else:
+            # Masa lockout telah habis, bersihkan status penguncian
+            user.locked_until = None
+            user.failed_login_attempts = 0
+            db.commit()
+
+    # Verifikasi kata sandi
+    if not verify_password(payload.password, user.password_hash):
+        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+        max_attempts = 5
+        lockout_minutes = 15
+
+        if user.failed_login_attempts >= max_attempts:
+            user.locked_until = now + timedelta(minutes=lockout_minutes)
+            db.commit()
+            logger.warning(
+                f"[SECURITY] Akun '{user.username}' DIKUNCI sementara selama {lockout_minutes} menit "
+                f"setelah {user.failed_login_attempts}x kegagalan login berturut-turut."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun terkunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
+                       f"kesalahan login berturut-turut. Hubungi Admin/Supervisor untuk bantuan."
+            )
+        else:
+            db.commit()
+            remaining_attempts = max_attempts - user.failed_login_attempts
+            logger.warning(
+                f"[SECURITY] Percobaan login gagal untuk '{user.username}' "
+                f"({user.failed_login_attempts}/{max_attempts}). Sisa kesempatan: {remaining_attempts} kali."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Username atau password salah! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
+            )
+
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    # Login berhasil: reset counter kegagalan dan status penguncian
+    if (user.failed_login_attempts or 0) > 0 or user.locked_until is not None:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        db.commit()
 
     role_name = user.role.name if user.role else "Cashier"
     user_perms = []
@@ -217,7 +281,13 @@ def list_users(
 ):
     users = db.query(User).all()
     result = []
+    now = datetime.now()
     for u in users:
+        is_locked = bool(u.locked_until and u.locked_until > now)
+        remaining_lock_minutes = 0
+        if is_locked and u.locked_until:
+            remaining_lock_minutes = max(1, (int((u.locked_until - now).total_seconds()) + 59) // 60)
+
         result.append({
             "id": u.id,
             "username": u.username,
@@ -227,7 +297,11 @@ def list_users(
             "role_name": u.role.name if u.role else "-",
             "store_id": u.warehouse_store_id,
             "store_name": u.store.name if u.store else "Semua Cabang",
-            "is_active": u.is_active
+            "is_active": u.is_active,
+            "failed_login_attempts": u.failed_login_attempts or 0,
+            "locked_until": u.locked_until.isoformat() if u.locked_until else None,
+            "is_locked": is_locked,
+            "remaining_lock_minutes": remaining_lock_minutes
         })
     return result
 
@@ -282,6 +356,22 @@ def update_user(
 
     db.commit()
     return {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
+
+@router.post("/users/{user_id}/unlock")
+def unlock_user(
+    user_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.commit()
+    logger.info(f"[SECURITY] Akun '{user.username}' berhasil dibuka kuncinya oleh {current_user.username}.")
+    return {"message": f"Kunci akun untuk user '{user.username}' berhasil dibuka.", "user_id": user.id}
 
 @router.delete("/users/{user_id}")
 def delete_user(

@@ -435,6 +435,18 @@ def ensure_schema_migrations():
                     conn.commit()
                 except Exception:
                     pass
+
+            # 16. USERS: Brute-force protection columns
+            try:
+                conn.execute(text("ALTER TABLE users ADD COLUMN failed_login_attempts INT NOT NULL DEFAULT 0;"))
+                conn.commit()
+            except Exception:
+                pass
+            try:
+                conn.execute(text("ALTER TABLE users ADD COLUMN locked_until DATETIME NULL;"))
+                conn.commit()
+            except Exception:
+                pass
     except Exception as e:
         logger.warning(f"Schema migration info: {e}")
 

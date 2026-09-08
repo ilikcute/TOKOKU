@@ -704,6 +704,9 @@ class APIClient:
     def delete_user(self, user_id):
         return self.request("DELETE", f"/api/auth/users/{user_id}")
 
+    def unlock_user(self, user_id):
+        return self.request("POST", f"/api/auth/users/{user_id}/unlock")
+
     # --- POS TERMINALS & HARDWARE STATIONS ---
     def get_terminals(self, store_id=None):
         return self.request("GET", "/api/terminals", params={"store_id": store_id})

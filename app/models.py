@@ -121,6 +121,8 @@ class User(Base):
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     is_active = Column(Boolean, default=True)
+    failed_login_attempts = Column(Integer, default=0, nullable=False)
+    locked_until = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
 
     role = relationship("Role", back_populates="users")

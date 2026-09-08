@@ -30,6 +30,17 @@ class UserCreateSchema(BaseModel):
     role_id: int
     warehouse_store_id: Optional[int] = None
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if not v or len(v.strip()) < 8:
+            raise ValueError("Kata sandi minimal harus 8 karakter!")
+        has_letter = any(c.isalpha() for c in v)
+        has_digit = any(c.isdigit() for c in v)
+        if not (has_letter and has_digit):
+            raise ValueError("Kata sandi harus mengandung kombinasi huruf dan angka!")
+        return v
+
 class UserUpdateSchema(BaseModel):
     full_name: Optional[str] = None
     email: Optional[str] = None
@@ -37,6 +48,18 @@ class UserUpdateSchema(BaseModel):
     warehouse_store_id: Optional[int] = None
     password: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v.strip():
+            if len(v.strip()) < 8:
+                raise ValueError("Kata sandi baru minimal harus 8 karakter!")
+            has_letter = any(c.isalpha() for c in v)
+            has_digit = any(c.isdigit() for c in v)
+            if not (has_letter and has_digit):
+                raise ValueError("Kata sandi baru harus mengandung kombinasi huruf dan angka!")
+        return v
 
 class RoleCreateSchema(BaseModel):
     name: str
@@ -65,6 +88,9 @@ class UserOut(BaseModel):
     role_name: Optional[str] = None
     store_name: Optional[str] = None
     is_active: bool
+    failed_login_attempts: Optional[int] = 0
+    locked_until: Optional[datetime] = None
+    is_locked: Optional[bool] = False
 
     class Config:
         from_attributes = True
