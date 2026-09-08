@@ -493,6 +493,12 @@ class CartItemSchema(BaseModel):
     sell_price: float = Field(..., ge=0, description="Harga jual satuan (wajib >= 0)")
     discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")
 
+class POSCartPreviewSchema(BaseModel):
+    store_id: int
+    customer_id: Optional[int] = None
+    customer_name: Optional[str] = "Umum"
+    items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja untuk kalkulasi preview")
+
 class POSCheckoutSchema(BaseModel):
     idempotency_key: Optional[str] = None
     shift_id: int

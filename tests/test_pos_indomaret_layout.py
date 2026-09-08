@@ -114,6 +114,12 @@ def test_pos_indomaret_layout_and_settlement():
                 }
             }
             pos._do_execute_checkout()
+            import time
+            for _ in range(50):
+                root.update()
+                if not getattr(pos, "is_checking_out", False) and len(pos.cart) == 0:
+                    break
+                time.sleep(0.02)
             assert mock_checkout.called
             assert len(pos.cart) == 0
 
@@ -165,6 +171,46 @@ def test_product_search_modal_on_f1():
         assert len(pos.cart) == 1
         assert pos.cart[0]["product_id"] == 101
         assert pos.cart[0]["qty"] == 2
+
+        pos.destroy()
+        root.destroy()
+
+
+def test_pos_async_checkout_error_handling_and_debounce():
+    root = get_tk_root()
+    mock_app = MagicMock()
+    mock_app.active_shift = {"id": 1, "status": "OPEN", "register_no": "REG-01", "shift_number": 1}
+
+    with patch("desktop.views.pos_view.api_client.get_promotions", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_products", return_value=[]), \
+         patch("desktop.views.pos_view.messagebox.showerror") as mock_err:
+
+        pos = POSView(root, mock_app)
+        pos.add_to_cart({
+            "id": 1, "barcode": "89912345", "name": "Minyak Goreng 2L",
+            "sell_price": 35000.0, "unit": "POUCH"
+        }, qty=1)
+
+        # Test error handling resets lock and shows error non-blockingly
+        with patch("desktop.views.pos_view.api_client.checkout", side_effect=Exception("Database lock timeout")):
+            pos.set_payment_method("CASH")
+            pos._apply_quick_cash(50000)
+            pos._do_execute_checkout()
+
+            import time
+            for _ in range(50):
+                root.update()
+                if not getattr(pos, "is_checking_out", False) and mock_err.called:
+                    break
+                time.sleep(0.02)
+
+            assert mock_err.called
+            assert "Database lock timeout" in str(mock_err.call_args)
+            assert not pos.is_checking_out
+            assert str(pos.btn_execute_pay.cget("state")) == "normal"
+            # Cart is preserved on failure
+            assert len(pos.cart) == 1
 
         pos.destroy()
         root.destroy()

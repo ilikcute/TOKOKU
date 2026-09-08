@@ -413,6 +413,8 @@ class POSView(tk.Frame):
         self.selected_payment_method = "CASH"
         self.pending_sales = []
         self._search_timer = None
+        self._preview_sync_timer = None
+        self.stock_warnings = []
         self.is_checking_out = False
 
         self._build_ui()
@@ -1436,6 +1438,85 @@ class POSView(tk.Frame):
             item["discount_amount"] = min(line_disc, gross)
             item["promo_tag"] = promo_tag
 
+        # ⚡ Background Server Preview Sync (Canonical pricing parity & live stock check)
+        self._schedule_server_preview_sync()
+
+    def _schedule_server_preview_sync(self):
+        if getattr(self, "_preview_sync_timer", None):
+            try:
+                self.after_cancel(self._preview_sync_timer)
+            except Exception:
+                pass
+            self._preview_sync_timer = None
+
+        if self.cart:
+            self._preview_sync_timer = self.after(250, self._do_server_preview_sync)
+
+    def _do_server_preview_sync(self):
+        self._preview_sync_timer = None
+        if not self.winfo_exists() or not self.cart:
+            return
+
+        store_id = client_config.get("store_id", 1)
+        cust_name = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
+        cust_id = self.selected_customer.get("id") if self.selected_customer else None
+
+        items_payload = [{
+            "product_id": i["product_id"],
+            "rack_shelf_id": i.get("rack_shelf_id"),
+            "qty": i["qty"],
+            "sell_price": i["sell_price"],
+            "discount_amount": i.get("discount_amount", 0.0)
+        } for i in self.cart]
+
+        cart_sig = [(i["product_id"], i["qty"]) for i in self.cart]
+
+        def _fetch():
+            return api_client.preview_checkout(
+                store_id=store_id,
+                items=items_payload,
+                customer_name=cust_name,
+                customer_id=cust_id
+            )
+
+        def _on_done(res):
+            if not self.winfo_exists() or not res:
+                return
+
+            current_sig = [(i["product_id"], i["qty"]) for i in self.cart]
+            if current_sig != cart_sig:
+                return
+
+            server_items = res.get("items", [])
+            server_item_map = {it["product_id"]: it for it in server_items}
+
+            has_change = False
+            for item in self.cart:
+                s_item = server_item_map.get(item["product_id"])
+                if s_item:
+                    if "available_stock" in s_item:
+                        item["available_stock"] = s_item["available_stock"]
+
+                    s_disc = float(s_item.get("discount_amount", 0.0))
+                    s_tag = s_item.get("promo_tag", "")
+                    if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
+                        item["discount_amount"] = s_disc
+                        item["promo_tag"] = s_tag
+                        has_change = True
+
+            warnings = res.get("stock_warnings", [])
+            self.stock_warnings = warnings
+            if warnings and hasattr(self, "lbl_catalog_status"):
+                w = warnings[0]
+                self.lbl_catalog_status.configure(
+                    text=f"⚠️ Stok kurang: {w['product_name'][:20]} tersisa {w['available_stock']} (diminta: {w['requested_qty']})"
+                )
+
+            if has_change:
+                self.render_cart()
+
+        run_in_background(_fetch, on_done=_on_done, root=self)
+
     def render_cart(self):
         for row in self.cart_tree.get_children():
             self.cart_tree.delete(row)
@@ -1451,6 +1532,8 @@ class POSView(tk.Frame):
             display_name = item["name"]
             if item.get("promo_tag"):
                 display_name = f"{item['name']}  [{item['promo_tag']}]"
+            if item.get("available_stock") is not None and item["qty"] > item["available_stock"]:
+                display_name = f"⚠️ {display_name} (Stok: {int(item['available_stock'])})"
 
             self.cart_tree.insert("", "end", values=(
                 i,
@@ -1469,7 +1552,7 @@ class POSView(tk.Frame):
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
         self._on_cash_paid_change()
 
-    def load_catalog(self, query=None, limit=None):
+    def load_catalog(self, query=None, limit=None, update_status=True):
         """Memuat katalog produk secara terbatas (lazy-loading) untuk performa instan."""
         store_id = client_config.get("store_id", 1)
         q = query if query is not None else self.ent_scan.get().strip()
@@ -1484,7 +1567,7 @@ class POSView(tk.Frame):
             products = products or []
             self.products = products
             self._populate_catalog_tree(products)
-            if hasattr(self, "lbl_catalog_status"):
+            if update_status and hasattr(self, "lbl_catalog_status"):
                 if not q:
                     self.lbl_catalog_status.configure(
                         text=f"Siap scan barcode (Katalog: {len(products)} item terindeks)."
@@ -1537,6 +1620,26 @@ class POSView(tk.Frame):
             self.main_app.switch_to_tab("shift")
             return
 
+        # Pre-checkout live stock validation guard (revalidated against server preview)
+        insufficient_items = [
+            i for i in self.cart
+            if i.get("available_stock") is not None and i["qty"] > i["available_stock"]
+        ]
+        if insufficient_items:
+            first_bad = insufficient_items[0]
+            avail_q = int(first_bad.get("available_stock", 0))
+            req_q = first_bad["qty"]
+            unit_q = first_bad.get("unit", "PCS")
+            messagebox.showerror(
+                "Stok Toko Tidak Cukup",
+                f"Stok produk '{first_bad['name']}' tidak mencukupi untuk melanjutkan pembayaran!\n\n"
+                f"• Tersedia di toko: {avail_q} {unit_q}\n"
+                f"• Diminta di keranjang: {req_q} {unit_q}\n\n"
+                f"Silakan sesuaikan kuantitas barang terlebih dahulu.",
+                parent=self
+            )
+            return
+
         grand_total = self._get_grand_total()
         method = self.selected_payment_method
 
@@ -1560,6 +1663,11 @@ class POSView(tk.Frame):
 
         self._process_checkout(method, pay_amount)
 
+    def _reset_checkout_lock(self):
+        self.is_checking_out = False
+        if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
+            self.btn_execute_pay.configure(state="normal")
+
     def _process_checkout(self, payment_method, pay_amount):
         # APP-005: Debounce in-flight checkout requests to prevent double-charging
         if getattr(self, "is_checking_out", False):
@@ -1570,6 +1678,10 @@ class POSView(tk.Frame):
             self.btn_execute_pay.configure(state="disabled")
         if hasattr(self, "lbl_catalog_status") and self.lbl_catalog_status.winfo_exists():
             self.lbl_catalog_status.configure(text="⏳ Sedang memproses transaksi pembayaran...")
+        try:
+            self.update_idletasks()
+        except Exception:
+            pass
 
         cust_name = self.ent_customer.get().strip() or "Umum"
         cust_id = self.selected_customer.get("id") if self.selected_customer else None
@@ -1582,9 +1694,7 @@ class POSView(tk.Frame):
                 parent=self
             )
             self.ent_customer.focus_set()
-            self.is_checking_out = False
-            if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
-                self.btn_execute_pay.configure(state="normal")
+            self._reset_checkout_lock()
             return
 
         shift_id = self.main_app.active_shift["id"]
@@ -1601,8 +1711,8 @@ class POSView(tk.Frame):
         # APP-005: Client-side UUID Idempotency Key
         idempotency_key = str(uuid.uuid4())
 
-        try:
-            res = api_client.checkout(
+        def _fetch():
+            return api_client.checkout(
                 shift_id=shift_id,
                 store_id=store_id,
                 customer_id=cust_id,
@@ -1613,70 +1723,85 @@ class POSView(tk.Frame):
                 idempotency_key=idempotency_key
             )
 
-            # Transaksi Berhasil
-            self.cart.clear()
-            self.render_cart()
-            self.ent_cash_paid.delete(0, "end")
-            self.lbl_change.configure(text="Rp 0", fg=COLOR_GREEN)
-            self.lbl_catalog_status.configure(text="✓ Transaksi berhasil selesai & struk dicetak.")
-            self.load_catalog()
-            self.main_app.refresh_active_shift()
-
-            receipt_data = res.get("receipt", {})
-            receipt_txt = format_receipt_text(receipt_data)
-            self.last_receipt_text = receipt_txt
-
-            # ⚡ IO-001: Langsung cetak ke Printer Thermal di background thread non-blocking
-            def _async_print():
-                try:
-                    from desktop.thermal_printer import print_receipt_silent
-                    print_receipt_silent(
-                        receipt_txt,
-                        printer_name=client_config.get("printer_name"),
-                        open_drawer=(payment_method == "CASH"),
-                        auto_cut=True
-                    )
-                except Exception as print_err:
-                    print(f"[POSView Direct Print Error]: {print_err}")
-
-            threading.Thread(target=_async_print, daemon=True).start()
-
-            trx_no = receipt_data.get("sale_number", "-")
-            self.lbl_catalog_status.configure(
-                text=f"✓ Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
-            )
-
-            # Kirim Notifikasi Telegram Otomatis ke Owner / Kasir
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
             try:
-                from desktop.telegram_notifier import send_sale_notification
-                send_sale_notification(
-                    store_name=receipt_data.get("store_name", "TOKOKU"),
-                    trx_no=receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-"),
-                    cashier_name=receipt_data.get("cashier_name", "Kasir"),
-                    total_amount=float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0)),
-                    payment_method=payment_method
-                )
-            except Exception as tg_err:
-                print(f"Telegram sale notify error: {tg_err}")
+                # Transaksi Berhasil
+                if getattr(self, "_preview_sync_timer", None):
+                    try:
+                        self.after_cancel(self._preview_sync_timer)
+                    except Exception:
+                        pass
+                    self._preview_sync_timer = None
+                self.stock_warnings.clear()
+                self.cart.clear()
+                self.render_cart()
+                self.ent_cash_paid.delete(0, "end")
+                self.lbl_change.configure(text="Rp 0", fg=COLOR_GREEN)
+                self.load_catalog(update_status=False)
+                self.main_app.refresh_active_shift()
 
-            # Khusus Transaksi Tunai: Buka Modal Kembalian Font Besar & Tebal Hitam
-            change_amt = float(receipt_data.get("change_amount", 0.0))
-            grand_total = float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0.0))
-            paid_val = float(receipt_data.get("pay_amount", pay_amount))
+                receipt_data = res.get("receipt", {})
+                receipt_txt = format_receipt_text(receipt_data)
+                self.last_receipt_text = receipt_txt
 
-            if payment_method == "CASH":
-                ChangeReturnModal(
-                    self,
-                    change_amount=change_amt,
-                    grand_total=grand_total,
-                    cash_paid=paid_val,
-                    on_close=self.focus_scanner
+                # ⚡ IO-001: Langsung cetak ke Printer Thermal di background thread non-blocking
+                def _async_print():
+                    try:
+                        from desktop.thermal_printer import print_receipt_silent
+                        print_receipt_silent(
+                            receipt_txt,
+                            printer_name=client_config.get("printer_name"),
+                            open_drawer=(payment_method == "CASH"),
+                            auto_cut=True
+                        )
+                    except Exception as print_err:
+                        print(f"[POSView Direct Print Error]: {print_err}")
+
+                threading.Thread(target=_async_print, daemon=True).start()
+
+                trx_no = receipt_data.get("sale_number", "-")
+                self.lbl_catalog_status.configure(
+                    text=f"✓ Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
                 )
-            else:
-                self.focus_scanner()
-        except Exception as e:
-            messagebox.showerror("Transaksi Gagal", str(e), parent=self)
-        finally:
-            self.is_checking_out = False
-            if hasattr(self, "btn_execute_pay") and self.btn_execute_pay.winfo_exists():
-                self.btn_execute_pay.configure(state="normal")
+
+                # Kirim Notifikasi Telegram Otomatis ke Owner / Kasir
+                try:
+                    from desktop.telegram_notifier import send_sale_notification
+                    send_sale_notification(
+                        store_name=receipt_data.get("store_name", "TOKOKU"),
+                        trx_no=receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-"),
+                        cashier_name=receipt_data.get("cashier_name", "Kasir"),
+                        total_amount=float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0)),
+                        payment_method=payment_method
+                    )
+                except Exception as tg_err:
+                    print(f"Telegram sale notify error: {tg_err}")
+
+                # Khusus Transaksi Tunai: Buka Modal Kembalian Font Besar & Tebal Hitam
+                change_amt = float(receipt_data.get("change_amount", 0.0))
+                grand_total = float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0.0))
+                paid_val = float(receipt_data.get("pay_amount", pay_amount))
+
+                if payment_method == "CASH":
+                    ChangeReturnModal(
+                        self,
+                        change_amount=change_amt,
+                        grand_total=grand_total,
+                        cash_paid=paid_val,
+                        on_close=self.focus_scanner
+                    )
+                else:
+                    self.focus_scanner()
+            finally:
+                self._reset_checkout_lock()
+
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Transaksi Gagal", str(err), parent=self)
+            self._reset_checkout_lock()
+            self._schedule_server_preview_sync()
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)

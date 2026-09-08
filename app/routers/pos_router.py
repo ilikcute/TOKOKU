@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional
+from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date, timedelta
 
 from app.database import get_db
@@ -12,7 +12,7 @@ from app.models import (
     Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail
 )
 
-from app.schemas import POSCheckoutSchema, POSReturnSchema, SalesReturnOutSchema
+from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
 
@@ -47,6 +47,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
         reward_price = float(p.reward_product.sell_price) if p.reward_product else None
         snapshot.append({
             "id": p.id,
+            "name": p.name,
             "target_tier": p.target_tier,
             "product_id": p.product_id,
             "category_id": p.category_id,
@@ -114,7 +115,253 @@ def scan_product(
         "is_out_of_stock": total_qty <= 0
     }
 
-# --- 2. POS CHECKOUT TRANSAKSI ---
+# --- 2. POS PREVIEW & CHECKOUT TRANSAKSI ---
+def calculate_cart_pricing_and_stock(
+    db: Session,
+    items: List[Any],
+    store_id: int,
+    customer_name: Optional[str] = "Umum",
+    customer_id: Optional[int] = None
+) -> dict:
+    """
+    Kalkulasi kanonis server-side untuk harga barang, diskon tier pelanggan, aturan promosi
+    (stacking, floor price, BUY_X_GET_Y, diskon nota), serta inspeksi stok real-time (read-only snapshot).
+    Digunakan bersama oleh endpoint dry-run preview (/checkout/preview) dan checkout final (/checkout).
+    """
+    if not items:
+        raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
+
+    active_promos = _get_active_promotions_snapshot(db)
+
+    # Evaluasi Customer & Tier Member Discount
+    customer_rec = None
+    if customer_id:
+        customer_rec = db.query(Customer).filter(Customer.id == customer_id, Customer.is_active == True).first()
+
+    if not customer_rec:
+        cust_name_query = (customer_name or "").strip()
+        if cust_name_query and cust_name_query.lower() not in ("umum", "-", ""):
+            customer_rec = db.query(Customer).filter(
+                or_(
+                    Customer.name == cust_name_query,
+                    Customer.phone == cust_name_query,
+                    Customer.code == cust_name_query
+                ),
+                Customer.is_active == True
+            ).first()
+
+    tier_discount_map = {
+        "REGULAR": 0.0,
+        "SILVER": 2.0,
+        "GOLD": 3.5,
+        "PLATINUM": 5.0
+    }
+    customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
+    member_disc_pct = float(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, 0.0)
+
+    # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
+    prod_ids = list({item.product_id for item in items})
+    products_list = db.query(Product).filter(Product.id.in_(prod_ids), Product.is_active == True).all()
+    prod_map = {p.id: p for p in products_list}
+
+    # Batch fetch stocks for all items in store_id (read-only snapshot)
+    stock_records = db.query(ProductStock).filter(
+        ProductStock.product_id.in_(prod_ids),
+        ProductStock.warehouse_store_id == store_id
+    ).all()
+    rack_stock_map = {}
+    store_total_stock_map = {}
+    for s in stock_records:
+        key = (s.product_id, s.rack_shelf_id)
+        rack_stock_map[key] = s.stock_qty
+        store_total_stock_map[s.product_id] = store_total_stock_map.get(s.product_id, 0) + s.stock_qty
+
+    validated_items = []
+    canonical_subtotal = 0.0
+    total_line_discounts = 0.0
+    stock_warnings = []
+
+    for item in items:
+        prod = prod_map.get(item.product_id)
+        if not prod:
+            raise HTTPException(status_code=400, detail=f"Produk ID {item.product_id} tidak valid atau nonaktif!")
+
+        if item.qty <= 0:
+            raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
+
+        canonical_price = float(prod.sell_price)
+        buy_price = float(prod.buy_price or 0.0)
+        line_gross = item.qty * canonical_price
+
+        # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
+        applicable_promos = []
+
+        for prm in active_promos:
+            # Cek kecocokan target tier (ALL atau sama dengan tier customer)
+            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
+                continue
+
+            matches_product = (prm["product_id"] == prod.id)
+            matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
+
+            if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
+                p_disc = 0.0
+                if prm["discount_amount"] > 0:
+                    p_disc = prm["discount_amount"] * item.qty
+                elif prm["discount_percent"] > 0:
+                    p_disc = (prm["discount_percent"] / 100.0) * line_gross
+                elif prm["promo_type"] == "BUY_X_GET_Y":
+                    reward_qty = prm["reward_qty"]
+                    min_qty = prm["min_purchase_qty"]
+                    multiplier = item.qty // min_qty
+                    reward_p = prm["reward_product_sell_price"] if prm["reward_product_sell_price"] is not None else canonical_price
+                    p_disc = multiplier * (reward_qty * reward_p)
+
+                applicable_promos.append((prm, p_disc))
+
+        # Evaluasi Stacking Policy & Diskon Member Tier
+        member_discount = (member_disc_pct / 100.0) * line_gross if member_disc_pct > 0 else 0.0
+        line_discount = 0.0
+        promo_tag = ""
+
+        if applicable_promos:
+            top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
+            prm_name = top_prm.get("name") or "Promo"
+            if top_prm["is_stackable"]:
+                line_discount = top_p_disc + member_discount
+                promo_tag = f"🏷️ {prm_name} + Member" if member_discount > 0 else f"🏷️ {prm_name}"
+            else:
+                if top_p_disc >= member_discount:
+                    line_discount = top_p_disc
+                    promo_tag = f"🏷️ {prm_name}"
+                else:
+                    line_discount = member_discount
+                    promo_tag = f"⭐ Member ({customer_tier})"
+
+            if top_prm["floor_price_protection"]:
+                min_floor_total = item.qty * buy_price
+                max_allowable_discount = max(0.0, line_gross - min_floor_total)
+                line_discount = min(line_discount, max_allowable_discount)
+        elif member_discount > 0:
+            line_discount = member_discount
+            promo_tag = f"⭐ Member ({customer_tier})"
+
+        line_discount = min(line_discount, line_gross)
+        canonical_subtotal += line_gross
+        total_line_discounts += line_discount
+
+        # Cek ketersediaan stok saat ini
+        shelf_id = getattr(item, "rack_shelf_id", None)
+        if shelf_id and (prod.id, shelf_id) in rack_stock_map:
+            current_avail = rack_stock_map[(prod.id, shelf_id)]
+        else:
+            current_avail = store_total_stock_map.get(prod.id, 0)
+
+        is_sufficient = (current_avail >= item.qty)
+        if not is_sufficient:
+            stock_warnings.append({
+                "product_id": prod.id,
+                "product_name": prod.name,
+                "barcode": prod.barcode,
+                "unit": prod.unit,
+                "requested_qty": item.qty,
+                "available_stock": current_avail,
+                "deficit": max(0.0, float(item.qty - current_avail))
+            })
+
+        validated_items.append({
+            "product": prod,
+            "product_id": prod.id,
+            "rack_shelf_id": shelf_id,
+            "qty": item.qty,
+            "sell_price": canonical_price,
+            "discount_amount": line_discount,
+            "subtotal": line_gross - line_discount,
+            "promo_tag": promo_tag,
+            "available_stock": current_avail,
+            "is_stock_sufficient": is_sufficient
+        })
+
+    # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
+    cart_discount = 0.0
+    for prm in active_promos:
+        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= prm["min_purchase_amount"]:
+            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
+                continue
+            if prm["discount_percent"] > 0:
+                cart_discount = max(cart_discount, (prm["discount_percent"] / 100.0) * canonical_subtotal)
+            elif prm["discount_amount"] > 0:
+                cart_discount = max(cart_discount, prm["discount_amount"])
+
+    total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
+    grand_total = max(0.0, canonical_subtotal - total_discount)
+
+    return {
+        "canonical_subtotal": canonical_subtotal,
+        "total_discount": total_discount,
+        "cart_discount": cart_discount,
+        "grand_total": grand_total,
+        "validated_items": validated_items,
+        "stock_warnings": stock_warnings,
+        "customer": {
+            "id": customer_rec.id if customer_rec else None,
+            "name": customer_rec.name if customer_rec else (customer_name or "Umum"),
+            "tier": customer_tier,
+            "discount_percent": member_disc_pct
+        }
+    }
+
+
+@router.post("/checkout/preview")
+def pos_checkout_preview(
+    payload: POSCartPreviewSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Dry-run preview kalkulasi total tagihan, diskon promosi kanonis, dan status stok real-time
+    tanpa melakukan lock database atau commit transaksi.
+    """
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
+
+    result = calculate_cart_pricing_and_stock(
+        db=db,
+        items=payload.items,
+        store_id=payload.store_id,
+        customer_name=payload.customer_name,
+        customer_id=payload.customer_id
+    )
+
+    items_output = []
+    for item in result["validated_items"]:
+        prod = item["product"]
+        items_output.append({
+            "product_id": item["product_id"],
+            "name": prod.name,
+            "barcode": prod.barcode,
+            "unit": prod.unit,
+            "rack_shelf_id": item["rack_shelf_id"],
+            "qty": item["qty"],
+            "sell_price": float(item["sell_price"]),
+            "discount_amount": float(item["discount_amount"]),
+            "subtotal": float(item["subtotal"]),
+            "promo_tag": item.get("promo_tag", ""),
+            "available_stock": item.get("available_stock", 0),
+            "is_stock_sufficient": item.get("is_stock_sufficient", True)
+        })
+
+    return {
+        "subtotal": result["canonical_subtotal"],
+        "total_discount": result["total_discount"],
+        "cart_discount": result["cart_discount"],
+        "grand_total": result["grand_total"],
+        "items": items_output,
+        "stock_warnings": result["stock_warnings"],
+        "customer": result["customer"]
+    }
+
+
 @router.post("/checkout")
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_checkout(
@@ -180,125 +427,17 @@ def pos_checkout(
         raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
 
     # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY & STACKING POLICY)
-    from app.models import Promotion, Customer
-    
-    # POS-004: In-Memory Thread-Safe Snapshot Caching for Active Promotions
-    active_promos = _get_active_promotions_snapshot(db)
-
-    # Evaluasi Customer & Tier Member Discount
-    customer_rec = None
-    cust_name_query = (payload.customer_name or "").strip()
-    if cust_name_query and cust_name_query.lower() not in ("umum", "-", ""):
-        customer_rec = db.query(Customer).filter(
-            or_(
-                Customer.name == cust_name_query,
-                Customer.phone == cust_name_query,
-                Customer.code == cust_name_query
-            ),
-            Customer.is_active == True
-        ).first()
-
-    tier_discount_map = {
-        "REGULAR": 0.0,
-        "SILVER": 2.0,
-        "GOLD": 3.5,
-        "PLATINUM": 5.0
-    }
-    customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
-    member_disc_pct = float(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, 0.0)
-
-    # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
-    prod_ids = list({item.product_id for item in payload.items})
-    products_list = db.query(Product).filter(Product.id.in_(prod_ids), Product.is_active == True).all()
-    prod_map = {p.id: p for p in products_list}
-
-    validated_items = []
-    canonical_subtotal = 0.0
-    total_line_discounts = 0.0
-
-    for item in payload.items:
-        prod = prod_map.get(item.product_id)
-        if not prod:
-            raise HTTPException(status_code=400, detail=f"Produk ID {item.product_id} tidak valid atau nonaktif!")
-
-        if item.qty <= 0:
-            raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
-
-        canonical_price = float(prod.sell_price)
-        buy_price = float(prod.buy_price or 0.0)
-        line_gross = item.qty * canonical_price
-
-        # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
-        applicable_promos = []
-
-        for prm in active_promos:
-            # Cek kecocokan target tier (ALL atau sama dengan tier customer)
-            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
-                continue
-
-            matches_product = (prm["product_id"] == prod.id)
-            matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
-
-            if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
-                p_disc = 0.0
-                if prm["discount_amount"] > 0:
-                    p_disc = prm["discount_amount"] * item.qty
-                elif prm["discount_percent"] > 0:
-                    p_disc = (prm["discount_percent"] / 100.0) * line_gross
-                elif prm["promo_type"] == "BUY_X_GET_Y":
-                    reward_qty = prm["reward_qty"]
-                    min_qty = prm["min_purchase_qty"]
-                    multiplier = item.qty // min_qty
-                    reward_p = prm["reward_product_sell_price"] if prm["reward_product_sell_price"] is not None else canonical_price
-                    p_disc = multiplier * (reward_qty * reward_p)
-
-                applicable_promos.append((prm, p_disc))
-
-        # Evaluasi Stacking Policy & Diskon Member Tier
-        member_discount = (member_disc_pct / 100.0) * line_gross if member_disc_pct > 0 else 0.0
-        line_discount = 0.0
-
-        if applicable_promos:
-            top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
-            if top_prm["is_stackable"]:
-                line_discount = top_p_disc + member_discount
-            else:
-                line_discount = max(top_p_disc, member_discount)
-
-            if top_prm["floor_price_protection"]:
-                min_floor_total = item.qty * buy_price
-                max_allowable_discount = max(0.0, line_gross - min_floor_total)
-                line_discount = min(line_discount, max_allowable_discount)
-        else:
-            line_discount = member_discount
-
-        line_discount = min(line_discount, line_gross)
-        canonical_subtotal += line_gross
-        total_line_discounts += line_discount
-
-        validated_items.append({
-            "product": prod,
-            "product_id": prod.id,
-            "rack_shelf_id": item.rack_shelf_id,
-            "qty": item.qty,
-            "sell_price": canonical_price,
-            "discount_amount": line_discount,
-            "subtotal": line_gross - line_discount
-        })
-
-    # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
-    cart_discount = 0.0
-    for prm in active_promos:
-        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= prm["min_purchase_amount"]:
-            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
-                continue
-            if prm["discount_percent"] > 0:
-                cart_discount = max(cart_discount, (prm["discount_percent"] / 100.0) * canonical_subtotal)
-            elif prm["discount_amount"] > 0:
-                cart_discount = max(cart_discount, prm["discount_amount"])
-
-    total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
-    grand_total = max(0.0, canonical_subtotal - total_discount)
+    pricing_result = calculate_cart_pricing_and_stock(
+        db=db,
+        items=payload.items,
+        store_id=payload.store_id,
+        customer_name=payload.customer_name,
+        customer_id=payload.customer_id
+    )
+    validated_items = pricing_result["validated_items"]
+    canonical_subtotal = pricing_result["canonical_subtotal"]
+    total_discount = pricing_result["total_discount"]
+    grand_total = pricing_result["grand_total"]
 
     if payload.payment_method == PaymentMethodEnum.CASH:
         if payload.pay_amount < grand_total:

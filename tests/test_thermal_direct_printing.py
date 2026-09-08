@@ -91,6 +91,12 @@ def test_pos_checkout_direct_thermal_print_without_dialog():
             }
 
             pos._do_execute_checkout()
+            import time
+            for _ in range(50):
+                root.update()
+                if not getattr(pos, "is_checking_out", False) and len(pos.cart) == 0 and mock_direct_print.called:
+                    break
+                time.sleep(0.02)
 
             # 1. Verify checkout API was called
             assert mock_api_checkout.called

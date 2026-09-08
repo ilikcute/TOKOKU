@@ -493,7 +493,17 @@ class APIClient:
             params["store_id"] = store_id
         return self.request("GET", "/api/shifts", params=params)
 
-    # --- POS CHECKOUT ---
+    # --- POS CHECKOUT & PREVIEW ---
+    def preview_checkout(self, store_id, items, customer_name="Umum", customer_id=None):
+        payload = {
+            "store_id": store_id,
+            "customer_name": customer_name,
+            "items": items
+        }
+        if customer_id is not None:
+            payload["customer_id"] = customer_id
+        return self.request("POST", "/api/pos/checkout/preview", data=payload)
+
     def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None, customer_id=None):
         payload = {
             "shift_id": shift_id,
