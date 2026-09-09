@@ -143,6 +143,21 @@ def build_pos_app(clean=False):
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
         raise RuntimeError(f"PyInstaller build failed with exit code {res.returncode}")
+
+    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS tanpa rmdir
+    build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
+    target_pos = os.path.join(DIST_DIR, "TOKOKU_POS")
+    if os.path.exists(build_src):
+        os.makedirs(target_pos, exist_ok=True)
+        for root, dirs, files in os.walk(build_src):
+            rel = os.path.relpath(root, build_src)
+            dest_dir = os.path.join(target_pos, rel) if rel != "." else target_pos
+            os.makedirs(dest_dir, exist_ok=True)
+            for f in files:
+                try:
+                    shutil.copy2(os.path.join(root, f), os.path.join(dest_dir, f))
+                except Exception:
+                    pass
     log(f"Build TOKOKU POS selesai ({time.time() - t0:.1f}s).")
 
 def build_client_wizard():
@@ -205,7 +220,9 @@ def package_client_distribution():
         shutil.copy2(example_cfg, os.path.join(CLIENT_PKG_DIR, "station_config.example.json"))
 
     # Copy TOKOKU_POS folder
-    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
+    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
+    if not os.path.exists(pos_src):
+        pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
     pos_dst = os.path.join(CLIENT_PKG_DIR, "TOKOKU_POS")
     log(f"Menyalin aplikasi ke client package: {pos_dst}...")
     shutil.copytree(pos_src, pos_dst)
@@ -250,7 +267,9 @@ def package_server_distribution():
         shutil.copy2(cfg_ex, os.path.join(SERVER_PKG_DIR, "station_config.example.json"))
 
     # Copy TOKOKU_POS folder
-    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
+    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
+    if not os.path.exists(pos_src):
+        pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
     pos_dst = os.path.join(SERVER_PKG_DIR, "TOKOKU_POS")
     log(f"Menyalin aplikasi ke server package: {pos_dst}...")
     shutil.copytree(pos_src, pos_dst)
@@ -280,6 +299,11 @@ def main():
 
         package_client_distribution()
         package_server_distribution()
+
+        # Bersihkan folder build sementara
+        build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
+        if os.path.exists(build_src):
+            shutil.rmtree(build_src, ignore_errors=True)
 
         # Bersihkan file installer standalone di root folder dist/ agar rapi
         for standalone in ["Setup_Client.exe", "Setup_Server.exe"]:

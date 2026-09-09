@@ -120,5 +120,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='TOKOKU_POS',
+    name='TOKOKU_POS_Build',
 )
