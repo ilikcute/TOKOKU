@@ -92,7 +92,11 @@ def start_background_server():
         logger.info("Memulai Background Server FastAPI (Uvicorn)...")
         import uvicorn
         from app.config import settings
-        config = uvicorn.Config("main:app", host=settings.HOST, port=settings.PORT, log_level="warning")
+        try:
+            from main import app as fastapi_app
+            config = uvicorn.Config(fastapi_app, host=settings.HOST, port=settings.PORT, log_level="warning")
+        except Exception:
+            config = uvicorn.Config("main:app", host=settings.HOST, port=settings.PORT, log_level="warning")
         server = uvicorn.Server(config)
         server.run()
     except Exception as e:
