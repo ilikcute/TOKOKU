@@ -962,7 +962,9 @@
 
                 const res = await fetch(`/api/inventory/opname/${sessionId}`);
                 if (!res.ok) {
-                    if (isManualRefresh) showToast("Gagal memuat detail sesi KKSO", true);
+                    const err = await res.json().catch(() => ({}));
+                    const errMsg = (err.error && err.error.message) || err.detail || "Gagal memuat detail sesi KKSO";
+                    if (isManualRefresh) showToast(errMsg, true);
                     return;
                 }
                 const data = await res.json();
@@ -1075,6 +1077,14 @@
                                     playBeep(1200, 'sine', 0.1);
                                     vibratePhone([50, 50]);
                                     showToast(`➕ ${newItem.product_name} ditambahkan ke KKSO!`);
+                                    return;
+                                }
+                            } else {
+                                const err = await res.json().catch(() => ({}));
+                                const errMsg = (err.error && err.error.message) || err.detail;
+                                if (errMsg) {
+                                    showToast(errMsg, true);
+                                    playBeep(300, 'sawtooth', 0.2);
                                     return;
                                 }
                             }
@@ -1199,8 +1209,9 @@
                 });
 
                 if (!res.ok) {
-                    const err = await res.json();
-                    throw new Error(err.detail || 'Gagal menyimpan hitungan');
+                    const err = await res.json().catch(() => ({}));
+                    const errMsg = (err.error && err.error.message) || err.detail || 'Gagal menyimpan hitungan';
+                    throw new Error(errMsg);
                 }
 
                 // Update local state

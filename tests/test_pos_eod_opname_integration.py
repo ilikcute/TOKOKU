@@ -591,3 +591,69 @@ def test_opname_finalize_rejects_uncounted_items(client_and_token):
                       json={}, headers=headers)
     assert fin.status_code == 400, fin.text
     assert "belum dihitung" in _err_msg(fin)
+
+
+def test_mobile_opname_unauthenticated_flow(client_and_token):
+    """
+    Memverifikasi alur Mobile Web KKSO lewat HP (LAN / Wi-Fi tanpa JWT token login):
+    1. HP dapat submit hitungan fisik (POST /count) tanpa Authorization header saat sesi IN_PROGRESS.
+    2. HP dapat menambahkan item baru (POST /add-item) tanpa Authorization header saat sesi IN_PROGRESS.
+    3. HP DITOLAK (HTTP 401) jika mencoba lock draft atau finalize tanpa role Admin/Supervisor.
+    """
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        store_id = store.id
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        prod_id = prod.id
+        barcode = prod.barcode or prod.sku
+        _cancel_active_opname(db, store_id)
+
+    # 1. Desktop Admin memulai sesi KKSO
+    res = client.post("/api/inventory/opname/start",
+                      json={"store_id": store_id, "opname_type": "FULL_STORE"},
+                      headers=headers)
+    assert res.status_code == 200, res.text
+    session_id = res.json()["id"]
+
+    # 2. HP Petugas (NO HEADERS / NO TOKEN) submit hitungan fisik
+    mobile_count_res = client.post(
+        f"/api/inventory/opname/{session_id}/count",
+        json={
+            "items": [{
+                "product_id": prod_id,
+                "physical_qty_display": 12,
+                "physical_qty_warehouse": 3,
+                "notes": "Input Mobile Web via HP"
+            }]
+        }
+    )
+    assert mobile_count_res.status_code == 200, mobile_count_res.text
+    assert mobile_count_res.json()["updated_items"] == 1
+
+    # Verifikasi database terupdate dengan benar
+    with TestingSessionLocal() as db:
+        op_item = db.query(StockOpnameItem).filter(
+            StockOpnameItem.session_id == session_id,
+            StockOpnameItem.product_id == prod_id
+        ).first()
+        assert op_item is not None
+        assert op_item.is_counted is True
+        assert op_item.physical_qty_display == 12
+        assert op_item.physical_qty_warehouse == 3
+        assert op_item.total_physical_qty == 15
+        assert op_item.notes == "Input Mobile Web via HP"
+
+    # 3. HP Petugas menambahkan produk via scan barcode tanpa token
+    mobile_add_res = client.post(
+        f"/api/inventory/opname/{session_id}/add-item?barcode_or_sku={barcode}"
+    )
+    assert mobile_add_res.status_code == 200, mobile_add_res.text
+
+    # 4. HP Petugas DITOLAK saat mencoba aksi manajerial (lock-draft / finalize) tanpa token
+    unauth_lock = client.post(f"/api/inventory/opname/{session_id}/lock-draft")
+    assert unauth_lock.status_code == 401
+
+    unauth_fin = client.post(f"/api/inventory/opname/{session_id}/finalize", json={})
+    assert unauth_fin.status_code == 401

@@ -1,11 +1,14 @@
 import os
 import socket
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, func, case
 from typing import List, Optional
 from datetime import datetime, date, timedelta
+
+logger = logging.getLogger("tokoku.inventory")
 
 from app.database import get_db
 from app.models import (
@@ -327,7 +330,7 @@ def get_stock_opname_detail(
 def submit_stock_opname_counts(
     session_id: int,
     payload: StockOpnameCountBatchRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -357,6 +360,9 @@ def submit_stock_opname_counts(
 
     db.commit()
 
+    actor_name = current_user.full_name if current_user else "Mobile Web LAN (Petugas HP)"
+    logger.info(f"[STOCK_OPNAME] Hitungan fisik {updated_count} item tersimpan untuk sesi {session.opname_no} (Aktor: {actor_name})")
+
     return {
         "message": f"Berhasil memperbarui {updated_count} hitungan fisik produk.",
         "updated_items": updated_count
@@ -366,7 +372,7 @@ def submit_stock_opname_counts(
 def add_product_to_stock_opname(
     session_id: int,
     barcode_or_sku: str = Query(..., description="Barcode, SKU, atau Nama Produk"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -419,6 +425,9 @@ def add_product_to_stock_opname(
         db.refresh(op_item)
 
     p = op_item.product
+    actor_name = current_user.full_name if current_user else "Mobile Web LAN (Petugas HP)"
+    logger.info(f"[STOCK_OPNAME] Menambahkan produk '{p.name if p else raw}' ke KKSO {session.opname_no} (Aktor: {actor_name})")
+
     return {
         "message": f"Produk '{p.name}' berhasil ditambahkan ke lembar KKSO.",
         "item": {
