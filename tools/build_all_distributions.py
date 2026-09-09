@@ -281,6 +281,16 @@ def main():
 
         package_client_distribution()
         package_server_distribution()
+
+        # Bersihkan file installer standalone di root folder dist/ agar rapi
+        for standalone in ["Setup_Client.exe", "Setup_Server.exe"]:
+            p = os.path.join(DIST_DIR, standalone)
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
         print("=" * 65)
         print(f"  SEMUA DISTRIBUSI SELESAI DIBANGUN DALAM {time.time() - t0:.1f} DETIK!")
         print("=" * 65)
