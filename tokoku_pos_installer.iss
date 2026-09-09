@@ -1,0 +1,78 @@
+; Script generated for Inno Setup 6
+; TOKOKU POS & Retail Inventory Client Installer
+
+#define MyAppName "TOKOKU POS"
+#define MyAppVersion "1.0.0"
+#define MyAppPublisher "TOKOKU POS"
+#define MyAppURL "https://github.com/ilikcute/TOKOKU"
+#define MyAppExeName "TOKOKU_POS.exe"
+
+[Setup]
+AppId={{D37E848A-02F1-4F29-8C79-8F9CD5C6F9D1}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
+DefaultDirName=C:\TOKOKU_POS
+DisableDirPage=no
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=no
+OutputDir=dist
+OutputBaseFilename=Setup_TOKOKU_POS_v{#MyAppVersion}
+SetupIconFile=desktop\assets\app_icon.ico
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+PrivilegesRequired=lowest
+
+[Languages]
+Name: "indonesian"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "dist\TOKOKU_POS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\desktop\assets\app_icon.ico"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\desktop\assets\app_icon.ico"
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  ServerPage: TInputQueryWizardPage;
+
+procedure InitializeWizard;
+begin
+  ServerPage := CreateInputQueryPage(wpSelectDir,
+    'Konfigurasi Client POS',
+    'Pengaturan Alamat Server Utama dan Identitas Kasir',
+    'Silakan tentukan alamat Server backend dan Terminal Station ID untuk kasir ini:');
+  ServerPage.Add('Alamat Server URL (contoh: http://192.168.1.100:8000):', False);
+  ServerPage.Add('Station ID (contoh: POS-02):', False);
+  ServerPage.Values[0] := 'http://192.168.1.100:8000';
+  ServerPage.Values[1] := 'POS-02';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ConfigFile: String;
+  ConfigContent: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    ConfigFile := ExpandConstant('{app}\station_config.json');
+    ConfigContent := '{'#13#10 +
+      '  "server_url": "' + ServerPage.Values[0] + '",'#13#10 +
+      '  "station_id": "' + ServerPage.Values[1] + '",'#13#10 +
+      '  "station_name": "Kasir ' + ServerPage.Values[1] + '",'#13#10 +
+      '  "auto_print_receipt": true'#13#10 +
+      '}';
+    SaveStringToFile(ConfigFile, ConfigContent, False);
+  end;
+end;

@@ -1,3 +1,4 @@
+import sys
 import json
 import os
 
@@ -7,7 +8,11 @@ from desktop.secrets_store import load_encrypted_token
 
 load_dotenv()
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 CONFIG_FILE = os.path.join(PROJECT_ROOT, "station_config.json")
 SQLITE_DB_PATH = os.path.join(PROJECT_ROOT, "tokoku.db")
 

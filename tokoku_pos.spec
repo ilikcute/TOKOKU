@@ -1,0 +1,124 @@
+# -*- mode: python ; coding: utf-8 -*-
+import sys
+import os
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+PROJECT_ROOT = os.path.abspath(SPECPATH)
+ICON_PATH = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
+
+# 1. Data files
+datas = []
+# CustomTkinter themes and assets
+datas += collect_data_files('customtkinter')
+# Desktop assets (icons, images)
+datas += [('desktop/assets', 'desktop/assets')]
+# App templates if any
+if os.path.exists(os.path.join(PROJECT_ROOT, 'app', 'templates')):
+    datas += [('app/templates', 'app/templates')]
+# Station config example
+if os.path.exists(os.path.join(PROJECT_ROOT, 'station_config.example.json')):
+    datas += [('station_config.example.json', '.')]
+if os.path.exists(os.path.join(PROJECT_ROOT, '.env.example')):
+    datas += [('.env.example', '.')]
+
+# 2. Hidden imports
+hiddenimports = [
+    'uvicorn',
+    'uvicorn.logging',
+    'uvicorn.loops',
+    'uvicorn.loops.auto',
+    'uvicorn.protocols',
+    'uvicorn.protocols.http',
+    'uvicorn.protocols.http.auto',
+    'uvicorn.protocols.http.h11_impl',
+    'uvicorn.protocols.websockets',
+    'uvicorn.protocols.websockets.auto',
+    'uvicorn.lifespan',
+    'uvicorn.lifespan.on',
+    'uvicorn.lifespan.off',
+    'fastapi',
+    'starlette',
+    'pydantic',
+    'pydantic_settings',
+    'sqlalchemy',
+    'sqlalchemy.orm',
+    'sqlalchemy.dialects.mysql',
+    'sqlalchemy.dialects.sqlite',
+    'pymysql',
+    'pymysql.cursors',
+    'bcrypt',
+    'jwt',
+    'pyjwt',
+    'passlib',
+    'passlib.handlers.bcrypt',
+    'customtkinter',
+    'PIL',
+    'PIL.Image',
+    'PIL.ImageTk',
+    'openpyxl',
+    'openpyxl.styles',
+    'openpyxl.utils',
+    'qrcode',
+    'qrcode.image.pil',
+    'tkinter',
+    'tkinter.ttk',
+    'tkinter.messagebox',
+    'tkinter.filedialog',
+    'tkinter.colorchooser',
+    'winreg',
+    'multiprocessing',
+    'main',
+]
+
+# Dynamically add all views, routers, services, and models
+hiddenimports += collect_submodules('desktop.views')
+hiddenimports += collect_submodules('app.routers')
+hiddenimports += collect_submodules('app.services')
+hiddenimports += collect_submodules('app.models')
+
+a = Analysis(
+    ['desktop_app.py'],
+    pathex=[PROJECT_ROOT],
+    binaries=[],
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=['pytest', 'tests'],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name='TOKOKU_POS',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=ICON_PATH if os.path.exists(ICON_PATH) else None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name='TOKOKU_POS',
+)

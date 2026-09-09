@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import json
 import uuid
@@ -229,7 +230,10 @@ def get_license_backup_paths():
 
     # 2. Direktori Instalasi TOKOKU
     try:
-        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if getattr(sys, "frozen", False):
+            app_dir = os.path.dirname(os.path.abspath(sys.executable))
+        else:
+            app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         paths.append(os.path.join(app_dir, "tokoku.lic"))
     except Exception:
         pass
