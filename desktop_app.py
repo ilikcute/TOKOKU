@@ -5,8 +5,25 @@ Entry point utama untuk menjalankan aplikasi Kasir Desktop Station.
 
 import sys
 import os
+import io
 import threading
 import time
+
+# ⚡ WIN-FROZEN: Pada PyInstaller windowed mode (console=False), sys.stdout dan sys.stderr adalah None.
+# Uvicorn, Click, dan logging memanggil sys.stdout.isatty() yang menyebabkan:
+# AttributeError: 'NoneType' object has no attribute 'isatty' -> ValueError: Unable to configure formatter 'default'
+class _NullWriter(io.StringIO):
+    def write(self, s):
+        pass
+    def flush(self):
+        pass
+    def isatty(self):
+        return False
+
+if sys.stdout is None:
+    sys.stdout = _NullWriter()
+if sys.stderr is None:
+    sys.stderr = _NullWriter()
 
 # Inisialisasi logging terpusat dan penanganan exception sebelum modul lain dimuat
 from app.logger import (
@@ -94,9 +111,21 @@ def start_background_server():
         from app.config import settings
         try:
             from main import app as fastapi_app
-            config = uvicorn.Config(fastapi_app, host=settings.HOST, port=settings.PORT, log_level="warning")
+            config = uvicorn.Config(
+                fastapi_app,
+                host=settings.HOST,
+                port=settings.PORT,
+                log_level="warning",
+                log_config=None
+            )
         except Exception:
-            config = uvicorn.Config("main:app", host=settings.HOST, port=settings.PORT, log_level="warning")
+            config = uvicorn.Config(
+                "main:app",
+                host=settings.HOST,
+                port=settings.PORT,
+                log_level="warning",
+                log_config=None
+            )
         server = uvicorn.Server(config)
         server.run()
     except Exception as e:

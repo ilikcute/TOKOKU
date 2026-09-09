@@ -15,7 +15,10 @@ import threading
 import subprocess
 
 # Direktori dasar proyek
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 LOG_DIR = BASE_DIR / "logs"
 
 MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
@@ -95,11 +98,15 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
             except Exception as e:
                 print(f"[!] Gagal memasang error log handler: {e}", file=sys.stderr)
 
-            # 3. Console Stream Handler
-            console_handler = logging.StreamHandler(sys.stdout)
-            console_handler.setLevel(level)
-            console_handler.setFormatter(formatter)
-            root_logger.addHandler(console_handler)
+            # 3. Console Stream Handler (hanya jika sys.stdout aktif dan valid)
+            if sys.stdout is not None:
+                try:
+                    console_handler = logging.StreamHandler(sys.stdout)
+                    console_handler.setLevel(level)
+                    console_handler.setFormatter(formatter)
+                    root_logger.addHandler(console_handler)
+                except Exception:
+                    pass
 
             _IS_CONFIGURED = True
 
