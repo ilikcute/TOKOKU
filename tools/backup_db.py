@@ -3,6 +3,7 @@ import sys
 import re
 import uuid
 import hashlib
+import shutil
 import tempfile
 import sqlite3
 import subprocess
@@ -14,6 +15,33 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from app.config import settings
+
+def find_mysql_binary(binary_name: str = "mysqldump") -> str:
+    """Mencari executable mysql atau mysqldump di PATH atau direktori umum Windows."""
+    found = shutil.which(binary_name)
+    if found:
+        return found
+    
+    if sys.platform == "win32":
+        exe_name = f"{binary_name}.exe"
+        candidates = [
+            r"C:\Program Files\MySQL\MySQL Server 8.0\bin",
+            r"C:\Program Files\MySQL\MySQL Server 8.4\bin",
+            r"C:\Program Files\MySQL\MySQL Server 5.7\bin",
+            r"C:\xampp\mysql\bin",
+            r"C:\laragon\bin\mysql\current\bin",
+            r"D:\xampp\mysql\bin",
+            r"D:\laragon\bin\mysql\current\bin",
+        ]
+        import glob
+        for pattern in [r"C:\Program Files\MySQL\MySQL Server *\bin", r"C:\laragon\bin\mysql\*\bin", r"D:\laragon\bin\mysql\*\bin"]:
+            candidates.extend(glob.glob(pattern))
+            
+        for d in candidates:
+            p = os.path.join(d, exe_name)
+            if os.path.isfile(p):
+                return p
+    return binary_name
 
 def parse_db_url(db_url: str):
     """Mengurai komponen MySQL connection URL"""
@@ -41,12 +69,18 @@ def create_temp_mysql_option_file(cfg: dict) -> str:
     cnf_filename = f".tokoku_my_{uuid.uuid4().hex[:12]}.cnf"
     cnf_path = os.path.join(temp_dir, cnf_filename)
 
+    pw = str(cfg.get('password', '') or '')
+    if pw:
+        escaped_pw = pw.replace('\\', '\\\\').replace('"', '\\"')
+        pw_line = f'password="{escaped_pw}"\n'
+    else:
+        pw_line = 'password=""\n'
+
     cnf_content = f"""[client]
-host={cfg['host']}
-port={cfg['port']}
-user={cfg['user']}
-password="{cfg['password']}"
-default-character-set=utf8mb4
+host={cfg.get('host', 'localhost')}
+port={cfg.get('port', 3306)}
+user={cfg.get('user', 'root')}
+{pw_line}default-character-set=utf8mb4
 """
     with open(cnf_path, "w", encoding="utf-8") as f:
         f.write(cnf_content)
@@ -118,8 +152,9 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             conn.commit()
 
         # 4. Restore Dump via mysql CLI with option file
+        mysql_bin = find_mysql_binary("mysql")
         mysql_cmd = [
-            "mysql",
+            mysql_bin,
             f"--defaults-extra-file={cnf_path}",
             disposable_db
         ]
@@ -188,7 +223,12 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             print(f"[Warning] Failed to drop disposable test db `{disposable_db}`: {drop_err}")
         server_engine.dispose()
 
-def run_enterprise_backup(output_dir="backups", verify_restore=True, target_db_name: str = None) -> dict:
+def run_enterprise_backup(
+    output_dir="backups", 
+    verify_restore=True, 
+    target_db_name: str = None,
+    db_config: dict = None
+) -> dict:
     """
     Eksekusi Enterprise Database Backup Lifecycle untuk MySQL:
     1. Kredensial aman via temporary option file (.cnf)
@@ -202,9 +242,18 @@ def run_enterprise_backup(output_dir="backups", verify_restore=True, target_db_n
     if not os.path.exists(output_dir):
         os.makedirs(output_dir, exist_ok=True)
 
-    cfg = parse_db_url(settings.DATABASE_URL)
-    if target_db_name:
-        cfg["db_name"] = target_db_name
+    if db_config:
+        cfg = {
+            "user": db_config.get("user") or "root",
+            "password": db_config.get("password") if db_config.get("password") is not None else "",
+            "host": db_config.get("host") or "localhost",
+            "port": int(db_config.get("port") or 3306),
+            "db_name": db_config.get("database") or target_db_name or "pos_inventory_db"
+        }
+    else:
+        cfg = parse_db_url(settings.DATABASE_URL)
+        if target_db_name:
+            cfg["db_name"] = target_db_name
 
     cnf_path = create_temp_mysql_option_file(cfg)
 
@@ -217,8 +266,9 @@ def run_enterprise_backup(output_dir="backups", verify_restore=True, target_db_n
     try:
         print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Enterprise Backup MySQL `{cfg['db_name']}`...")
         
+        mysqldump_bin = find_mysql_binary("mysqldump")
         dump_cmd = [
-            "mysqldump",
+            mysqldump_bin,
             f"--defaults-extra-file={cnf_path}",
             "--single-transaction",
             "--quick",
@@ -555,7 +605,8 @@ def restore_mysql_database(
     sql_filepath: str,
     target_db_name: str = None,
     safety_backup_dir: str = "backups/pre_restore_safety",
-    verify_checksum: bool = True
+    verify_checksum: bool = True,
+    db_config: dict = None
 ) -> dict:
     """
     Eksekusi Restore Database MySQL dengan Urutan Perlindungan Berlapis:
@@ -584,7 +635,18 @@ def restore_mysql_database(
         else:
             print(f"[Warning] File sidecar checksum '{sha_file}' tidak ditemukan, melanjutkan restore dengan hati-hati...")
 
-    cfg = parse_db_url(settings.DATABASE_URL)
+    if db_config:
+        cfg = {
+            "user": db_config.get("user") or "root",
+            "password": db_config.get("password") if db_config.get("password") is not None else "",
+            "host": db_config.get("host") or "localhost",
+            "port": int(db_config.get("port") or 3306),
+            "db_name": db_config.get("database") or target_db_name or "pos_inventory_db"
+        }
+    else:
+        cfg = parse_db_url(settings.DATABASE_URL)
+        if target_db_name:
+            cfg["db_name"] = target_db_name
     target_db = target_db_name or cfg["db_name"]
 
     # 3. Pastikan database target ada di MySQL server
@@ -612,7 +674,7 @@ def restore_mysql_database(
         os.makedirs(safety_backup_dir, exist_ok=True)
         try:
             print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
-            safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False, target_db_name=target_db)
+            safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False, target_db_name=target_db, db_config=cfg)
             print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Safety Net `{target_db}` tersimpan di: {safety_backup['backup_file']}")
         except Exception as e:
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database `{target_db}` sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
@@ -623,8 +685,9 @@ def restore_mysql_database(
     try:
         # 4. Eksekusi Restore via mysql CLI
         print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
+        mysql_bin = find_mysql_binary("mysql")
         mysql_cmd = [
-            "mysql",
+            mysql_bin,
             f"--defaults-extra-file={cnf_path}",
             target_db
         ]
