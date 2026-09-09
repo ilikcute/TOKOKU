@@ -230,6 +230,11 @@ def package_server_distribution():
     if os.path.exists(start_bat):
         shutil.copy2(start_bat, os.path.join(SERVER_PKG_DIR, "START_SERVER.bat"))
 
+    # INISIALISASI_DATABASE_MYSQL.bat
+    init_bat = os.path.join(PROJECT_ROOT, "tools", "INISIALISASI_DATABASE_MYSQL.bat")
+    if os.path.exists(init_bat):
+        shutil.copy2(init_bat, os.path.join(SERVER_PKG_DIR, "INISIALISASI_DATABASE_MYSQL.bat"))
+
     # README
     with open(os.path.join(SERVER_PKG_DIR, "README_PANDUAN_SERVER.txt"), "w", encoding="utf-8") as f:
         f.write(README_SERVER)
@@ -261,10 +266,7 @@ def main():
     try:
         # Check if TOKOKU_POS.exe already exists, if so reuse to be fast
         pos_exe = os.path.join(DIST_DIR, "TOKOKU_POS", "TOKOKU_POS.exe")
-        if not os.path.exists(pos_exe):
-            build_pos_app(clean=False)
-        else:
-            log(f"Menggunakan build aplikasi TOKOKU_POS yang sudah siap ({pos_exe}).")
+        build_pos_app(clean=False)
 
         # Build installers
         client_exe = os.path.join(DIST_DIR, "Setup_Client.exe")
@@ -273,11 +275,8 @@ def main():
         else:
             log("Setup_Client.exe sudah siap.")
 
-        server_exe = os.path.join(DIST_DIR, "Setup_Server.exe")
-        if not os.path.exists(server_exe):
-            build_server_wizard()
-        else:
-            log("Setup_Server.exe sudah siap.")
+        # Re-build server wizard with latest database auto-init
+        build_server_wizard()
 
         package_client_distribution()
         package_server_distribution()

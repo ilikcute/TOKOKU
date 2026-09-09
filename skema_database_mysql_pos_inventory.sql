@@ -1113,6 +1113,68 @@ CREATE INDEX ix_stock_opname_revisions_item_id ON stock_opname_revisions (item_i
 
 CREATE INDEX ix_stock_opname_revisions_session_id ON stock_opname_revisions (session_id);
 
+-- ----------------------------------------------------------------------------
+-- INITIAL SEED DATA (ROLES, STORE, DEFAULT USERS, UNITS, CATEGORIES & TERMINAL)
+-- ----------------------------------------------------------------------------
+
+-- 1. ROLES
+INSERT IGNORE INTO roles (id, name, description, permissions) VALUES
+(1, 'Admin', 'Administrator Sistem & Pemilik Toko', '*'),
+(2, 'Supervisor', 'Supervisor Toko & Otorisasi Transaksi/EOD', 'pos:*,inventory:*,eod:*'),
+(3, 'Cashier', 'Kasir Station POS', 'pos:create,pos:read,shift:manage'),
+(4, 'Warehouse', 'Staff Gudang & Logistik', 'inventory:*,procurement:*');
+
+-- 2. WAREHOUSES & STORES
+INSERT IGNORE INTO warehouses_stores (id, code, name, type, address, phone, is_active, created_at) VALUES
+(1, 'T001', 'SURYA MAJU (TOSERBA)', 'STORE', 'DS SUKAMAJU A DS SINAR REJEKI KECA JATI AGUNG KAB LAMPUNG SELATAN', 'Telp/WA: 085769040886', 1, NOW());
+
+-- 3. DEFAULT USERS (Password: admin123, kasir123)
+INSERT IGNORE INTO users (id, username, password_hash, full_name, email, role_id, warehouse_store_id, is_active, created_at) VALUES
+(1, 'admin', '$2b$12$BfKZzMkXuO.Bh8X7Y/JW2.6OeRvtXRvzHXwI71koFKdbyyJXtzyTS', 'ADMINISTRATOR', 'admin@tokoku.id', 1, 1, 1, NOW()),
+(2, 'kasir', '$2b$12$A4LSV6I4ZmIIETSMgzILBehARkwPc9DEPN9qZ94OvZaTypNoXSnhy', 'KASIR UTAMA', 'kasir@tokoku.id', 3, 1, 1, NOW()),
+(3, 'spv', '$2b$12$BfKZzMkXuO.Bh8X7Y/JW2.6OeRvtXRvzHXwI71koFKdbyyJXtzyTS', 'SUPERVISOR TOKO', 'spv@tokoku.id', 2, 1, 1, NOW());
+
+-- 4. UNITS (SATUAN PRODUK RETAIL)
+INSERT IGNORE INTO units (id, code, name, symbol, description, is_active) VALUES
+(1, 'PCS', 'Pieces (Buah/Satuan)', 'pcs', 'Satuan eceran per buah / piece', 1),
+(2, 'BKS', 'Bungkus', 'bks', 'Satuan bungkus / sachet', 1),
+(3, 'BTL', 'Botol', 'btl', 'Satuan kemasan botol', 1),
+(4, 'KOTAK', 'Kotak / Box', 'ktk', 'Satuan kemasan kotak kecil/sedang', 1),
+(5, 'SAK', 'Sak / Karung', 'sak', 'Satuan sak atau karung beras/tepung', 1),
+(6, 'POUCH', 'Kantong / Pouch', 'pch', 'Satuan kemasan pouch isi ulang', 1),
+(7, 'KG', 'Kilogram', 'kg', 'Satuan berat standar (1000 gram)', 1),
+(8, 'GRAM', 'Gram', 'gr', 'Satuan berat gram eceran', 1),
+(9, 'LTR', 'Liter', 'ltr', 'Satuan volume cairan', 1),
+(10, 'PACK', 'Paket / Pack', 'pck', 'Satuan pak isi beberapa pcs', 1),
+(11, 'DUS', 'Kardus / Karton', 'dus', 'Satuan karton / dus besar', 1),
+(12, 'RENCENG', 'Renceng', 'rcg', 'Satuan rentengan sachet', 1),
+(13, 'CUP', 'Cup / Gelas', 'cup', 'Satuan kemasan cup gelas', 1),
+(14, 'ROLL', 'Roll / Gulung', 'roll', 'Satuan gulungan tisu / lakban', 1),
+(15, 'CAN', 'Kaleng', 'can', 'Satuan kemasan kaleng', 1),
+(16, 'SET', 'Set / Pasang', 'set', 'Satuan satu set / perangkat lengkap', 1);
+
+-- 5. CATEGORIES (KATEGORI PRODUK RETAIL)
+INSERT IGNORE INTO categories (id, name, description) VALUES
+(1, 'MAKANAN & SNACK', 'Makanan ringan, biskuit, wafer, permen'),
+(2, 'MINUMAN', 'Air mineral, teh, kopi, jus, susu, minuman berkarbonasi'),
+(3, 'SEMBAKO & BUMBU', 'Beras, minyak goreng, gula, garam, bumbu dapur'),
+(4, 'PERAWATAN DIRI', 'Sabun mandi, sampo, pasta gigi, sikat gigi, deodorant'),
+(5, 'KEBUTUHAN RUMAH TANGGA', 'Deterjen, pembersih lantai, pewangi pakaian, obat nyamuk'),
+(6, 'ROKOK & TEMBAKAU', 'Rokok filter, kretek, cerutu, korek api'),
+(7, 'LAIN-LAIN', 'Produk umum lainnya');
+
+-- 6. RACKS & SHELVES
+INSERT IGNORE INTO racks_shelves (id, warehouse_store_id, code, name, is_display_rack, description) VALUES
+(1, 1, 'RAK-SNACK-01', 'Rak Display A1 - Makanan & Snack', 1, 'Lorong 1 Sisi Kiri'),
+(2, 1, 'RAK-DRINK-01', 'Rak Display B1 - Minuman & Chiller', 1, 'Cooler & Minuman Dingin'),
+(3, 1, 'RAK-GROCERY-01', 'Rak Display C1 - Sembako & Dapur', 1, 'Lorong 2 Sisi Kanan'),
+(4, 1, 'RAK-CARE-01', 'Rak Display D1 - Sabun & Perawatan', 1, 'Lorong 3'),
+(5, 1, 'RAK-GDG-BACK', 'Rak Gudang Belakang Toko', 0, 'Stok Cadangan Belakang Kasir');
+
+-- 7. POS TERMINAL (KASIR UTAMA)
+INSERT IGNORE INTO pos_terminals (id, store_id, terminal_code, terminal_name, status, is_active, created_at) VALUES
+(1, 1, 'POS-01', 'Kasir Utama 01', 'ONLINE', 1, NOW());
+
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================================

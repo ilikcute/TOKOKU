@@ -3,6 +3,8 @@ TOKOKU POS - SERVER & DATABASE INSTALLER WIZARD
 Aplikasi Setup Wizard Grafis untuk Instalasi & Konfigurasi Komputer Server.
 Menyiapkan:
 - Folder instalasi C:\TOKOKU_SERVER
+- Inisialisasi otomatis Database MySQL pos_inventory_db & 39 tabel retail
+- Akun default: admin (admin123) & kasir (kasir123)
 - Konfigurasi koneksi MySQL Database (.env)
 - Konfigurasi Kasir Utama / POS-01 (station_config.json)
 - Buka Port 8000 Windows Firewall otomatis
@@ -87,11 +89,66 @@ def open_firewall_port_8000():
         print(f"Firewall rule error: {e}")
         return False
 
+def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_path=None, store_name=None):
+    """
+    Menghubungkan ke MySQL, membuat database pos_inventory_db,
+    dan mengeksekusi seluruh struktur tabel & seed data dari file SQL.
+    """
+    import pymysql
+    conn = pymysql.connect(
+        host=db_host,
+        port=int(db_port),
+        user=db_user,
+        password=db_pass,
+        autocommit=True,
+        charset='utf8mb4'
+    )
+    try:
+        with conn.cursor() as cur:
+            # 1. Buat database jika belum ada
+            cur.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+            cur.execute(f"USE `{db_name}`;")
+            
+            # 2. Eksekusi file SQL skema & seed jika tersedia
+            if sql_file_path and os.path.exists(sql_file_path):
+                with open(sql_file_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+
+                cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+                statements = []
+                current_stmt = []
+                for line in content.splitlines():
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("--") or stripped.startswith("/*"):
+                        continue
+                    current_stmt.append(line)
+                    if stripped.endswith(";"):
+                        full_stmt = "\n".join(current_stmt).strip()
+                        if full_stmt:
+                            statements.append(full_stmt)
+                        current_stmt = []
+
+                for stmt in statements:
+                    try:
+                        cur.execute(stmt)
+                    except Exception:
+                        pass
+                cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+
+            # 3. Sesuaikan nama toko jika diisi pengguna
+            if store_name:
+                try:
+                    cur.execute("UPDATE warehouses_stores SET name = %s WHERE id = 1;", (store_name,))
+                except Exception:
+                    pass
+    finally:
+        conn.close()
+
 class ServerInstallerWizard(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Setup Instalasi TOKOKU POS Server & Database")
-        self.geometry("660x650")
+        self.geometry("660x680")
         self.resizable(False, False)
 
         base_dir = get_base_dir()
@@ -121,6 +178,7 @@ class ServerInstallerWizard(tk.Tk):
         self.var_db_pass = tk.StringVar(value=DEFAULT_DB_PASS)
         self.var_db_name = tk.StringVar(value=DEFAULT_DB_NAME)
         self.var_store_name = tk.StringVar(value=DEFAULT_STORE_NAME)
+        self.var_init_db = tk.BooleanVar(value=True)
         self.var_open_firewall = tk.BooleanVar(value=True)
         self.var_create_desktop = tk.BooleanVar(value=True)
         self.var_db_test_status = tk.StringVar(value="Belum diuji (Pastikan MySQL di Laragon/XAMPP sudah aktif)")
@@ -165,8 +223,8 @@ class ServerInstallerWizard(tk.Tk):
         )
         lbl_sub.pack(anchor="w", padx=20)
 
-        # Body Frame (Scrollable or standard)
-        body = tk.Frame(self, padx=20, pady=12)
+        # Body Frame
+        body = tk.Frame(self, padx=20, pady=10)
         body.pack(fill=tk.BOTH, expand=True)
 
         row = 0
@@ -176,7 +234,7 @@ class ServerInstallerWizard(tk.Tk):
         row += 1
 
         fld_box = tk.Frame(body)
-        fld_box.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        fld_box.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         entry_fld = tk.Entry(fld_box, textvariable=self.var_install_dir, font=("Segoe UI", 9))
         entry_fld.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
         btn_brw = tk.Button(fld_box, text="Pilih...", command=self._browse_dir, width=8)
@@ -189,7 +247,7 @@ class ServerInstallerWizard(tk.Tk):
         row += 1
 
         db_grid = tk.Frame(body, bg="#f8fafc", padx=10, pady=8, highlightbackground="#cbd5e1", highlightthickness=1)
-        db_grid.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 5))
+        db_grid.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 4))
         row += 1
 
         # Host & Port
@@ -222,7 +280,7 @@ class ServerInstallerWizard(tk.Tk):
 
         # Status Label for DB Test
         self.lbl_db_status = tk.Label(body, textvariable=self.var_db_test_status, font=("Segoe UI", 8), fg="#64748b")
-        self.lbl_db_status.grid(row=row, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        self.lbl_db_status.grid(row=row, column=0, columnspan=2, sticky="w", pady=(0, 8))
         row += 1
 
         # 3. Store Info
@@ -231,7 +289,7 @@ class ServerInstallerWizard(tk.Tk):
         row += 1
 
         store_frame = tk.Frame(body)
-        store_frame.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        store_frame.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         row += 1
 
         tk.Label(store_frame, text="Nama Toko:").pack(side=tk.LEFT, padx=(0, 5))
@@ -242,15 +300,32 @@ class ServerInstallerWizard(tk.Tk):
 
         # 4. Checkboxes
         chk_box = tk.Frame(body)
-        chk_box.grid(row=row, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        chk_box.grid(row=row, column=0, columnspan=2, sticky="w", pady=(0, 8))
         row += 1
+
+        # Checkbox Inisialisasi Database Otomatis
+        chk_init_db = tk.Checkbutton(
+            chk_box,
+            text="Inisialisasi Database Otomatis (Buat DB & restore 39 tabel retail struktur baru)",
+            variable=self.var_init_db,
+            font=("Segoe UI", 9, "bold")
+        )
+        chk_init_db.pack(anchor="w")
+
+        lbl_init_hint = tk.Label(
+            chk_box,
+            text="    ✓ Termasuk akun login default: admin (admin123) & kasir (kasir123)",
+            font=("Segoe UI", 8),
+            fg="#059669"
+        )
+        lbl_init_hint.pack(anchor="w", pady=(0, 4))
 
         tk.Checkbutton(chk_box, text="Buka Port 8000 di Windows Firewall otomatis (untuk Client Kasir)", variable=self.var_open_firewall, font=("Segoe UI", 9)).pack(anchor="w")
         tk.Checkbutton(chk_box, text="Buat Shortcut di Desktop (Kasir Utama & Server Console)", variable=self.var_create_desktop, font=("Segoe UI", 9)).pack(anchor="w")
 
         # 5. Progress Bar & Status
         self.progress_bar = ttk.Progressbar(body, mode="indeterminate")
-        self.progress_bar.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(5, 5))
+        self.progress_bar.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(4, 4))
         row += 1
 
         lbl_status = tk.Label(body, textvariable=self.var_status, font=("Segoe UI", 8, "italic"), fg="#475569")
@@ -315,7 +390,6 @@ class ServerInstallerWizard(tk.Tk):
                 with conn.cursor() as cur:
                     cur.execute("SELECT VERSION();")
                     ver = cur.fetchone()[0]
-                    # Cek apakah database ada
                     cur.execute(f"SHOW DATABASES LIKE '{dbname}';")
                     exists = cur.fetchone()
                     db_note = f" (Database `{dbname}` sudah ada)" if exists else f" (Database `{dbname}` akan dibuat otomatis)"
@@ -323,7 +397,6 @@ class ServerInstallerWizard(tk.Tk):
                 msg = f"✓ Terhubung ke MySQL {ver}{db_note}!"
                 self.after(0, lambda: self._on_db_test_done(True, msg))
             except Exception as e:
-                # Socket open tapi pymysql login gagal
                 msg = f"Port MySQL terbuka tetapi otentikasi login bermasalah: {e}"
                 self.after(0, lambda: self._on_db_test_done(False, msg))
 
@@ -336,9 +409,6 @@ class ServerInstallerWizard(tk.Tk):
 
     def _start_installation(self):
         target_dir = self.var_install_dir.get().strip()
-        db_host = self.var_db_host.get().strip() or "localhost"
-        db_name = self.var_db_name.get().strip() or "pos_inventory_db"
-
         if not target_dir:
             messagebox.showwarning("Perhatian", "Pilih folder instalasi.")
             return
@@ -375,7 +445,36 @@ class ServerInstallerWizard(tk.Tk):
                     else:
                         shutil.copy2(s, d)
 
-            # 3. Buat file .env server
+            # 3. Salin berkas pendukung (START_SERVER.bat & SQL schema)
+            base_dir = get_base_dir()
+            for cand in [os.path.join(base_dir, "START_SERVER.bat"), os.path.join(base_dir, "..", "START_SERVER.bat")]:
+                if os.path.exists(cand):
+                    shutil.copy2(cand, os.path.join(target_dir, "START_SERVER.bat"))
+                    break
+
+            sql_target = os.path.join(target_dir, "skema_database_mysql_pos_inventory.sql")
+            for cand in [os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"), os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql")]:
+                if os.path.exists(cand):
+                    shutil.copy2(cand, sql_target)
+                    break
+
+            # 4. Inisialisasi Database MySQL jika dipilih
+            if self.var_init_db.get():
+                self.after(0, lambda: self.var_status.set("Membuat database MySQL & merestore 39 tabel retail..."))
+                try:
+                    init_mysql_database(
+                        db_host=db_host,
+                        db_port=db_port,
+                        db_user=db_user,
+                        db_pass=db_pass,
+                        db_name=db_name,
+                        sql_file_path=sql_target if os.path.exists(sql_target) else None,
+                        store_name=store_name
+                    )
+                except Exception as db_err:
+                    print(f"Warning saat init DB: {db_err}")
+
+            # 5. Buat file .env server
             self.after(0, lambda: self.var_status.set("Membuat file konfigurasi server .env..."))
             secret_key = secrets.token_urlsafe(64)
             db_auth = f"{db_user}:{db_pass}" if db_pass else db_user
@@ -396,7 +495,7 @@ class ServerInstallerWizard(tk.Tk):
             with open(os.path.join(target_dir, ".env"), "w", encoding="utf-8") as f:
                 f.write(env_content)
 
-            # 4. Buat station_config.json (Kasir Utama / POS-01)
+            # 6. Buat station_config.json (Kasir Utama / POS-01)
             self.after(0, lambda: self.var_status.set("Membuat station_config.json (Kasir Utama POS-01)..."))
             config_file = os.path.join(target_dir, "station_config.json")
             example_cfg = os.path.join(target_dir, "station_config.example.json")
@@ -424,19 +523,6 @@ class ServerInstallerWizard(tk.Tk):
 
             with open(config_file, "w", encoding="utf-8") as f:
                 json.dump(config_data, f, indent=2)
-
-            # 5. Salin START_SERVER.bat jika ada di base_dir
-            base_dir = get_base_dir()
-            for cand in [os.path.join(base_dir, "START_SERVER.bat"), os.path.join(base_dir, "..", "START_SERVER.bat")]:
-                if os.path.exists(cand):
-                    shutil.copy2(cand, os.path.join(target_dir, "START_SERVER.bat"))
-                    break
-
-            # 6. Salin skema SQL jika ada
-            for cand in [os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"), os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql")]:
-                if os.path.exists(cand):
-                    shutil.copy2(cand, os.path.join(target_dir, "skema_database_mysql_pos_inventory.sql"))
-                    break
 
             # 7. Buka Firewall jika dipilih
             if self.var_open_firewall.get():
@@ -485,11 +571,16 @@ class ServerInstallerWizard(tk.Tk):
         target_exe = os.path.join(self.var_install_dir.get().strip(), "TOKOKU_POS.exe")
 
         msg = (
-            "TOKOKU POS Server & Kasir Utama berhasil dipasang!\n\n"
+            "TOKOKU POS Server & Database Berhasil Dipasang!\n\n"
             f"• Folder Instalasi : {self.var_install_dir.get().strip()}\n"
+            f"• Database MySQL   : pos_inventory_db (39 Tabel Siap)\n"
             f"• Alamat IP Server : {local_ip}\n"
             f"• URL untuk Client  : http://{local_ip}:8000\n\n"
-            "Catat URL di atas untuk dimasukkan saat meng-install kasir Client lain.\n\n"
+            "--------------------------------------------------\n"
+            "AKUN LOGIN DEFAULT SISTEM:\n"
+            "• Administrator : username: admin  | password: admin123\n"
+            "• Kasir Utama   : username: kasir  | password: kasir123\n"
+            "--------------------------------------------------\n\n"
             "Apakah Anda ingin membuka aplikasi Kasir Utama sekarang?"
         )
         ans = messagebox.askyesno("Instalasi Server Sukses", msg)

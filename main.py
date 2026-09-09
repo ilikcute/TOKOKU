@@ -42,10 +42,23 @@ async def lifespan(app: FastAPI):
     if settings.SECRET_KEY in _INSECURE_SECRET_KEYS:
         raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
 
-    # Startup: Pastikan Skema Tabel Terbentuk (Langsung baca database riil tanpa seeder)
+    # Startup: Pastikan Skema Tabel Terbentuk
     logger.info("Memeriksa skema tabel database...")
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
+
+    # Auto-seed akun default (admin/kasir/spv) jika database masih kosong
+    try:
+        from app.database import SessionLocal
+        from app.models import User
+        from app.seed_data import seed_initial_data
+        _chk_db = SessionLocal()
+        if _chk_db.query(User).first() is None:
+            logger.info("Database baru terdeteksi (tabel user kosong). Melakukan seeding data awal toko & admin...")
+            seed_initial_data(_chk_db, include_sample_products=False)
+        _chk_db.close()
+    except Exception as _seed_err:
+        logger.warning(f"Auto-seed awal database: {_seed_err}")
 
     # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif (dijalankan di background thread agar server langsung siap)
     if "mysql" in str(engine.url):
