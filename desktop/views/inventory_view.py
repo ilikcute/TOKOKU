@@ -776,6 +776,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.items = []
         self.selected_item = None
         self.sync_timer = None
+        self._scan_debounce_id = None
+        self._filter_debounce_id = None
         self._suppress_selection_event = False
         self._is_syncing = False
         self._is_saving = False
@@ -799,6 +801,18 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             except Exception:
                 pass
             self.sync_timer = None
+        if self._scan_debounce_id:
+            try:
+                self.after_cancel(self._scan_debounce_id)
+            except Exception:
+                pass
+            self._scan_debounce_id = None
+        if self._filter_debounce_id:
+            try:
+                self.after_cancel(self._filter_debounce_id)
+            except Exception:
+                pass
+            self._filter_debounce_id = None
         super().destroy()
 
     def _start_auto_sync_timer(self):
@@ -915,6 +929,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.ent_scan.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
         self.ent_scan.bind("<Return>", self._on_barcode_scanned)
+        self.ent_scan.bind("<KeyRelease>", self._on_scan_key_release)
         attach_focus_lifecycle(self.ent_scan)
         self.ent_scan.focus_set()
 
@@ -960,7 +975,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_filter.pack(side="left", padx=(4, 8), ipady=2)
-        self.ent_filter.bind("<KeyRelease>", lambda e: self._render_worksheet())
+        self.ent_filter.bind("<KeyRelease>", self._on_filter_key_release)
         attach_focus_lifecycle(self.ent_filter)
 
         self.btn_open_qr = create_btn_outline(
@@ -1036,15 +1051,91 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
-    def _render_worksheet(self):
+    def _on_filter_key_release(self, event=None):
+        if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab"):
+            return
+        if self._filter_debounce_id:
+            try:
+                self.after_cancel(self._filter_debounce_id)
+            except Exception:
+                pass
+        self._filter_debounce_id = self.after(300, self._render_worksheet)
+
+    def _on_scan_key_release(self, event=None):
+        if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab"):
+            return
+        if self._scan_debounce_id:
+            try:
+                self.after_cancel(self._scan_debounce_id)
+            except Exception:
+                pass
+        self._scan_debounce_id = self.after(300, self._on_scan_debounced)
+
+    def _on_scan_debounced(self):
+        self._scan_debounce_id = None
+        if not self.winfo_exists():
+            return
+        raw = self.ent_scan.get().strip()
+
+        # Sinkronkan nilai filter dan saring tabel lembar hitung
+        self.ent_filter.delete(0, "end")
+        if raw:
+            self.ent_filter.insert(0, raw)
+        self._render_worksheet(query=raw)
+
+        if not raw:
+            self.lbl_selected_prod.configure(text="[Belum ada produk dipilih / di-scan]")
+            self.selected_item = None
+            return
+
+        raw_lower = raw.lower()
+        matches = []
+        exact_match = None
+        for it in self.items:
+            bc = (it.get("product_barcode") or "").lower()
+            sku = (it.get("product_sku") or "").lower()
+            name = (it.get("product_name") or "").lower()
+
+            if raw_lower == bc or raw_lower == sku:
+                exact_match = it
+                matches.insert(0, it)
+            elif raw_lower in name or raw_lower in bc or raw_lower in sku:
+                matches.append(it)
+
+        best_match = exact_match or (matches[0] if matches else None)
+
+        if best_match:
+            self._set_active_item(best_match, from_tree_click=False)
+            p_name = best_match.get("product_name", "-")
+            p_bc = best_match.get("product_barcode") or "-"
+            unit = best_match.get("unit", "PCS")
+            if len(matches) > 1:
+                self.lbl_selected_prod.configure(
+                    text=f"📦 {p_name} ({p_bc}) — {unit} [{len(matches)} varian cocok — Enter untuk isi fisik / klik tabel]"
+                )
+            else:
+                self.lbl_selected_prod.configure(
+                    text=f"📦 {p_name} ({p_bc}) — {unit} [Enter untuk isi fisik]"
+                )
+        else:
+            self.selected_item = None
+            self.lbl_selected_prod.configure(
+                text=f"⚠️ '{raw}' tidak ada di lembar KKSO [Tekan Enter untuk cari di Master Produk]"
+            )
+
+    def _render_worksheet(self, query=None):
         self._suppress_selection_event = True
         try:
-            q = self.ent_filter.get().strip().lower()
+            if query is not None:
+                q = query.strip().lower()
+            else:
+                q = self.ent_filter.get().strip().lower()
             existing_iids = set(self.tree.get_children())
             new_iids = set()
 
             counted_cnt = 0
             idx = 1
+            max_display = 250 if not q else 500
             for it in self.items:
                 if it.get("is_counted"):
                     counted_cnt += 1
@@ -1056,36 +1147,37 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower():
                     continue
 
-                iid = str(it["product_id"])
-                new_iids.add(iid)
+                if idx <= max_display:
+                    iid = str(it["product_id"])
+                    new_iids.add(iid)
 
-                status_str = "✅ Dihitung" if it.get("is_counted") else "⏳ Belum"
-                t_str = it.get("counted_at")
-                if t_str and "T" in str(t_str):
-                    try:
-                        dt = datetime.fromisoformat(str(t_str).replace("Z", ""))
-                        t_str = dt.strftime("%H:%M:%S")
-                    except Exception:
-                        pass
-                else:
-                    t_str = "-"
+                    status_str = "✅ Dihitung" if it.get("is_counted") else "⏳ Belum"
+                    t_str = it.get("counted_at")
+                    if t_str and "T" in str(t_str):
+                        try:
+                            dt = datetime.fromisoformat(str(t_str).replace("Z", ""))
+                            t_str = dt.strftime("%H:%M:%S")
+                        except Exception:
+                            pass
+                    else:
+                        t_str = "-"
 
-                vals = (
-                    idx,
-                    p_bc,
-                    p_name,
-                    it.get("unit", "PCS"),
-                    it.get("physical_qty_display", 0),
-                    it.get("physical_qty_warehouse", 0),
-                    it.get("total_physical_qty", 0),
-                    status_str,
-                    t_str
-                )
+                    vals = (
+                        idx,
+                        p_bc,
+                        p_name,
+                        it.get("unit", "PCS"),
+                        it.get("physical_qty_display", 0),
+                        it.get("physical_qty_warehouse", 0),
+                        it.get("total_physical_qty", 0),
+                        status_str,
+                        t_str
+                    )
 
-                if self.tree.exists(iid):
-                    self.tree.item(iid, values=vals, tags=(get_zebra_tag(idx - 1),))
-                else:
-                    self.tree.insert("", "end", iid=iid, values=vals, tags=(get_zebra_tag(idx - 1),))
+                    if self.tree.exists(iid):
+                        self.tree.item(iid, values=vals, tags=(get_zebra_tag(idx - 1),))
+                    else:
+                        self.tree.insert("", "end", iid=iid, values=vals, tags=(get_zebra_tag(idx - 1),))
                 idx += 1
 
             for old_iid in existing_iids - new_iids:
@@ -1093,11 +1185,19 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
             tot = len(self.items)
             pct = (counted_cnt / tot * 100) if tot > 0 else 0
-            self.lbl_progress.configure(text=f"Progress: {counted_cnt} / {tot} Produk Dihitung ({pct:.1f}%)")
+            filter_note = f" (Filter: '{q}', {len(new_iids)} produk)" if q else ""
+            self.lbl_progress.configure(text=f"Progress: {counted_cnt} / {tot} Produk Dihitung ({pct:.1f}%){filter_note}")
         finally:
             self._suppress_selection_event = False
 
     def _on_barcode_scanned(self, event=None):
+        if self._scan_debounce_id:
+            try:
+                self.after_cancel(self._scan_debounce_id)
+            except Exception:
+                pass
+            self._scan_debounce_id = None
+
         raw = self.ent_scan.get().strip()
         if not raw:
             return "break"
