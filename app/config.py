@@ -1,7 +1,15 @@
 import os
+import sys
 from dotenv import load_dotenv
 
-load_dotenv()
+if getattr(sys, "frozen", False):
+    _env_path = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), ".env")
+    if os.path.exists(_env_path):
+        load_dotenv(_env_path)
+    else:
+        load_dotenv()
+else:
+    load_dotenv()
 
 # Nilai default/kunci yang TAMPAK di source code maupun riwayat git mana pun
 # TIDAK PERNAH sah dipakai sebagai SECRET_KEY produksi.
