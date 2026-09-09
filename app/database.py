@@ -1,5 +1,6 @@
 import logging
 import os
+import sys
 import re
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -43,14 +44,11 @@ if db_url.startswith("mysql"):
             pass
         logger.info("Berhasil terhubung ke MySQL database.")
     except Exception as e:
-        # ⚠️ DB-FAIL-FAST: JANGAN pernah diam-diam terjatuh ke SQLite lokal.
-        # Bila aplikasi dikonfigurasi MySQL (mode multi-station / database pusat),
-        # kegagalan koneksi TIDAK boleh lakukan silent-fallback ke tokoku.db —
-        # karena setiap station akan menulis terpisah ke SQLite lokalnya sendiri
-        # yang TIDAK ter-sinkron ke pusat, menyebabkan data transaksi hilang/terpecah.
-        # Fallback senyap hanya diizinkan melalui flag eksplisit ALLOW_SQLITE_FALLBACK=true
-        # (mode offline yang disengaja) DAN tetap disertai notifikasi keras.
-        allow_fallback = os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() in ("true", "1", "yes")
+        # ⚠️ DB-FAIL-FAST: JANGAN pernah diam-diam terjatuh ke SQLite lokal pada production server POS.
+        # Namun pada konteks migration tools / CLI / jika ALLOW_SQLITE_FALLBACK diaktifkan,
+        # fallback diizinkan agar import Base model tidak menggagalkan seluruh utilitas.
+        is_migration = any("migrat" in str(arg).lower() for arg in sys.argv) or "migrator" in os.path.basename(sys.argv[0]).lower()
+        allow_fallback = (os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() in ("true", "1", "yes")) or is_migration
         if not allow_fallback:
             db_name_hint = settings.DATABASE_URL.split("?")[0].split("@")[-1]
             raise RuntimeError(

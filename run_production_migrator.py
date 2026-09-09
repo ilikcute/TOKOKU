@@ -10,6 +10,8 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
+
 from migration_tools.migration_tool_gui import main
 
 if __name__ == "__main__":

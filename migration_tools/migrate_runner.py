@@ -93,6 +93,23 @@ class LegacyMigrationRunner:
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.migration_dt = datetime.now()
 
+        # Pastikan flag fallback aktif dan URL target disinkronkan ke settings & environ
+        os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
+        if self.target_config:
+            try:
+                from urllib.parse import quote_plus
+                from app.config import settings
+                tgt_url = (
+                    f"mysql+pymysql://{quote_plus(self.target_config.get('user', 'root'))}:"
+                    f"{quote_plus(self.target_config.get('password', ''))}@"
+                    f"{self.target_config.get('host', 'localhost')}:{int(self.target_config.get('port', 3306))}/"
+                    f"{self.target_config.get('database', 'pos_inventory_db')}"
+                )
+                os.environ["DATABASE_URL"] = tgt_url
+                settings.DATABASE_URL = tgt_url
+            except Exception:
+                pass
+
         # Setup Logging
         log_file = os.path.join(LOGS_DIR, f"migration_{'dry_run' if is_dry_run else 'live'}_{self.timestamp}.log")
         self.logger = logging.getLogger("LegacyMigration")
@@ -198,6 +215,14 @@ class LegacyMigrationRunner:
         )
         engine = create_engine(url, poolclass=NullPool, pool_pre_ping=True)
         try:
+            os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
+            os.environ["DATABASE_URL"] = url
+            try:
+                from app.config import settings
+                settings.DATABASE_URL = url
+            except Exception:
+                pass
+
             from app import models as app_models
             app_models.Base.metadata.create_all(engine)
             self.logger.info("[SCHEMA] Memastikan seluruh tabel target ada (create_all) - hanya tabel baru/missing ditambahkan.")

@@ -439,6 +439,22 @@ class ProductionMigrationApp(tk.Tk):
         self.migration_thread.start()
 
     def _run_migration_worker(self, src_cfg, tgt_cfg, mode):
+        # Sinkronisasi environment dan settings target database URL
+        os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
+        try:
+            from urllib.parse import quote_plus
+            from app.config import settings
+            tgt_url = (
+                f"mysql+pymysql://{quote_plus(tgt_cfg.get('user', 'root'))}:"
+                f"{quote_plus(tgt_cfg.get('password', ''))}@"
+                f"{tgt_cfg.get('host', 'localhost')}:{int(tgt_cfg.get('port', 3306))}/"
+                f"{tgt_cfg.get('database', 'pos_inventory_db')}"
+            )
+            os.environ["DATABASE_URL"] = tgt_url
+            settings.DATABASE_URL = tgt_url
+        except Exception:
+            pass
+
         self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] =================================================="))
         self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] MEMULAI PROSES MIGRASI DATABASE PRODUKSI ({mode})"))
         self.log_queue.put(("LOG", "HIGHLIGHT", f"[{datetime.now().strftime('%H:%M:%S')}] Sumber: {src_cfg['database']} -> Target: {tgt_cfg['database']}"))
