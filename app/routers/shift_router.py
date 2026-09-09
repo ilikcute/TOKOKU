@@ -11,8 +11,10 @@ from app.models import (
     DailyClosing, ClosingStatusEnum, WarehouseStore
 )
 from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema, CashMovementOut
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_role, verify_password
+from app.logger import get_logger
 
+logger = get_logger("tokoku.server.shift")
 router = APIRouter(prefix="/api/shifts", tags=["Cashier Shifts & X-Report"])
 
 def _safe_float(val, default: float = 0.0) -> float:
@@ -411,9 +413,37 @@ def close_shift(
 
     # Verifikasi Otorisasi: Pemilik shift atau Supervisor/Admin
     user_role = current_user.role.name if current_user.role else ""
-    if shift.user_id != current_user.id and "Admin" not in user_role and "Supervisor" not in user_role:
-        db.rollback()
-        raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat menutup shift milik Anda sendiri!")
+    is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
+    is_owner = (shift.user_id == current_user.id)
+
+    today_dt = date.today()
+    shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
+    is_cross_day = bool(shift_start_dt != today_dt)
+
+    # ⚡ SEC-004: Verifikasi Password Admin / Supervisor jika menutup shift milik kasir lain atau shift lintas hari
+    if not is_owner or is_cross_day:
+        if not payload.supervisor_password:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail="Wajib memasukkan password Administrator / Supervisor untuk otorisasi penutupan shift ini!"
+            )
+
+        if payload.supervisor_username:
+            sup_user = db.query(User).filter(User.username == payload.supervisor_username).first()
+            if not sup_user or not sup_user.role or ("Admin" not in sup_user.role.name and "Supervisor" not in sup_user.role.name):
+                db.rollback()
+                raise HTTPException(status_code=403, detail="Pengguna yang dimasukkan bukan Administrator atau Supervisor yang sah!")
+            if not verify_password(payload.supervisor_password, sup_user.password_hash):
+                db.rollback()
+                raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
+        else:
+            if not is_admin_or_sup:
+                db.rollback()
+                raise HTTPException(status_code=403, detail="Akun Anda bukan Administrator atau Supervisor. Masukkan username Supervisor!")
+            if not verify_password(payload.supervisor_password, current_user.password_hash):
+                db.rollback()
+                raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
 
     # Agregasi Cash Movements Terperinci
     aggs = _get_shift_cash_aggregates(db, shift.id)
@@ -432,7 +462,26 @@ def close_shift(
     expected_cash = init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses
     discrepancy = actual_counted - expected_cash
 
-    shift.end_time = datetime.now()
+    # ⚡ Penyesuaian tanggal dan waktu penutupan shift sesuai pilihan / hari shift berjalan
+    closing_time = datetime.now()
+    if payload.closing_date:
+        try:
+            date_str = payload.closing_date.strip()
+            if " " in date_str:
+                closing_time = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
+            else:
+                c_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                if c_date == shift_start_dt:
+                    closing_time = datetime.combine(c_date, time(23, 59, 59))
+                elif c_date == today_dt:
+                    closing_time = datetime.now()
+                else:
+                    closing_time = datetime.combine(c_date, time(23, 59, 59))
+        except ValueError:
+            logger.warning(f"Format closing_date '{payload.closing_date}' tidak valid, fallback ke waktu sekarang.")
+            closing_time = datetime.now()
+
+    shift.end_time = closing_time
     shift.expected_cash_end = float(expected_cash)
     shift.actual_cash_counted = float(actual_counted)
     shift.discrepancy_amount = float(discrepancy)
@@ -526,9 +575,84 @@ def get_x_report(
         "discrepancy_note": shift.discrepancy_note
     }
 
+@router.get("/{shift_id}")
+def get_shift_detail(
+    shift_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Mengambil rincian detail dan kalkulasi agregat kas laci untuk suatu shift tertentu."""
+    shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+    if not shift:
+        raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
+
+    user_role = current_user.role.name if current_user.role else ""
+    is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
+    if shift.user_id != current_user.id and not is_admin_or_sup:
+        raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat rincian shift milik Anda sendiri!")
+
+    aggs = _get_shift_cash_aggregates(db, shift.id)
+    cash_drops = aggs["cash_drops"]
+    expenses = aggs["expenses"]
+    float_adds = aggs["float_adds"]
+    other_incomes = aggs["other_incomes"]
+
+    total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
+
+    init_float = Decimal(str(shift.initial_cash_float or 0))
+    cash_sales = Decimal(str(shift.total_cash_sales or 0))
+    q_sales = Decimal(str(shift.total_qris_sales or 0))
+    d_sales = Decimal(str(shift.total_debit_sales or 0))
+    cr_sales = Decimal(str(shift.total_credit_sales or 0))
+
+    expected_cash = init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses
+
+    today_dt = date.today()
+    shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
+    is_cross_day = bool(shift_start_dt != today_dt)
+    days_open = max(0, (today_dt - shift_start_dt).days) if shift.status == ShiftStatusEnum.OPEN else 0
+
+    return {
+        "id": shift.id,
+        "shift_number": shift.shift_number,
+        "register_no": shift.register_no,
+        "store_id": shift.store_id,
+        "store_name": shift.store.name if shift.store else "-",
+        "user_id": shift.user_id,
+        "cashier_name": shift.user.full_name if shift.user else "-",
+        "cashier_username": shift.user.username if shift.user else "-",
+        "start_time": shift.start_time.strftime("%Y-%m-%d %H:%M:%S") if shift.start_time else "-",
+        "start_date": shift_start_dt.strftime("%Y-%m-%d"),
+        "end_time": shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "-",
+        "status": shift.status.value,
+        "is_cross_day": is_cross_day,
+        "days_open": days_open,
+        "total_transactions": total_trx,
+        "initial_float": float(init_float),
+        "initial_cash_float": float(init_float),
+        "total_cash_sales": float(cash_sales),
+        "total_qris_sales": float(q_sales),
+        "total_debit_sales": float(d_sales),
+        "total_credit_sales": float(cr_sales),
+        "grand_total_sales": float(cash_sales + q_sales + d_sales + cr_sales),
+        "cash_drops": float(cash_drops),
+        "expenses": float(expenses),
+        "paid_outs": float(expenses),
+        "float_adds": float(float_adds),
+        "other_incomes": float(other_incomes),
+        "expected_cash_drawer": float(expected_cash),
+        "expected_cash_in_drawer": float(expected_cash),
+        "actual_cash_counted": _safe_float(shift.actual_cash_counted),
+        "discrepancy": _safe_float(shift.discrepancy_amount),
+        "discrepancy_note": shift.discrepancy_note or ""
+    }
+
 @router.get("")
 def list_shifts(
     store_id: Optional[int] = None,
+    status: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
     limit: int = 200,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
@@ -536,24 +660,44 @@ def list_shifts(
     query = db.query(ShiftLog)
     if store_id:
         query = query.filter(ShiftLog.store_id == store_id)
+    if status and status.strip():
+        status_clean = status.strip().upper()
+        if hasattr(ShiftStatusEnum, status_clean):
+            query = query.filter(ShiftLog.status == ShiftStatusEnum[status_clean])
+    if start_date and start_date.strip():
+        query = query.filter(func.date(ShiftLog.start_time) >= start_date.strip())
+    if end_date and end_date.strip():
+        query = query.filter(func.date(ShiftLog.start_time) <= end_date.strip())
     
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
     results = []
+    today_dt = date.today()
     for s in shifts:
         c_sales = _safe_float(s.total_cash_sales)
         q_sales = _safe_float(s.total_qris_sales)
         d_sales = _safe_float(s.total_debit_sales)
         cr_sales = _safe_float(s.total_credit_sales)
+        s_date = s.start_time.date() if s.start_time else today_dt
+        is_cross_day = bool(s_date != today_dt)
+        days_open = max(0, (today_dt - s_date).days) if s.status == ShiftStatusEnum.OPEN else 0
         results.append({
             "id": s.id,
             "shift_number": s.shift_number,
             "register_no": s.register_no,
+            "store_id": s.store_id,
             "store_name": s.store.name if s.store else "-",
+            "user_id": s.user_id,
             "cashier_name": s.user.full_name if s.user else "-",
+            "cashier_username": s.user.username if s.user else "-",
             "start_time": s.start_time.strftime("%Y-%m-%d %H:%M:%S") if s.start_time else "-",
+            "start_date": s_date.strftime("%Y-%m-%d"),
             "end_time": s.end_time.strftime("%Y-%m-%d %H:%M:%S") if s.end_time else "-",
+            "initial_cash_float": _safe_float(s.initial_cash_float),
+            "total_cash_sales": c_sales,
             "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
             "discrepancy": _safe_float(s.discrepancy_amount),
-            "status": s.status.value
+            "status": s.status.value,
+            "is_cross_day": is_cross_day,
+            "days_open": days_open
         })
     return results

@@ -239,48 +239,132 @@ def get_pending_eod_status(
 ):
     """
     Cek proaktif apakah ada hari lampau atau shift kasir yang belum di-Tutup Hari (Pending EOD).
-    Digunakan oleh GUI kasir & dashboard untuk menampilkan alert / notifikasi penutupan harian.
+    Mengembalikan daftar tanggal operasional di mana pernah ada shift dibuka (ShiftLog)
+    tetapi belum dilakukan rekonsiliasi penutupan harian (DailyClosing).
     """
     today_dt = date.today()
+    today_str = today_dt.strftime("%Y-%m-%d")
     target_store_id = store_id or 1
 
-    # 1. Cek shift OPEN dari tanggal-tanggal sebelum hari ini
+    # 1. Kumpulkan tanggal-tanggal yang sudah ditutup di DailyClosing (CLOSED/LOCKED)
+    closed_rows = db.query(DailyClosing.closing_date).filter(
+        DailyClosing.store_id == target_store_id,
+        DailyClosing.status.in_([ClosingStatusEnum.CLOSED, ClosingStatusEnum.LOCKED])
+    ).all()
+    closed_dates = {
+        r[0].isoformat() if hasattr(r[0], "isoformat") else str(r[0])
+        for r in closed_rows if r[0]
+    }
+
+    # 2. Agregasi data ShiftLog per tanggal operasional
+    shift_summary = db.query(
+        func.date(ShiftLog.start_time).label("op_date"),
+        func.count(ShiftLog.id).label("total_shifts"),
+        func.sum(case((ShiftLog.status == ShiftStatusEnum.OPEN, 1), else_=0)).label("open_shifts"),
+        func.sum(case((ShiftLog.status == ShiftStatusEnum.CLOSED, 1), else_=0)).label("closed_shifts"),
+        func.sum(
+            func.coalesce(ShiftLog.total_cash_sales, 0) +
+            func.coalesce(ShiftLog.total_qris_sales, 0) +
+            func.coalesce(ShiftLog.total_debit_sales, 0) +
+            func.coalesce(ShiftLog.total_credit_sales, 0)
+        ).label("total_sales")
+    ).filter(
+        ShiftLog.store_id == target_store_id
+    ).group_by(func.date(ShiftLog.start_time)).all()
+
+    # 3. Hitung total transaksi per tanggal operasional untuk store target
+    trx_counts = db.query(
+        func.date(Transaction.created_at).label("trx_date"),
+        func.count(Transaction.id).label("total_trxs")
+    ).filter(
+        Transaction.store_id == target_store_id
+    ).group_by(func.date(Transaction.created_at)).all()
+
+    trx_map = {
+        (r.trx_date.isoformat() if hasattr(r.trx_date, "isoformat") else str(r.trx_date)): int(r.total_trxs or 0)
+        for r in trx_counts if r.trx_date
+    }
+
+    # 4. Susun daftar pending_dates (hanya tanggal yang belum ada di closed_dates)
+    pending_dates = []
+    for row in shift_summary:
+        if not row.op_date:
+            continue
+        op_date_str = row.op_date.isoformat() if hasattr(row.op_date, "isoformat") else str(row.op_date)
+        if op_date_str in closed_dates:
+            continue
+
+        total_shifts = int(row.total_shifts or 0)
+        open_shifts = int(row.open_shifts or 0)
+        closed_shifts = int(row.closed_shifts or 0)
+        total_sales = float(row.total_sales or 0.0)
+        total_trxs = trx_map.get(op_date_str, 0)
+
+        is_today = (op_date_str == today_str)
+        is_past = (op_date_str < today_str)
+
+        if open_shifts > 0:
+            status_code = "HAS_OPEN_SHIFTS"
+            status_label = f"⚠️ {open_shifts} Shift Masih Terbuka"
+        else:
+            status_code = "READY"
+            status_label = "✅ Siap Tutup Hari"
+
+        pending_dates.append({
+            "date": op_date_str,
+            "is_today": is_today,
+            "is_past": is_past,
+            "total_shifts": total_shifts,
+            "open_shifts": open_shifts,
+            "closed_shifts": closed_shifts,
+            "total_transactions": total_trxs,
+            "total_sales": total_sales,
+            "status_code": status_code,
+            "status_label": status_label
+        })
+
+    # Urutkan secara kronologis (tanggal terlama di paling atas agar penutupan teratur)
+    pending_dates.sort(key=lambda x: x["date"])
+
+    # 5. Cek shift OPEN lampau (< today) untuk indikator stale_shifts
     stale_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == target_store_id,
         ShiftLog.status == ShiftStatusEnum.OPEN,
         func.date(ShiftLog.start_time) < today_dt
     ).all()
 
-    # 2. Cek tanggal transaksi lampau (< today) yang belum ada rekonsiliasi DailyClosing
-    past_trx_dates = db.query(func.date(Transaction.created_at).label("trx_date")).filter(
-        Transaction.store_id == target_store_id,
-        func.date(Transaction.created_at) < today_dt
-    ).distinct().subquery()
+    # Tanggal-tanggal lampau yang belum ditutup (untuk popup login di main_window)
+    unclosed_past_dates = [p["date"] for p in pending_dates if p["is_past"]]
 
-    closed_dates = db.query(DailyClosing.closing_date).filter(
-        DailyClosing.store_id == target_store_id
-    ).subquery()
-
-    unclosed_rows = db.query(past_trx_dates.c.trx_date).filter(
-        ~past_trx_dates.c.trx_date.in_(closed_dates)
-    ).order_by(past_trx_dates.c.trx_date.desc()).limit(7).all()
-
-    unclosed_dates = [str(r[0]) for r in unclosed_rows if r[0]]
-
-    has_pending = bool(stale_shifts or unclosed_dates)
-    if unclosed_dates:
-        message = f"Ditemukan {len(unclosed_dates)} tanggal operasional lampau yang belum Tutup Hari (EOD): {', '.join(unclosed_dates[:3])}..."
+    has_pending = bool(pending_dates or stale_shifts)
+    if unclosed_past_dates:
+        message = f"Ditemukan {len(unclosed_past_dates)} tanggal operasional lampau yang belum Tutup Hari (EOD): {', '.join(unclosed_past_dates[:3])}..."
     elif stale_shifts:
         message = f"Ditemukan {len(stale_shifts)} sesi shift kasir dari hari sebelumnya yang belum ditutup!"
+    elif pending_dates:
+        message = f"Ditemukan {len(pending_dates)} tanggal operasional aktif yang belum Tutup Hari."
     else:
         message = "Semua penutupan harian (EOD) telah terselesaikan dengan baik."
 
     return {
         "has_pending_eod": has_pending,
         "stale_shifts_count": len(stale_shifts),
-        "unclosed_dates": unclosed_dates,
-        "message": message
+        "unclosed_dates": unclosed_past_dates,
+        "message": message,
+        "pending_dates": pending_dates
     }
+
+@router.get("/pending-dates")
+def get_pending_eod_dates(
+    store_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Endpoint khusus untuk mengambil list tanggal operasional yang belum dilakukan Tutup Harian.
+    """
+    status_res = get_pending_eod_status(store_id=store_id, current_user=current_user, db=db)
+    return status_res.get("pending_dates", [])
 
 @router.get("/history")
 def list_daily_closings(

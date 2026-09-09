@@ -37,6 +37,7 @@ class EODView(tk.Frame):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.daily_history = []
+        self.pending_dates = []
 
         self._build_ui()
 
@@ -72,6 +73,85 @@ class EODView(tk.Frame):
         lbl_eod_subtitle.pack(anchor="w")
         auto_wrap_label(lbl_eod_subtitle)
 
+        # 1.5. Card Daftar Hari Belum Tutup Harian (Pending EOD)
+        pending_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        pending_card.pack(fill="x", pady=(SP_0, SP_10))
+
+        pending_inner = tk.Frame(pending_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        pending_inner.pack(fill="x")
+
+        # Header baris card pending
+        p_head_row = tk.Frame(pending_inner, bg=BG_SURFACE_CARD)
+        p_head_row.pack(fill="x", pady=(SP_0, SP_6))
+
+        tk.Label(
+            p_head_row, text="⚠️ DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        self.lbl_pending_badge = tk.Label(
+            p_head_row, text="Memeriksa...", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        )
+        self.lbl_pending_badge.pack(side="left", padx=(SP_8, SP_0))
+
+        btn_refresh_pending = create_btn_secondary(
+            p_head_row, text="🔄 Segarkan Data", command=self.load_data
+        )
+        btn_refresh_pending.pack(side="right")
+
+        btn_select_pending = create_btn_primary(
+            p_head_row, text="⚡ Gunakan Tanggal Terpilih", command=self._on_select_pending_button
+        )
+        btn_select_pending.pack(side="right", padx=(SP_0, SP_6))
+
+        # Petunjuk Singkat
+        lbl_p_tip = tk.Label(
+            pending_inner,
+            text="💡 Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
+                 "Klik / dobel-klik salah satu baris tanggal untuk mengisi form Tutup Hari di bawah secara otomatis.",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
+        )
+        lbl_p_tip.pack(anchor="w", pady=(SP_0, SP_6))
+        auto_wrap_label(lbl_p_tip)
+
+        # Tabel Hari Pending
+        p_table_box = tk.Frame(pending_inner, bg=BG_SURFACE_CARD)
+        p_table_box.pack(fill="x", pady=(SP_0, SP_4))
+
+        p_cols = ("no", "date", "time_tag", "shifts", "closed_shifts", "open_shifts", "trxs", "sales", "status")
+        self.tree_pending = ttk.Treeview(p_table_box, columns=p_cols, show="headings", selectmode="browse", height=4)
+
+        self.tree_pending.heading("no", text="No.")
+        self.tree_pending.heading("date", text="Tanggal Operasional")
+        self.tree_pending.heading("time_tag", text="Keterangan")
+        self.tree_pending.heading("shifts", text="Total Shift")
+        self.tree_pending.heading("closed_shifts", text="Shift Selesai")
+        self.tree_pending.heading("open_shifts", text="Shift Terbuka")
+        self.tree_pending.heading("trxs", text="Total Trx")
+        self.tree_pending.heading("sales", text="Estimasi Omset")
+        self.tree_pending.heading("status", text="Status Tutup Hari")
+
+        self.tree_pending.column("no", width=35, anchor="center")
+        self.tree_pending.column("date", width=120, anchor="center")
+        self.tree_pending.column("time_tag", width=110, anchor="center")
+        self.tree_pending.column("shifts", width=80, anchor="center")
+        self.tree_pending.column("closed_shifts", width=95, anchor="center")
+        self.tree_pending.column("open_shifts", width=95, anchor="center")
+        self.tree_pending.column("trxs", width=80, anchor="center")
+        self.tree_pending.column("sales", width=125, anchor="e")
+        self.tree_pending.column("status", width=150, anchor="center")
+
+        p_scroll_y = ttk.Scrollbar(p_table_box, orient="vertical", command=self.tree_pending.yview)
+        self.tree_pending.configure(yscrollcommand=p_scroll_y.set)
+        setup_treeview_zebra_striping(self.tree_pending)
+
+        self.tree_pending.pack(side="left", fill="x", expand=True)
+        p_scroll_y.pack(side="right", fill="y")
+
+        self.tree_pending.bind("<ButtonRelease-1>", self._on_pending_date_selected)
+        self.tree_pending.bind("<Double-1>", self._on_pending_date_selected)
+
         # 2. Form Eksekusi Tutup Hari
         exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         exec_card.pack(fill="x", pady=(SP_0, SP_10))
@@ -82,7 +162,12 @@ class EODView(tk.Frame):
         tk.Label(
             exec_inner, text="EKSEKUSI PENUTUPAN HARI INI (CLOSE THE DAY):",
             font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(SP_0, SP_6))
+        ).pack(anchor="w", pady=(SP_0, SP_4))
+
+        self.lbl_selected_eod_info = tk.Label(
+            exec_inner, text="", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        )
+        self.lbl_selected_eod_info.pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
         input_row.pack(fill="x", pady=(SP_0, SP_8))
@@ -189,24 +274,100 @@ class EODView(tk.Frame):
         self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def load_data(self):
-        """Memuat riwayat Z-Report harian dari API"""
+        """Memuat riwayat Z-Report harian dan daftar hari operasional belum tutup hari dari API"""
         store_id = client_config.get("store_id", 1)
 
         def _task():
-            return api_client.get_eod_history(store_id=store_id)
+            hist = api_client.get_eod_history(store_id=store_id)
+            pending = api_client.get_pending_eod_status(store_id=store_id)
+            return {"history": hist, "pending": pending}
 
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.daily_history = res or []
+            self.daily_history = res.get("history") or []
+            pending_res = res.get("pending") or {}
+            self.pending_dates = pending_res.get("pending_dates") or []
             self._render_history()
+            self._render_pending_dates()
 
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Error Riwayat EOD", str(err), parent=self)
+            messagebox.showerror("Error Data EOD", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _render_pending_dates(self):
+        for row in self.tree_pending.get_children():
+            self.tree_pending.delete(row)
+
+        if not self.pending_dates:
+            self.lbl_pending_badge.configure(text="✅ 0 Hari (Semua Selesai)", fg=COLOR_GREEN)
+            self.tree_pending.insert("", "end", iid="_empty", values=(
+                "-", "-", "Semua Selesai", "-", "-", "-", "-", "-", "✅ Tidak Ada Pending"
+            ))
+            return
+
+        count = len(self.pending_dates)
+        has_past = any(p.get("is_past") for p in self.pending_dates)
+        badge_color = COLOR_RED if has_past else COLOR_YELLOW
+        self.lbl_pending_badge.configure(text=f"⚠️ {count} Hari Belum Tutup", fg=badge_color)
+
+        for idx, p in enumerate(self.pending_dates):
+            p_date = p.get("date", "-")
+            time_tag = "⚠️ Terlewat" if p.get("is_past") else ("📅 Hari Ini" if p.get("is_today") else "-")
+            total_s = f"{p.get('total_shifts', 0)} Shift"
+            closed_s = f"{p.get('closed_shifts', 0)} Selesai"
+            open_s = f"⚠️ {p.get('open_shifts', 0)} Buka" if p.get("open_shifts", 0) > 0 else "0 Terbuka"
+            trxs = f"{p.get('total_transactions', 0)} Trx"
+            sales = format_rupiah(p.get("total_sales", 0))
+            status_label = p.get("status_label", "Siap Tutup Hari")
+
+            self.tree_pending.insert("", "end", iid=p_date, values=(
+                idx + 1,
+                p_date,
+                time_tag,
+                total_s,
+                closed_s,
+                open_s,
+                trxs,
+                sales,
+                status_label
+            ), tags=(get_zebra_tag(idx),))
+
+    def _on_pending_date_selected(self, event=None):
+        selected = self.tree_pending.selection()
+        if not selected:
+            return
+        selected_iid = str(selected[0])
+        if selected_iid.startswith("_"):
+            return
+
+        self.ent_eod_date.delete(0, tk.END)
+        self.ent_eod_date.insert(0, selected_iid)
+
+        item = next((p for p in self.pending_dates if p.get("date") == selected_iid), None)
+        if item:
+            open_cnt = item.get("open_shifts", 0)
+            if open_cnt > 0:
+                self.lbl_selected_eod_info.configure(
+                    text=f"⚠️ Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka. "
+                         "Shift akan ditutup otomatis saat Tutup Hari dijalankan.",
+                    fg=COLOR_YELLOW
+                )
+            else:
+                self.lbl_selected_eod_info.configure(
+                    text=f"✅ Tanggal {selected_iid} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
+                    fg=COLOR_GREEN
+                )
+
+    def _on_select_pending_button(self):
+        selected = self.tree_pending.selection()
+        if not selected or str(selected[0]).startswith("_"):
+            messagebox.showinfo("Pilih Tanggal", "Pilih salah satu baris tanggal dari tabel Hari Belum Tutup Hari!", parent=self)
+            return
+        self._on_pending_date_selected()
 
     def _render_history(self):
         for row in self.tree.get_children():
@@ -300,7 +461,29 @@ class EODView(tk.Frame):
             self.progress_eod.pack_forget()
             self.lbl_eod_info.pack_forget()
             self.btn_eod_exec.configure(state="normal", text="🔒 Eksekusi Tutup Hari & Cetak Z-Report")
-            messagebox.showerror("Gagal Tutup Hari", str(err), parent=self)
+
+            err_str = str(err)
+            # Fallback check: Jika terjadi Timeout, cek apakah server sebenarnya telah berhasil menyelesaikan closing
+            if "timeout" in err_str.lower() or "melebihi batas waktu" in err_str.lower():
+                try:
+                    hist = api_client.get_eod_history(store_id=store_id, limit=5)
+                    matched = next((h for h in (hist or []) if str(h.get("closing_date")) == str(target_date)), None)
+                    if matched:
+                        self.load_data()
+                        if hasattr(self, "main_app") and hasattr(self.main_app, "refresh_active_shift"):
+                            self.main_app.refresh_active_shift()
+                        messagebox.showinfo(
+                            "Tutup Hari Berhasil Selesai",
+                            f"Proses Tutup Hari untuk tanggal {target_date} telah berhasil diproses dan dikunci di server!\n\n"
+                            f"No. Closing: {matched.get('closing_no')}\nTotal Omset: {format_rupiah(matched.get('grand_total_sales', 0))}",
+                            parent=self
+                        )
+                        return
+                except Exception:
+                    pass
+
+            self.load_data()
+            messagebox.showerror("Gagal Tutup Hari", err_str, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 

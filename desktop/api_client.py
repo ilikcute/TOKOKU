@@ -477,20 +477,36 @@ class APIClient:
         if end_date: params["end_date"] = str(end_date)
         return self.request("GET", "/api/shifts/cash-movements/history", params=params)
 
-    def close_shift(self, shift_id, actual_cash, discrepancy_note=""):
-        return self.request("POST", "/api/shifts/close", data={
+    def close_shift(self, shift_id, actual_cash, discrepancy_note="", closing_date=None, supervisor_username=None, supervisor_password=None):
+        payload = {
             "shift_id": shift_id,
             "actual_cash_counted": float(actual_cash),
             "discrepancy_note": discrepancy_note
-        })
+        }
+        if closing_date:
+            payload["closing_date"] = str(closing_date)
+        if supervisor_username:
+            payload["supervisor_username"] = supervisor_username
+        if supervisor_password:
+            payload["supervisor_password"] = supervisor_password
+        return self.request("POST", "/api/shifts/close", data=payload)
+
+    def get_shift_detail(self, shift_id):
+        return self.request("GET", f"/api/shifts/{shift_id}")
 
     def get_x_report(self, shift_id):
         return self.request("GET", f"/api/shifts/{shift_id}/x-report")
 
-    def get_shift_history(self, store_id=None, limit=200):
+    def get_shift_history(self, store_id=None, status=None, start_date=None, end_date=None, limit=200):
         params = {"limit": limit}
         if store_id is not None:
             params["store_id"] = store_id
+        if status:
+            params["status"] = status
+        if start_date:
+            params["start_date"] = str(start_date)
+        if end_date:
+            params["end_date"] = str(end_date)
         return self.request("GET", "/api/shifts", params=params)
 
     # --- POS CHECKOUT & PREVIEW ---
@@ -833,7 +849,7 @@ class APIClient:
             "store_id": int(store_id),
             "closing_date": str(closing_date),
             "notes": notes
-        })
+        }, timeout=120)
 
     def get_eod_history(self, store_id=None, limit=30):
         params = {"limit": limit}
@@ -847,6 +863,12 @@ class APIClient:
             params["store_id"] = store_id
         return self.request("GET", "/api/eod/pending-status", params=params)
 
+    def get_pending_eod_dates(self, store_id=None):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/eod/pending-dates", params=params)
+
     def get_z_report(self, closing_no):
         return self.request("GET", f"/api/eod/{closing_no}")
 
@@ -856,7 +878,7 @@ class APIClient:
             "period_year": int(year),
             "period_month": int(month),
             "notes": notes
-        })
+        }, timeout=180)
 
     def get_monthly_closings(self, store_id=None, limit=24):
         params = {"limit": limit}

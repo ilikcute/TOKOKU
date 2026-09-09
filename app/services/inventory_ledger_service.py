@@ -249,6 +249,7 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
         DailyStockBalance.balance_date == closing_date
     ).all()
     existing_rec_map = {r.product_id: r for r in existing_records}
+    new_daily_records = []
 
     for p in products:
         p_id = p.id
@@ -323,37 +324,34 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
                 rec.total_cost_value = cost_val
                 rec.updated_at = now
         else:
-            rec = DailyStockBalance(
-                store_id=store_id,
-                product_id=p_id,
-                balance_date=closing_date,
-                opening_qty=opening_qty,
-                purchase_qty=p_qty,
-                sales_return_qty=s_ret_qty,
-                opname_surplus_qty=op_surplus,
-                transfer_in_qty=tf_in,
-                other_in_qty=oth_in,
-                total_in_qty=tot_in,
-                sales_qty=s_qty,
-                purchase_return_qty=p_ret_qty,
-                damage_loss_qty=dmg_qty,
-                opname_deficit_qty=op_deficit,
-                transfer_out_qty=tf_out,
-                other_out_qty=oth_out,
-                total_out_qty=tot_out,
-                closing_qty=closing_qty,
-                buy_price=buy_p,
-                total_cost_value=cost_val,
-                created_at=now,
-                updated_at=now
-            )
-            db.add(rec)
+            new_daily_records.append({
+                "store_id": store_id,
+                "product_id": p_id,
+                "balance_date": closing_date,
+                "opening_qty": opening_qty,
+                "purchase_qty": p_qty,
+                "sales_return_qty": s_ret_qty,
+                "opname_surplus_qty": op_surplus,
+                "transfer_in_qty": tf_in,
+                "other_in_qty": oth_in,
+                "total_in_qty": tot_in,
+                "sales_qty": s_qty,
+                "purchase_return_qty": p_ret_qty,
+                "damage_loss_qty": dmg_qty,
+                "opname_deficit_qty": op_deficit,
+                "transfer_out_qty": tf_out,
+                "other_out_qty": oth_out,
+                "total_out_qty": tot_out,
+                "closing_qty": closing_qty,
+                "buy_price": buy_p,
+                "total_cost_value": cost_val,
+                "created_at": now,
+                "updated_at": now
+            })
         processed_count += 1
 
-    # ⚡ PERF-003: Gunakan db.flush() (bukan db.commit()) agar snapshot tetap berada
-    # dalam transaksi pemanggil. Pemanggil (EOD/EOM/recalculate) yang menentukan
-    # titik commit. Ini mencegah partial-commit data inconsistency ketika service
-    # dipanggil di dalam transaksi yang lebih besar (mis. eod_router.close_the_day).
+    if new_daily_records:
+        db.bulk_insert_mappings(DailyStockBalance, new_daily_records)
     db.flush()
     logger.info(f"[EOD LEDGER] Snapshot harian toko #{store_id} tgl {closing_date} berhasil diproses ({processed_count} produk).")
 
@@ -423,6 +421,7 @@ def generate_monthly_stock_snapshot(
         MonthlyStockBalance.period_month == month
     ).all()
     existing_monthly_map = {r.product_id: r for r in existing_monthly_records}
+    new_monthly_records = []
 
     for p in products:
         p_id = p.id
@@ -497,39 +496,36 @@ def generate_monthly_stock_snapshot(
                 m_rec.closed_at = now
                 m_rec.closed_by = user_id
         else:
-            m_rec = MonthlyStockBalance(
-                store_id=store_id,
-                product_id=p_id,
-                period_year=year,
-                period_month=month,
-                opening_qty=opening_qty,
-                purchase_qty=p_qty,
-                sales_return_qty=s_ret_qty,
-                opname_surplus_qty=op_surplus,
-                transfer_in_qty=tf_in,
-                other_in_qty=oth_in,
-                total_in_qty=tot_in,
-                sales_qty=s_qty,
-                purchase_return_qty=p_ret_qty,
-                damage_loss_qty=dmg_qty,
-                opname_deficit_qty=op_deficit,
-                transfer_out_qty=tf_out,
-                other_out_qty=oth_out,
-                total_out_qty=tot_out,
-                closing_qty=closing_qty,
-                buy_price=buy_p,
-                total_cost_value=cost_val,
-                is_locked=True,
-                closed_at=now,
-                closed_by=user_id
-            )
-            db.add(m_rec)
+            new_monthly_records.append({
+                "store_id": store_id,
+                "product_id": p_id,
+                "period_year": year,
+                "period_month": month,
+                "opening_qty": opening_qty,
+                "purchase_qty": p_qty,
+                "sales_return_qty": s_ret_qty,
+                "opname_surplus_qty": op_surplus,
+                "transfer_in_qty": tf_in,
+                "other_in_qty": oth_in,
+                "total_in_qty": tot_in,
+                "sales_qty": s_qty,
+                "purchase_return_qty": p_ret_qty,
+                "damage_loss_qty": dmg_qty,
+                "opname_deficit_qty": op_deficit,
+                "transfer_out_qty": tf_out,
+                "other_out_qty": oth_out,
+                "total_out_qty": tot_out,
+                "closing_qty": closing_qty,
+                "buy_price": buy_p,
+                "total_cost_value": cost_val,
+                "is_locked": True,
+                "closed_at": now,
+                "closed_by": user_id
+            })
         processed_count += 1
 
-    # ⚡ PERF-003: Gunakan db.flush() (bukan db.commit()) agar snapshot tetap berada
-    # dalam transaksi pemanggil. Pemanggil (EOD/EOM/recalculate) yang menentukan titik
-    # commit. Ini mencegah partial-commit data inconsistency ketika service
-    # dipanggil di dalam transaksi yang lebih besar (mis. eod_router.close_the_day).
+    if new_monthly_records:
+        db.bulk_insert_mappings(MonthlyStockBalance, new_monthly_records)
     db.flush()
     logger.info(f"[MONTHLY CLOSING] Snapshot bulanan toko #{store_id} {year}-{month:02d} terkunci ({processed_count} produk).")
 

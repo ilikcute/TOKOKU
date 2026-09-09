@@ -484,6 +484,9 @@ class CloseShiftSchema(BaseModel):
     shift_id: int
     actual_cash_counted: float = Field(..., ge=0, description="Hitungan fisik kas akhir (wajib >= 0)")
     discrepancy_note: Optional[str] = None
+    closing_date: Optional[str] = Field(None, description="Tanggal/waktu tutup shift (format: YYYY-MM-DD atau YYYY-MM-DD HH:MM:SS)")
+    supervisor_username: Optional[str] = Field(None, description="Username Supervisor/Admin untuk otorisasi penutupan shift")
+    supervisor_password: Optional[str] = Field(None, description="Password Supervisor/Admin untuk otorisasi penutupan shift")
 
 class CashMovementSchema(BaseModel):
     shift_id: int
