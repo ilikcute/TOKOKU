@@ -4,8 +4,36 @@ import time
 from datetime import datetime
 import os
 
+import sys
+
+def _setup_windows_dpi():
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            try:
+                ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+                return
+            except Exception:
+                pass
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+                return
+            except Exception:
+                pass
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+                return
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+_setup_windows_dpi()
+
 try:
     import customtkinter as ctk
+    ctk.set_widget_scaling(1.0)
+    ctk.set_window_scaling(1.0)
     ctk.deactivate_automatic_dpi_awareness()
 except Exception:
     pass
@@ -63,14 +91,12 @@ class MainWindow(tk.Tk):
         super().__init__()
         self.title("TOKOKU POS KASIR & Inventory")
 
-        # Resolusi Fullscreen Adaptif
-        screen_w = self.winfo_screenwidth()
-        screen_h = self.winfo_screenheight()
-        self.geometry(f"{screen_w}x{screen_h}+0+0")
-        self.minsize(1024, 640)
+        # Resolusi Window Adaptif (Full-width pada semua ukuran monitor & DPI)
+        self.minsize(1024, 600)
         self.configure(bg=BG_MAIN_CANVAS)
+        self.is_kiosk_mode = False
 
-        # Fullscreen Maximized on Launch
+        # Maximized on Launch (Standar aplikasi desktop profesional)
         try:
             self.state("zoomed")
         except Exception:
@@ -105,24 +131,70 @@ class MainWindow(tk.Tk):
         # Cek Lisensi & Modal Login on Launch
         self.after(200, self._check_auth)
 
+    def get_current_monitor_geometry(self):
+        """Mendapatkan resolusi fisik monitor tempat window berada (mendukung multi-monitor & High-DPI)."""
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+                user32 = ctypes.windll.user32
+                hwnd = self.winfo_id()
+                hmonitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST = 2
+
+                class MONITORINFO(ctypes.Structure):
+                    _fields_ = [
+                        ('cbSize', wintypes.DWORD),
+                        ('rcMonitor', wintypes.RECT),
+                        ('rcWork', wintypes.RECT),
+                        ('dwFlags', wintypes.DWORD)
+                    ]
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if user32.GetMonitorInfoW(hmonitor, ctypes.byref(mi)):
+                    return {
+                        'mon_w': mi.rcMonitor.right - mi.rcMonitor.left,
+                        'mon_h': mi.rcMonitor.bottom - mi.rcMonitor.top,
+                        'mon_x': mi.rcMonitor.left,
+                        'mon_y': mi.rcMonitor.top,
+                        'work_w': mi.rcWork.right - mi.rcWork.left,
+                        'work_h': mi.rcWork.bottom - mi.rcWork.top,
+                        'work_x': mi.rcWork.left,
+                        'work_y': mi.rcWork.top,
+                    }
+            except Exception:
+                pass
+        return {
+            'mon_w': self.winfo_screenwidth(),
+            'mon_h': self.winfo_screenheight(),
+            'mon_x': 0,
+            'mon_y': 0,
+            'work_w': self.winfo_screenwidth(),
+            'work_h': self.winfo_screenheight(),
+            'work_x': 0,
+            'work_y': 0,
+        }
+
     def _ensure_maximized(self):
+        """Memastikan jendela mengisi seluruh layar secara proporsional sesuai resolusi monitor."""
         try:
-            self.attributes("-fullscreen", True)
+            self.state("zoomed")
         except Exception:
             try:
-                self.state("zoomed")
+                self.attributes("-zoomed", True)
             except Exception:
                 pass
 
     def enter_kiosk_mode(self):
         """Aktifkan mode Kiosk Fullscreen (layar penuh tanpa titlebar/taskbar OS khusus kasir)."""
         try:
+            self.geometry("")
             self.attributes("-fullscreen", True)
         except Exception:
             try:
                 self.state("zoomed")
             except Exception:
                 pass
+        self.is_kiosk_mode = True
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="🗗 Keluar Kiosk [F11]")
 
@@ -130,25 +202,20 @@ class MainWindow(tk.Tk):
         """Keluar dari mode Kiosk Fullscreen kembali ke jendela maximized biasa."""
         try:
             self.attributes("-fullscreen", False)
+            self.geometry("")
             self.state("zoomed")
         except Exception:
             pass
+        self.is_kiosk_mode = False
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="🗖 Kiosk [F11]")
 
     def toggle_kiosk_fullscreen(self, event=None):
         """Beralih (toggle) antara mode Kiosk Fullscreen dan mode Jendela Biasa."""
-        try:
-            is_full = bool(self.attributes("-fullscreen"))
-            if is_full:
-                self.exit_kiosk_mode()
-            else:
-                self.enter_kiosk_mode()
-        except Exception:
-            try:
-                self.state("zoomed")
-            except Exception:
-                pass
+        if getattr(self, "is_kiosk_mode", False):
+            self.exit_kiosk_mode()
+        else:
+            self.enter_kiosk_mode()
 
     # =========================================================================
     # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
@@ -959,8 +1026,8 @@ class MainWindow(tk.Tk):
         self.refresh_active_shift()
         self.check_pending_eod_notification()
 
-        # Otomatis aktifkan Kiosk Fullscreen
-        self.enter_kiosk_mode()
+        # Pastikan jendela dalam kondisi maximized penuh adaptif
+        self._ensure_maximized()
 
         # Buka Halaman Utama / Dashboard atau POS sesuai hak akses role
         if self.has_permission(["dashboard_analytics"]):

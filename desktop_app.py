@@ -162,11 +162,38 @@ def main():
             logger.info("Backend server terdeteksi sudah aktif.")
 
     # Jalankan GUI Desktop Tkinter
-    # FIX-DPI-01: Nonaktifkan auto-DPI-awareness CustomTkinter sebelum window dibuat.
-    # Pada Windows dengan display scaling non-100% (mis. 125%), CustomTkinter 5.2.x
-    # menghitung widget-scaling per monitor (mis. 1.25) sehingga lebar awal frame
-    # menjadi float (cth 200 * 1.25 = 250.0) yang ditolak Tk -> "bad screen distance".
+    # High-DPI Adaptation: Aktifkan Per-Monitor High-DPI Awareness di Windows
+    # agar aplikasi mengisi 100% layar monitor pada semua resolusi (1080p, 2K, 4K)
+    # dan skala DPI Windows (100%, 125%, 150%, 200%).
+    def _setup_windows_dpi():
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                try:
+                    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # Per-Monitor V2
+                    return
+                except Exception:
+                    pass
+                try:
+                    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Per-Monitor V1
+                    return
+                except Exception:
+                    pass
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()  # System DPI
+                    return
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+    _setup_windows_dpi()
+
     import customtkinter as ctk
+    # Kunci scaling CustomTkinter ke 1.0 agar tidak ada float fractional (bad screen distance)
+    # sementara Windows OS secara native mengelola resolusi penuh monitor
+    ctk.set_widget_scaling(1.0)
+    ctk.set_window_scaling(1.0)
     ctk.deactivate_automatic_dpi_awareness()
 
     logger.info("Menginisialisasi Antarmuka Kasir Desktop Tkinter MainWindow...")
