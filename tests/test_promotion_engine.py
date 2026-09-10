@@ -8,6 +8,7 @@ from app.models import (
     PriceTagStatusEnum, ShiftLog, ShiftStatusEnum, User, Role, ProductStock, WarehouseStore
 )
 from app.auth import get_password_hash
+from app.routers.pos_router import invalidate_promo_cache
 
 client = TestClient(app)
 
@@ -119,14 +120,35 @@ def setup_promo_data():
         db.commit()
         db.refresh(cust_plat)
 
+    # 5. Dedicated Shift - unik per run (bukan `.first()` dari DB bersama),
+    #    agar tidak terganggu/pun ditutup oleh modul test lain saat full suite.
+    shift = ShiftLog(
+        user_id=user.id,
+        store_id=store.id,
+        register_no=f"REG-PRM-{int(datetime.now().timestamp())}",
+        shift_number=1,
+        initial_cash_float=100000.0,
+        start_time=datetime.now(),
+        status=ShiftStatusEnum.OPEN
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
+
     yield {
         "store": store,
         "user": user,
         "category": cat,
         "prod_a": prod_a,
         "prod_b": prod_b,
-        "cust_plat": cust_plat
+        "cust_plat": cust_plat,
+        "shift": shift
     }
+
+    if shift:
+        shift.status = ShiftStatusEnum.CLOSED
+        shift.end_time = datetime.now()
+        db.commit()
 
 
 def get_auth_headers(client):
@@ -254,27 +276,39 @@ def test_pos_checkout_with_promo_and_stacking_policy(setup_promo_data):
     """Test kalkulasi POS transaksi kasir dengan promo aktif & kebijakan Best Value vs Stacking"""
     data = setup_promo_data
     prod_a = data["prod_a"]
-    user = data["user"]
     cust_plat = data["cust_plat"]
 
     store_id = data["store"].id
+    shift = data["shift"]
 
     db = next(get_db())
-    # Pastikan ada shift aktif
-    shift = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).first()
-    if not shift:
-        shift = ShiftLog(
-            user_id=user.id,
-            store_id=store_id,
-            register_no="REG-01",
-            shift_number=1,
-            initial_cash_float=100000.0,
-            start_time=datetime.now(),
-            status=ShiftStatusEnum.OPEN
+
+    # Self-contained: seed promo toko 10% untuk test ini.
+    # Jangan bergantung pada keberadaan promo dari test lain (hidden inter-test dependency).
+    promo = db.query(Promotion).filter(Promotion.code == "STACK-10-PCT").first()
+    if promo:
+        promo.start_date = date.today()
+        promo.end_date = date.today() + timedelta(days=7)
+        promo.is_active = True
+    else:
+        promo = Promotion(
+            code="STACK-10-PCT",
+            name="Promo Toko 10% (Stacking Test)",
+            promo_type=PromotionTypeEnum.DIRECT_DISCOUNT,
+            product_id=prod_a.id,
+            discount_percent=10.0,
+            discount_amount=0.0,
+            min_purchase_qty=1,
+            min_purchase_amount=0.0,
+            is_stackable=False,
+            floor_price_protection=True,
+            target_tier="ALL",
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=7)
         )
-        db.add(shift)
-        db.commit()
-        db.refresh(shift)
+        db.add(promo)
+    db.commit()
+    invalidate_promo_cache()
 
     # Login Kasir / Admin
     token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})

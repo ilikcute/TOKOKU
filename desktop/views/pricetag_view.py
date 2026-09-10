@@ -111,7 +111,7 @@ class PriceTagView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(filter_bar, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
@@ -121,7 +121,7 @@ class PriceTagView(tk.Frame):
         )
         self.cb_status_filter.current(0)
         self.cb_status_filter.pack(side="left", ipady=2)
-        self.cb_status_filter.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_status_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         # Table Box
         table_box = tk.Frame(left_card, bg=BG_SURFACE)
@@ -151,7 +151,7 @@ class PriceTagView(tk.Frame):
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
         # Pagination Bar
-        self.paginator = TablePaginator(left_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(left_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
@@ -354,55 +354,110 @@ class PriceTagView(tk.Frame):
         self._preview_barcode_photos = []
 
 
-    def load_data(self):
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_tag_search_job", None) is not None:
+            try:
+                self.after_cancel(self._tag_search_job)
+            except Exception:
+                pass
+        q = self.ent_search.get().strip()
+        self._tag_search_job = self.after(320, lambda: self._do_tag_search(q))
+
+    def _do_tag_search(self, q):
+        try:
+            self.after_cancel(self._tag_search_job)
+        except Exception:
+            pass
+        self._tag_search_job = None
+        self.load_data(reset_page=True)
+
+    def load_data(self, reset_page=True):
+        if getattr(self, "_tag_loading", False):
+            return
+        self._tag_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+        st_filter = self.cb_status_filter.get()
+        if "PENDING" in st_filter:
+            status = "PENDING"
+        elif "PRINTED" in st_filter:
+            status = "PRINTED"
+        else:
+            status = None
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
         def _fetch():
-            queues = api_client.get_price_tag_queue() or []
-            prods = api_client.get_products() or []
+            page_dict = api_client.get_price_tag_queue(
+                status=status, q=q, page=page, limit=eff_limit
+            ) or {}
+            prods = api_client.get_all_products()
             promos = api_client.get_promotions() or []
-            customers = api_client.get_customers() or []
-            return queues, prods, promos, customers
+            customers = api_client.get_customers(is_active=True) or []
+            return page_dict, prods, promos, customers
 
         def _update_ui(res):
+            self._tag_loading = False
             if not self.winfo_exists():
                 return
-            self.queues, self.products, self.promotions, self.customers = res
+            self.paginator.set_loading(False)
+            page_dict, prods, promos, customers = res
+            self.products = prods
+            self.promotions = promos
+            self.customers = customers
+            if isinstance(page_dict, dict):
+                self.queues = page_dict.get("items") or []
+                self.total_count = page_dict.get("total_count") or len(self.queues)
+            elif isinstance(page_dict, list):
+                self.queues = page_dict
+                self.total_count = len(self.queues)
+            else:
+                self.queues = []
+                self.total_count = 0
             self._render_table()
             if self.queues:
                 self._update_mockup(self.queues[0])
             else:
                 self._render_paper_preview()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            self._tag_loading = False
+            if not self.winfo_exists():
+                return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
+            messagebox.showerror("Error", f"Gagal memuat antrean price tag: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        st_filter = self.cb_status_filter.get()
-
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for item in self.queues:
-            if q and q not in item.get("product_name", "").lower() and q not in item.get("barcode", "").lower():
-                continue
-            if "PENDING" in st_filter and item.get("status") != "PENDING":
-                continue
-            if "PRINTED" in st_filter and item.get("status") != "PRINTED":
-                continue
-            filtered.append(item)
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, item in enumerate(page_items):
+        for idx, item in enumerate(self.queues):
             status_badge = "🟡 Menunggu" if item.get("status") == "PENDING" else "🟢 Selesai Dicetak"
             self.tree.insert("", "end", iid=str(item["id"]), values=(
-                start_idx + idx + 1,
+                base_num + idx + 1,
                 item.get("barcode", "-"),
                 item.get("product_name", "-"),
                 format_rupiah(item.get("old_price", 0)),
                 format_rupiah(item.get("new_price", 0)),
                 status_badge
             ))
+        self.paginator.update_pagination(getattr(self, "total_count", len(self.queues)))
 
     def _on_tree_selected(self, event=None):
         sel = self.tree.selection()

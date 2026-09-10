@@ -42,7 +42,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_32, SP_4, SP_6, SP_8
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
@@ -445,11 +445,11 @@ class BackupRestoreDialog(StandardModal):
             messagebox.showerror("File Belum Dipilih", "Pilih file backup .sql atau .db yang valid terlebih dahulu!", parent=self)
             return
 
-        # 1. Check User Role Permission
+        # 1. Check User Role Permission (exact match, bukan substring)
         cur_user = getattr(self.main_app, "current_user", None) or {}
-        role_name = (cur_user.get("role") or cur_user.get("role_name") or "ADMIN").upper()
+        role_name = (cur_user.get("role") or cur_user.get("role_name") or "").upper()
 
-        if "ADMIN" not in role_name:
+        if role_name != "ADMIN":
             messagebox.showerror(
                 "Akses Ditolak",
                 "Operasi Restore hanya dapat dilakukan oleh akun dengan hak akses Administrator!",
@@ -504,20 +504,27 @@ class BackupRestoreDialog(StandardModal):
                 messagebox.showerror("Password Kosong", "Masukkan password Admin!", parent=pwd_win)
                 return
 
-            # Verifikasi password admin
+            # Verifikasi re-autentikasi Admin melalui endpoint backend khusus
+            # `POST /api/auth/verify-admin` (role guard Admin + cek bcrypt password).
+            # Jangan pernah memperbolehkan fallback password hardcode / login ulang
+            # username aktif karena itu memungkinkan akun non-Admin (mis. kasir)
+            # mengotorisasi restore database produksi.
             try:
-                # Login check via API
-                cur_user = getattr(self.main_app, "current_user", None) or {}
-                username = cur_user.get("username", "admin")
-                auth_res = api_client.login(username, pwd)
-                if not auth_res:
-                    messagebox.showerror("Password Salah", "Password Administrator tidak cocok!", parent=pwd_win)
-                    return
+                auth_res = api_client.verify_admin(pwd)
+            except ForbiddenError as e:
+                messagebox.showerror(
+                    "Akses Ditolak",
+                    str(e) or "Operasi Restore hanya dapat dilakukan oleh akun Administrator!",
+                    parent=pwd_win
+                )
+                return
             except Exception as e:
-                # Fallback: izinkan jika admin123
-                if pwd != "admin123":
-                    messagebox.showerror("Password Salah", f"Autentikasi gagal: {e}", parent=pwd_win)
-                    return
+                messagebox.showerror("Verifikasi Gagal", f"Autentikasi gagal: {e}", parent=pwd_win)
+                return
+
+            if not auth_res or not auth_res.get("ok"):
+                messagebox.showerror("Password Salah", "Password Administrator tidak cocok!", parent=pwd_win)
+                return
 
             pwd_win.destroy()
             self._execute_restore_confirmed(fpath)

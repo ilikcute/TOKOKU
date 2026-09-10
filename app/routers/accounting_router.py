@@ -207,7 +207,7 @@ def list_accounts_payable(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh utang toko ke supplier dengan filter komprehensif"""
@@ -261,7 +261,7 @@ def list_accounts_payable(
 @router.get("/payables/{payable_id}", response_model=AccountsPayableOut)
 def get_payable_detail(
     payable_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian utang supplier beserta histori cicilannya"""
@@ -280,7 +280,7 @@ def get_payable_detail(
 def pay_accounts_payable_installment(
     payable_id: int,
     payload: PayableInstallmentCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mencatat pembayaran cicilan atau pelunasan utang ke supplier"""
@@ -363,7 +363,7 @@ def list_accounts_receivable(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh piutang konsumen/pelanggan dengan filter komprehensif"""
@@ -416,7 +416,7 @@ def list_accounts_receivable(
 @router.get("/receivables/{receivable_id}", response_model=AccountsReceivableOut)
 def get_receivable_detail(
     receivable_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian piutang konsumen beserta histori setoran cicilannya"""
@@ -435,7 +435,7 @@ def get_receivable_detail(
 def pay_accounts_receivable_installment(
     receivable_id: int,
     payload: ReceivableInstallmentCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mencatat setoran cicilan atau pelunasan piutang oleh pelanggan"""
@@ -514,7 +514,7 @@ def pay_accounts_receivable_installment(
 @router.get("/summary")
 def get_accounting_summary(
     store_id: Optional[int] = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil metrik ringkasan eksekutif untuk utang dan piutang toko"""

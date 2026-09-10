@@ -49,6 +49,7 @@ class ProcurementPOView(tk.Frame):
         self.products = []
         self.pr_list = []
         self.po_list = []
+        self.po_total_count = 0
 
         self._build_ui()
 
@@ -90,13 +91,13 @@ class ProcurementPOView(tk.Frame):
         self.cb_po_filter = ttk.Combobox(tb, values=["ALL", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"], state="readonly", width=14)
         self.cb_po_filter.current(0)
         self.cb_po_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
+        self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_po_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_po_supp_filter.current(0)
         self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_po_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_po())
+        self.cb_po_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_po = ctk.CTkEntry(
@@ -105,7 +106,7 @@ class ProcurementPOView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
         self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_po.bind("<KeyRelease>", lambda e: self._render_po())
+        self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_po)
 
         btn_reset_po = create_btn_outline(tb, text="↺ Reset", command=self._reset_po_filters)
@@ -163,7 +164,7 @@ class ProcurementPOView(tk.Frame):
         self.tree_po.bind("<Double-1>", lambda e: self.view_selected_po_details())
 
         # Pagination
-        self.paginator_po = TablePaginator(f, self._render_po, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_po = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator_po.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
@@ -171,35 +172,20 @@ class ProcurementPOView(tk.Frame):
         self.cb_po_filter.set("ALL")
         self.cb_po_supp_filter.set("Semua Supplier")
         self.ent_search_po.delete(0, "end")
-        self._render_po()
+        self.load_data()
 
     def _render_po(self):
         for row in self.tree_po.get_children():
             self.tree_po.delete(row)
 
-        flt = self.cb_po_filter.get()
-        supp_flt = self.cb_po_supp_filter.get()
-        q = self.ent_search_po.get().strip().lower()
+        if self.paginator_po.current_page_size_str == "Semua":
+            start_num = 0
+        else:
+            start_num = (self.paginator_po.current_page - 1) * self.paginator_po.page_size
 
-        filtered = []
-        for p in self.po_list:
-            if flt and flt != "ALL" and p.get("status") != flt:
-                continue
-            if supp_flt and supp_flt != "Semua Supplier" and p.get("supplier_name") != supp_flt:
-                continue
-            if q:
-                po_no = str(p.get("po_no", "")).lower()
-                supp_name = str(p.get("supplier_name", "")).lower()
-                created_by = str(p.get("created_by_name", "")).lower()
-                notes = str(p.get("notes", "")).lower()
-                if q not in po_no and q not in supp_name and q not in created_by and q not in notes:
-                    continue
-            filtered.append(p)
-
-        page_items, start_idx = self.paginator_po.get_slice(filtered)
-        for idx, p in enumerate(page_items):
+        for idx, p in enumerate(self.po_list):
             self.tree_po.insert("", "end", iid=str(p["id"]), values=(
-                start_idx + idx + 1,
+                start_num + idx + 1,
                 p["po_no"],
                 p.get("supplier_name", "-"),
                 p["order_date"],
@@ -211,21 +197,46 @@ class ProcurementPOView(tk.Frame):
                 p.get("created_by_name", p.get("created_by", "Admin"))
             ), tags=(get_zebra_tag(idx),))
 
-    def load_data(self):
-        """Memuat data PO, Supplier, PR, dan Produk dari backend API"""
+        self.paginator_po.update_pagination(getattr(self, "po_total_count", len(self.po_list)))
+
+    def load_data(self, reset_page=True):
+        """Memuat halaman PO dari backend (server-side pagination) + data pendukung dialog"""
+        if reset_page:
+            self.paginator_po.current_page = 1
+        self.paginator_po.set_loading(True)
+
+        store_id = client_config.get("store_id", 1)
+        flt = self.cb_po_filter.get()
+        supp_flt = self.cb_po_supp_filter.get()
+        q = self.ent_search_po.get().strip()
+        page = self.paginator_po.current_page
+        eff_limit = None if self.paginator_po.current_page_size_str == "Semua" else self.paginator_po.page_size
+        supp_id = next((s["id"] for s in self.suppliers if s.get("name") == supp_flt), None) if supp_flt != "Semua Supplier" else None
+        status_param = flt if flt and flt != "ALL" else None
+
         def _task():
-            store_id = client_config.get("store_id", 1)
-            po_data = api_client.get_purchase_orders(store_id=store_id) or []
+            po_resp = api_client.get_purchase_orders(
+                store_id=store_id, supplier_id=supp_id, status_filter=status_param,
+                q=q or None, page=page, limit=eff_limit
+            ) or {}
             supp_data = api_client.get_suppliers() or []
             prod_data = api_client.get_products() or []
             pr_data = api_client.get_purchase_requests(store_id=store_id) or []
-            return po_data, supp_data, prod_data, pr_data
+            return po_resp, supp_data, prod_data, pr_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            po_data, supp_data, prod_data, pr_data = result
-            self.po_list = po_data
+            po_resp, supp_data, prod_data, pr_data = result
+            if isinstance(po_resp, dict):
+                self.po_list = po_resp.get("items") or []
+                self.po_total_count = po_resp.get("total_count") or len(self.po_list)
+            elif isinstance(po_resp, list):
+                self.po_list = po_resp
+                self.po_total_count = len(self.po_list)
+            else:
+                self.po_list = []
+                self.po_total_count = 0
             self.suppliers = supp_data
             self.products = prod_data
             self.pr_list = pr_data
@@ -235,10 +246,12 @@ class ProcurementPOView(tk.Frame):
             if self.cb_po_supp_filter.get() not in supp_names:
                 self.cb_po_supp_filter.set("Semua Supplier")
 
+            self.paginator_po.set_loading(False)
             self._render_po()
 
         def _on_err(err):
             if self.winfo_exists():
+                self.paginator_po.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data Purchase Order: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

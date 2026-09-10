@@ -8,7 +8,7 @@ import json
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
-from app.schemas import Token, LoginSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
+from app.schemas import Token, LoginSchema, VerifyAdminSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import verify_password, get_password_hash, create_access_token, get_current_user, require_role
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
@@ -158,6 +158,84 @@ def get_me(current_user: User = Depends(get_current_user)):
         "permissions": user_perms,
         "store_id": current_user.warehouse_store_id,
         "store_name": current_user.store.name if current_user.store else "Semua Cabang"
+    }
+
+@router.post("/verify-admin")
+def verify_admin(
+    payload: VerifyAdminSchema,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    """Re-autentikasi Admin untuk operasi sensitif (mis. restore database).
+
+    Wajib dipanggil dengan token JWT aktif milik akun ber-role 'Admin':
+    - Role non-Admin -> 403 (via require_role, exact match).
+    - Password salah -> 400 + penghitungan lockout (konsisten dengan /login).
+    """
+    now = datetime.now()
+
+    # Cek apakah akun sedang dalam periode penguncian (lockout)
+    if current_user.locked_until:
+        if current_user.locked_until > now:
+            remaining_seconds = int((current_user.locked_until - now).total_seconds())
+            remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+            logger.warning(
+                f"[SECURITY] Percobaan verify-admin ke akun terkunci '{current_user.username}'. "
+                f"Terkunci hingga {current_user.locked_until} (sisa ~{remaining_minutes} menit)."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun terkunci sementara. Silakan coba lagi dalam {remaining_minutes} menit."
+            )
+        else:
+            current_user.locked_until = None
+            current_user.failed_login_attempts = 0
+            db.commit()
+
+    if not current_user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    if not verify_password(payload.password, current_user.password_hash):
+        current_user.failed_login_attempts = (current_user.failed_login_attempts or 0) + 1
+        max_attempts = 5
+        lockout_minutes = 15
+
+        if current_user.failed_login_attempts >= max_attempts:
+            current_user.locked_until = now + timedelta(minutes=lockout_minutes)
+            db.commit()
+            logger.warning(
+                f"[SECURITY] Akun '{current_user.username}' DIKUNCI sementara selama {lockout_minutes} menit "
+                f"setelah {current_user.failed_login_attempts}x kegagalan verify-admin berturut-turut."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun dikunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
+                       f"kesalahan verifikasi berurutan."
+            )
+        else:
+            db.commit()
+            remaining_attempts = max_attempts - current_user.failed_login_attempts
+            logger.warning(
+                f"[SECURITY] Verify-admin gagal untuk '{current_user.username}' "
+                f"({current_user.failed_login_attempts}/{max_attempts}). Sisa kesempatan: {remaining_attempts} kali."
+            )
+            # Gunakan 400 (bukan 401) agar sesi JWT yang masih valid tidak dianggap "expired" oleh klien
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Password Administrator tidak cocok! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
+            )
+
+    # Verifikasi berhasil: reset counter kegagalan dan status penguncian
+    if (current_user.failed_login_attempts or 0) > 0 or current_user.locked_until is not None:
+        current_user.failed_login_attempts = 0
+        current_user.locked_until = None
+        db.commit()
+
+    logger.info(f"[SECURITY] Verify-admin sukses untuk '{current_user.username}'.")
+    return {
+        "ok": True,
+        "username": current_user.username,
+        "role": current_user.role.name if current_user.role else ""
     }
 
 # -----------------------------------------------------------------------------

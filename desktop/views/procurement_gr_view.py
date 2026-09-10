@@ -50,6 +50,7 @@ class ProcurementGRView(tk.Frame):
         self.racks = []
         self.po_list = []
         self.gr_list = []
+        self.gr_total_count = 0
 
         self._build_ui()
 
@@ -104,7 +105,7 @@ class ProcurementGRView(tk.Frame):
         self.cb_gr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_gr_supp_filter.current(0)
         self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_gr())
+        self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_gr = ctk.CTkEntry(
@@ -113,7 +114,7 @@ class ProcurementGRView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
         )
         self.ent_search_gr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_gr.bind("<KeyRelease>", lambda e: self._render_gr())
+        self.ent_search_gr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_gr)
 
         btn_reset_gr = create_btn_outline(tb, text="↺ Reset", command=self._reset_gr_filters)
@@ -169,40 +170,27 @@ class ProcurementGRView(tk.Frame):
         self.tree_gr.bind("<Double-1>", lambda e: self.view_selected_gr_details())
 
         # Pagination
-        self.paginator_gr = TablePaginator(f, self._render_gr, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_gr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator_gr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
     def _reset_gr_filters(self):
         self.cb_gr_supp_filter.set("Semua Supplier")
         self.ent_search_gr.delete(0, "end")
-        self._render_gr()
+        self.load_data()
 
     def _render_gr(self):
         for row in self.tree_gr.get_children():
             self.tree_gr.delete(row)
 
-        supp_flt = self.cb_gr_supp_filter.get()
-        q = self.ent_search_gr.get().strip().lower()
+        if self.paginator_gr.current_page_size_str == "Semua":
+            start_num = 0
+        else:
+            start_num = (self.paginator_gr.current_page - 1) * self.paginator_gr.page_size
 
-        filtered = []
-        for r in self.gr_list:
-            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
-                continue
-            if q:
-                rec_no = str(r.get("receipt_no", "")).lower()
-                po_no = str(r.get("po_no", "")).lower()
-                supp = str(r.get("supplier_name", "")).lower()
-                sj = str(r.get("delivery_note_no", "")).lower()
-                notes = str(r.get("notes", "")).lower()
-                if q not in rec_no and q not in po_no and q not in supp and q not in sj and q not in notes:
-                    continue
-            filtered.append(r)
-
-        page_items, start_idx = self.paginator_gr.get_slice(filtered)
-        for idx, r in enumerate(page_items):
+        for idx, r in enumerate(self.gr_list):
             self.tree_gr.insert("", "end", iid=str(r["id"]), values=(
-                start_idx + idx + 1,
+                start_num + idx + 1,
                 r["receipt_no"],
                 r.get("po_no", "-"),
                 r.get("supplier_name", "-"),
@@ -213,25 +201,55 @@ class ProcurementGRView(tk.Frame):
                 r.get("notes", "-")
             ), tags=(get_zebra_tag(idx),))
 
-    def load_data(self):
-        """Memuat data BPB, Supplier, PO, Produk, dan Rak dari backend API"""
+        self.paginator_gr.update_pagination(getattr(self, "gr_total_count", len(self.gr_list)))
+
+    def load_data(self, reset_page=True):
+        """Memuat halaman BPB dari backend (server-side pagination) + data pendukung dialog"""
+        if reset_page:
+            self.paginator_gr.current_page = 1
+        self.paginator_gr.set_loading(True)
+
+        store_id = client_config.get("store_id", 1)
+        supp_flt = self.cb_gr_supp_filter.get()
+        q = self.ent_search_gr.get().strip()
+        page = self.paginator_gr.current_page
+        eff_limit = None if self.paginator_gr.current_page_size_str == "Semua" else self.paginator_gr.page_size
+        supp_id = next((s["id"] for s in self.suppliers if s.get("name") == supp_flt), None) if supp_flt != "Semua Supplier" else None
+
         def _task():
-            store_id = client_config.get("store_id", 1)
-            gr_data = api_client.get_goods_receipts(store_id=store_id) or []
+            gr_resp = api_client.get_goods_receipts(
+                store_id=store_id, supplier_id=supp_id, q=q or None,
+                page=page, limit=eff_limit
+            ) or {}
             supp_data = api_client.get_suppliers() or []
             prod_data = api_client.get_products() or []
-            po_data = api_client.get_purchase_orders(store_id=store_id) or []
             rack_data = api_client.get_racks(store_id=store_id) or []
-            return gr_data, supp_data, prod_data, po_data, rack_data
+
+            open_pos = []
+            for st in ("ORDERED", "PARTIAL_RECEIVED"):
+                r = api_client.get_purchase_orders(store_id=store_id, status_filter=st, limit=500) or []
+                if isinstance(r, dict):
+                    open_pos.extend(r.get("items") or [])
+                elif isinstance(r, list):
+                    open_pos.extend(r)
+            return gr_resp, supp_data, prod_data, open_pos, rack_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            gr_data, supp_data, prod_data, po_data, rack_data = result
-            self.gr_list = gr_data
+            gr_resp, supp_data, prod_data, open_pos, rack_data = result
+            if isinstance(gr_resp, dict):
+                self.gr_list = gr_resp.get("items") or []
+                self.gr_total_count = gr_resp.get("total_count") or len(self.gr_list)
+            elif isinstance(gr_resp, list):
+                self.gr_list = gr_resp
+                self.gr_total_count = len(self.gr_list)
+            else:
+                self.gr_list = []
+                self.gr_total_count = 0
             self.suppliers = supp_data
             self.products = prod_data
-            self.po_list = po_data
+            self.po_list = open_pos
             self.racks = rack_data
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
@@ -239,10 +257,12 @@ class ProcurementGRView(tk.Frame):
             if self.cb_gr_supp_filter.get() not in supp_names:
                 self.cb_gr_supp_filter.set("Semua Supplier")
 
+            self.paginator_gr.set_loading(False)
             self._render_gr()
 
         def _on_err(err):
             if self.winfo_exists():
+                self.paginator_gr.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data BPB: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

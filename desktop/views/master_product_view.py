@@ -187,7 +187,7 @@ class MasterProductView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
@@ -218,7 +218,7 @@ class MasterProductView(tk.Frame):
         self.sort_col = "name"
         self.sort_reverse = False
         self._update_tree_headings()
-        self._render_table()
+        self.load_data()
 
     def _schedule_search_refresh(self):
         if getattr(self, "_search_after_id", None):
@@ -247,10 +247,12 @@ class MasterProductView(tk.Frame):
                 return r.get("id")
         return None
 
-    def load_data(self):
+    def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
 
         def _fetch():
+            if reset_page:
+                self.paginator.current_page = 1
             page = self.paginator.current_page
             limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
             q = self.ent_search.get().strip() or None

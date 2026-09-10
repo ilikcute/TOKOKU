@@ -602,7 +602,7 @@ class ReportSalesView(ctk.CTkFrame):
             ) or {}
 
             # 3. Metadata combobox (di-cache setelah pemanggilan pertama)
-            customers = api_client.get_customers() if need_meta else None
+            customers = api_client.get_customers(is_active=True) if need_meta else None
             shifts = api_client.get_shift_history(store_id=store_id, limit=100) if need_meta else None
 
             return summary, trxs_res, customers, shifts
@@ -840,14 +840,12 @@ class ReportSalesView(ctk.CTkFrame):
             cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
             shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
 
-            all_trxs = api_client.get_pos_transactions(
+            all_trxs = api_client.get_all_pos_transactions(
                 store_id=store_id, start_date=sd or None, end_date=ed or None,
                 customer_name=cust_name_param, shift_number=shift_num_param,
                 q=q or None
             )
-            if isinstance(all_trxs, dict) and "items" in all_trxs:
-                export_data = all_trxs.get("items", [])
-            elif isinstance(all_trxs, list):
+            if isinstance(all_trxs, list):
                 export_data = all_trxs
             else:
                 export_data = []

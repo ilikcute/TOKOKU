@@ -338,7 +338,7 @@ class ReportPurchaseReturnView(tk.Frame):
         self.cb_supplier = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_supplier.current(0)
         self.cb_supplier.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.apply_filter())
+        self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         # Search Query
         tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -348,7 +348,7 @@ class ReportPurchaseReturnView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search.bind("<Return>", lambda e: self.apply_filter())
+        self.ent_search.bind("<Return>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
         btn_filter = create_btn_primary(
@@ -415,7 +415,7 @@ class ReportPurchaseReturnView(tk.Frame):
 
         # 6. Pagination Footer
         self.paginator = TablePaginator(
-            main_card, on_page_changed_callback=self._render_table_page,
+            main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
         self.paginator.pack(fill="x", padx=SP_12, pady=SP_6)
@@ -442,28 +442,56 @@ class ReportPurchaseReturnView(tk.Frame):
         self.ent_search.delete(0, "end")
         self.load_data()
 
-    def load_data(self):
+    def load_data(self, reset_page=True):
         if self.is_loading:
             return
         self.is_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
 
         store_id = client_config.get("store_id", 1)
         start_d = self.ent_start_date.get().strip() or None
         end_d = self.ent_end_date.get().strip() or None
         q = self.ent_search.get().strip() or None
 
+        sel_supp = self.cb_supplier.get()
+        supp_id = None
+        if sel_supp and sel_supp != "Semua Supplier":
+            try:
+                supp_id = int(sel_supp.split("-")[0].strip())
+            except Exception:
+                supp_id = None
+
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
         def _task():
-            supps = api_client.get_suppliers()
-            returns = api_client.get_purchase_returns(
-                store_id=store_id, start_date=start_d, end_date=end_d, q=q, limit=500
-            )
-            return supps, returns
+            supps = api_client.get_suppliers() or []
+            page_resp = api_client.get_purchase_returns(
+                store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
+                q=q, page=page, limit=eff_limit
+            ) or {}
+            summary = api_client.get_purchase_returns(
+                store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
+                q=q, summary=True
+            ) or {}
+            return supps, page_resp, summary
 
         def _on_success(res):
             self.is_loading = False
-            supps, returns = res
+            supps, page_resp, summary = res
             self.suppliers = supps or []
-            self.returns_data = returns or []
+            if isinstance(page_resp, dict):
+                self.returns_data = page_resp.get("items") or []
+                self.total_count = page_resp.get("total_count") or len(self.returns_data)
+            elif isinstance(page_resp, list):
+                self.returns_data = page_resp
+                self.total_count = len(self.returns_data)
+            else:
+                self.returns_data = []
+                self.total_count = 0
+            self.filtered_data = self.returns_data
 
             # Populate supplier combobox if needed
             s_vals = ["Semua Supplier"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
@@ -474,48 +502,25 @@ class ReportPurchaseReturnView(tk.Frame):
             else:
                 self.cb_supplier.current(0)
 
-            self.apply_filter()
+            self.paginator.set_loading(False)
+            self._update_kpi(summary or {})
+            self._render_table_page()
 
         def _on_error(err):
             self.is_loading = False
-            messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
+            if self.winfo_exists():
+                self.paginator.set_loading(False)
+                messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_success, on_error=_on_error)
 
     def apply_filter(self):
-        q = self.ent_search.get().strip().lower()
-        sel_supp = self.cb_supplier.get()
-        supp_id = None
-        if sel_supp and sel_supp != "Semua Supplier":
-            try:
-                supp_id = int(sel_supp.split("-")[0].strip())
-            except Exception:
-                supp_id = None
+        self.load_data(reset_page=True)
 
-        filtered = list(self.returns_data)
-
-        if supp_id is not None:
-            filtered = [r for r in filtered if r.get("supplier_id") == supp_id]
-
-        if q:
-            filtered = [
-                r for r in filtered
-                if q in str(r.get("return_no", "")).lower()
-                or q in str(r.get("receipt_no", "")).lower()
-                or q in str(r.get("supplier_name", "")).lower()
-                or q in str(r.get("reason", "")).lower()
-                or any(q in str(item.get("product_name", "")).lower() for item in r.get("items", []))
-            ]
-
-        self.filtered_data = filtered
-        self._update_kpi()
-        self.paginator.current_page = 1
-        self._render_table_page()
-
-    def _update_kpi(self):
-        tot_count = len(self.filtered_data)
-        tot_qty = sum(sum(float(it.get("return_qty", 0)) for it in r.get("items", [])) for r in self.filtered_data)
-        tot_amount = sum(float(r.get("total_amount", 0.0)) for r in self.filtered_data)
+    def _update_kpi(self, summary):
+        tot_count = int(summary.get("total_count", len(self.filtered_data)) or 0)
+        tot_qty = float(summary.get("total_qty", 0) or 0)
+        tot_amount = float(summary.get("total_amount", 0.0) or 0.0)
 
         self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Dokumen".replace(",", "."))
         self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
@@ -525,13 +530,17 @@ class ReportPurchaseReturnView(tk.Frame):
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        sliced_data, offset = self.paginator.get_slice(self.filtered_data)
-        for idx, ret in enumerate(sliced_data, start=offset + 1):
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
+
+        for idx, ret in enumerate(self.filtered_data):
             items = ret.get("items", [])
             total_qty = sum(float(it.get("return_qty", 0)) for it in items)
 
             self.tree.insert("", "end", iid=str(ret.get("id")), values=(
-                idx,
+                base_num + idx + 1,
                 ret.get("return_no", "-"),
                 ret.get("return_date", "-"),
                 ret.get("receipt_no", "-"),
@@ -540,7 +549,8 @@ class ReportPurchaseReturnView(tk.Frame):
                 format_rupiah(ret.get("total_amount", 0.0)),
                 ret.get("reason", "-"),
                 ret.get("processed_by", "-")
-            ), tags=(get_zebra_tag(idx - 1),))
+            ), tags=(get_zebra_tag(idx),))
+        self.paginator.update_pagination(getattr(self, "total_count", len(self.filtered_data)))
 
 
     def _on_row_double_click(self):
@@ -551,6 +561,22 @@ class ReportPurchaseReturnView(tk.Frame):
         ret_obj = next((r for r in self.filtered_data if str(r.get("id")) == str(row_id)), None)
         if ret_obj:
             PurchaseReturnDetailModal(self, ret_obj)
+
+    def _fetch_full_snapshot(self):
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+        sel_supp = self.cb_supplier.get()
+        supp_id = None
+        if sel_supp and sel_supp != "Semua Supplier":
+            try:
+                supp_id = int(sel_supp.split("-")[0].strip())
+            except Exception:
+                supp_id = None
+        return api_client.get_all_purchase_returns(
+            store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d, q=q
+        )
 
     def _export_excel(self):
         if not self.filtered_data:
@@ -574,6 +600,11 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
+        full = self._fetch_full_snapshot()
+        if not full:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            return
+
         try:
             wb = openpyxl.Workbook()
             ws = wb.active
@@ -591,7 +622,7 @@ class ReportPurchaseReturnView(tk.Frame):
             # Title Block
             ws["A1"] = "LAPORAN RETUR PEMBELIAN KE SUPPLIER"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Dokumen: {len(self.filtered_data)}"
+            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Dokumen: {len(full)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -607,7 +638,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 cell.fill = header_fill
                 cell.alignment = Alignment(horizontal="center", vertical="center")
 
-            for idx, r in enumerate(self.filtered_data, start=1):
+            for idx, r in enumerate(full, start=1):
                 items = r.get("items", [])
                 tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
                 row_vals = [
@@ -655,6 +686,11 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
+        full = self._fetch_full_snapshot()
+        if not full:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            return
+
         try:
             with open(filename, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
@@ -662,7 +698,7 @@ class ReportPurchaseReturnView(tk.Frame):
                     "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
                     "Total Qty", "Total Nilai Retur (Rp)", "Alasan Retur", "Petugas"
                 ])
-                for idx, r in enumerate(self.filtered_data, start=1):
+                for idx, r in enumerate(full, start=1):
                     items = r.get("items", [])
                     tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
                     writer.writerow([

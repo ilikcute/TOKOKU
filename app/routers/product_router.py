@@ -20,12 +20,41 @@ router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
 # =============================================================================
 # 1. CATEGORIES (STATIC SUBROUTES)
 # =============================================================================
-@router.get("/categories", response_model=List[CategoryOut])
+@router.get("/categories")
 def list_categories(
+    q: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return db.query(Category).filter(Category.is_active == True).all()
+    query = db.query(Category)
+    if is_active is not None:
+        query = query.filter(Category.is_active == is_active)
+    else:
+        query = query.filter(Category.is_active == True)
+    if q:
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(or_(Category.name.ilike(search_fmt), Category.description.ilike(search_fmt)))
+    query = query.order_by(Category.name.asc())
+
+    total_count = None
+    eff_limit = limit or 50
+    if page is not None:
+        total_count = query.count()
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    results = query.all()
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "items": results
+        }
+    return results
 
 @router.post("/categories", response_model=CategoryOut)
 def create_category(
@@ -85,12 +114,46 @@ def delete_category(
 # =============================================================================
 # 1.5. UNITS (SATUAN PRODUK CRUD DENGAN KODE UNIK)
 # =============================================================================
-@router.get("/units", response_model=List[UnitOut])
+@router.get("/units")
 def list_units(
+    q: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return db.query(Unit).filter(Unit.is_active == True).order_by(Unit.code.asc()).all()
+    query = db.query(Unit)
+    if is_active is not None:
+        query = query.filter(Unit.is_active == is_active)
+    else:
+        query = query.filter(Unit.is_active == True)
+    if q:
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(or_(
+            Unit.code.ilike(search_fmt),
+            Unit.name.ilike(search_fmt),
+            Unit.symbol.ilike(search_fmt),
+            Unit.description.ilike(search_fmt)
+        ))
+    query = query.order_by(Unit.code.asc())
+
+    total_count = None
+    eff_limit = limit or 50
+    if page is not None:
+        total_count = query.count()
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    results = query.all()
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "items": results
+        }
+    return results
 
 @router.post("/units", response_model=UnitOut)
 def create_unit(
@@ -177,29 +240,57 @@ def delete_unit(
 # =============================================================================
 # 2. PRICE TAG QUEUE (LABEL HARGA RAK)
 # =============================================================================
-@router.get("/price-tags/queue", response_model=List[PriceTagQueueOut])
+@router.get("/price-tags/queue")
 def get_price_tag_queue(
     status: Optional[str] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PriceTagQueue)
     if status and status != "ALL":
         query = query.filter(PriceTagQueue.status == status)
-    
-    queues = query.order_by(PriceTagQueue.created_at.desc()).all()
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.join(PriceTagQueue.product).filter(
+            or_(Product.name.ilike(search_kw), Product.barcode.ilike(search_kw), Product.code.ilike(search_kw))
+        )
+
+    query = query.order_by(PriceTagQueue.created_at.desc())
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
+        query = query.limit(limit)
+
+    queues = query.all()
     result = []
-    for q in queues:
+    for q_ in queues:
         result.append(PriceTagQueueOut(
-            id=q.id,
-            product_id=q.product_id,
-            product_name=q.product.name if q.product else "-",
-            barcode=q.product.barcode if q.product else "-",
-            old_price=float(q.old_price),
-            new_price=float(q.new_price),
-            status=q.status.value,
-            created_at=q.created_at
+            id=q_.id,
+            product_id=q_.product_id,
+            product_name=q_.product.name if q_.product else "-",
+            barcode=q_.product.barcode if q_.product else "-",
+            old_price=float(q_.old_price),
+            new_price=float(q_.new_price),
+            status=q_.status.value,
+            created_at=q_.created_at
         ))
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": result
+        }
     return result
 
 @router.post("/price-tags/queue")
@@ -279,10 +370,42 @@ def list_standard_units(current_user: User = Depends(get_current_user)):
 
 @router.get("/promotions/list")
 def list_promotions(
+    q: Optional[str] = None,
+    promo_type: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    promos = db.query(Promotion).filter(Promotion.is_active == True).order_by(Promotion.id.desc()).all()
+    query = db.query(Promotion)
+    if is_active is True:
+        query = query.filter(Promotion.is_active == True)
+    elif is_active is False:
+        query = query.filter(Promotion.is_active == False)
+    else:
+        query = query.filter(Promotion.is_active == True)
+
+    if promo_type:
+        query = query.filter(Promotion.promo_type == promo_type)
+    if q:
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Promotion.code.ilike(search_fmt),
+                Promotion.name.ilike(search_fmt),
+                Promotion.product.has(or_(Product.code.ilike(search_fmt), Product.name.ilike(search_fmt)))
+            )
+        )
+    query = query.order_by(Promotion.id.desc())
+
+    total_count = None
+    eff_limit = limit or 50
+    if page is not None:
+        total_count = query.count()
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    promos = query.all()
     results = []
     for pr in promos:
         results.append({
@@ -311,6 +434,14 @@ def list_promotions(
             "end_date": str(pr.end_date) if pr.end_date else "-",
             "is_active": pr.is_active
         })
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "items": results
+        }
     return results
 
 @router.post("/promotions/simulate")
@@ -680,7 +811,7 @@ def list_products(
     category_id: Optional[int] = None,
     rack_id: Optional[int] = None,
     store_id: Optional[int] = None,
-    limit: Optional[int] = None,
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maks 500)"),
     offset: Optional[int] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman untuk server-side pagination"),
     include_forecasting: bool = Query(True),

@@ -286,7 +286,7 @@ class ReportSalesReturnView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search.bind("<Return>", lambda e: self.apply_filter())
+        self.ent_search.bind("<Return>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
         btn_filter = create_btn_primary(
@@ -359,7 +359,7 @@ class ReportSalesReturnView(tk.Frame):
 
         # 6. Pagination Footer
         self.paginator = TablePaginator(
-            main_card, on_page_changed_callback=self._render_table_page,
+            main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
         self.paginator.pack(fill="x", padx=SP_12, pady=SP_6)
@@ -385,54 +385,63 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_search.delete(0, "end")
         self.load_data()
 
-    def load_data(self):
+    def load_data(self, reset_page=True):
         if self.is_loading:
             return
         self.is_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
 
         store_id = client_config.get("store_id", 1)
         start_d = self.ent_start_date.get().strip() or None
         end_d = self.ent_end_date.get().strip() or None
         q = self.ent_search.get().strip() or None
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _task():
-            return api_client.get_sales_returns(
-                store_id=store_id, start_date=start_d, end_date=end_d, q=q, limit=500
-            )
+            page_resp = api_client.get_sales_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d, q=q,
+                page=page, limit=eff_limit
+            ) or {}
+            summary = api_client.get_sales_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d, q=q, summary=True
+            ) or {}
+            return page_resp, summary
 
         def _on_success(data):
             self.is_loading = False
-            self.returns_data = data or []
-            self.apply_filter()
+            page_resp, summary = data
+            if isinstance(page_resp, dict):
+                self.returns_data = page_resp.get("items") or []
+                self.total_count = page_resp.get("total_count") or len(self.returns_data)
+            elif isinstance(page_resp, list):
+                self.returns_data = page_resp
+                self.total_count = len(self.returns_data)
+            else:
+                self.returns_data = []
+                self.total_count = 0
+            self.filtered_data = self.returns_data
+            self.paginator.set_loading(False)
+            self._update_kpi(summary or {})
+            self._render_table_page()
 
         def _on_error(err):
             self.is_loading = False
-            messagebox.showerror("Error", f"Gagal memuat data retur penjualan: {err}", parent=self)
+            if self.winfo_exists():
+                self.paginator.set_loading(False)
+                messagebox.showerror("Error", f"Gagal memuat data retur penjualan: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_success, on_error=_on_error)
 
     def apply_filter(self):
-        q = self.ent_search.get().strip().lower()
-        if not q:
-            self.filtered_data = list(self.returns_data)
-        else:
-            self.filtered_data = [
-                r for r in self.returns_data
-                if q in str(r.get("transaction_no", "")).lower()
-                or q in str(r.get("product_name", "")).lower()
-                or q in str(r.get("barcode", "")).lower()
-                or q in str(r.get("cashier_name", "")).lower()
-                or q in str(r.get("reason", "")).lower()
-            ]
+        self.load_data(reset_page=True)
 
-        self._update_kpi()
-        self.paginator.current_page = 1
-        self._render_table_page()
-
-    def _update_kpi(self):
-        tot_count = len(self.filtered_data)
-        tot_qty = sum(float(r.get("return_qty", 0)) for r in self.filtered_data)
-        tot_refund = sum(float(r.get("refund_subtotal", 0.0)) for r in self.filtered_data)
+    def _update_kpi(self, summary):
+        tot_count = int(summary.get("total_count", len(self.filtered_data)) or 0)
+        tot_qty = float(summary.get("total_qty", 0) or 0)
+        tot_refund = float(summary.get("total_amount", 0.0) or 0.0)
 
         self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Transaksi".replace(",", "."))
         self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
@@ -442,10 +451,14 @@ class ReportSalesReturnView(tk.Frame):
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        sliced_data, offset = self.paginator.get_slice(self.filtered_data)
-        for idx, ret in enumerate(sliced_data, start=offset + 1):
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
+
+        for idx, ret in enumerate(self.filtered_data):
             self.tree.insert("", "end", iid=str(ret.get("id")), values=(
-                idx,
+                base_num + idx + 1,
                 ret.get("transaction_no", "-"),
                 ret.get("created_at", "-"),
                 ret.get("product_name", "-"),
@@ -457,7 +470,8 @@ class ReportSalesReturnView(tk.Frame):
                 ret.get("payment_method", "CASH"),
                 ret.get("cashier_name", "-"),
                 ret.get("reason", "-")
-            ), tags=(get_zebra_tag(idx - 1),))
+            ), tags=(get_zebra_tag(idx),))
+        self.paginator.update_pagination(getattr(self, "total_count", len(self.filtered_data)))
 
 
     def _on_row_double_click(self):
@@ -468,6 +482,15 @@ class ReportSalesReturnView(tk.Frame):
         ret_obj = next((r for r in self.filtered_data if str(r.get("id")) == str(row_id)), None)
         if ret_obj:
             SalesReturnDetailModal(self, ret_obj)
+
+    def _fetch_full_snapshot(self):
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+        return api_client.get_all_sales_returns(
+            store_id=store_id, start_date=start_d, end_date=end_d, q=q
+        )
 
     def _export_excel(self):
         if not self.filtered_data:
@@ -491,6 +514,11 @@ class ReportSalesReturnView(tk.Frame):
         if not filename:
             return
 
+        full = self._fetch_full_snapshot()
+        if not full:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            return
+
         try:
             wb = openpyxl.Workbook()
             ws = wb.active
@@ -508,7 +536,7 @@ class ReportSalesReturnView(tk.Frame):
             # Title Block
             ws["A1"] = "LAPORAN RETUR PENJUALAN KONSUMEN"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Transaksi: {len(self.filtered_data)}"
+            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Transaksi: {len(full)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -524,7 +552,7 @@ class ReportSalesReturnView(tk.Frame):
                 cell.fill = header_fill
                 cell.alignment = Alignment(horizontal="center", vertical="center")
 
-            for idx, r in enumerate(self.filtered_data, start=1):
+            for idx, r in enumerate(full, start=1):
                 row_vals = [
                     idx,
                     r.get("transaction_no", "-"),
@@ -573,6 +601,11 @@ class ReportSalesReturnView(tk.Frame):
         if not filename:
             return
 
+        full = self._fetch_full_snapshot()
+        if not full:
+            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            return
+
         try:
             with open(filename, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
@@ -580,7 +613,7 @@ class ReportSalesReturnView(tk.Frame):
                     "No", "No. Struk Asal", "Waktu Retur", "Deskripsi Barang", "Barcode/SKU",
                     "Qty", "Satuan", "Harga Satuan (Rp)", "Nilai Refund (Rp)", "Metode Bayar", "Kasir", "Alasan Retur"
                 ])
-                for idx, r in enumerate(self.filtered_data, start=1):
+                for idx, r in enumerate(full, start=1):
                     writer.writerow([
                         idx,
                         r.get("transaction_no", "-"),

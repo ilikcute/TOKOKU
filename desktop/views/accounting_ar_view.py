@@ -71,7 +71,7 @@ _AR_VIEW_CFG = {
     "date_picker_start": "Pilih Tanggal Awal",
     "date_picker_end": "Pilih Tanggal Akhir",
     "fetch_list": lambda **kw: api_client.get_accounts_receivable(**kw),
-    "fetch_party": lambda: api_client.get_customers() or [],
+    "fetch_party": lambda: api_client.get_customers(is_active=True) or [],
     "tree_columns": [
         ("no", "No.", 35, "center"),
         ("receivable_no", "No. Piutang (AR)", 140, "w"),

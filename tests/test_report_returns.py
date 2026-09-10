@@ -145,9 +145,18 @@ def test_api_purchase_returns_endpoint_with_filters(client_with_token):
 
 
 def test_report_sales_return_gui_instantiation_and_filtering(root):
-    """Test inisialisasi GUI ReportSalesReturnView dan penghitungan KPI."""
+    """Test inisialisasi GUI ReportSalesReturnView dan penghitungan KPI (server-side pagination)."""
     mock_app = MagicMock()
     mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin"}
+
+    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+        try:
+            res = task_fn()
+            if on_done:
+                on_done(res)
+        except Exception as e:
+            if on_error:
+                on_error(e)
 
     sample_returns = [
         {
@@ -182,9 +191,19 @@ def test_report_sales_return_gui_instantiation_and_filtering(root):
         }
     ]
 
-    with patch("desktop.views.report_sales_return_view.api_client.get_sales_returns", return_value=sample_returns):
+    def _returns_side_effect(**kwargs):
+        is_minyak = bool(kwargs.get("q")) and "minyak" in (kwargs.get("q") or "").lower()
+        if kwargs.get("summary"):
+            if is_minyak:
+                return {"total_count": 1, "total_qty": 1, "total_amount": 35000.0}
+            return {"total_count": 2, "total_qty": 3, "total_amount": 187000.0}
+        if is_minyak:
+            return {"total_count": 1, "items": [sample_returns[1]]}
+        return {"total_count": 2, "items": sample_returns}
+
+    with patch("desktop.views.report_sales_return_view.api_client.get_sales_returns", side_effect=_returns_side_effect), \
+         patch("desktop.views.report_sales_return_view.run_in_background", side_effect=_run_now):
         view = ReportSalesReturnView(root, mock_app)
-        view.returns_data = sample_returns
         view.apply_filter()
 
         # Verifikasi KPI dihitung dengan tepat
@@ -201,7 +220,8 @@ def test_report_sales_return_gui_instantiation_and_filtering(root):
         assert modal.winfo_exists()
         modal.destroy()
 
-        # Filter pencarian
+        # Pencarian (diffilter server-side, simulasi lewat respons)
+        view.ent_search.delete(0, "end")
         view.ent_search.insert(0, "Minyak")
         view.apply_filter()
         assert len(view.tree.get_children()) == 1
@@ -209,9 +229,18 @@ def test_report_sales_return_gui_instantiation_and_filtering(root):
 
 
 def test_report_purchase_return_gui_instantiation_and_filtering(root):
-    """Test inisialisasi GUI ReportPurchaseReturnView dan penghitungan KPI."""
+    """Test inisialisasi GUI ReportPurchaseReturnView dan penghitungan KPI (server-side pagination)."""
     mock_app = MagicMock()
     mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin"}
+
+    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+        try:
+            res = task_fn()
+            if on_done:
+                on_done(res)
+        except Exception as e:
+            if on_error:
+                on_error(e)
 
     sample_suppliers = [{"id": 1, "name": "PT Indofood", "code": "IND"}]
     sample_returns = [
@@ -240,11 +269,15 @@ def test_report_purchase_return_gui_instantiation_and_filtering(root):
         }
     ]
 
-    with patch("desktop.views.report_purchase_return_view.api_client.get_suppliers", return_value=sample_suppliers), \
-         patch("desktop.views.report_purchase_return_view.api_client.get_purchase_returns", return_value=sample_returns):
+    def _returns_side_effect(**kwargs):
+        if kwargs.get("summary"):
+            return {"total_count": 1, "total_qty": 50, "total_amount": 250000.0}
+        return {"total_count": 1, "items": sample_returns}
+
+    with patch("desktop.views.report_purchase_return_view.api_client.get_purchase_returns", side_effect=_returns_side_effect), \
+         patch("desktop.views.report_purchase_return_view.api_client.get_suppliers", return_value=sample_suppliers), \
+         patch("desktop.views.report_purchase_return_view.run_in_background", side_effect=_run_now):
         view = ReportPurchaseReturnView(root, mock_app)
-        view.suppliers = sample_suppliers
-        view.returns_data = sample_returns
         view.apply_filter()
 
         # Verifikasi KPI

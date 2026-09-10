@@ -99,20 +99,20 @@ class MasterSupplierView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Status PKP:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_pkp = ttk.Combobox(r2, state="readonly", width=14, values=["Semua PKP", "PKP (Kena Pajak)", "Non-PKP"])
         self.cb_filter_pkp.pack(side="left", padx=(0, 10))
         self.cb_filter_pkp.set("Semua PKP")
-        self.cb_filter_pkp.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_pkp.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(r2, text="Termin:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_terms = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Termin", "Cash / COD (0 Hari)", "Tempo"])
         self.cb_filter_terms.pack(side="left", padx=(0, 10))
         self.cb_filter_terms.set("Semua Termin")
-        self.cb_filter_terms.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_terms.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
@@ -167,7 +167,7 @@ class MasterSupplierView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_supplier_dialog())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
 
@@ -177,7 +177,7 @@ class MasterSupplierView(tk.Frame):
         self.cb_filter_terms.set("Semua Termin")
         self.sort_col = "name"
         self.sort_reverse = False
-        self._render_table()
+        self.load_data(reset_page=True)
 
     def _on_sort_column(self, col):
         if col == "no":
@@ -187,68 +187,92 @@ class MasterSupplierView(tk.Frame):
         else:
             self.sort_col = col
             self.sort_reverse = False
-        self._render_table()
+        self.load_data(reset_page=True)
 
-    def load_data(self):
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_supp_search_job", None) is not None:
+            try:
+                self.after_cancel(self._supp_search_job)
+            except Exception:
+                pass
+        self._supp_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+
+    def load_data(self, reset_page=True):
+        if getattr(self, "_supp_loading", False):
+            return
+        self._supp_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+
+        pkp_filter = self.cb_filter_pkp.get()
+        is_pkp = None
+        if pkp_filter == "PKP (Kena Pajak)":
+            is_pkp = True
+        elif pkp_filter == "Non-PKP":
+            is_pkp = False
+
+        terms_filter = self.cb_filter_terms.get()
+        terms_mode = None
+        if terms_filter == "Cash / COD (0 Hari)":
+            terms_mode = "CASH"
+        elif terms_filter == "Tempo":
+            terms_mode = "TEMPO"
+
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
+        cur_total = getattr(self, "total_count", 0)
+
         def _fetch():
-            return api_client.get_suppliers()
+            return api_client.get_suppliers(
+                q=q, is_pkp=is_pkp, terms_mode=terms_mode, sort_by=sort_by, sort_dir=sort_dir,
+                page=page, limit=eff_limit
+            ) or {}
 
-        def _update_ui(suppliers):
+        def _update_ui(data):
+            self._supp_loading = False
             if not self.winfo_exists():
                 return
-            self.suppliers = suppliers or []
+            if isinstance(data, dict):
+                self.suppliers = data.get("items") or []
+                self.total_count = data.get("total_count") or len(self.suppliers)
+            elif isinstance(data, list):
+                self.suppliers = data
+                self.total_count = len(data)
+            else:
+                self.suppliers = []
+                self.total_count = 0
+            self.paginator.set_loading(False)
             self._render_table()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_err(err):
+            self._supp_loading = False
+            if not self.winfo_exists():
+                return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
+            messagebox.showerror("Error", f"Gagal memuat data supplier: {err}", parent=self)
+
+        sort_dir_str = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
+        col_title = self.cols_title.get(self.sort_col, self.sort_col)
+        self.lbl_sort_indicator.configure(text=f"Urutan: {col_title} ({sort_dir_str})")
+        self.lbl_count.configure(text=f"Total: ... dari {cur_total} Supplier")
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        filter_pkp = self.cb_filter_pkp.get()
-        filter_terms = self.cb_filter_terms.get()
-
         for row in self.tree.get_children():
             self.tree.delete(row)
-
-        filtered = []
-        for s in self.suppliers:
-            # Search query matching
-            if q:
-                match_code = q in s.get("code", "").lower()
-                match_name = q in s.get("name", "").lower()
-                match_pic = q in (s.get("contact_person") or "").lower()
-                match_phone = q in (s.get("phone") or "").lower()
-                match_city = q in (s.get("city") or "").lower()
-                match_bank = q in (s.get("bank_account") or "").lower()
-                if not (match_code or match_name or match_pic or match_phone or match_city or match_bank):
-                    continue
-
-            # PKP filter
-            is_pkp = bool(s.get("is_pkp", False))
-            if filter_pkp == "PKP (Kena Pajak)" and not is_pkp:
-                continue
-            if filter_pkp == "Non-PKP" and is_pkp:
-                continue
-
-            # Payment terms filter
-            terms = int(s.get("payment_terms_days", 0) or 0)
-            if filter_terms == "Cash / COD (0 Hari)" and terms != 0:
-                continue
-            if filter_terms == "Tempo" and terms == 0:
-                continue
-
-            filtered.append(s)
-
-        # Multi-column Sort
-        if self.sort_col and self.sort_col != "no":
-            def _get_sort_key(item):
-                v = item.get(self.sort_col)
-                if v is None:
-                    return ""
-                if isinstance(v, (int, float)):
-                    return v
-                return str(v).lower()
-
-            filtered.sort(key=_get_sort_key, reverse=self.sort_reverse)
 
         # Update sort header texts
         for col_name in self.tree["columns"]:
@@ -259,15 +283,12 @@ class MasterSupplierView(tk.Frame):
             else:
                 self.tree.heading(col_name, text=base_title)
 
-        sort_dir_str = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
-        col_title = self.cols_title.get(self.sort_col, self.sort_col)
-        self.lbl_sort_indicator.configure(text=f"Urutan: {col_title} ({sort_dir_str})")
-        self.lbl_count.configure(text=f"Total: {len(filtered)} Supplier")
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        # Paginate
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, s in enumerate(page_items):
+        for idx, s in enumerate(self.suppliers):
             pkp_val = s.get("is_pkp", False)
             pkp_label = "✅ PKP" if pkp_val else "Non-PKP"
 
@@ -289,7 +310,7 @@ class MasterSupplierView(tk.Frame):
             self.tree.insert(
                 "", "end", iid=str(s["id"]),
                 values=(
-                    start_idx + idx + 1,
+                    base_num + idx + 1,
                     s.get("code", "-"),
                     s.get("name", "-"),
                     s.get("contact_person", "-") or "-",
@@ -302,6 +323,10 @@ class MasterSupplierView(tk.Frame):
                 ),
                 tags=(get_zebra_tag(idx), row_tag)
             )
+
+        total = getattr(self, "total_count", len(self.suppliers))
+        self.lbl_count.configure(text=f"Total: {total} Supplier")
+        self.paginator.update_pagination(total)
 
     # =========================================================================
     # ADD SUPPLIER DIALOG
@@ -332,7 +357,7 @@ class MasterSupplierView(tk.Frame):
         # Row 0: Kode & Status PKP
         tk.Label(card, text="Kode Supplier *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_code = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        suggest_code = f"SUP-{(len(self.suppliers) + 1):03d}"
+        suggest_code = f"SUP-{(getattr(self, 'total_count', len(self.suppliers)) + 1):03d}"
         ent_code.insert(0, suggest_code)
         ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_code)
@@ -744,8 +769,41 @@ class MasterSupplierView(tk.Frame):
     # =========================================================================
     # EXPORT SUPPLIERS TO EXCEL / CSV
     # =========================================================================
+    def _fetch_all_suppliers(self):
+        q = self.ent_search.get().strip() or None
+        pkp_filter = self.cb_filter_pkp.get()
+        is_pkp = True if pkp_filter == "PKP (Kena Pajak)" else (False if pkp_filter == "Non-PKP" else None)
+        terms_filter = self.cb_filter_terms.get()
+        terms_mode = "CASH" if terms_filter == "Cash / COD (0 Hari)" else ("TEMPO" if terms_filter == "Tempo" else None)
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+        items = []
+        page = 1
+        while True:
+            chunk = api_client.get_suppliers(
+                q=q, is_pkp=is_pkp, terms_mode=terms_mode, sort_by=sort_by, sort_dir=sort_dir,
+                page=page, limit=500
+            )
+            if not chunk:
+                break
+            if isinstance(chunk, dict):
+                batch = chunk.get("items") or []
+                items.extend(batch)
+                total_count = chunk.get("total_count") or len(batch)
+                if not batch or total_count <= len(items):
+                    break
+            elif isinstance(chunk, list):
+                items.extend(chunk)
+                if len(chunk) < 500:
+                    break
+            else:
+                break
+            page += 1
+        return items
+
     def export_suppliers(self):
-        if not self.suppliers:
+        full = self._fetch_all_suppliers()
+        if not full:
             messagebox.showinfo("Tidak Ada Data", "Tidak ada data supplier untuk diekspor!", parent=self)
             return
 
@@ -780,7 +838,7 @@ class MasterSupplierView(tk.Frame):
                     cell.font = header_font
                     cell.alignment = Alignment(horizontal="center", vertical="center")
 
-                for idx, s in enumerate(self.suppliers, 1):
+                for idx, s in enumerate(full, 1):
                     ws.append([
                         idx,
                         s.get("code", "-"),
@@ -819,7 +877,7 @@ class MasterSupplierView(tk.Frame):
                         "Nama Bank", "No. Rekening", "A/N Rekening", "Jumlah Produk", "Catatan"
                     ]
                     writer.writerow(headers)
-                    for idx, s in enumerate(self.suppliers, 1):
+                    for idx, s in enumerate(full, 1):
                         writer.writerow([
                             idx,
                             s.get("code", "-"),
@@ -841,7 +899,7 @@ class MasterSupplierView(tk.Frame):
 
             messagebox.showinfo(
                 "Export Berhasil",
-                f"Berhasil mengekspor {len(self.suppliers)} data supplier ke:\n{filepath}",
+                f"Berhasil mengekspor {len(full)} data supplier ke:\n{filepath}",
                 parent=self
             )
         except Exception as e:

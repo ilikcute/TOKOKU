@@ -79,14 +79,14 @@ class MasterUnitView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Status", "Aktif", "Nonaktif"])
         self.cb_filter_status.pack(side="left", padx=(0, 10))
         self.cb_filter_status.set("Semua Status")
-        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
@@ -129,60 +129,99 @@ class MasterUnitView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_unit_dialog())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
         self.cb_filter_status.set("Semua Status")
-        self._render_table()
+        self.load_data(reset_page=True)
 
-    def load_data(self):
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_unit_search_job", None) is not None:
+            try:
+                self.after_cancel(self._unit_search_job)
+            except Exception:
+                pass
+        self._unit_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+
+    def load_data(self, reset_page=True):
+        if getattr(self, "_unit_loading", False):
+            return
+        self._unit_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
+        if st == "Aktif":
+            is_active = True
+        elif st == "Nonaktif":
+            is_active = False
+        else:
+            is_active = None
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
         def _fetch():
-            return api_client.get_units()
+            return api_client.get_units(q=q, is_active=is_active, page=page, limit=eff_limit) or {}
 
-        def _update_ui(units):
-            if not units and units != []:
-                return
+        def _update_ui(res):
+            self._unit_loading = False
             if not self.winfo_exists():
                 return
-            self.units = units
+            if isinstance(res, dict):
+                self.units = res.get("items") or []
+                self.total_count = res.get("total_count") or len(self.units)
+            elif isinstance(res, list):
+                self.units = res
+                self.total_count = len(res)
+            else:
+                self.units = []
+                self.total_count = 0
+            self.paginator.set_loading(False)
             self._render_table()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_err(err):
+            self._unit_loading = False
+            if not self.winfo_exists():
+                return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
+            messagebox.showerror("Error", f"Gagal memuat data satuan: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for u in self.units:
-            if q and q not in u.get("name", "").lower() and q not in u.get("code", "").lower() and q not in (u.get("symbol") or "").lower() and q not in (u.get("description") or "").lower():
-                continue
-            is_act = u.get("is_active", True)
-            if st == "Aktif" and not is_act:
-                continue
-            if st == "Nonaktif" and is_act:
-                continue
-            filtered.append(u)
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        if hasattr(self, "lbl_count_info"):
-            self.lbl_count_info.configure(text=f"Total: {len(filtered)} satuan")
-
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, u in enumerate(page_items):
+        for idx, u in enumerate(self.units):
             self.tree.insert("", "end", iid=str(u["id"]), values=(
-                start_idx + idx + 1,
+                base_num + idx + 1,
                 u.get("code", "-"),
                 u.get("name", "-"),
                 u.get("symbol", "-") or "-",
                 u.get("description", "-") or "-",
                 "Aktif" if u.get("is_active", True) else "Nonaktif"
             ), tags=(get_zebra_tag(idx),))
+
+        total = getattr(self, "total_count", len(self.units))
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {total} satuan")
+        self.paginator.update_pagination(total)
 
     def open_add_unit_dialog(self):
         """⚡ Modern StandardModal: Dialog Tambah Satuan Produk Baru."""

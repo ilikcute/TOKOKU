@@ -130,21 +130,20 @@ def setup_preview_test_data():
         db.commit()
         db.refresh(cust_plat)
 
-    # 7. Shift
-    shift = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).first()
-    if not shift:
-        shift = ShiftLog(
-            user_id=user.id,
-            store_id=store.id,
-            register_no="REG-PREV",
-            shift_number=1,
-            initial_cash_float=50000.0,
-            start_time=datetime.now(),
-            status=ShiftStatusEnum.OPEN
-        )
-        db.add(shift)
-        db.commit()
-        db.refresh(shift)
+    # 7. Dedicated Shift - unik per run (bukan `.first()` dari DB bersama),
+    #    agar tidak terganggu/pun ditutup oleh modul test lain saat full suite.
+    shift = ShiftLog(
+        user_id=user.id,
+        store_id=store.id,
+        register_no=f"REG-PREV-{int(datetime.now().timestamp())}",
+        shift_number=1,
+        initial_cash_float=50000.0,
+        start_time=datetime.now(),
+        status=ShiftStatusEnum.OPEN
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
 
     # Auth Token
     token_res = client.post("/api/auth/login", json={"username": "admin_preview_test", "password": "password123"})
@@ -152,7 +151,7 @@ def setup_preview_test_data():
     token = token_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    return {
+    yield {
         "store_id": int(store.id),
         "user_id": int(user.id),
         "shift_id": int(shift.id),
@@ -164,6 +163,11 @@ def setup_preview_test_data():
         "cust_plat_name": str(cust_plat.name),
         "headers": headers
     }
+
+    # Teardown: tutup shift dedicated agar tidak mengotori modul test lain
+    shift.status = ShiftStatusEnum.CLOSED
+    shift.end_time = datetime.now()
+    db.commit()
 
 
 def test_checkout_preview_regular_items(setup_preview_test_data):

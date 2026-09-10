@@ -46,6 +46,9 @@ class InventoryView(tk.Frame):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.products = []
+        self.categories = []
+        self.page_items = []
+        self.products_total = 0
         self.racks = []
         self.active_kkso = None
 
@@ -113,7 +116,7 @@ class InventoryView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=170
         )
         self.ent_search.pack(side="left", padx=(4, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
         # 3b. Filter Bar (Kategori & Rak)
@@ -129,13 +132,13 @@ class InventoryView(tk.Frame):
         self.cb_category = ttk.Combobox(filt_inner, values=["Semua Kategori"], state="readonly", width=16, font=FONT_CAPTION)
         self.cb_category.current(0)
         self.cb_category.pack(side="left", padx=(0, 12), ipady=2)
-        self.cb_category.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_category.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(filt_inner, text="Rak:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_rack = ttk.Combobox(filt_inner, values=["Semua Rak"], state="readonly", width=16, font=FONT_CAPTION)
         self.cb_rack.current(0)
         self.cb_rack.pack(side="left", padx=(0, 12), ipady=2)
-        self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(
             filt_inner, text="🔄 Reset Filter", size="sm",
@@ -203,15 +206,30 @@ class InventoryView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
 
-        self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, 8))
 
-    def load_data(self):
+    def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
 
+        if reset_page:
+            self.paginator.current_page = 1
+        self.paginator.set_loading(True)
+
+        q = self.ent_search.get().strip()
+        sel_cat = self.cb_category.get() if hasattr(self, "cb_category") else "Semua Kategori"
+        cat_id = next((c["id"] for c in self.categories if c.get("name") == sel_cat), None) if sel_cat != "Semua Kategori" else None
+        sel_rack = self.cb_rack.get() if hasattr(self, "cb_rack") else "Semua Rak"
+        rack_id = next((r["id"] for r in self.racks if r.get("name") == sel_rack), None) if sel_rack != "Semua Rak" else None
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
         def _fetch():
-            prods = api_client.get_products(store_id=store_id)
+            prods_res = api_client.get_products(
+                store_id=store_id, query=q or None, category_id=cat_id, rack_id=rack_id,
+                page=page, limit=eff_limit, include_forecasting=True
+            ) or {}
             alerts = api_client.get_low_stock_alerts(store_id=store_id)
             try:
                 active_kkso_res = api_client.get_active_stock_opname(store_id=store_id)
@@ -222,38 +240,37 @@ class InventoryView(tk.Frame):
                 racks = api_client.get_racks(store_id=store_id) or []
             except Exception:
                 racks = []
-            return {"products": prods, "alerts": alerts, "active_kkso": active_kkso, "racks": racks}
+            try:
+                cats = api_client.get_categories() or []
+            except Exception:
+                cats = []
+            catalog = api_client.get_all_products(store_id=store_id)
+            return {"prods": prods_res, "alerts": alerts, "active_kkso": active_kkso, "racks": racks, "categories": cats, "catalog": catalog}
 
         def _update_ui(data):
             if not data or not self.winfo_exists():
                 return
-            self.products = data.get("products", [])
-            self.racks = data.get("racks", [])
+            prods_res = data.get("prods") or {}
+            if isinstance(prods_res, dict):
+                self.page_items = prods_res.get("items") or []
+                self.products_total = prods_res.get("total_count") or len(self.page_items)
+            elif isinstance(prods_res, list):
+                self.page_items = prods_res
+                self.products_total = len(self.page_items)
+            else:
+                self.page_items = []
+                self.products_total = 0
+            self.products = data.get("catalog") or []
+            self.racks = data.get("racks") or []
+            self.categories = data.get("categories") or []
             self.active_kkso = data.get("active_kkso")
+            self.paginator.set_loading(False)
+            self._update_filter_combos()
             self._render_table()
 
-            # Populate Category & Rack filter comboboxes
-            categories = sorted(list(set(p.get("category_name", "-") for p in self.products if p.get("category_name"))))
-            cat_vals = ["Semua Kategori"] + categories
-            cur_cat = self.cb_category.get()
-            self.cb_category.configure(values=cat_vals)
-            if cur_cat in cat_vals:
-                self.cb_category.set(cur_cat)
-            else:
-                self.cb_category.current(0)
-
-            rack_names = sorted(list(set(p.get("rack_name", "-") for p in self.products if p.get("rack_name") and p.get("rack_name") != "-")))
-            rack_vals = ["Semua Rak"] + rack_names
-            cur_rack = self.cb_rack.get()
-            self.cb_rack.configure(values=rack_vals)
-            if cur_rack in rack_vals:
-                self.cb_rack.set(cur_rack)
-            else:
-                self.cb_rack.current(0)
-
             # Render KKSO Banner
-            if self.active_kkso:
-                kk = self.active_kkso
+            kk = self.active_kkso
+            if kk:
                 target_str = f"Rak: {kk.get('target_rack_name')}" if kk.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
                 self.lbl_kkso_banner.configure(
                     text=f"📋 Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
@@ -270,28 +287,40 @@ class InventoryView(tk.Frame):
             else:
                 self.banner_frame.pack_forget()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_err(err):
+            if self.winfo_exists():
+                self.paginator.set_loading(False)
+                messagebox.showerror("Error", f"Gagal memuat data inventori: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
+
+    def _update_filter_combos(self):
+        cat_vals = ["Semua Kategori"] + sorted(c["name"] for c in self.categories if c.get("name"))
+        cur_cat = self.cb_category.get()
+        self.cb_category.configure(values=cat_vals)
+        if cur_cat in cat_vals:
+            self.cb_category.set(cur_cat)
+        else:
+            self.cb_category.current(0)
+
+        rack_vals = ["Semua Rak"] + sorted(r["name"] for r in self.racks if r.get("name"))
+        cur_rack = self.cb_rack.get()
+        self.cb_rack.configure(values=rack_vals)
+        if cur_rack in rack_vals:
+            self.cb_rack.set(cur_rack)
+        else:
+            self.cb_rack.current(0)
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        sel_cat = self.cb_category.get() if hasattr(self, "cb_category") else "Semua Kategori"
-        sel_rack = self.cb_rack.get() if hasattr(self, "cb_rack") else "Semua Rak"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for p in self.products:
-            if q and q not in p["name"].lower() and q not in p["barcode"] and q not in p.get("sku", "").lower():
-                continue
-            if sel_cat != "Semua Kategori" and p.get("category_name", "-") != sel_cat:
-                continue
-            if sel_rack != "Semua Rak" and p.get("rack_name", "-") != sel_rack:
-                continue
-            filtered.append(p)
+        if self.paginator.current_page_size_str == "Semua":
+            start_num = 0
+        else:
+            start_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, p in enumerate(page_items):
+        for idx, p in enumerate(self.page_items):
             tot_stock = int(p.get("total_stock") or 0)
             wh_stock = int(p.get("total_warehouse_stock") or 0)
             disp_stock = int(p.get("total_display_stock") or 0)
@@ -307,7 +336,7 @@ class InventoryView(tk.Frame):
                 status_str = "✅ Stok Aman"
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
-                start_idx + idx + 1,
+                start_num + idx + 1,
                 p["barcode"],
                 p["name"],
                 p.get("category_name", "-"),
@@ -322,11 +351,13 @@ class InventoryView(tk.Frame):
                 status_str
             ), tags=(get_zebra_tag(idx),))
 
+        self.paginator.update_pagination(getattr(self, "products_total", len(self.page_items)))
+
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
         self.cb_category.current(0)
         self.cb_rack.current(0)
-        self._render_table()
+        self.load_data()
 
     # --- KKSO WORKFLOW ACTIONS ---
     def handle_kkso_button(self):

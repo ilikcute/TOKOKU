@@ -845,7 +845,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         store_id = client_config.get("store_id", 1)
 
         def _fetch():
-            prods = api_client.get_products(store_id=store_id) or []
+            prods = api_client.get_all_products(store_id=store_id)
             cats = []
             try:
                 cats = api_client.get_categories() or []

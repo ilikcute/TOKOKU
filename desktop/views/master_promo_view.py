@@ -39,7 +39,7 @@ class MasterPromoView(tk.Frame):
             return
         def _fetch():
             st_id = client_config.get("store_id", 1)
-            prods = api_client.get_products(store_id=st_id) or []
+            prods = api_client.get_all_products(store_id=st_id) or []
             cats = api_client.get_categories() or []
             return prods, cats
 
@@ -93,7 +93,7 @@ class MasterPromoView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=200
         )
         self.ent_search.pack(side="left", padx=(0, 8))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Tipe:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
@@ -102,13 +102,13 @@ class MasterPromoView(tk.Frame):
         ])
         self.cb_filter_type.pack(side="left", padx=(0, 8))
         self.cb_filter_type.set("Semua Tipe")
-        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=12, values=["Semua Status", "Aktif", "Nonaktif"])
         self.cb_filter_status.pack(side="left", padx=(0, 8))
         self.cb_filter_status.set("Semua Status")
-        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 8))
@@ -161,7 +161,7 @@ class MasterPromoView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self._edit_selected_promo())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
@@ -169,64 +169,94 @@ class MasterPromoView(tk.Frame):
         self.ent_search.delete(0, "end")
         self.cb_filter_type.set("Semua Tipe")
         self.cb_filter_status.set("Semua Status")
-        self._render_table()
+        self.load_data(reset_page=True)
 
-    def load_data(self):
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_promo_search_job", None) is not None:
+            try:
+                self.after_cancel(self._promo_search_job)
+            except Exception:
+                pass
+        self._promo_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+
+    def load_data(self, reset_page=True):
         if not api_client.token:
             return
+        if getattr(self, "_promo_loading", False):
+            return
+        self._promo_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+
+        ft = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
+        if ft == "Potongan Langsung":
+            promo_type = "DIRECT_DISCOUNT"
+        elif ft == "Beli X Gratis Y":
+            promo_type = "BUY_X_GET_Y"
+        elif ft == "Minimal Belanja":
+            promo_type = "MIN_PURCHASE"
+        else:
+            promo_type = None
+
+        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
+        if st == "Aktif":
+            is_active = True
+        elif st == "Nonaktif":
+            is_active = False
+        else:
+            is_active = None
+
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _fetch():
-            return api_client.get_promotions()
+            return api_client.get_promotions(q=q, promo_type=promo_type, is_active=is_active, page=page, limit=eff_limit) or {}
 
-        def _update_ui(promos):
-            if not promos and promos != []:
-                return
+        def _update_ui(res):
+            self._promo_loading = False
             if not self.winfo_exists():
                 return
-            self.promotions = promos
+            if isinstance(res, dict):
+                self.promotions = res.get("items") or []
+                self.total_count = res.get("total_count") or len(self.promotions)
+            elif isinstance(res, list):
+                self.promotions = res
+                self.total_count = len(res)
+            else:
+                self.promotions = []
+                self.total_count = 0
+            self.paginator.set_loading(False)
             self._render_table()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_err(err):
+            self._promo_loading = False
+            if not self.winfo_exists():
+                return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
+            messagebox.showerror("Error", f"Gagal memuat data promosi: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
         self._load_metadata()
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
-        ft = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
-
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for pr in self.promotions:
-            name = pr.get("name", "").lower()
-            code = pr.get("code", "").lower()
-            target = pr.get("product_name", "").lower()
-            if q and (q not in name and q not in code and q not in target):
-                continue
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-            is_act = pr.get("is_active", True)
-            if st == "Aktif" and not is_act:
-                continue
-            if st == "Nonaktif" and is_act:
-                continue
-
-            ptype = pr.get("promo_type", "DIRECT_DISCOUNT")
-            if ft == "Potongan Langsung" and ptype != "DIRECT_DISCOUNT":
-                continue
-            if ft == "Beli X Gratis Y" and ptype != "BUY_X_GET_Y":
-                continue
-            if ft == "Minimal Belanja" and ptype != "MIN_PURCHASE":
-                continue
-
-            filtered.append(pr)
-
-        if hasattr(self, "lbl_count_info"):
-            self.lbl_count_info.configure(text=f"Total: {len(filtered)} promosi")
-
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, pr in enumerate(page_items):
+        for idx, pr in enumerate(self.promotions):
             ptype = pr.get("promo_type", "DIRECT_DISCOUNT")
             if ptype == "DIRECT_DISCOUNT":
                 disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
@@ -250,9 +280,10 @@ class MasterPromoView(tk.Frame):
             sd = pr.get("start_date") or "-"
             ed = pr.get("end_date") or "-"
             period_str = f"{sd} s.d {ed}" if (sd != "-" or ed != "-") else "Selamanya"
+            is_act = pr.get("is_active", True)
 
             self.tree.insert("", "end", iid=str(pr["id"]), values=(
-                start_idx + idx + 1,
+                base_num + idx + 1,
                 pr.get("code", "-"),
                 pr.get("name", "-"),
                 pr.get("product_name", "Seluruh Produk"),
@@ -264,6 +295,11 @@ class MasterPromoView(tk.Frame):
                 period_str,
                 "Aktif" if is_act else "Nonaktif"
             ), tags=(get_zebra_tag(idx),))
+
+        total = getattr(self, "total_count", len(self.promotions))
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {total} promosi")
+        self.paginator.update_pagination(total)
 
     def _delete_selected_promo(self):
         selected = self.tree.selection()
@@ -337,7 +373,7 @@ class MasterPromoView(tk.Frame):
             ent_code.configure(state="disabled")
         else:
             # Auto-suggest
-            next_num = len(self.promotions) + 1
+            next_num = getattr(self, "total_count", len(self.promotions)) + 1
             ent_code.insert(0, f"PRM-{next_num:04d}")
 
         tk.Label(card1, text="Nama Promosi *", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)

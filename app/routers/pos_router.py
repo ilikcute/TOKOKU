@@ -707,7 +707,7 @@ def list_transactions(
     payment_method: Optional[str] = None,
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
-    limit: Optional[int] = Query(None, ge=1, description="Jumlah data per halaman"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
@@ -765,8 +765,8 @@ def list_transactions(
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
     elif limit is not None and limit > 0:
         query = query.limit(limit)
-    elif not start_date and not end_date:
-        query = query.limit(30)
+    else:
+        query = query.limit(500)
 
     trxs = query.all()
     results = []
@@ -1144,7 +1144,7 @@ def pos_sales_return(
     }
 
 
-@router.get("/returns", response_model=List[SalesReturnOutSchema])
+@router.get("/returns")
 def list_sales_returns(
     store_id: Optional[int] = None,
     shift_id: Optional[int] = None,       # kompatibilitas (filter berbasis shift tidak relevan untuk SSOT retur)
@@ -1152,7 +1152,9 @@ def list_sales_returns(
     end_date: Optional[str] = None,
     refund_method: Optional[str] = None,  # kompatibilitas (metode bayar diambil dari transaksi asal)
     q: Optional[str] = None,
-    limit: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
+    summary: bool = False,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
@@ -1205,18 +1207,41 @@ def list_sales_returns(
                 SalesReturn.return_no.ilike(search_kw),
                 SalesReturn.reason.ilike(search_kw),
                 SalesReturn.notes.ilike(search_kw),
-                User.full_name.ilike(search_kw),
+                SalesReturn.user.has(User.full_name.ilike(search_kw)),
                 SalesReturn.id.in_(matched_detail_returns),
                 SalesReturn.transaction_id.in_(matched_trx_returns)
             )
         )
 
-    query = query.order_by(SalesReturn.created_at.desc(), SalesReturn.id.desc())
+    if summary:
+        base_ids = [rid for (rid,) in query.with_entities(SalesReturn.id).all()]
+        tot_qty = db.query(func.coalesce(func.sum(SalesReturnDetail.return_qty), 0)).filter(
+            SalesReturnDetail.return_id.in_(base_ids)
+        ).scalar() if base_ids else 0
+        tot_amt = db.query(func.coalesce(func.sum(SalesReturnDetail.subtotal), 0)).filter(
+            SalesReturnDetail.return_id.in_(base_ids)
+        ).scalar() if base_ids else 0
+        return {
+            "total_count": len(base_ids),
+            "total_qty": float(tot_qty or 0),
+            "total_amount": float(tot_amt or 0)
+        }
 
-    if limit is not None and limit > 0:
-        query = query.limit(limit)
-    elif not start_date and not end_date:
-        query = query.limit(100)
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        page_ids = [
+            r_id for (r_id,) in query.with_entities(SalesReturn.id)
+            .order_by(SalesReturn.created_at.desc(), SalesReturn.id.desc())
+            .offset((page - 1) * eff_limit).limit(eff_limit).all()
+        ]
+        query = query.filter(SalesReturn.id.in_(page_ids))
+        query = query.order_by(SalesReturn.created_at.desc(), SalesReturn.id.desc())
+    else:
+        if limit is not None and limit > 0:
+            query = query.limit(limit)
+        elif not start_date and not end_date:
+            query = query.limit(100)
 
     returns = query.all()
 
@@ -1259,6 +1284,17 @@ def list_sales_returns(
                 "reason": d.reason or sr.reason or "-",
                 "notes": sr.notes or "-"
             })
+
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
 
     return results
 

@@ -109,20 +109,20 @@ class MasterCustomerView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Tier Member:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_tier = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Tier", "REGULAR", "SILVER", "GOLD", "PLATINUM"])
         self.cb_filter_tier.pack(side="left", padx=(0, 10))
         self.cb_filter_tier.set("Semua Tier")
-        self.cb_filter_tier.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_tier.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_status = ttk.Combobox(r2, state="readonly", width=13, values=["Semua Status", "Hanya Aktif", "Nonaktif"])
         self.cb_filter_status.pack(side="left", padx=(0, 10))
         self.cb_filter_status.set("Hanya Aktif")
-        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
@@ -181,7 +181,7 @@ class MasterCustomerView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_customer_dialog())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
 
@@ -191,7 +191,7 @@ class MasterCustomerView(tk.Frame):
         self.cb_filter_status.set("Hanya Aktif")
         self.sort_col = "name"
         self.sort_reverse = False
-        self._render_table()
+        self.load_data(reset_page=True)
 
     def _on_sort_column(self, col):
         if col == "no":
@@ -201,82 +201,95 @@ class MasterCustomerView(tk.Frame):
         else:
             self.sort_col = col
             self.sort_reverse = False
-        self._render_table()
+        self.load_data(reset_page=True)
 
-    def load_data(self):
-        def _fetch():
-            return api_client.get_customers(is_active=None)
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_cust_search_job", None) is not None:
+            try:
+                self.after_cancel(self._cust_search_job)
+            except Exception:
+                pass
+        self._cust_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+
+    def load_data(self, reset_page=True):
+        if getattr(self, "_cust_loading", False):
+            return
+        self._cust_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+        tier_filter = self.cb_filter_tier.get()
+        tier = None if tier_filter in ("Semua Tier", "ALL") else tier_filter
+        status_filter = self.cb_filter_status.get()
+        if status_filter == "Nonaktif":
+            is_active = False
+        elif status_filter == "Semua Status":
+            is_active = None
+        else:
+            is_active = True
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+
+        cur_total = getattr(self, "total_count", 0)
+
+        def _task():
+            resp = api_client.get_customers(
+                q=q, tier=tier, is_active=is_active, sort_by=sort_by, sort_dir=sort_dir,
+                page=page, limit=eff_limit
+            ) or {}
+            return resp
 
         def _on_done(data):
+            self._cust_loading = False
             if not self.winfo_exists():
                 return
-            self.customers = data or []
+            if isinstance(data, dict):
+                self.customers = data.get("items") or []
+                self.total_count = data.get("total_count") or len(self.customers)
+            elif isinstance(data, list):
+                self.customers = data
+                self.total_count = len(data)
+            else:
+                self.customers = []
+                self.total_count = 0
+            self.paginator.set_loading(False)
             self._render_table()
 
         def _on_err(err):
+            self._cust_loading = False
             if not self.winfo_exists():
                 return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
             messagebox.showerror("Error", f"Gagal memuat data pelanggan: {err}", parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+        # Indikator urutan disegarkan saat ini juga
+        sort_dir_lbl = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
+        col_title = self.cols_title.get(self.sort_col, self.sort_col)
+        self.lbl_sort_indicator.configure(text=f"Urutan: {col_title} ({sort_dir_lbl})")
+        self.lbl_count.configure(text=f"Menampilkan ... dari {cur_total} Pelanggan")
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_table(self):
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        q = self.ent_search.get().strip().lower()
-        tier_filter = self.cb_filter_tier.get()
-        status_filter = self.cb_filter_status.get()
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        filtered = []
-        for c in self.customers:
-            # 1. Search Query Filter
-            if q:
-                c_code = str(c.get("code", "")).lower()
-                c_name = str(c.get("name", "")).lower()
-                c_phone = str(c.get("phone", "")).lower()
-                c_nik = str(c.get("id_card_number", "")).lower()
-                c_city = str(c.get("city", "")).lower()
-                c_email = str(c.get("email", "")).lower()
-                if q not in c_code and q not in c_name and q not in c_phone and q not in c_nik and q not in c_city and q not in c_email:
-                    continue
-
-            # 2. Tier Filter
-            if tier_filter and tier_filter != "Semua Tier":
-                if c.get("tier") != tier_filter:
-                    continue
-
-            # 3. Status Filter
-            if status_filter == "Hanya Aktif" and not c.get("is_active", True):
-                continue
-            elif status_filter == "Nonaktif" and c.get("is_active", True):
-                continue
-
-            filtered.append(c)
-
-        # 4. Sorting
-        def _sort_key(item):
-            if self.sort_col in ("points", "lifetime_points", "total_transactions"):
-                field_key = "points_balance" if self.sort_col == "points" else self.sort_col
-                return int(item.get(field_key, 0) or 0)
-            elif self.sort_col in ("spent", "total_spent", "discount", "discount_percent"):
-                field_key = "total_spent" if self.sort_col == "spent" else ("discount_percent" if self.sort_col == "discount" else self.sort_col)
-                return float(item.get(field_key, 0) or 0)
-            elif self.sort_col == "last_trx":
-                return str(item.get("last_transaction_date") or "")
-            return str(item.get(self.sort_col, "")).lower()
-
-        filtered.sort(key=_sort_key, reverse=self.sort_reverse)
-
-        # Update sort and count indicators
-        sort_dir = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
-        col_title = self.cols_title.get(self.sort_col, self.sort_col)
-        self.lbl_sort_indicator.configure(text=f"Urutan: {col_title} ({sort_dir})")
-        self.lbl_count.configure(text=f"Menampilkan {len(filtered)} dari {len(self.customers)} Pelanggan")
-
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, c in enumerate(page_items):
+        for idx, c in enumerate(self.customers):
             tier_str = c.get("tier", "REGULAR")
             tag_name = f"tier_{tier_str.lower()}"
             if not c.get("is_active", True):
@@ -287,12 +300,12 @@ class MasterCustomerView(tk.Frame):
             disc_str = f"{c.get('discount_percent', 0):.1f}%" if c.get("discount_percent", 0) > 0 else "-"
             points_str = f"{c.get('points_balance', 0):,}"
             trx_str = f"{c.get('total_transactions', 0)}x"
-            
+
             last_trx = c.get("last_transaction_date")
             last_trx_str = str(last_trx)[:10] if last_trx else "-"
 
             self.tree.insert("", "end", iid=str(c["id"]), values=(
-                start_idx + idx + 1,
+                base_num + idx + 1,
                 c.get("code", "-"),
                 c.get("name", "-"),
                 c.get("phone", "-"),
@@ -305,6 +318,10 @@ class MasterCustomerView(tk.Frame):
                 last_trx_str,
                 status_str
             ), tags=(get_zebra_tag(idx), tag_name))
+
+        total = getattr(self, "total_count", len(self.customers))
+        self.lbl_count.configure(text=f"Menampilkan {len(self.customers)} dari {total} Pelanggan")
+        self.paginator.update_pagination(total)
 
     def _get_selected_customer(self):
         sel = self.tree.selection()
@@ -886,8 +903,41 @@ class MasterCustomerView(tk.Frame):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
+    def _fetch_all_customers(self):
+        q = self.ent_search.get().strip() or None
+        tier_filter = self.cb_filter_tier.get()
+        tier = None if tier_filter in ("Semua Tier", "ALL") else tier_filter
+        status_filter = self.cb_filter_status.get()
+        is_active = False if status_filter == "Nonaktif" else (None if status_filter == "Semua Status" else True)
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+        items = []
+        page = 1
+        while True:
+            chunk = api_client.get_customers(
+                q=q, tier=tier, is_active=is_active, sort_by=sort_by, sort_dir=sort_dir,
+                page=page, limit=500
+            )
+            if not chunk:
+                break
+            if isinstance(chunk, dict):
+                batch = chunk.get("items") or []
+                items.extend(batch)
+                total_count = chunk.get("total_count") or len(batch)
+                if not batch or total_count <= len(items):
+                    break
+            elif isinstance(chunk, list):
+                items.extend(chunk)
+                if len(chunk) < 500:
+                    break
+            else:
+                break
+            page += 1
+        return items
+
     def export_customers(self):
-        if not self.customers:
+        full = self._fetch_all_customers()
+        if not full:
             messagebox.showinfo("Export", "Tidak ada data pelanggan untuk diekspor!", parent=self)
             return
 
@@ -932,7 +982,7 @@ class MasterCustomerView(tk.Frame):
                     cell.fill = header_fill
                     cell.alignment = Alignment(horizontal="center", vertical="center")
 
-                for idx, c in enumerate(self.customers):
+                for idx, c in enumerate(full):
                     row_data = [
                         idx + 1,
                         c.get("code", ""),
@@ -973,7 +1023,7 @@ class MasterCustomerView(tk.Frame):
                         "Saldo Poin", "Total Poin", "Total Belanja", "Jml Transaksi",
                         "Terakhir Belanja", "Tgl Daftar", "Status", "Catatan"
                     ])
-                    for idx, c in enumerate(self.customers):
+                    for idx, c in enumerate(full):
                         writer.writerow([
                             idx + 1,
                             c.get("code", ""),

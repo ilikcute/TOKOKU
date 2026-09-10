@@ -204,6 +204,33 @@
             transform: scale(0.98);
         }
 
+        .btn-torch {
+            flex: 0 0 auto;
+            background: linear-gradient(135deg, #b45309, #92400e);
+            color: #ffffff;
+            border: none;
+            padding: 12px 12px;
+            border-radius: var(--radius-md);
+            font-size: 12px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(180, 83, 9, 0.25);
+            white-space: nowrap;
+        }
+
+        .btn-torch.on {
+            background: linear-gradient(135deg, #eab308, #ca8a04);
+            color: #1e1b04;
+        }
+
+        .btn-torch:active {
+            transform: scale(0.98);
+        }
+
         #reader {
             width: 100%;
             border-radius: 8px;
@@ -512,6 +539,24 @@
             color: #b45309;
         }
 
+        /* Load More Button */
+        .btn-load-more {
+            width: 100%;
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            color: var(--accent);
+            padding: 12px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 4px;
+        }
+
+        .btn-load-more:active {
+            background: #f8fafc;
+        }
+
         /* Finish & Completion Styles */
         .btn-finish-header {
             background: linear-gradient(135deg, #059669, #047857);
@@ -789,6 +834,9 @@
                     <button class="btn-scan-cam" style="background: linear-gradient(135deg, #0d9488, #0f766e);" onclick="triggerCameraPhoto()">
                         📸 <span>Foto Barcode</span>
                     </button>
+                    <button class="btn-torch" id="btnTorch" onclick="toggleTorch()" title="Lampu Kilat (low light)" style="display:none;">
+                        💡 <span id="lblTorchText">Flash</span>
+                    </button>
                 </div>
                 <div id="reader"></div>
 
@@ -847,9 +895,9 @@
 
             <!-- Filter Tabs -->
             <div class="filter-tabs">
-                <button class="tab-btn active" onclick="setFilterTab('all', this)" id="tabAll">Semua (0)</button>
+                <button class="tab-btn" onclick="setFilterTab('all', this)" id="tabAll">Semua (0)</button>
                 <button class="tab-btn" onclick="setFilterTab('counted', this)" id="tabCounted">Sudah (0)</button>
-                <button class="tab-btn" onclick="setFilterTab('uncounted', this)" id="tabUncounted">Belum (0)</button>
+                <button class="tab-btn active" onclick="setFilterTab('uncounted', this)" id="tabUncounted">Belum (0)</button>
             </div>
 
             <!-- Items List -->
@@ -881,9 +929,13 @@
         let sessionData = null;
         let items = [];
         let activeItem = null;
-        let activeFilterTab = 'all';
+        let activeFilterTab = 'uncounted';
+        let visibleCount = 20;
         let html5QrCode = null;
         let isScanning = false;
+        let isTorchOn = false;
+        let lastDecoded = '';
+        let lastDecodedAt = 0;
 
         // Audio Beep Generator (Web Audio API)
         function playBeep(freq = 880, type = 'sine', duration = 0.12) {
@@ -1036,12 +1088,14 @@
 
         function setFilterTab(tab, el) {
             activeFilterTab = tab;
+            visibleCount = 20;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
             renderItemsList();
         }
 
         function filterItemsList() {
+            visibleCount = 20;
             renderItemsList();
         }
 
@@ -1114,12 +1168,23 @@
                 return true;
             });
 
+            if (activeFilterTab !== 'counted') {
+                filtered = filtered.sort((a, b) => {
+                    if (a.is_counted !== b.is_counted) return a.is_counted ? 1 : -1;
+                    return (a.product_name || '').localeCompare(b.product_name || '');
+                });
+            }
+
             if (filtered.length === 0) {
-                container.innerHTML = '<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">Tidak ada produk yang cocok.</div>';
+                const emptyMsg = activeFilterTab === 'uncounted' && items.length > 0
+                    ? 'Semua produk sudah dihitung! 👏'
+                    : 'Tidak ada produk yang cocok.';
+                container.innerHTML = `<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">${emptyMsg}</div>`;
                 return;
             }
 
-            filtered.forEach(it => {
+            const slice = filtered.slice(0, visibleCount);
+            slice.forEach(it => {
                 const card = document.createElement('div');
                 card.className = `item-card ${it.is_counted ? 'counted' : 'uncounted'}`;
                 card.onclick = () => selectActiveItem(it);
@@ -1140,6 +1205,17 @@
                 `;
                 container.appendChild(card);
             });
+
+            if (filtered.length > visibleCount) {
+                const loadMoreBtn = document.createElement('button');
+                loadMoreBtn.className = 'btn-load-more';
+                loadMoreBtn.textContent = `Muat Lebih Banyak (${filtered.length - visibleCount} tersisa)`;
+                loadMoreBtn.onclick = () => {
+                    visibleCount += 20;
+                    renderItemsList();
+                };
+                container.appendChild(loadMoreBtn);
+            }
         }
 
         function selectActiveItem(item) {
@@ -1227,9 +1303,19 @@
                 updateProgress();
                 renderItemsList();
 
-                // Clear search and active form
-                document.getElementById('searchInput').value = '';
-                document.getElementById('searchInput').focus();
+                // Auto-advance to next uncounted item (cleanest workflow on HP)
+                const current = activeItem;
+                const next = items.find(it => !it.is_counted && it.product_id !== current.product_id);
+                if (next) {
+                    selectActiveItem(next);
+                } else {
+                    // Clear search and active form
+                    document.getElementById('searchInput').value = '';
+                    closeActiveItemSection();
+                    if (items.length > 0 && items.every(it => it.is_counted)) {
+                        showToast('🎉 Semua produk telah dihitung!', false);
+                    }
+                }
             } catch (err) {
                 playBeep(300, 'sawtooth', 0.2);
                 showToast(err.message, true);
@@ -1250,24 +1336,61 @@
                 if (!html5QrCode) {
                     html5QrCode = new Html5Qrcode("reader");
                 }
-                const decodedText = await html5QrCode.scanFile(file, true);
+                // Multiple attempts + upscaling for better precision on 1D barcodes
+                let decodedText = null;
+                for (let attempt = 0; attempt < 3 && !decodedText; attempt++) {
+                    // scaleFactor >= 1 enlarges the image up to max allowed to improve decode
+                    const scaleFactor = 1 + (attempt * 0.5);
+                    decodedText = await html5QrCode.scanFile(file, false, scaleFactor).catch(() => null);
+                }
+                if (!decodedText) {
+                    throw new Error('not-decoded');
+                }
+                const code = normalizeBarcode(decodedText);
                 playBeep(1200, 'sine', 0.1);
                 vibratePhone(50);
-                showToast(`✅ Barcode terdeteksi: ${decodedText}`);
-                document.getElementById('searchInput').value = decodedText;
+                showToast(`✅ Barcode terdeteksi: ${code}`);
+                document.getElementById('searchInput').value = code;
                 handleSearchKey({ key: 'Enter' });
             } catch (err) {
-                showToast('Barcode tidak terbaca pada foto. Pastikan barcode tegak & jelas.', true);
+                showToast('Barcode tidak terbaca pada foto. Pastikan barcode tegak, jelas & pencahayaan cukup.', true);
                 playBeep(300, 'sawtooth', 0.2);
             } finally {
                 input.value = '';
             }
         }
 
+        // Normalize decoded barcode for consistent lookup
+        function normalizeBarcode(raw) {
+            if (!raw) return '';
+            return String(raw).trim().replace(/[\u0000-\u001f\u007f]/g, '').replace(/[^\x20-\x7E]/g, '').trim();
+        }
+
+        // Handle a successfully decoded barcode with dedup + normalization
+        function handleDecodedBarcode(raw) {
+            const code = normalizeBarcode(raw);
+            if (!code) return;
+            // Prevent duplicate trigger of the same code within 1.2s (throttle)
+            const now = Date.now();
+            if (code !== lastDecoded) {
+                lastDecoded = code;
+                lastDecodedAt = now;
+            } else if (now - lastDecodedAt < 1200) {
+                return;
+            } else {
+                lastDecodedAt = now;
+            }
+            playBeep(1200, 'sine', 0.1);
+            vibratePhone(50);
+            document.getElementById('searchInput').value = code;
+            handleSearchKey({ key: 'Enter' });
+        }
+
         // Camera Barcode Scanner Logic
         function toggleCameraScanner() {
             const readerDiv = document.getElementById('reader');
             const lblBtn = document.getElementById('lblCamBtnText') || document.getElementById('btnToggleCam');
+            const torchBtn = document.getElementById('btnTorch');
 
             // If browser blocks getUserMedia on plain HTTP, automatically fallback to Native Camera Photo mode!
             const isMediaSupported = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
@@ -1282,11 +1405,15 @@
                     html5QrCode.stop().then(() => {
                         readerDiv.style.display = 'none';
                         lblBtn.textContent = 'Scan Barcode Kamera';
+                        if (torchBtn) torchBtn.style.display = 'none';
                         isScanning = false;
+                        setTorchState(false);
                     }).catch(() => {
                         readerDiv.style.display = 'none';
                         lblBtn.textContent = 'Scan Barcode Kamera';
+                        if (torchBtn) torchBtn.style.display = 'none';
                         isScanning = false;
+                        setTorchState(false);
                     });
                 }
             } else {
@@ -1298,31 +1425,79 @@
 
                 readerDiv.style.display = 'block';
                 lblBtn.textContent = 'Tutup Scanner';
+                if (torchBtn) torchBtn.style.display = 'flex';
                 isScanning = true;
 
                 if (!html5QrCode) {
                     html5QrCode = new Html5Qrcode("reader");
                 }
-                const config = { fps: 10, qrbox: { width: 260, height: 170 } };
+                // Wider & taller frame + higher fps for precise 1D barcode reading
+                const config = {
+                    fps: 15,
+                    qrbox: { width: 280, height: 190 },
+                    aspectRatio: 1.3,
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.ITF,
+                        Html5QrcodeSupportedFormats.QR_CODE,
+                        Html5QrcodeSupportedFormats.DATA_MATRIX
+                    ]
+                };
 
                 html5QrCode.start(
                     { facingMode: "environment" },
                     config,
                     (decodedText) => {
-                        playBeep(1200, 'sine', 0.1);
-                        vibratePhone(50);
-                        document.getElementById('searchInput').value = decodedText;
-                        handleSearchKey({ key: 'Enter' });
+                        handleDecodedBarcode(decodedText);
                     },
                     () => {}
                 ).catch((err) => {
                     console.warn("Live stream blocked, fallback to photo capture:", err);
                     readerDiv.style.display = 'none';
                     lblBtn.textContent = 'Scan Barcode Kamera';
+                    if (torchBtn) torchBtn.style.display = 'none';
                     isScanning = false;
+                    setTorchState(false);
                     showToast('Mode Live Video dialihkan ke Kamera Foto...', false);
                     triggerCameraPhoto();
                 });
+            }
+        }
+
+        // Flashlight / Torch toggle for low-light barcode reading
+        function setTorchState(on) {
+            const torchBtn = document.getElementById('btnTorch');
+            const lbl = document.getElementById('lblTorchText');
+            if (lbl) lbl.textContent = on ? 'Padam' : 'Flash';
+            if (torchBtn) torchBtn.classList.toggle('on', on);
+        }
+
+        async function toggleTorch() {
+            if (!html5QrCode || !isScanning) return;
+            try {
+                const newState = !isTorchOn;
+                let vtrack = null;
+                // Access the active camera stream from the singleton instance (library 2.3.x)
+                const stream = html5QrCode._stream
+                    || html5QrCode.cameraStream
+                    || (typeof html5QrCode.getCameraStream === 'function' ? html5QrCode.getCameraStream() : null);
+                if (stream && stream.getVideoTracks) {
+                    vtrack = stream.getVideoTracks()[0];
+                }
+                if (vtrack && vtrack.getCapabilities && vtrack.getCapabilities().torch) {
+                    await vtrack.applyConstraints({ advanced: [{ torch: newState }] });
+                    isTorchOn = newState;
+                    setTorchState(newState);
+                } else {
+                    showToast('Perangkat kamera tidak mendukung Flash', true);
+                }
+            } catch (e) {
+                showToast('Flash tidak tersedia pada kamera ini', true);
             }
         }
 
@@ -1330,14 +1505,19 @@
             if (isScanning && html5QrCode) {
                 const readerDiv = document.getElementById('reader');
                 const lblBtn = document.getElementById('lblCamBtnText') || document.getElementById('btnToggleCam');
+                const torchBtn = document.getElementById('btnTorch');
                 html5QrCode.stop().then(() => {
                     readerDiv.style.display = 'none';
                     if (lblBtn) lblBtn.textContent = 'Scan Barcode Kamera';
+                    if (torchBtn) torchBtn.style.display = 'none';
                     isScanning = false;
+                    setTorchState(false);
                 }).catch(() => {
                     readerDiv.style.display = 'none';
                     if (lblBtn) lblBtn.textContent = 'Scan Barcode Kamera';
+                    if (torchBtn) torchBtn.style.display = 'none';
                     isScanning = false;
+                    setTorchState(false);
                 });
             }
         }

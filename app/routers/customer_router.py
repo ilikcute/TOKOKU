@@ -49,22 +49,23 @@ def generate_customer_code(db: Session) -> str:
 # 1. CUSTOMERS CRUD
 # =============================================================================
 
-@router.get("", response_model=List[CustomerOut])
+@router.get("")
 def list_customers(
     q: Optional[str] = None,
     tier: Optional[str] = None,
     is_active: Optional[bool] = None,
     sort_by: Optional[str] = "name",
+    sort_dir: Optional[str] = "asc",
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """List all customers with multi-field search and tier filters."""
+    """List customers dengan multi-field search, tier filter, dan pagination server-side."""
     query = db.query(Customer)
 
     if is_active is not None:
         query = query.filter(Customer.is_active == is_active)
-    else:
-        query = query.filter(Customer.is_active == True)
 
     if tier and tier != "ALL" and tier != "Semua Tier":
         try:
@@ -89,14 +90,40 @@ def list_customers(
             )
         )
 
-    if sort_by == "points":
-        query = query.order_by(Customer.points_balance.desc(), Customer.name.asc())
-    elif sort_by == "spent":
-        query = query.order_by(Customer.total_spent.desc(), Customer.name.asc())
-    elif sort_by == "latest":
-        query = query.order_by(Customer.created_at.desc())
+    _SORT_COLUMNS = {
+        "code": Customer.code,
+        "name": Customer.name,
+        "phone": Customer.phone,
+        "city": Customer.city,
+        "tier": Customer.tier,
+        "discount": Customer.discount_percent,
+        "points": Customer.points_balance,
+        "points_balance": Customer.points_balance,
+        "spent": Customer.total_spent,
+        "total_spent": Customer.total_spent,
+        "transactions": Customer.total_transactions,
+        "total_transactions": Customer.total_transactions,
+        "last_trx": Customer.last_transaction_date,
+        "latest": Customer.created_at,
+    }
+    sort_col_obj = _SORT_COLUMNS.get(sort_by, Customer.name)
+    if sort_dir == "desc":
+        query = query.order_by(desc(sort_col_obj), Customer.name.asc())
     else:
-        query = query.order_by(Customer.name.asc())
+        query = query.order_by(sort_col_obj.asc(), Customer.name.asc())
+
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+        items = [CustomerOut.model_validate(c) for c in query.all()]
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": max(1, (total_count + eff_limit - 1) // eff_limit),
+            "items": items
+        }
 
     return query.all()
 

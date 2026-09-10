@@ -84,14 +84,14 @@ class MasterRackView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Tipe:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_filter_type = ttk.Combobox(r2, state="readonly", width=18, values=["Semua Tipe", "Rak Display Toko", "Rak Gudang Cadangan"])
         self.cb_filter_type.pack(side="left", padx=(0, 10))
         self.cb_filter_type.set("Semua Tipe")
-        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
@@ -134,65 +134,103 @@ class MasterRackView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self.open_view_products_dialog())
 
-        self.paginator = TablePaginator(tree_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
         self.cb_filter_type.set("Semua Tipe")
-        self._render_table()
+        self.load_data(reset_page=True)
 
-    def load_data(self):
+    def _on_search_key(self, event=None):
+        keysym = getattr(event, "keysym", "") if event is not None else ""
+        if keysym in ("Return", "Up", "Down"):
+            return
+        if getattr(self, "_rack_search_job", None) is not None:
+            try:
+                self.after_cancel(self._rack_search_job)
+            except Exception:
+                pass
+        self._rack_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+
+    def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
+        if getattr(self, "_rack_loading", False):
+            return
+        self._rack_loading = True
+        self.paginator.set_loading(True)
+        if reset_page:
+            self.paginator.current_page = 1
+
+        q = self.ent_search.get().strip() or None
+        st = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
+        if st == "Rak Display Toko":
+            is_display_rack = True
+        elif st == "Rak Gudang Cadangan":
+            is_display_rack = False
+        else:
+            is_display_rack = None
+        page = self.paginator.current_page
+        eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _fetch():
-            return api_client.get_racks(store_id=store_id)
+            return api_client.get_racks(store_id=store_id, is_display_rack=is_display_rack, q=q, page=page, limit=eff_limit) or {}
 
-        def _update_ui(racks):
-            if not racks and racks != []:
-                return
+        def _update_ui(res):
+            self._rack_loading = False
             if not self.winfo_exists():
                 return
-            self.racks = racks
+            if isinstance(res, dict):
+                self.racks = res.get("items") or []
+                self.total_count = res.get("total_count") or len(self.racks)
+            elif isinstance(res, list):
+                self.racks = res
+                self.total_count = len(res)
+            else:
+                self.racks = []
+                self.total_count = 0
+            self.paginator.set_loading(False)
             self._render_table()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_err(err):
+            self._rack_loading = False
+            if not self.winfo_exists():
+                return
+            try:
+                self.paginator.set_loading(False)
+            except Exception:
+                pass
+            messagebox.showerror("Error", f"Gagal memuat data rak: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
     def _render_table(self):
-        q = self.ent_search.get().strip().lower()
-        st = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for r in self.racks:
-            if q and q not in r.get("name", "").lower() and q not in r.get("code", "").lower() and q not in (r.get("description") or "").lower():
-                continue
-            is_disp = r.get("is_display_rack", True)
-            if st == "Rak Display Toko" and not is_disp:
-                continue
-            if st == "Rak Gudang Cadangan" and is_disp:
-                continue
-            filtered.append(r)
+        if self.paginator.current_page_size_str == "Semua":
+            base_num = 0
+        else:
+            base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
-        if hasattr(self, "lbl_count_info"):
-            self.lbl_count_info.configure(text=f"Total: {len(filtered)} rak")
-
-        page_items, start_idx = self.paginator.get_slice(filtered)
-
-        for idx, r in enumerate(page_items):
+        for idx, r in enumerate(self.racks):
             type_str = "🛒 Rak Display Toko" if r.get("is_display_rack") else "🏢 Rak Gudang Cadangan"
             p_count = r.get("product_count", 0) or 0
             p_count_str = f"{p_count} Item" if p_count > 0 else "0 Item"
             self.tree.insert("", "end", iid=str(r["id"]), values=(
-                start_idx + idx + 1,
+                base_num + idx + 1,
                 r.get("code", "-"),
                 r.get("name", "-"),
                 type_str,
                 p_count_str,
                 r.get("description", "-") or "-"
             ), tags=(get_zebra_tag(idx),))
+
+        total = getattr(self, "total_count", len(self.racks))
+        if hasattr(self, "lbl_count_info"):
+            self.lbl_count_info.configure(text=f"Total: {total} rak")
+        self.paginator.update_pagination(total)
 
     def _get_selected_rack(self):
         selected = self.tree.selection()
@@ -498,7 +536,7 @@ class MasterRackView(tk.Frame):
         # Row 0: Kode Rak
         tk.Label(inner, text="Kode Rak *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
         ent_code = tk.Entry(inner, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        suggest_code = f"RAK-{(len(self.racks) + 1):02d}"
+        suggest_code = f"RAK-{(getattr(self, 'total_count', len(self.racks)) + 1):02d}"
         ent_code.insert(0, suggest_code)
         ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
 

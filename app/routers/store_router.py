@@ -6,17 +6,20 @@ from app.database import get_db
 from app.models import WarehouseStore, RackShelf, Product, ProductStock, User
 from app.schemas import StoreCreate, StoreUpdate, StoreOut, RackCreate, RackOut, RackPlanogramOut, RackPlanogramItem
 from app.auth import get_current_user, require_role
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
 
 # =============================================================================
 # 1. RACKS MANAGEMENT (STATIC SUBROUTES MUST BE FIRST BEFORE /{store_id})
 # =============================================================================
-@router.get("/racks", response_model=List[RackOut])
+@router.get("/racks")
 def list_racks(
     store_id: Optional[int] = None,
     is_display_rack: Optional[bool] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -25,6 +28,21 @@ def list_racks(
         query = query.filter(RackShelf.warehouse_store_id == store_id)
     if is_display_rack is not None:
         query = query.filter(RackShelf.is_display_rack == is_display_rack)
+    if q:
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(or_(
+            RackShelf.code.ilike(search_fmt),
+            RackShelf.name.ilike(search_fmt),
+            RackShelf.description.ilike(search_fmt)
+        ))
+    query = query.order_by(RackShelf.code.asc())
+
+    total_count = None
+    eff_limit = limit or 50
+    if page is not None:
+        total_count = query.count()
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
     racks = query.all()
 
     # ⚡ PERF-005: Ganti 2 query COUNT per-rak (N+1) dengan 1 query agregat batch.
@@ -70,6 +88,14 @@ def list_racks(
             description=r.description,
             product_count=total_p_count
         ))
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "items": results
+        }
     return results
 
 @router.get("/racks/{rack_id}/planogram", response_model=RackPlanogramOut)

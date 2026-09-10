@@ -187,7 +187,12 @@ def test_update_and_delete_customer():
     res_del = client.delete(f"/api/customers/{cust_id}")
     assert res_del.status_code == 200
 
-    # Verify excluded from active list by default
-    res_active = client.get("/api/customers")
+    # Verify excluded from ACTIVE list by default (soft-deleted -> is_active=False)
+    res_active = client.get("/api/customers?is_active=true")
     active_names = [c["name"] for c in res_active.json()]
     assert "Siti Rahma" not in active_names
+
+    # Verify the soft-deleted customer still visible when fetching inactive
+    res_inactive = client.get("/api/customers?is_active=false")
+    inactive_names = [c["name"] for c in res_inactive.json()]
+    assert "Siti Rahma" in inactive_names

@@ -49,6 +49,34 @@ def migrate():
         else:
             print("[INFO] Index idx_td_trx_prod sudah ada, dilewati.")
 
+        # 3. Cek index idx_mov_ref_type pada tabel stock_movements (Temuan #5: pencarian No. Transaksi/BPB sering full-scan 552k baris)
+        sm_indexes = [idx["name"] for idx in inspector.get_indexes("stock_movements")]
+        if "idx_mov_ref_type" not in sm_indexes:
+            print("[RUN] Menambahkan index idx_mov_ref_type pada tabel stock_movements...")
+            if is_mysql:
+                sql = "ALTER TABLE stock_movements ADD INDEX idx_mov_ref_type (reference_no, movement_type), ALGORITHM=INPLACE, LOCK=NONE;"
+            else:
+                sql = "CREATE INDEX idx_mov_ref_type ON stock_movements (reference_no, movement_type);"
+            conn.execute(text(sql))
+            conn.commit()
+            print("[SUCCESS] Index idx_mov_ref_type berhasil dibuat.")
+        else:
+            print("[INFO] Index idx_mov_ref_type sudah ada, dilewati.")
+
+        # 4. Cek index idx_trx_store_pay_created pada tabel transactions (store_id, payment_method, created_at)
+        trx_indexes = [idx["name"] for idx in inspector.get_indexes("transactions")]
+        if "idx_trx_store_pay_created" not in trx_indexes:
+            print("[RUN] Menambahkan index idx_trx_store_pay_created pada tabel transactions...")
+            if is_mysql:
+                sql = "ALTER TABLE transactions ADD INDEX idx_trx_store_pay_created (store_id, payment_method, created_at), ALGORITHM=INPLACE, LOCK=NONE;"
+            else:
+                sql = "CREATE INDEX idx_trx_store_pay_created ON transactions (store_id, payment_method, created_at);"
+            conn.execute(text(sql))
+            conn.commit()
+            print("[SUCCESS] Index idx_trx_store_pay_created berhasil dibuat.")
+        else:
+            print("[INFO] Index idx_trx_store_pay_created sudah ada, dilewati.")
+
     print("[DONE] Migrasi index selesai dengan sukses.")
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ class ProcurementPRView(tk.Frame):
         self.suppliers = []
         self.products = []
         self.pr_list = []
+        self.pr_total_count = 0
 
         self._build_ui()
 
@@ -87,13 +88,13 @@ class ProcurementPRView(tk.Frame):
         self.cb_pr_filter = ttk.Combobox(tb, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=14)
         self.cb_pr_filter.current(0)
         self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
+        self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_pr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_pr_supp_filter.current(0)
         self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self._render_pr())
+        self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_pr = ctk.CTkEntry(
@@ -102,7 +103,7 @@ class ProcurementPRView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
         self.ent_search_pr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_pr.bind("<KeyRelease>", lambda e: self._render_pr())
+        self.ent_search_pr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_pr)
 
         btn_reset_pr = create_btn_outline(tb, text="↺ Reset", command=self._reset_pr_filters)
@@ -166,7 +167,7 @@ class ProcurementPRView(tk.Frame):
         self.tree_pr.bind("<<TreeviewSelect>>", lambda e: self._update_pr_action_buttons())
 
         # Pagination
-        self.paginator_pr = TablePaginator(f, self._render_pr, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_pr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
         self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
@@ -174,35 +175,20 @@ class ProcurementPRView(tk.Frame):
         self.cb_pr_filter.set("ALL")
         self.cb_pr_supp_filter.set("Semua Supplier")
         self.ent_search_pr.delete(0, "end")
-        self._render_pr()
+        self.load_data()
 
     def _render_pr(self):
         for row in self.tree_pr.get_children():
             self.tree_pr.delete(row)
 
-        flt = self.cb_pr_filter.get()
-        supp_flt = self.cb_pr_supp_filter.get()
-        q = self.ent_search_pr.get().strip().lower()
+        if self.paginator_pr.current_page_size_str == "Semua":
+            start_num = 0
+        else:
+            start_num = (self.paginator_pr.current_page - 1) * self.paginator_pr.page_size
 
-        filtered = []
-        for r in self.pr_list:
-            if flt and flt != "ALL" and r.get("status") != flt:
-                continue
-            if supp_flt and supp_flt != "Semua Supplier" and r.get("supplier_name") != supp_flt:
-                continue
-            if q:
-                req_no = str(r.get("request_no", "")).lower()
-                req_usr = str(r.get("requester_name", "")).lower()
-                req_supp = str(r.get("supplier_name", "")).lower()
-                req_notes = str(r.get("notes", "")).lower()
-                if q not in req_no and q not in req_usr and q not in req_supp and q not in req_notes:
-                    continue
-            filtered.append(r)
-
-        page_items, start_idx = self.paginator_pr.get_slice(filtered)
-        for idx, r in enumerate(page_items):
+        for idx, r in enumerate(self.pr_list):
             self.tree_pr.insert("", "end", iid=str(r["id"]), values=(
-                start_idx + idx + 1,
+                start_num + idx + 1,
                 r["request_no"],
                 r.get("supplier_name", "-"),
                 r["request_date"],
@@ -213,6 +199,7 @@ class ProcurementPRView(tk.Frame):
                 r["status"],
                 r["notes"]
             ), tags=(get_zebra_tag(idx),))
+        self.paginator_pr.update_pagination(getattr(self, "pr_total_count", len(self.pr_list)))
         self._update_pr_action_buttons()
 
     def _update_pr_action_buttons(self):
@@ -246,20 +233,43 @@ class ProcurementPRView(tk.Frame):
             self.btn_appr.configure(state="normal")
             self.btn_rej.configure(state="normal")
 
-    def load_data(self):
-        """Memuat data PR, Supplier, dan Produk dari backend API"""
+    def load_data(self, reset_page=True):
+        """Memuat halaman PR dari backend (server-side pagination) + data pendukung dialog"""
+        if reset_page:
+            self.paginator_pr.current_page = 1
+        self.paginator_pr.set_loading(True)
+
+        store_id = client_config.get("store_id", 1)
+        flt = self.cb_pr_filter.get()
+        status_param = None if flt == "ALL" else flt
+        supp_flt = self.cb_pr_supp_filter.get()
+        supp_id = next((s["id"] for s in self.suppliers if s.get("name") == supp_flt), None) if supp_flt != "Semua Supplier" else None
+        q = self.ent_search_pr.get().strip()
+        page = self.paginator_pr.current_page
+        eff_limit = None if self.paginator_pr.current_page_size_str == "Semua" else self.paginator_pr.page_size
+
         def _task():
-            store_id = client_config.get("store_id", 1)
-            pr_data = api_client.get_purchase_requests(store_id=store_id) or []
+            pr_resp = api_client.get_purchase_requests(
+                store_id=store_id, status_filter=status_param, supplier_id=supp_id,
+                q=q or None, page=page, limit=eff_limit
+            ) or {}
             supp_data = api_client.get_suppliers() or []
-            prod_data = api_client.get_products() or []
-            return pr_data, supp_data, prod_data
+            prod_data = api_client.get_all_products(store_id=store_id)
+            return pr_resp, supp_data, prod_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            pr_data, supp_data, prod_data = result
-            self.pr_list = pr_data
+            pr_resp, supp_data, prod_data = result
+            if isinstance(pr_resp, dict):
+                self.pr_list = pr_resp.get("items") or []
+                self.pr_total_count = pr_resp.get("total_count") or len(self.pr_list)
+            elif isinstance(pr_resp, list):
+                self.pr_list = pr_resp
+                self.pr_total_count = len(self.pr_list)
+            else:
+                self.pr_list = []
+                self.pr_total_count = 0
             self.suppliers = supp_data
             self.products = prod_data
 
@@ -268,10 +278,12 @@ class ProcurementPRView(tk.Frame):
             if self.cb_pr_supp_filter.get() not in supp_names:
                 self.cb_pr_supp_filter.set("Semua Supplier")
 
+            self.paginator_pr.set_loading(False)
             self._render_pr()
 
         def _on_err(err):
             if self.winfo_exists():
+                self.paginator_pr.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data pengajuan pembelian: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

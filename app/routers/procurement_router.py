@@ -29,10 +29,15 @@ router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain 
 # =============================================================================
 # 1. SUPPLIERS CRUD
 # =============================================================================
-@router.get("/suppliers", response_model=List[SupplierOut])
+@router.get("/suppliers")
 def list_suppliers(
     q: Optional[str] = None,
     is_pkp: Optional[bool] = None,
+    terms_mode: Optional[str] = None,
+    sort_by: Optional[str] = "name",
+    sort_dir: Optional[str] = "asc",
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -50,8 +55,36 @@ def list_suppliers(
         )
     if is_pkp is not None:
         query = query.filter(Supplier.is_pkp == is_pkp)
+    if terms_mode == "CASH":
+        query = query.filter(Supplier.payment_terms_days == 0)
+    elif terms_mode == "TEMPO":
+        query = query.filter(Supplier.payment_terms_days > 0)
 
-    suppliers = query.order_by(Supplier.name.asc()).all()
+    _SORT_COLUMNS = {
+        "code": Supplier.code,
+        "name": Supplier.name,
+        "contact_person": Supplier.contact_person,
+        "phone": Supplier.phone,
+        "city": Supplier.city,
+        "is_pkp": Supplier.is_pkp,
+        "payment_terms_days": Supplier.payment_terms_days,
+        "bank_account": Supplier.bank_account_no,
+        "bank_account_no": Supplier.bank_account_no,
+        "product_count": Supplier.name,
+    }
+    sort_col_obj = _SORT_COLUMNS.get(sort_by, Supplier.name)
+    if sort_dir == "desc":
+        query = query.order_by(desc(sort_col_obj), Supplier.name.asc())
+    else:
+        query = query.order_by(sort_col_obj.asc(), Supplier.name.asc())
+
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    suppliers = query.all()
     supplier_ids = [s.id for s in suppliers]
 
     # APP-002: Batch calculation of product counts and active PO counts
@@ -102,6 +135,14 @@ def list_suppliers(
             created_at=s.created_at
         ))
 
+    if page is not None:
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "items": results
+        }
     return results
 
 @router.get("/suppliers/{supplier_id}", response_model=SupplierOut)
@@ -260,6 +301,7 @@ def list_purchase_requests(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
@@ -278,6 +320,18 @@ def list_purchase_requests(
         query = query.filter(PurchaseRequest.supplier_id == supplier_id)
     if status_filter and status_filter != "ALL":
         query = query.filter(PurchaseRequest.status == status_filter)
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                PurchaseRequest.request_no.ilike(search_kw),
+                PurchaseRequest.notes.ilike(search_kw),
+                PurchaseRequest.supplier.has(Supplier.name.ilike(search_kw)),
+                PurchaseRequest.supplier.has(Supplier.code.ilike(search_kw)),
+                PurchaseRequest.requester.has(User.full_name.ilike(search_kw))
+            )
+        )
 
     query = query.order_by(desc(PurchaseRequest.created_at))
     total_count = None
@@ -481,6 +535,7 @@ def list_purchase_orders(
     store_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
     status_filter: Optional[str] = None,
+    q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
@@ -498,6 +553,14 @@ def list_purchase_orders(
         query = query.filter(PurchaseOrder.supplier_id == supplier_id)
     if status_filter and status_filter != "ALL":
         query = query.filter(PurchaseOrder.status == status_filter)
+    if q and q.strip():
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(or_(
+            PurchaseOrder.po_no.ilike(search_fmt),
+            PurchaseOrder.notes.ilike(search_fmt),
+            PurchaseOrder.supplier.has(Supplier.name.ilike(search_fmt)),
+            PurchaseOrder.user.has(User.full_name.ilike(search_fmt))
+        ))
 
     query = query.order_by(desc(PurchaseOrder.created_at))
     total_count = None
@@ -693,6 +756,7 @@ def list_goods_receipts(
             or_(
                 GoodsReceipt.receipt_no.ilike(search_fmt),
                 GoodsReceipt.delivery_note_no.ilike(search_fmt),
+                GoodsReceipt.notes.ilike(search_fmt),
                 Supplier.name.ilike(search_fmt),
                 Supplier.code.ilike(search_fmt),
                 PurchaseOrder.po_no.ilike(search_fmt)
@@ -983,6 +1047,7 @@ def list_purchase_returns(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
+    summary: bool = False,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
@@ -1023,6 +1088,20 @@ def list_purchase_returns(
                 User.full_name.ilike(search_kw)
             )
         )
+
+    if summary:
+        base_ids = [rid for (rid,) in query.with_entities(PurchaseReturn.id).all()]
+        tot_qty = db.query(func.coalesce(func.sum(PurchaseReturnDetail.return_qty), 0)).filter(
+            PurchaseReturnDetail.return_id.in_(base_ids)
+        ).scalar() if base_ids else 0
+        tot_amt = db.query(func.coalesce(func.sum(PurchaseReturn.total_amount), 0)).filter(
+            PurchaseReturn.id.in_(base_ids)
+        ).scalar() if base_ids else 0
+        return {
+            "total_count": len(base_ids),
+            "total_qty": float(tot_qty or 0),
+            "total_amount": float(tot_amt or 0)
+        }
 
     query = query.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id))
     total_count = None

@@ -436,7 +436,7 @@ class POSView(tk.Frame):
     def load_active_promotions(self):
         def _fetch():
             promos = api_client.get_promotions() or []
-            custs = api_client.get_customers() if hasattr(api_client, "get_customers") else []
+            custs = api_client.get_customers(is_active=True) if hasattr(api_client, "get_customers") else []
             return promos, custs
 
         def _done(res):

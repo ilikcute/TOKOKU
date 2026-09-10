@@ -269,6 +269,14 @@ class APIClient:
         self.set_token(res.get("access_token"), res.get("user"))
         return res
 
+    def verify_admin(self, password):
+        """Re-autentikasi Admin untuk operasi sensitif (mis. restore database).
+
+        Endpoint backend memvalidasi bahwa akun JWT yang aktif ber-role 'Admin'
+        DAN password yang dimasukkan cocok dengan akun tersebut.
+        """
+        return self.request("POST", "/api/auth/verify-admin", data={"password": password})
+
     # --- STORES & RACKS ---
     def get_stores(self):
         return self.request("GET", "/api/stores")
@@ -282,11 +290,14 @@ class APIClient:
     def delete_store(self, store_id):
         return self.request("DELETE", f"/api/stores/{store_id}")
 
-    def get_racks(self, store_id=None, is_display_rack=None):
+    def get_racks(self, store_id=None, is_display_rack=None, q=None, page=None, limit=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if is_display_rack is not None: params["is_display_rack"] = is_display_rack
-        return self.request("GET", "/api/stores/racks", params=params)
+        if q: params["q"] = q
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/stores/racks", params=params or None)
 
     def create_rack(self, store_id, code, name, is_display_rack=True, description=""):
         return self.request("POST", "/api/stores/racks", data={
@@ -323,8 +334,13 @@ class APIClient:
         return self.request("DELETE", f"/api/terminals/{terminal_id}")
 
     # --- PRODUCTS & CATEGORIES ---
-    def get_categories(self):
-        return self.request("GET", "/api/products/categories")
+    def get_categories(self, q=None, is_active=None, page=None, limit=None):
+        params = {}
+        if q: params["q"] = q
+        if is_active is not None: params["is_active"] = is_active
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/products/categories", params=params or None)
 
     def create_category(self, name, description=""):
         return self.request("POST", "/api/products/categories", data={"name": name, "description": description})
@@ -340,8 +356,13 @@ class APIClient:
         return self.request("DELETE", f"/api/products/categories/{cat_id}")
 
     # --- UNITS (SATUAN PRODUK) ---
-    def get_units(self):
-        return self.request("GET", "/api/products/units")
+    def get_units(self, q=None, is_active=None, page=None, limit=None):
+        params = {}
+        if q: params["q"] = q
+        if is_active is not None: params["is_active"] = is_active
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/products/units", params=params or None)
 
     def create_unit(self, code, name, symbol="", description=""):
         return self.request("POST", "/api/products/units", data={
@@ -375,6 +396,32 @@ class APIClient:
             params["q"] = query
         return self.request("GET", "/api/products/search", params=params)
 
+    def get_all_products(self, store_id=1, chunk_size=500):
+        """Ambil seluruh katalog secara chunked (server-side bounded) tanpa forecasting.
+        Dipakai dialog yang butuh katalog lengkap (kartu stok, ringkasan mutasi)."""
+        items = []
+        page = 1
+        while True:
+            chunk = self.get_products(
+                store_id=store_id, page=page, limit=chunk_size, include_forecasting=False
+            )
+            if not chunk:
+                break
+            if isinstance(chunk, dict):
+                batch = chunk.get("items") or []
+                items.extend(batch)
+                total_count = chunk.get("total_count") or len(batch)
+                if not batch or len(batch) == 0 or total_count <= len(items):
+                    break
+            elif isinstance(chunk, list):
+                items.extend(chunk)
+                if len(chunk) < chunk_size:
+                    break
+            else:
+                break
+            page += 1
+        return items
+
     def create_product(self, data):
         return self.request("POST", "/api/products", data=data)
 
@@ -394,9 +441,12 @@ class APIClient:
         return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id})
 
     # --- PRICE TAGS (LABEL HARGA RAK) ---
-    def get_price_tag_queue(self, status=None):
+    def get_price_tag_queue(self, status=None, q=None, page=None, limit=None):
         params = {}
         if status: params["status"] = status
+        if q: params["q"] = q
+        if page is not None: params["page"] = page
+        if limit is not None: params["limit"] = limit
         return self.request("GET", "/api/products/price-tags/queue", params=params)
 
     def add_to_price_tag_queue(self, product_id, old_price, new_price):
@@ -420,8 +470,14 @@ class APIClient:
         return self.request("DELETE", "/api/products/price-tags/clear-completed")
 
     # --- PROMOTIONS ---
-    def get_promotions(self):
-        return self.request("GET", "/api/products/promotions/list")
+    def get_promotions(self, q=None, promo_type=None, is_active=None, page=None, limit=None):
+        params = {}
+        if q: params["q"] = q
+        if promo_type and promo_type != "Semua Jenis" and promo_type != "ALL": params["promo_type"] = promo_type
+        if is_active is not None: params["is_active"] = is_active
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/products/promotions/list", params=params or None)
 
     def simulate_promotion(self, data):
         return self.request("POST", "/api/products/promotions/simulate", data=data)
@@ -550,6 +606,29 @@ class APIClient:
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/pos/transactions", params=params or None)
+
+    def get_all_pos_transactions(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None, chunk_size=500):
+        """Ambil seluruh transaksi satu filter dalam chunk ber-paginasi (maks 500 baris/request).
+        Server selalu membatasi hasil; loop ini memastikan ekspor utuh tanpa payload raksasa/OOM (Temuan #5)."""
+        items = []
+        page = 1
+        while True:
+            resp = self.get_pos_transactions(
+                store_id=store_id, start_date=start_date, end_date=end_date,
+                customer_id=customer_id, customer_name=customer_name,
+                shift_id=shift_id, shift_number=shift_number,
+                payment_method=payment_method, q=q,
+                page=page, limit=chunk_size
+            )
+            chunk = resp.get("items") if isinstance(resp, dict) else None
+            if not chunk:
+                break
+            items.extend(chunk)
+            total = resp.get("total_count") or 0
+            if total <= 0 or len(items) >= total:
+                break
+            page += 1
+        return items
 
     def get_pos_transactions_summary(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None):
         params = {}
@@ -731,12 +810,15 @@ class APIClient:
         return self.request("GET", f"/api/terminals/{terminal_id}")
 
     # --- CUSTOMER & LOYALTY MEMBER ---
-    def get_customers(self, q=None, tier=None, is_active=None, sort_by="name"):
+    def get_customers(self, q=None, tier=None, is_active=None, sort_by="name", sort_dir="asc", page=None, limit=None):
         params = {}
         if q: params["q"] = q
         if tier and tier != "Semua Tier" and tier != "ALL": params["tier"] = tier
         if is_active is not None: params["is_active"] = is_active
         if sort_by: params["sort_by"] = sort_by
+        if sort_dir: params["sort_dir"] = sort_dir
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/customers", params=params or None)
 
     def get_customer(self, customer_id):
@@ -761,10 +843,15 @@ class APIClient:
         })
 
     # --- PROCUREMENT & SUPPLY CHAIN ---
-    def get_suppliers(self, q=None, is_pkp=None):
+    def get_suppliers(self, q=None, is_pkp=None, terms_mode=None, sort_by="name", sort_dir="asc", page=None, limit=None):
         params = {}
         if q: params["q"] = q
         if is_pkp is not None: params["is_pkp"] = is_pkp
+        if terms_mode: params["terms_mode"] = terms_mode
+        if sort_by: params["sort_by"] = sort_by
+        if sort_dir: params["sort_dir"] = sort_dir
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/procurement/suppliers", params=params or None)
 
     def create_supplier(self, data):
@@ -777,8 +864,15 @@ class APIClient:
         return self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}")
 
     # Purchase Requests (PR)
-    def get_purchase_requests(self, store_id=None, status_filter=None):
-        return self.request("GET", "/api/procurement/requests", params={"store_id": store_id, "status_filter": status_filter})
+    def get_purchase_requests(self, store_id=None, status_filter=None, supplier_id=None, q=None, page=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if status_filter and status_filter != "ALL": params["status_filter"] = status_filter
+        if supplier_id is not None: params["supplier_id"] = supplier_id
+        if q: params["q"] = q
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/procurement/requests", params=params or None)
 
     def create_purchase_request(self, data):
         return self.request("POST", "/api/procurement/requests", data=data)
@@ -791,12 +885,15 @@ class APIClient:
         })
 
     # Purchase Orders (PO)
-    def get_purchase_orders(self, store_id=None, supplier_id=None, status_filter=None):
-        return self.request("GET", "/api/procurement/orders", params={
-            "store_id": store_id,
-            "supplier_id": supplier_id,
-            "status_filter": status_filter
-        })
+    def get_purchase_orders(self, store_id=None, supplier_id=None, status_filter=None, q=None, page=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if supplier_id is not None: params["supplier_id"] = supplier_id
+        if status_filter: params["status_filter"] = status_filter
+        if q: params["q"] = q
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/procurement/orders", params=params or None)
 
     def create_purchase_order(self, data):
         return self.request("POST", "/api/procurement/orders", data=data)
@@ -817,21 +914,46 @@ class APIClient:
         return self.request("POST", "/api/procurement/receipts", data=data)
 
     # Purchase Returns
-    def get_purchase_returns(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, limit=None):
+    def get_purchase_returns(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, page=None, limit=None, summary=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if supplier_id is not None: params["supplier_id"] = supplier_id
         if start_date: params["start_date"] = str(start_date)
         if end_date: params["end_date"] = str(end_date)
         if q: params["q"] = q
-        if limit: params["limit"] = limit
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        if summary: params["summary"] = "true"
         return self.request("GET", "/api/procurement/returns", params=params or None)
+
+    def get_all_purchase_returns(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, chunk_size=500):
+        items = []
+        page = 1
+        while True:
+            chunk = self.get_purchase_returns(
+                store_id=store_id, supplier_id=supplier_id, start_date=start_date, end_date=end_date,
+                q=q, page=page, limit=chunk_size
+            )
+            if isinstance(chunk, dict):
+                batch = chunk.get("items") or []
+                items.extend(batch)
+                total_pages = chunk.get("total_pages") or 1
+                if not batch or page >= total_pages:
+                    break
+            elif isinstance(chunk, list):
+                items.extend(chunk)
+                if len(chunk) < chunk_size:
+                    break
+            else:
+                break
+            page += 1
+        return items
 
     def create_purchase_return(self, data):
         return self.request("POST", "/api/procurement/returns", data=data)
 
     # Sales Returns (Retur Penjualan Konsumen)
-    def get_sales_returns(self, store_id=None, shift_id=None, start_date=None, end_date=None, refund_method=None, q=None, limit=None):
+    def get_sales_returns(self, store_id=None, shift_id=None, start_date=None, end_date=None, refund_method=None, q=None, page=None, limit=None, summary=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if shift_id is not None: params["shift_id"] = shift_id
@@ -839,8 +961,33 @@ class APIClient:
         if end_date: params["end_date"] = str(end_date)
         if refund_method and refund_method != "SEMUA": params["refund_method"] = refund_method
         if q: params["q"] = q
-        if limit: params["limit"] = limit
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        if summary: params["summary"] = "true"
         return self.request("GET", "/api/pos/returns", params=params or None)
+
+    def get_all_sales_returns(self, store_id=None, shift_id=None, start_date=None, end_date=None, refund_method=None, q=None, chunk_size=500):
+        items = []
+        page = 1
+        while True:
+            chunk = self.get_sales_returns(
+                store_id=store_id, shift_id=shift_id, start_date=start_date, end_date=end_date,
+                refund_method=refund_method, q=q, page=page, limit=chunk_size
+            )
+            if isinstance(chunk, dict):
+                batch = chunk.get("items") or []
+                items.extend(batch)
+                total_pages = chunk.get("total_pages") or 1
+                if not batch or page >= total_pages:
+                    break
+            elif isinstance(chunk, list):
+                items.extend(chunk)
+                if len(chunk) < chunk_size:
+                    break
+            else:
+                break
+            page += 1
+        return items
 
 
     # --- END OF DAY (EOD / Z-REPORT) & END OF MONTH (EOM) CLOSING ---
