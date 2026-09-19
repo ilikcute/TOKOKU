@@ -575,35 +575,36 @@ class MainWindow(tk.Tk):
 
         lock_card = tk.Frame(
             self.lock_screen_frame, bg="#ffffff",
-            highlightbackground="#94a3b8", highlightcolor="#94a3b8", highlightthickness=1,
-            width=540, height=320, padx=24, pady=24
+            highlightbackground="#cbd5e1", highlightcolor="#cbd5e1", highlightthickness=1,
+            padx=36, pady=28
         )
         lock_card.pack(padx=20, pady=20)
-        lock_card.pack_propagate(False)
 
-        lbl_icon = tk.Label(lock_card, text="🔒", font=(FONT_NAME, 40), bg="#ffffff", fg="#0f766e")
-        lbl_icon.pack(pady=(4, 2))
+        lbl_icon = tk.Label(lock_card, text="🔒", font=(FONT_NAME, 38), bg="#ffffff", fg="#0f766e")
+        lbl_icon.pack(pady=(0, 4))
 
         tk.Label(
             lock_card, text="SISTEM POS TOKOKU TERKUNCI",
             font=(FONT_NAME, 15, "bold"), fg="#004d40", bg="#ffffff"
-        ).pack(pady=(0, 4))
+        ).pack(pady=(0, 6))
 
         tk.Label(
             lock_card,
             text="Seluruh menu dan transaksi kasir dinonaktifkan sementara.\nSilakan login menggunakan akun kasir / supervisor / admin yang terdaftar.",
-            font=(FONT_NAME, 10), fg="#64748b", bg="#ffffff", justify="center"
+            font=(FONT_NAME, 10), fg="#64748b", bg="#ffffff", justify="center",
+            wraplength=480
         ).pack(pady=(0, 16))
 
         btn_login_center = create_btn_success(
             lock_card, text="🔑 KLIK DISINI UNTUK LOGIN", size="lg", command=self._open_login_modal
         )
-        btn_login_center.pack(pady=(0, 10))
+        btn_login_center.pack(pady=(0, 12))
 
         tk.Label(
             lock_card, text="💡 Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
-            font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff"
-        ).pack()
+            font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff",
+            wraplength=480
+        ).pack(pady=(0, 2))
 
     def _guard(self, perm_keys=None, deny_msg=None, admin_only=False, feature_key=None) -> bool:
         """
