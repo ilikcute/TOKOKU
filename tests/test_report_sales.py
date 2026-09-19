@@ -278,8 +278,6 @@ def test_report_sales_more_than_25_records_pagination(root):
 
 
 def test_report_sales_server_pagination_flow(root):
-    view = ReportSalesView(root)
-
     mock_summary = {
         "total_sales": 15000000.0,
         "total_trxs": 120,
@@ -315,7 +313,7 @@ def test_report_sales_server_pagination_flow(root):
          patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value=mock_trxs_res), \
          patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
          patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
-        view.load_data(reset_page=True)
+        view = ReportSalesView(root)
         import time
         time.sleep(0.5)
         root.update()
@@ -328,5 +326,138 @@ def test_report_sales_server_pagination_flow(root):
         assert "Rp 15.000.000" in view.kpi_total_sales.cget("text")
         assert "350 Pcs" in view.kpi_total_qty.cget("text")
         assert "45 Pelanggan" in view.kpi_total_cust.cget("text")
+
+
+def test_api_transactions_details_endpoint(client_with_token):
+    client, headers = client_with_token
+    # Test unpaginated list
+    res_raw = client.get("/api/pos/transactions/details?store_id=1&limit=10", headers=headers)
+    assert res_raw.status_code == 200
+    data_raw = res_raw.json()
+    assert isinstance(data_raw, list)
+
+    # Test server-side pagination
+    res = client.get("/api/pos/transactions/details?store_id=1&page=1&limit=10", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert "total_count" in data
+    assert "items" in data
+    assert "page" in data
+    assert isinstance(data["items"], list)
+    if data["items"]:
+        first = data["items"][0]
+        assert "transaction_no" in first
+        assert "product_name" in first
+        assert "qty" in first
+        assert "subtotal" in first
+
+
+def test_api_transactions_items_summary_endpoint(client_with_token):
+    client, headers = client_with_token
+    # Test unpaginated list
+    res_raw = client.get("/api/pos/transactions/items-summary?store_id=1&limit=10", headers=headers)
+    assert res_raw.status_code == 200
+    data_raw = res_raw.json()
+    assert isinstance(data_raw, list)
+
+    # Test server-side pagination
+    res = client.get("/api/pos/transactions/items-summary?store_id=1&page=1&limit=10", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert "total_count" in data
+    assert "items" in data
+    assert isinstance(data["items"], list)
+    if data["items"]:
+        first = data["items"][0]
+        assert "product_name" in first
+        assert "total_qty" in first
+        assert "total_revenue" in first
+
+
+def test_report_sales_gui_modes_switching(root):
+    # Mock view instantiation inside patch to avoid unauthenticated network calls
+    with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value={}), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value={"total_count": 0, "items": []}), \
+         patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
+        view = ReportSalesView(root, initial_mode="summary")
+        assert view.report_mode == "summary"
+        assert "no" in view.tree["columns"]
+        assert "transaction_no" in view.tree["columns"]
+
+        # Switch to details mode
+        view.set_report_mode("details")
+        assert view.report_mode == "details"
+        assert "name" in view.tree["columns"]
+        assert "barcode" in view.tree["columns"]
+        assert "subtotal" in view.tree["columns"]
+
+        # Switch to items mode
+        view.set_report_mode("items")
+        assert view.report_mode == "items"
+        assert "name" in view.tree["columns"]
+        assert "total_qty" in view.tree["columns"]
+        assert "total_sales" in view.tree["columns"]
+        assert "contribution_pct" in view.tree["columns"]
+
+        # Switch back to summary mode
+        view.set_report_mode("summary")
+        assert view.report_mode == "summary"
+
+
+def test_export_excel_details_and_items_modes(root):
+    # Test details mode export
+    view = ReportSalesView(root, initial_mode="details")
+    view.filtered_data = [
+        {
+            "id": 1,
+            "created_at": "2026-08-31 10:00:00",
+            "transaction_no": "TRX-EXCEL-DET",
+            "cashier_name": "KASIR 1",
+            "customer_name": "Umum",
+            "shift_number": "1",
+            "barcode": "899123",
+            "product_name": "KOPI SUSU",
+            "category_name": "MINUMAN",
+            "unit": "CUP",
+            "sell_price": 18000.0,
+            "qty": 2,
+            "discount": 0.0,
+            "subtotal": 36000.0
+        }
+    ]
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        test_file_det = os.path.join(tmpdir, "test_sales_details_export.xlsx")
+        with patch("tkinter.filedialog.asksaveasfilename", return_value=test_file_det), \
+             patch("tkinter.messagebox.showinfo"):
+            view.export_excel()
+            assert os.path.exists(test_file_det)
+            assert os.path.getsize(test_file_det) > 1000
+
+        # Test items mode export
+        view.set_report_mode("items")
+        view.filtered_data = [
+            {
+                "product_id": 10,
+                "barcode": "899123",
+                "product_name": "KOPI SUSU",
+                "category_name": "MINUMAN",
+                "unit": "CUP",
+                "total_qty": 20,
+                "total_trxs": 10,
+                "avg_price": 18000.0,
+                "total_discount": 0.0,
+                "total_revenue": 360000.0,
+                "contribution_pct": 100.0
+            }
+        ]
+        test_file_items = os.path.join(tmpdir, "test_sales_items_export.xlsx")
+        with patch("tkinter.filedialog.asksaveasfilename", return_value=test_file_items), \
+             patch("tkinter.messagebox.showinfo"):
+            view.export_excel()
+            assert os.path.exists(test_file_items)
+            assert os.path.getsize(test_file_items) > 1000
+
 
 

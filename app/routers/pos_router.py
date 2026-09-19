@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, func
+from sqlalchemy import or_, func, desc
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date, timedelta
@@ -9,7 +9,8 @@ from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
-    Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail
+    Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
+    Category
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
@@ -901,6 +902,276 @@ def get_transactions_summary(
         "total_qty": int(tot_qty),
         "unique_customers": unique_cust
     }
+
+
+# --- 3C. LAPORAN PENJUALAN DETAIL PER NOTA (RINCIAN BARANG) ---
+@router.get("/transactions/details")
+def list_transaction_details(
+    store_id: Optional[int] = None,
+    shift_id: Optional[int] = None,
+    shift_number: Optional[str] = None,
+    customer_id: Optional[int] = None,
+    customer_name: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    payment_method: Optional[str] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Mengambil data rincian penjualan detail per nota (item-level transaction details).
+    Menjabarkan transaksi menjadi baris-baris produk yang terjual untuk audit terperinci.
+    """
+    query = db.query(TransactionDetail).join(
+        Transaction, TransactionDetail.transaction_id == Transaction.id
+    ).outerjoin(
+        User, Transaction.user_id == User.id
+    ).outerjoin(
+        Customer, Transaction.customer_id == Customer.id
+    ).outerjoin(
+        ShiftLog, Transaction.shift_id == ShiftLog.id
+    ).outerjoin(
+        Product, TransactionDetail.product_id == Product.id
+    ).outerjoin(
+        Category, Product.category_id == Category.id
+    )
+
+    if store_id:
+        query = query.filter(Transaction.store_id == store_id)
+    if shift_id:
+        query = query.filter(Transaction.shift_id == shift_id)
+    elif shift_number and shift_number != "Semua Shift":
+        query = query.filter(ShiftLog.shift_number == shift_number)
+    if customer_id:
+        query = query.filter(Transaction.customer_id == customer_id)
+    elif customer_name and customer_name != "Semua Pelanggan":
+        query = query.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
+    if payment_method and payment_method != "ALL":
+        query = query.filter(Transaction.payment_method == payment_method)
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            pass
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Transaction.transaction_no.ilike(search_kw),
+                Transaction.customer_name.ilike(search_kw),
+                User.full_name.ilike(search_kw),
+                ShiftLog.shift_number.ilike(search_kw),
+                Product.barcode.ilike(search_kw),
+                Product.name.ilike(search_kw)
+            )
+        )
+
+    query = query.order_by(Transaction.created_at.desc(), Transaction.id.desc(), TransactionDetail.id.asc())
+
+    total_count = None
+    if page is not None:
+        total_count = query.count()
+        eff_limit = limit or 50
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
+        query = query.limit(limit)
+    else:
+        query = query.limit(500)
+
+    details = query.all()
+    results = []
+    for d in details:
+        t = d.transaction
+        p = d.product
+        results.append({
+            "id": d.id,
+            "transaction_id": t.id if t else None,
+            "transaction_no": t.transaction_no if t else "-",
+            "created_at": t.created_at.strftime("%Y-%m-%d %H:%M:%S") if (t and t.created_at) else "-",
+            "cashier_name": t.user.full_name if (t and t.user) else "-",
+            "shift_number": t.shift.shift_number if (t and t.shift) else "-",
+            "customer_name": t.customer.name if (t and t.customer) else (t.customer_name if t else "Umum"),
+            "payment_method": t.payment_method.value if (t and hasattr(t.payment_method, "value")) else (str(t.payment_method) if t else "CASH"),
+            "status": t.status if t else "COMPLETED",
+            "product_id": d.product_id,
+            "barcode": p.barcode if (p and p.barcode) else "-",
+            "product_name": p.name if p else "Produk",
+            "category_name": p.category.name if (p and p.category and p.category.name) else "-",
+            "unit": p.unit if (p and p.unit) else "PCS",
+            "qty": int(d.qty or 0),
+            "sell_price": float(d.sell_price or 0.0),
+            "discount": float(d.discount_amount or 0.0),
+            "subtotal": float(d.subtotal or 0.0)
+        })
+
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "items": results
+        }
+    return results
+
+
+# --- 3D. LAPORAN PENJUALAN PER ITEM / PRODUK (AGREGASI BARANG) ---
+@router.get("/transactions/items-summary")
+def get_sales_by_items_summary(
+    store_id: Optional[int] = None,
+    shift_id: Optional[int] = None,
+    shift_number: Optional[str] = None,
+    customer_id: Optional[int] = None,
+    customer_name: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    payment_method: Optional[str] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Mengambil data agregasi penjualan per barang (Item-Level Sales Summary).
+    Mengelompokkan berdasarkan Produk untuk analisis produk terlaris, total qty, dan total omset.
+    """
+    base_query = db.query(
+        TransactionDetail.product_id,
+        func.coalesce(Product.barcode, "-").label("barcode"),
+        func.coalesce(Product.name, "Produk").label("product_name"),
+        func.coalesce(Category.name, "-").label("category_name"),
+        func.coalesce(Product.unit, "PCS").label("unit"),
+        func.sum(TransactionDetail.qty).label("total_qty"),
+        func.count(func.distinct(Transaction.id)).label("total_trxs"),
+        func.sum(TransactionDetail.discount_amount).label("total_discount"),
+        func.sum(TransactionDetail.subtotal).label("total_sales")
+    ).join(
+        Transaction, TransactionDetail.transaction_id == Transaction.id
+    ).outerjoin(
+        User, Transaction.user_id == User.id
+    ).outerjoin(
+        Customer, Transaction.customer_id == Customer.id
+    ).outerjoin(
+        ShiftLog, Transaction.shift_id == ShiftLog.id
+    ).outerjoin(
+        Product, TransactionDetail.product_id == Product.id
+    ).outerjoin(
+        Category, Product.category_id == Category.id
+    )
+
+    if store_id:
+        base_query = base_query.filter(Transaction.store_id == store_id)
+    if shift_id:
+        base_query = base_query.filter(Transaction.shift_id == shift_id)
+    elif shift_number and shift_number != "Semua Shift":
+        base_query = base_query.filter(ShiftLog.shift_number == shift_number)
+    if customer_id:
+        base_query = base_query.filter(Transaction.customer_id == customer_id)
+    elif customer_name and customer_name != "Semua Pelanggan":
+        base_query = base_query.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
+    if payment_method and payment_method != "ALL":
+        base_query = base_query.filter(Transaction.payment_method == payment_method)
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            base_query = base_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            pass
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        base_query = base_query.filter(
+            or_(
+                Product.barcode.ilike(search_kw),
+                Product.name.ilike(search_kw),
+                Category.name.ilike(search_kw)
+            )
+        )
+
+    grouped_query = base_query.group_by(
+        TransactionDetail.product_id,
+        Product.barcode,
+        Product.name,
+        Category.name,
+        Product.unit
+    )
+
+    # Order by omset tertinggi
+    ordered_query = grouped_query.order_by(desc("total_sales"), desc("total_qty"))
+
+    # Hitung total unique products
+    all_grouped_rows = ordered_query.all()
+    total_count = len(all_grouped_rows)
+    grand_sales_float = sum(float(r.total_sales or 0.0) for r in all_grouped_rows)
+
+    if page is not None:
+        eff_limit = limit or 50
+        start_idx = (page - 1) * eff_limit
+        rows = all_grouped_rows[start_idx:start_idx + eff_limit]
+    elif limit is not None and limit > 0:
+        rows = all_grouped_rows[:limit]
+    else:
+        rows = all_grouped_rows
+
+    results = []
+    for r in rows:
+        t_qty = int(r.total_qty or 0)
+        t_sales = float(r.total_sales or 0.0)
+        t_disc = float(r.total_discount or 0.0)
+        t_trxs = int(r.total_trxs or 0)
+        avg_price = (t_sales / t_qty) if t_qty > 0 else 0.0
+        contrib_pct = round((t_sales / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
+
+        results.append({
+            "product_id": r.product_id,
+            "barcode": r.barcode,
+            "product_name": r.product_name,
+            "category_name": r.category_name,
+            "unit": r.unit,
+            "total_qty": t_qty,
+            "total_trxs": t_trxs,
+            "avg_price": round(avg_price, 2),
+            "total_discount": t_disc,
+            "total_sales": t_sales,
+            "contribution_pct": contrib_pct
+        })
+
+    if page is not None:
+        eff_limit = limit or 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+        return {
+            "total_count": total_count,
+            "page": page,
+            "limit": eff_limit,
+            "total_pages": total_pages,
+            "grand_total_sales": grand_sales_float,
+            "items": results
+        }
+    return results
 
 
 # --- 4. STRUK TRANSAKSI SPESIFIK ---

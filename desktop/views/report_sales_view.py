@@ -297,14 +297,82 @@ class SalesDetailModal(tk.Toplevel):
             ), tags=(tag,))
 
 
+REPORT_MODES = {
+    "summary": {
+        "title": "🧾 1. Ringkasan per Nota",
+        "sheet_title": "Ringkasan per Nota",
+        "description": "Laporan Rekapitulasi Struk Penjualan Kasir (1 Baris per Nota)",
+        "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "grand_total", "payment_method", "status"),
+        "headers": {
+            "no": ("#", 36, "center"),
+            "transaction_no": ("No. Struk Transaksi", 140, "w"),
+            "created_at": ("Tanggal & Jam", 135, "center"),
+            "cashier_name": ("Kasir", 120, "w"),
+            "shift_number": ("Shift", 80, "center"),
+            "customer_name": ("Pelanggan", 120, "w"),
+            "item_count": ("Total SKU", 70, "center"),
+            "total_qty": ("Total Qty", 70, "center"),
+            "grand_total": ("Total Rupiah (Rp)", 130, "e"),
+            "payment_method": ("Metode Bayar", 95, "center"),
+            "status": ("Status", 85, "center"),
+        }
+    },
+    "details": {
+        "title": "📋 2. Detail per Nota",
+        "sheet_title": "Detail per Nota",
+        "description": "Laporan Rincian Produk / Barang yang Terjual per Struk Transaksi",
+        "cols": ("no", "transaction_no", "created_at", "cashier_name", "customer_name", "barcode", "name", "category", "qty", "unit", "sell_price", "discount", "subtotal", "payment_method"),
+        "headers": {
+            "no": ("#", 36, "center"),
+            "transaction_no": ("No. Struk", 125, "w"),
+            "created_at": ("Tanggal & Jam", 125, "center"),
+            "cashier_name": ("Kasir", 100, "w"),
+            "customer_name": ("Pelanggan", 105, "w"),
+            "barcode": ("Barcode SKU", 115, "w"),
+            "name": ("Nama Produk / Barang", 220, "w"),
+            "category": ("Kategori", 95, "w"),
+            "qty": ("Qty", 55, "center"),
+            "unit": ("Satuan", 55, "center"),
+            "sell_price": ("Harga Jual (Rp)", 105, "e"),
+            "discount": ("Diskon (Rp)", 85, "e"),
+            "subtotal": ("Subtotal (Rp)", 115, "e"),
+            "payment_method": ("Metode Bayar", 90, "center"),
+        }
+    },
+    "items": {
+        "title": "📦 3. Penjualan per Items",
+        "sheet_title": "Penjualan per Items",
+        "description": "Laporan Rekapitulasi Kuantitas & Omset Penjualan per Produk / Barang",
+        "cols": ("no", "barcode", "name", "category", "unit", "total_qty", "total_trxs", "avg_price", "total_discount", "total_sales", "contribution_pct"),
+        "headers": {
+            "no": ("#", 36, "center"),
+            "barcode": ("Barcode SKU", 125, "w"),
+            "name": ("Nama Produk / Barang", 260, "w"),
+            "category": ("Kategori", 120, "w"),
+            "unit": ("Satuan", 65, "center"),
+            "total_qty": ("Total Qty Terjual", 110, "center"),
+            "total_trxs": ("Jml Nota", 80, "center"),
+            "avg_price": ("Rata-rata Harga (Rp)", 125, "e"),
+            "total_discount": ("Total Diskon (Rp)", 110, "e"),
+            "total_sales": ("Total Omset (Rp)", 130, "e"),
+            "contribution_pct": ("Kontribusi (%)", 95, "center"),
+        }
+    }
+}
+
+
 class ReportSalesView(ctk.CTkFrame):
     """
     Halaman Laporan Penjualan & Transaksi Kasir Toko
-    Memungkinkan audit struk transaksi, filter rentang tanggal, shift, pelanggan, serta ekspor Excel.
+    Mendukung 3 Mode Laporan:
+    1. Ringkasan per Nota (Struk Transaksi Kasir)
+    2. Detail per Nota (Rincian Produk per Struk)
+    3. Penjualan per Items (Rekapitulasi Kuantitas & Omset per Barang)
     """
-    def __init__(self, parent, controller=None):
+    def __init__(self, parent, controller=None, initial_mode="summary"):
         super().__init__(parent, fg_color=BG_MAIN)
         self.controller = controller
+        self.report_mode = initial_mode if initial_mode in REPORT_MODES else "summary"
 
         self.transactions_data = []
         self.filtered_data = []
@@ -483,35 +551,36 @@ class ReportSalesView(ctk.CTkFrame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-        tbl_box.pack(fill="both", expand=True)
+        # 4.1 Mode Selector Buttons (Segmented Bar)
+        mode_header = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        mode_header.pack(fill="x", pady=(SP_6, SP_0))
 
-        cols = ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "grand_total", "payment_method", "status")
-        self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
+        tk.Label(
+            mode_header, text="PILIH TAMPILAN:", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_0, SP_8))
 
-        self.tree.heading("no", text="#")
-        self.tree.heading("transaction_no", text="No. Struk Transaksi", command=lambda: self._sort_by("transaction_no"))
-        self.tree.heading("created_at", text="Tanggal & Jam", command=lambda: self._sort_by("created_at"))
-        self.tree.heading("cashier_name", text="Kasir", command=lambda: self._sort_by("cashier_name"))
-        self.tree.heading("shift_number", text="Shift", command=lambda: self._sort_by("shift_number"))
-        self.tree.heading("customer_name", text="Pelanggan", command=lambda: self._sort_by("customer_name"))
-        self.tree.heading("item_count", text="Total SKU", command=lambda: self._sort_by("item_count"))
-        self.tree.heading("total_qty", text="Total Qty", command=lambda: self._sort_by("total_qty"))
-        self.tree.heading("grand_total", text="Total Rupiah (Rp)", command=lambda: self._sort_by("grand_total"))
-        self.tree.heading("payment_method", text="Metode Bayar", command=lambda: self._sort_by("payment_method"))
-        self.tree.heading("status", text="Status", command=lambda: self._sort_by("status"))
+        self.btn_modes = {}
+        for m_key, m_info in REPORT_MODES.items():
+            btn = tk.Button(
+                mode_header, text=m_info["title"], font=(FONT_NAME, 9, "bold"),
+                relief="flat", cursor="hand2", padx=SP_10, pady=4,
+                command=lambda k=m_key: self.set_report_mode(k)
+            )
+            btn.pack(side="left", padx=(SP_0, SP_6))
+            self.btn_modes[m_key] = btn
 
-        self.tree.column("no", width=36, anchor="center")
-        self.tree.column("transaction_no", width=140, anchor="w")
-        self.tree.column("created_at", width=135, anchor="center")
-        self.tree.column("cashier_name", width=130, anchor="w")
-        self.tree.column("shift_number", width=100, anchor="center")
-        self.tree.column("customer_name", width=130, anchor="w")
-        self.tree.column("item_count", width=70, anchor="center")
-        self.tree.column("total_qty", width=70, anchor="center")
-        self.tree.column("grand_total", width=130, anchor="e")
-        self.tree.column("payment_method", width=95, anchor="center")
-        self.tree.column("status", width=85, anchor="center")
+        self.lbl_mode_desc = tk.Label(
+            mode_header, text="", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        )
+        self.lbl_mode_desc.pack(side="right", padx=(SP_8, SP_0))
+
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_6))
+
+        self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES["summary"]["cols"], show="headings", selectmode="browse")
+        self._configure_tree_columns()
+        self._update_mode_buttons()
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb_y.set)
@@ -532,6 +601,55 @@ class ReportSalesView(ctk.CTkFrame):
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
         self.paginator.pack(fill="x", padx=SP_12, pady=(SP_0, SP_6))
+
+    def set_report_mode(self, mode):
+        """Mengganti mode tampilan laporan antara Summary (per Nota), Details (Detail per Nota), dan Items (Penjualan per Items)"""
+        if mode not in REPORT_MODES:
+            return
+        if mode == self.report_mode:
+            return
+        self.report_mode = mode
+        if mode == "items":
+            self.sort_column = "total_sales"
+            self.sort_reverse = True
+        elif mode == "details":
+            self.sort_column = "created_at"
+            self.sort_reverse = True
+        else:
+            self.sort_column = "created_at"
+            self.sort_reverse = True
+
+        self._update_mode_buttons()
+        self._configure_tree_columns()
+        if getattr(self, "_is_server_paginated", False):
+            self.load_data(reset_page=True)
+        else:
+            self.apply_filters()
+
+    def _update_mode_buttons(self):
+        for k, btn in getattr(self, "btn_modes", {}).items():
+            if k == self.report_mode:
+                btn.configure(
+                    bg=COLOR_PRIMARY, fg="#ffffff",
+                    activebackground="#004d4d", activeforeground="#ffffff"
+                )
+            else:
+                btn.configure(
+                    bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+                    activebackground=BORDER_DEFAULT, activeforeground=TEXT_PRIMARY
+                )
+        if hasattr(self, "lbl_mode_desc"):
+            desc = REPORT_MODES.get(self.report_mode, {}).get("description", "")
+            self.lbl_mode_desc.configure(text=desc)
+
+    def _configure_tree_columns(self):
+        mode_def = REPORT_MODES.get(self.report_mode, REPORT_MODES["summary"])
+        cols = mode_def["cols"]
+        self.tree["columns"] = cols
+        for col_name in cols:
+            hdr_text, w, anch = mode_def["headers"][col_name]
+            self.tree.heading(col_name, text=hdr_text, anchor=anch, command=lambda c=col_name: self._sort_by(c))
+            self.tree.column(col_name, width=w, anchor=anch)
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, fg_color, bg_pill):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
@@ -586,6 +704,7 @@ class ReportSalesView(ctk.CTkFrame):
         cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
         shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
         need_meta = not hasattr(self, "customers_list") or not self.customers_list
+        cur_mode = self.report_mode
 
         def _fetch():
             # 1. Server-Side SQL Aggregation Summary (instan <10ms untuk seluruh transaksi aktif)
@@ -595,26 +714,37 @@ class ReportSalesView(ctk.CTkFrame):
                 q=q or None
             ) or {}
 
-            # 2. Server-Side Paginated Transactions (hanya mengambil data untuk halaman aktif)
-            trxs_res = api_client.get_pos_transactions(
-                store_id=store_id, start_date=sd or None, end_date=ed or None,
-                customer_name=cust_name_param, shift_number=shift_num_param,
-                q=q or None,
-                page=page,
-                limit=eff_limit
-            ) or {}
+            # 2. Ambil data sesuai mode aktif
+            if cur_mode == "details":
+                data_res = api_client.get_pos_transactions_details(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None, page=page, limit=eff_limit
+                ) or {}
+            elif cur_mode == "items":
+                data_res = api_client.get_pos_sales_by_items(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None, page=page, limit=eff_limit
+                ) or {}
+            else:
+                data_res = api_client.get_pos_transactions(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None, page=page, limit=eff_limit
+                ) or {}
 
             # 3. Metadata combobox (di-cache setelah pemanggilan pertama)
             customers = api_client.get_customers(is_active=True) if need_meta else None
             shifts = api_client.get_shift_history(store_id=store_id, limit=100) if need_meta else None
 
-            return summary, trxs_res, customers, shifts
+            return summary, data_res, customers, shifts
 
         def _update_ui(result):
             if not self.winfo_exists():
                 return
             self.paginator.set_loading(False)
-            summary, trxs_res, customers, shifts = result
+            summary, data_res, customers, shifts = result
 
             if customers is not None:
                 self.customers_list = customers or []
@@ -636,19 +766,20 @@ class ReportSalesView(ctk.CTkFrame):
                 else:
                     self.cb_shift.current(0)
 
-            if isinstance(trxs_res, dict) and "items" in trxs_res:
-                items = trxs_res.get("items", [])
-                total_count = trxs_res.get("total_count", summary.get("total_trxs", len(items)))
-            elif isinstance(trxs_res, list):
-                items = trxs_res
-                total_count = summary.get("total_trxs", len(items))
+            if isinstance(data_res, dict) and "items" in data_res:
+                items = data_res.get("items", [])
+                total_count = data_res.get("total_count", len(items))
+            elif isinstance(data_res, list):
+                items = data_res
+                total_count = len(items)
             else:
                 items = []
                 total_count = 0
 
             self._is_server_paginated = True
             self.current_page_data = items
-            self.transactions_data = items
+            if cur_mode == "summary":
+                self.transactions_data = items
             self.filtered_data = items
 
             # Update KPI Cards via Server SQL Summary
@@ -665,6 +796,9 @@ class ReportSalesView(ctk.CTkFrame):
                 return
             self.paginator.set_loading(False)
             logger.error(f"Gagal memuat data laporan transaksi penjualan: {err}")
+            # Fallback ke filter data lokal jika ada
+            if hasattr(self, "transactions_data") and self.transactions_data:
+                self.apply_filters()
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self.winfo_toplevel())
 
@@ -682,10 +816,11 @@ class ReportSalesView(ctk.CTkFrame):
     def apply_filters(self):
         """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""
         q = self.ent_search.get().strip().lower()
-        sel_cust = self.cb_customer.get()
-        sel_shift = self.cb_shift.get()
+        sel_cust = self.cb_customer.get() if hasattr(self, "cb_customer") else "Semua Pelanggan"
+        sel_shift = self.cb_shift.get() if hasattr(self, "cb_shift") else "Semua Shift"
 
-        filtered = []
+        # 1. Filter dasar transaksi
+        base_filtered = []
         for t in self.transactions_data:
             # Filter Pelanggan
             if sel_cust != "Semua Pelanggan" and t.get("customer_name") != sel_cust:
@@ -695,30 +830,111 @@ class ReportSalesView(ctk.CTkFrame):
             if sel_shift != "Semua Shift" and str(t.get("shift_number")) != sel_shift:
                 continue
 
-            # Filter Search Bar (No Struk, Kasir, Pelanggan)
-            if q:
+            # Filter Search Bar (untuk summary mode)
+            if q and self.report_mode == "summary":
                 no_str = str(t.get("transaction_no", "")).lower()
                 csh_str = str(t.get("cashier_name", "")).lower()
                 cst_str = str(t.get("customer_name", "")).lower()
                 if q not in no_str and q not in csh_str and q not in cst_str:
                     continue
 
-            filtered.append(t)
+            base_filtered.append(t)
 
-        self.filtered_data = filtered
-        self._sort_data()
-
-        # Update KPI dari dataset lokal
-        tot_sales = sum(t.get("grand_total", 0) for t in filtered)
-        tot_qty = sum(t.get("total_qty", 0) for t in filtered)
-        unique_custs = len(set(t.get("customer_name", "Umum") for t in filtered if t.get("customer_name")))
+        # 2. Update KPI dari dataset lokal
+        tot_sales = sum(t.get("grand_total", 0) for t in base_filtered)
+        tot_qty = sum(t.get("total_qty", 0) for t in base_filtered)
+        unique_custs = len(set(t.get("customer_name", "Umum") for t in base_filtered if t.get("customer_name")))
         self._update_kpi_cards_from_summary({
             "total_sales": tot_sales,
-            "total_trxs": len(filtered),
+            "total_trxs": len(base_filtered),
             "total_qty": tot_qty,
             "unique_customers": unique_custs
         })
 
+        # 3. Bentuk dataset sesuai mode laporan aktif
+        if self.report_mode == "details":
+            detail_items = []
+            for t in base_filtered:
+                for it in t.get("items", []):
+                    b_code = str(it.get("barcode", "-"))
+                    p_name = str(it.get("name") or it.get("product_name", "Produk"))
+                    t_no = str(t.get("transaction_no", "-"))
+                    csh = str(t.get("cashier_name", "-"))
+                    cust = str(t.get("customer_name", "Umum"))
+                    cat = str(it.get("category") or it.get("category_name", "-"))
+
+                    if q:
+                        if (q not in b_code.lower() and q not in p_name.lower() and
+                            q not in t_no.lower() and q not in csh.lower() and q not in cust.lower() and q not in cat.lower()):
+                            continue
+
+                    detail_items.append({
+                        "id": it.get("id") or len(detail_items) + 1,
+                        "transaction_id": t.get("id"),
+                        "transaction_no": t_no,
+                        "created_at": t.get("created_at", "-"),
+                        "cashier_name": csh,
+                        "customer_name": cust,
+                        "barcode": b_code,
+                        "name": p_name,
+                        "product_name": p_name,
+                        "category": cat,
+                        "category_name": cat,
+                        "qty": it.get("qty", 0),
+                        "unit": it.get("unit", "PCS"),
+                        "sell_price": it.get("sell_price", 0.0),
+                        "discount": it.get("discount", 0.0),
+                        "subtotal": it.get("subtotal", 0.0),
+                        "payment_method": t.get("payment_method", "CASH")
+                    })
+            self.filtered_data = detail_items
+        elif self.report_mode == "items":
+            prod_agg = {}
+            for t in base_filtered:
+                for it in t.get("items", []):
+                    b_code = str(it.get("barcode", "-"))
+                    p_name = str(it.get("name") or it.get("product_name", "Produk"))
+                    cat = str(it.get("category") or it.get("category_name", "-"))
+                    unit = str(it.get("unit", "PCS"))
+
+                    if q and (q not in b_code.lower() and q not in p_name.lower() and q not in cat.lower()):
+                        continue
+
+                    key = (b_code, p_name, unit)
+                    if key not in prod_agg:
+                        prod_agg[key] = {
+                            "barcode": b_code,
+                            "name": p_name,
+                            "product_name": p_name,
+                            "category": cat,
+                            "category_name": cat,
+                            "unit": unit,
+                            "total_qty": 0,
+                            "total_trxs": 0,
+                            "total_discount": 0.0,
+                            "total_sales": 0.0,
+                            "seen_trxs": set()
+                        }
+                    rec = prod_agg[key]
+                    rec["total_qty"] += int(it.get("qty", 0))
+                    rec["total_discount"] += float(it.get("discount", 0.0))
+                    rec["total_sales"] += float(it.get("subtotal", 0.0))
+                    rec["seen_trxs"].add(t.get("id"))
+
+            agg_list = []
+            grand_omset = sum(r["total_sales"] for r in prod_agg.values())
+            for r in prod_agg.values():
+                r["total_trxs"] = len(r["seen_trxs"])
+                del r["seen_trxs"]
+                r["avg_price"] = (r["total_sales"] / r["total_qty"]) if r["total_qty"] > 0 else 0.0
+                r["contribution_pct"] = round((r["total_sales"] / grand_omset * 100.0), 2) if grand_omset > 0 else 0.0
+                agg_list.append(r)
+            self.filtered_data = agg_list
+        else:
+            self.filtered_data = base_filtered
+
+        self._sort_data()
+        self.paginator.update_pagination(len(self.filtered_data))
         sliced_data, offset = self.paginator.get_slice(self.filtered_data)
         self._render_rows(sliced_data, start_offset=offset)
 
@@ -746,11 +962,16 @@ class ReportSalesView(ctk.CTkFrame):
 
     def _sort_data(self):
         col = self.sort_column
+        numeric_cols = (
+            "grand_total", "total_qty", "item_count", "qty", "sell_price",
+            "discount", "subtotal", "total_sales", "total_discount",
+            "avg_price", "total_trxs", "contribution_pct"
+        )
         def _get_val(x):
             v = x.get(col, "")
             if v is None:
-                return ""
-            if col in ("grand_total", "total_qty", "item_count"):
+                return 0.0 if col in numeric_cols else ""
+            if col in numeric_cols:
                 try:
                     return float(v)
                 except Exception:
@@ -773,21 +994,56 @@ class ReportSalesView(ctk.CTkFrame):
             eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(items)
             offset = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
 
-        for idx, t in enumerate(items, start=offset + 1):
+        for idx, row_data in enumerate(items, start=offset + 1):
             tag = get_zebra_tag(idx - 1)
-            self.tree.insert("", "end", iid=str(t.get("id")), values=(
-                idx,
-                t.get("transaction_no", "-"),
-                t.get("created_at", "-"),
-                t.get("cashier_name", "-"),
-                t.get("shift_number", "-"),
-                t.get("customer_name", "Umum"),
-                t.get("item_count", 0),
-                f"{t.get('total_qty', 0):,}".replace(",", "."),
-                format_rupiah(t.get("grand_total", 0)),
-                t.get("payment_method", "CASH"),
-                t.get("status", "COMPLETED")
-            ), tags=(tag,))
+            if self.report_mode == "details":
+                row_id = f"det_{row_data.get('id', idx)}_{idx}"
+                self.tree.insert("", "end", iid=row_id, values=(
+                    idx,
+                    row_data.get("transaction_no", "-"),
+                    row_data.get("created_at", "-"),
+                    row_data.get("cashier_name", "-"),
+                    row_data.get("customer_name", "Umum"),
+                    row_data.get("barcode", "-"),
+                    row_data.get("product_name") or row_data.get("name", "Produk"),
+                    row_data.get("category_name") or row_data.get("category", "-"),
+                    f"{int(row_data.get('qty', 0)):,}".replace(",", "."),
+                    row_data.get("unit", "PCS"),
+                    format_rupiah(row_data.get("sell_price", 0)),
+                    format_rupiah(row_data.get("discount", 0)),
+                    format_rupiah(row_data.get("subtotal", 0)),
+                    row_data.get("payment_method", "CASH")
+                ), tags=(tag,))
+            elif self.report_mode == "items":
+                row_id = f"it_{idx}"
+                self.tree.insert("", "end", iid=row_id, values=(
+                    idx,
+                    row_data.get("barcode", "-"),
+                    row_data.get("product_name") or row_data.get("name", "Produk"),
+                    row_data.get("category_name") or row_data.get("category", "-"),
+                    row_data.get("unit", "PCS"),
+                    f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
+                    f"{int(row_data.get('total_trxs', 0)):,}".replace(",", "."),
+                    format_rupiah(row_data.get("avg_price", 0)),
+                    format_rupiah(row_data.get("total_discount", 0)),
+                    format_rupiah(row_data.get("total_sales", 0)),
+                    f"{row_data.get('contribution_pct', 0):.2f}%"
+                ), tags=(tag,))
+            else:
+                row_id = str(row_data.get("id", idx))
+                self.tree.insert("", "end", iid=row_id, values=(
+                    idx,
+                    row_data.get("transaction_no", "-"),
+                    row_data.get("created_at", "-"),
+                    row_data.get("cashier_name", "-"),
+                    row_data.get("shift_number", "-"),
+                    row_data.get("customer_name", "Umum"),
+                    row_data.get("item_count", 0),
+                    f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
+                    format_rupiah(row_data.get("grand_total", 0)),
+                    row_data.get("payment_method", "CASH"),
+                    row_data.get("status", "COMPLETED")
+                ), tags=(tag,))
 
     def _on_page_changed(self):
         if getattr(self, "_is_server_paginated", False):
@@ -800,19 +1056,29 @@ class ReportSalesView(ctk.CTkFrame):
         sel = self.tree.selection()
         if not sel:
             return
-        trx_id = sel[0]
-        # Cari data transaksi berdasarkan ID
-        found = None
-        for t in getattr(self, "filtered_data", []):
-            if str(t.get("id")) == str(trx_id):
-                found = t
-                break
+        row_id = sel[0]
 
-        if found:
-            SalesDetailModal(self.winfo_toplevel(), found)
+        if self.report_mode == "summary":
+            found = next((t for t in getattr(self, "filtered_data", []) if str(t.get("id")) == str(row_id)), None)
+            if found:
+                SalesDetailModal(self.winfo_toplevel(), found)
+        elif self.report_mode == "details":
+            vals = self.tree.item(row_id, "values")
+            if vals and len(vals) > 1:
+                trx_no = vals[1]
+                found = next((t for t in getattr(self, "transactions_data", []) if t.get("transaction_no") == trx_no), None)
+                if found:
+                    SalesDetailModal(self.winfo_toplevel(), found)
+                else:
+                    def _fetch():
+                        return api_client.get_pos_transaction(trx_no)
+                    def _on_done(res):
+                        if res and self.winfo_exists():
+                            SalesDetailModal(self.winfo_toplevel(), res)
+                    run_in_background(_fetch, on_done=_on_done, root=self.winfo_toplevel())
 
     def export_excel(self):
-        """Mengekspor hasil laporan penjualan lengkap ke file Microsoft Excel (.xlsx)"""
+        """Mengekspor hasil laporan penjualan lengkap sesuai mode aktif ke Microsoft Excel (.xlsx)"""
         if not HAS_OPENPYXL:
             messagebox.showwarning(
                 "Peringatan Library",
@@ -821,7 +1087,17 @@ class ReportSalesView(ctk.CTkFrame):
             )
             return
 
-        default_filename = f"Laporan_Penjualan_{self.ent_start_date.get()}_{self.ent_end_date.get()}.xlsx"
+        cur_mode = self.report_mode
+        mode_info = REPORT_MODES.get(cur_mode, REPORT_MODES["summary"])
+        sheet_title = mode_info.get("sheet_title", "Laporan Penjualan")
+
+        mode_file_prefix = {
+            "summary": "Laporan_Penjualan_Per_Nota",
+            "details": "Laporan_Penjualan_Detail_Per_Nota",
+            "items": "Laporan_Penjualan_Per_Item"
+        }.get(cur_mode, "Laporan_Penjualan")
+
+        default_filename = f"{mode_file_prefix}_{self.ent_start_date.get()}_{self.ent_end_date.get()}.xlsx"
         filepath = filedialog.asksaveasfilename(
             parent=self.winfo_toplevel(),
             defaultextension=".xlsx",
@@ -831,7 +1107,7 @@ class ReportSalesView(ctk.CTkFrame):
         if not filepath:
             return
 
-        # Ambil dataset lengkap untuk filter aktif jika dalam mode server pagination
+        # Ambil dataset lengkap untuk filter aktif
         if getattr(self, "_is_server_paginated", False):
             sd = self.ent_start_date.get().strip()
             ed = self.ent_end_date.get().strip()
@@ -843,15 +1119,26 @@ class ReportSalesView(ctk.CTkFrame):
             cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
             shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
 
-            all_trxs = api_client.get_all_pos_transactions(
-                store_id=store_id, start_date=sd or None, end_date=ed or None,
-                customer_name=cust_name_param, shift_number=shift_num_param,
-                q=q or None
-            )
-            if isinstance(all_trxs, list):
-                export_data = all_trxs
+            if cur_mode == "details":
+                all_data = api_client.get_all_pos_transactions_details(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None
+                )
+            elif cur_mode == "items":
+                all_data = api_client.get_all_pos_sales_by_items(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None
+                )
             else:
-                export_data = []
+                all_data = api_client.get_all_pos_transactions(
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    q=q or None
+                )
+
+            export_data = all_data if isinstance(all_data, list) else []
         else:
             export_data = getattr(self, "filtered_data", [])
 
@@ -862,26 +1149,7 @@ class ReportSalesView(ctk.CTkFrame):
         try:
             wb = openpyxl.Workbook()
             ws = wb.active
-            ws.title = "Laporan Penjualan"
-
-            # 1. Judul & Header Dokumen
-            ws.merge_cells("A1:K1")
-            ws["A1"] = "LAPORAN TRANSAKSI PENJUALAN KASIR - TOKOKU POS"
-            ws["A1"].font = Font(name="Arial", size=14, bold=True, color="1E3A8A")
-            ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
-
-            ws.merge_cells("A2:K2")
-            ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-            ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
-            ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
-
-            # 2. Table Column Headers
-            headers = [
-                "No", "No. Struk Transaksi", "Tanggal & Jam", "Kasir", "Shift",
-                "Pelanggan", "Total SKU", "Total Qty", "Grand Total (Rp)", "Metode Bayar", "Status"
-            ]
-            ws.append([]) # Baris kosong (Row 3)
-            ws.append(headers) # Row 4
+            ws.title = sheet_title
 
             header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
             header_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
@@ -891,79 +1159,296 @@ class ReportSalesView(ctk.CTkFrame):
                 top=Side(style='thin', color='CBD5E1'),
                 bottom=Side(style='thin', color='CBD5E1')
             )
-
-            for col_idx in range(1, len(headers) + 1):
-                cell = ws.cell(row=4, column=col_idx)
-                cell.fill = header_fill
-                cell.font = header_font
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-                cell.border = thin_border
-
-            # 3. Data Rows
             alt_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
-            tot_sales_sum = 0
-            tot_qty_sum = 0
 
-            for idx, t in enumerate(export_data, 1):
-                gt = float(t.get("grand_total", 0))
-                q = int(t.get("total_qty", 0))
-                tot_sales_sum += gt
-                tot_qty_sum += q
-
-                row_vals = [
-                    idx,
-                    t.get("transaction_no", "-"),
-                    t.get("created_at", "-"),
-                    t.get("cashier_name", "-"),
-                    t.get("shift_number", "-"),
-                    t.get("customer_name", "Umum"),
-                    t.get("item_count", 0),
-                    q,
-                    gt,
-                    t.get("payment_method", "CASH"),
-                    t.get("status", "COMPLETED")
+            if cur_mode == "details":
+                headers = [
+                    "No", "No. Struk Transaksi", "Tanggal & Jam", "Kasir", "Pelanggan",
+                    "Barcode SKU", "Nama Produk / Barang", "Kategori", "Qty", "Satuan",
+                    "Harga Jual (Rp)", "Diskon (Rp)", "Subtotal (Rp)", "Metode Bayar"
                 ]
-                ws.append(row_vals)
-                row_num = 4 + idx
+                last_col_letter = get_column_letter(len(headers))
+
+                # 1. Judul Dokumen
+                ws.merge_cells(f"A1:{last_col_letter}1")
+                ws["A1"] = "LAPORAN PENJUALAN DETAIL PER NOTA - TOKOKU POS"
+                ws["A1"].font = Font(name="Arial", size=14, bold=True, color="1E3A8A")
+                ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.merge_cells(f"A2:{last_col_letter}2")
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
+                ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.append([]) # Row 3
+                ws.append(headers) # Row 4
 
                 for col_idx in range(1, len(headers) + 1):
-                    cell = ws.cell(row=row_num, column=col_idx)
+                    cell = ws.cell(row=4, column=col_idx)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
                     cell.border = thin_border
-                    if idx % 2 == 0:
-                        cell.fill = alt_fill
 
-                    # Format angka & alignment
-                    if col_idx in (1, 5, 7, 8, 10, 11):
-                        cell.alignment = Alignment(horizontal="center")
-                    elif col_idx in (3,):
-                        cell.alignment = Alignment(horizontal="center")
-                    elif col_idx == 9:
-                        cell.alignment = Alignment(horizontal="right")
-                        cell.number_format = '#,##0'
+                tot_qty_sum = 0
+                tot_subtotal_sum = 0
+                tot_disc_sum = 0
 
-            # 4. Summary Row at Bottom
-            sum_row_num = 5 + len(export_data)
-            ws.cell(row=sum_row_num, column=1, value="TOTAL")
-            ws.merge_cells(start_row=sum_row_num, start_column=1, end_row=sum_row_num, end_column=7)
+                for idx, d in enumerate(export_data, 1):
+                    q = int(d.get("qty", 0))
+                    sp = float(d.get("sell_price", 0))
+                    disc = float(d.get("discount", 0))
+                    sub = float(d.get("subtotal", 0))
+                    tot_qty_sum += q
+                    tot_disc_sum += disc
+                    tot_subtotal_sum += sub
 
-            sum_label = ws.cell(row=sum_row_num, column=1)
-            sum_label.font = Font(name="Arial", size=10, bold=True)
-            sum_label.alignment = Alignment(horizontal="right", vertical="center")
+                    row_vals = [
+                        idx,
+                        d.get("transaction_no", "-"),
+                        d.get("created_at", "-"),
+                        d.get("cashier_name", "-"),
+                        d.get("customer_name", "Umum"),
+                        d.get("barcode", "-"),
+                        d.get("product_name") or d.get("name", "Produk"),
+                        d.get("category_name") or d.get("category", "-"),
+                        q,
+                        d.get("unit", "PCS"),
+                        sp,
+                        disc,
+                        sub,
+                        d.get("payment_method", "CASH")
+                    ]
+                    ws.append(row_vals)
+                    row_num = 4 + idx
 
-            cell_qty = ws.cell(row=sum_row_num, column=8, value=tot_qty_sum)
-            cell_qty.font = Font(name="Arial", size=10, bold=True)
-            cell_qty.alignment = Alignment(horizontal="center")
-            cell_qty.number_format = '#,##0'
+                    for col_idx in range(1, len(headers) + 1):
+                        cell = ws.cell(row=row_num, column=col_idx)
+                        cell.border = thin_border
+                        if idx % 2 == 0:
+                            cell.fill = alt_fill
+                        if col_idx in (1, 3, 9, 10, 14):
+                            cell.alignment = Alignment(horizontal="center")
+                        elif col_idx in (11, 12, 13):
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.number_format = '#,##0'
 
-            cell_sales = ws.cell(row=sum_row_num, column=9, value=tot_sales_sum)
-            cell_sales.font = Font(name="Arial", size=10, bold=True, color="15803D")
-            cell_sales.alignment = Alignment(horizontal="right")
-            cell_sales.number_format = '#,##0'
+                sum_row_num = 5 + len(export_data)
+                ws.cell(row=sum_row_num, column=1, value="TOTAL")
+                ws.merge_cells(start_row=sum_row_num, start_column=1, end_row=sum_row_num, end_column=8)
+                sum_label = ws.cell(row=sum_row_num, column=1)
+                sum_label.font = Font(name="Arial", size=10, bold=True)
+                sum_label.alignment = Alignment(horizontal="right", vertical="center")
 
-            for col_idx in range(1, len(headers) + 1):
-                c = ws.cell(row=sum_row_num, column=col_idx)
-                c.border = thin_border
-                c.fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+                c_qty = ws.cell(row=sum_row_num, column=9, value=tot_qty_sum)
+                c_qty.font = Font(name="Arial", size=10, bold=True)
+                c_qty.alignment = Alignment(horizontal="center")
+                c_qty.number_format = '#,##0'
+
+                c_disc = ws.cell(row=sum_row_num, column=12, value=tot_disc_sum)
+                c_disc.font = Font(name="Arial", size=10, bold=True)
+                c_disc.alignment = Alignment(horizontal="right")
+                c_disc.number_format = '#,##0'
+
+                c_sub = ws.cell(row=sum_row_num, column=13, value=tot_subtotal_sum)
+                c_sub.font = Font(name="Arial", size=10, bold=True, color="15803D")
+                c_sub.alignment = Alignment(horizontal="right")
+                c_sub.number_format = '#,##0'
+
+                for col_idx in range(1, len(headers) + 1):
+                    c = ws.cell(row=sum_row_num, column=col_idx)
+                    c.border = thin_border
+                    c.fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+
+            elif cur_mode == "items":
+                headers = [
+                    "No", "Barcode SKU", "Nama Produk / Barang", "Kategori", "Satuan",
+                    "Total Qty Terjual", "Jml Transaksi", "Rata-rata Harga (Rp)",
+                    "Total Diskon (Rp)", "Total Omset (Rp)", "Kontribusi (%)"
+                ]
+                last_col_letter = get_column_letter(len(headers))
+
+                # 1. Judul Dokumen
+                ws.merge_cells(f"A1:{last_col_letter}1")
+                ws["A1"] = "LAPORAN PENJUALAN PER ITEM / BARANG - TOKOKU POS"
+                ws["A1"].font = Font(name="Arial", size=14, bold=True, color="1E3A8A")
+                ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.merge_cells(f"A2:{last_col_letter}2")
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
+                ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.append([]) # Row 3
+                ws.append(headers) # Row 4
+
+                for col_idx in range(1, len(headers) + 1):
+                    cell = ws.cell(row=4, column=col_idx)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.border = thin_border
+
+                tot_qty_sum = 0
+                tot_omset_sum = 0
+                tot_disc_sum = 0
+
+                for idx, it in enumerate(export_data, 1):
+                    q = int(it.get("total_qty", 0))
+                    omset = float(it.get("total_sales", 0))
+                    disc = float(it.get("total_discount", 0))
+                    avg_p = float(it.get("avg_price", 0))
+                    pct = float(it.get("contribution_pct", 0))
+
+                    tot_qty_sum += q
+                    tot_disc_sum += disc
+                    tot_omset_sum += omset
+
+                    row_vals = [
+                        idx,
+                        it.get("barcode", "-"),
+                        it.get("product_name") or it.get("name", "Produk"),
+                        it.get("category_name") or it.get("category", "-"),
+                        it.get("unit", "PCS"),
+                        q,
+                        int(it.get("total_trxs", 0)),
+                        avg_p,
+                        disc,
+                        omset,
+                        f"{pct:.2f}%"
+                    ]
+                    ws.append(row_vals)
+                    row_num = 4 + idx
+
+                    for col_idx in range(1, len(headers) + 1):
+                        cell = ws.cell(row=row_num, column=col_idx)
+                        cell.border = thin_border
+                        if idx % 2 == 0:
+                            cell.fill = alt_fill
+                        if col_idx in (1, 5, 6, 7, 11):
+                            cell.alignment = Alignment(horizontal="center")
+                        elif col_idx in (8, 9, 10):
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.number_format = '#,##0'
+
+                sum_row_num = 5 + len(export_data)
+                ws.cell(row=sum_row_num, column=1, value="TOTAL")
+                ws.merge_cells(start_row=sum_row_num, start_column=1, end_row=sum_row_num, end_column=5)
+                sum_label = ws.cell(row=sum_row_num, column=1)
+                sum_label.font = Font(name="Arial", size=10, bold=True)
+                sum_label.alignment = Alignment(horizontal="right", vertical="center")
+
+                c_qty = ws.cell(row=sum_row_num, column=6, value=tot_qty_sum)
+                c_qty.font = Font(name="Arial", size=10, bold=True)
+                c_qty.alignment = Alignment(horizontal="center")
+                c_qty.number_format = '#,##0'
+
+                c_disc = ws.cell(row=sum_row_num, column=9, value=tot_disc_sum)
+                c_disc.font = Font(name="Arial", size=10, bold=True)
+                c_disc.alignment = Alignment(horizontal="right")
+                c_disc.number_format = '#,##0'
+
+                c_omset = ws.cell(row=sum_row_num, column=10, value=tot_omset_sum)
+                c_omset.font = Font(name="Arial", size=10, bold=True, color="15803D")
+                c_omset.alignment = Alignment(horizontal="right")
+                c_omset.number_format = '#,##0'
+
+                c_pct = ws.cell(row=sum_row_num, column=11, value="100.00%")
+                c_pct.font = Font(name="Arial", size=10, bold=True)
+                c_pct.alignment = Alignment(horizontal="center")
+
+                for col_idx in range(1, len(headers) + 1):
+                    c = ws.cell(row=sum_row_num, column=col_idx)
+                    c.border = thin_border
+                    c.fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+
+            else:
+                # Summary (per Nota)
+                headers = [
+                    "No", "No. Struk Transaksi", "Tanggal & Jam", "Kasir", "Shift",
+                    "Pelanggan", "Total SKU", "Total Qty", "Grand Total (Rp)", "Metode Bayar", "Status"
+                ]
+                last_col_letter = get_column_letter(len(headers))
+
+                # 1. Judul Dokumen
+                ws.merge_cells(f"A1:{last_col_letter}1")
+                ws["A1"] = "LAPORAN TRANSAKSI PENJUALAN KASIR (PER NOTA) - TOKOKU POS"
+                ws["A1"].font = Font(name="Arial", size=14, bold=True, color="1E3A8A")
+                ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.merge_cells(f"A2:{last_col_letter}2")
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
+                ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+                ws.append([]) # Row 3
+                ws.append(headers) # Row 4
+
+                for col_idx in range(1, len(headers) + 1):
+                    cell = ws.cell(row=4, column=col_idx)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.border = thin_border
+
+                tot_sales_sum = 0
+                tot_qty_sum = 0
+
+                for idx, t in enumerate(export_data, 1):
+                    gt = float(t.get("grand_total", 0))
+                    q = int(t.get("total_qty", 0))
+                    tot_sales_sum += gt
+                    tot_qty_sum += q
+
+                    row_vals = [
+                        idx,
+                        t.get("transaction_no", "-"),
+                        t.get("created_at", "-"),
+                        t.get("cashier_name", "-"),
+                        t.get("shift_number", "-"),
+                        t.get("customer_name", "Umum"),
+                        t.get("item_count", 0),
+                        q,
+                        gt,
+                        t.get("payment_method", "CASH"),
+                        t.get("status", "COMPLETED")
+                    ]
+                    ws.append(row_vals)
+                    row_num = 4 + idx
+
+                    for col_idx in range(1, len(headers) + 1):
+                        cell = ws.cell(row=row_num, column=col_idx)
+                        cell.border = thin_border
+                        if idx % 2 == 0:
+                            cell.fill = alt_fill
+                        if col_idx in (1, 3, 5, 7, 8, 10, 11):
+                            cell.alignment = Alignment(horizontal="center")
+                        elif col_idx == 9:
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.number_format = '#,##0'
+
+                sum_row_num = 5 + len(export_data)
+                ws.cell(row=sum_row_num, column=1, value="TOTAL")
+                ws.merge_cells(start_row=sum_row_num, start_column=1, end_row=sum_row_num, end_column=7)
+
+                sum_label = ws.cell(row=sum_row_num, column=1)
+                sum_label.font = Font(name="Arial", size=10, bold=True)
+                sum_label.alignment = Alignment(horizontal="right", vertical="center")
+
+                cell_qty = ws.cell(row=sum_row_num, column=8, value=tot_qty_sum)
+                cell_qty.font = Font(name="Arial", size=10, bold=True)
+                cell_qty.alignment = Alignment(horizontal="center")
+                cell_qty.number_format = '#,##0'
+
+                cell_sales = ws.cell(row=sum_row_num, column=9, value=tot_sales_sum)
+                cell_sales.font = Font(name="Arial", size=10, bold=True, color="15803D")
+                cell_sales.alignment = Alignment(horizontal="right")
+                cell_sales.number_format = '#,##0'
+
+                for col_idx in range(1, len(headers) + 1):
+                    c = ws.cell(row=sum_row_num, column=col_idx)
+                    c.border = thin_border
+                    c.fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
 
             # 5. Auto-Fit Column Widths
             for col in ws.columns:
@@ -977,7 +1462,7 @@ class ReportSalesView(ctk.CTkFrame):
                 ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
             wb.save(filepath)
-            messagebox.showinfo("Export Berhasil", f"Laporan Penjualan berhasil diekspor ke:\n{filepath}", parent=self.winfo_toplevel())
+            messagebox.showinfo("Export Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{filepath}", parent=self.winfo_toplevel())
 
         except Exception as ex:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{str(ex)}", parent=self.winfo_toplevel())

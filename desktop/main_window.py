@@ -1355,4 +1355,32 @@ class MainWindow(tk.Tk):
         from desktop.views.backup_restore_dialog import BackupRestoreDialog
         BackupRestoreDialog(self, main_app=self)
 
+    def _open_report_sales_summary(self):
+        """Membuka laporan penjualan kasir dengan mode Ringkasan per Nota."""
+        if not self._guard(feature_key="report_sales"):
+            return
+        self.switch_to_tab("report_sales")
+        view = self.views.get("report_sales")
+        if view and hasattr(view, "set_report_mode"):
+            view.set_report_mode("summary")
+
+    def _open_report_sales_detail(self):
+        """Membuka laporan penjualan kasir dengan mode Detail per Nota (Rincian Produk)."""
+        if not self._guard(feature_key="report_sales_detail"):
+            return
+        self.switch_to_tab("report_sales")
+        view = self.views.get("report_sales")
+        if view and hasattr(view, "set_report_mode"):
+            view.set_report_mode("details")
+
+    def _open_report_sales_items(self):
+        """Membuka laporan penjualan kasir dengan mode Rekap Penjualan per Items / Produk."""
+        if not self._guard(feature_key="report_sales_items"):
+            return
+        self.switch_to_tab("report_sales")
+        view = self.views.get("report_sales")
+        if view and hasattr(view, "set_report_mode"):
+            view.set_report_mode("items")
+
 FONT_NAME = "Segoe UI"
+

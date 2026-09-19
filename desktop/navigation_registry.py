@@ -547,11 +547,13 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # 10. Laporan-laporan
     # -------------------------------------------------------------------------
     "report_sales": {
-        "title": "Laporan Penjualan & Transaksi Kasir",
-        "icon": "📊",
+        "title": "Laporan Penjualan (Ringkasan per Nota)",
+        "icon": "🧾",
         "perm": ["report_sales"],
-        "category": "Laporan-laporan",
+        "category": "Penjualan",
         "tab": "report_sales",
+        "separator_before": True,
+        "action": "_open_report_sales_summary",
         "view": {
             "header_title": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
             "module": "desktop.views.report_sales_view",
@@ -559,6 +561,20 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "loader": "load_data",
             "aliases": ["sales_report", "report_sales_view"]
         }
+    },
+    "report_sales_detail": {
+        "title": "Laporan Penjualan (Detail per Nota)",
+        "icon": "📋",
+        "perm": ["report_sales"],
+        "category": "Penjualan",
+        "action": "_open_report_sales_detail"
+    },
+    "report_sales_items": {
+        "title": "Laporan Penjualan per Items / Produk",
+        "icon": "📦",
+        "perm": ["report_sales"],
+        "category": "Penjualan",
+        "action": "_open_report_sales_items"
     },
     "report_sales_return": {
         "title": "Laporan Retur Penjualan Konsumen",
@@ -818,7 +834,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_pos",
         "label": "Penjualan",
-        "items": ["pos", "sales_return"]
+        "items": ["pos", "sales_return", "report_sales", "report_sales_detail", "report_sales_items"]
     },
     {
         "attr": "menu_period",
@@ -834,7 +850,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "attr": "menu_reports",
         "label": "Laporan-laporan",
         "items": [
-            "report_sales", "report_sales_return", "report_purchase_bpb",
+            "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
             "report_purchase_return", "report_accounting_ap", "report_accounting_ar",
             "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso"
         ]
