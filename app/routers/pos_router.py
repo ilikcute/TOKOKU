@@ -911,6 +911,7 @@ def get_transactions_summary(
 
     agg = query.with_entities(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("tot_sales"),
+        func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("tot_discount"),
         func.coalesce(func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)), 0).label("tot_cogs"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
         func.count(func.distinct(Transaction.id)).label("tot_trxs"),
@@ -918,6 +919,8 @@ def get_transactions_summary(
     ).first()
 
     tot_sales = round(float(agg.tot_sales or 0.0), 2)
+    tot_discount = round(float(agg.tot_discount or 0.0), 2)
+    tot_gross_sales = round(tot_sales + tot_discount, 2)
     tot_cogs = round(float(agg.tot_cogs or 0.0), 2)
     tot_margin = round(tot_sales - tot_cogs, 2)
     margin_pct = round((tot_margin / tot_sales * 100.0), 2) if tot_sales > 0 else 0.0
@@ -928,6 +931,10 @@ def get_transactions_summary(
     period_std = round(tot_count / period_days, 2)
 
     return {
+        "gross_sales": tot_gross_sales,
+        "grand_total_gross_sales": tot_gross_sales,
+        "total_discount": tot_discount,
+        "grand_total_discount": tot_discount,
         "total_sales": tot_sales,
         "grand_total_sales": tot_sales,
         "total_revenue": tot_sales,
@@ -1198,12 +1205,15 @@ def get_sales_by_items_summary(
     all_grouped_rows = grouped_query.all()
     total_count = len(all_grouped_rows)
     grand_sales_float = sum(float(r.total_sales or 0.0) for r in all_grouped_rows)
+    grand_discount_float = sum(float(r.total_discount or 0.0) for r in all_grouped_rows)
+    grand_gross_sales_float = round(grand_sales_float + grand_discount_float, 2)
 
     results_all = []
     for r in all_grouped_rows:
         t_qty = int(r.total_qty or 0)
         t_sales = float(r.total_sales or 0.0)
         t_disc = float(r.total_discount or 0.0)
+        t_gross = round(t_sales + t_disc, 2)
         t_trxs = int(r.total_trxs or 0)
         t_cogs = float(r.total_cogs or 0.0)
         buy_p = float(r.buy_price or 0.0)
@@ -1225,6 +1235,7 @@ def get_sales_by_items_summary(
             "total_trxs": t_trxs,
             "avg_price": avg_price,
             "total_discount": t_disc,
+            "gross_sales": t_gross,
             "total_sales": t_sales,
             "total_revenue": t_sales,
             "total_cogs": t_cogs,
@@ -1272,6 +1283,10 @@ def get_sales_by_items_summary(
             "page": page,
             "limit": eff_limit,
             "total_pages": total_pages,
+            "gross_sales": grand_gross_sales_float,
+            "grand_total_gross_sales": grand_gross_sales_float,
+            "total_discount": grand_discount_float,
+            "grand_total_discount": grand_discount_float,
             "total_sales": grand_sales_float,
             "grand_total_sales": grand_sales_float,
             "total_revenue": grand_sales_float,
