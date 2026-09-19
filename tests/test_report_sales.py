@@ -562,7 +562,7 @@ def test_report_sales_gui_fast_moving_mode_and_category_filter(root):
         assert "std" in view.tree["columns"]
         assert "spd" in view.tree["columns"]
 
-        # Check KPI summary update for items mode
+        # Check KPI summary update for standardized 6 cards
         view._update_kpi_cards_from_summary({
             "grand_total_sales": 600000.0,
             "grand_total_cogs": 500000.0,
@@ -570,13 +570,88 @@ def test_report_sales_gui_fast_moving_mode_and_category_filter(root):
             "avg_margin_pct": 16.67,
             "total_qty": 20,
             "total_trxs": 10,
+            "unique_customers": 8,
             "period_spd": 19354.84,
             "period_std": 0.32
         })
         assert "600.000" in view.kpi_total_sales.cget("text")
-        assert "100.000" in view.kpi_total_trxs.cget("text")
-        assert "20 Unit" in view.kpi_total_qty.cget("text")
-        assert "SPD" in view.kpi_total_cust.cget("text")
+        assert "100.000" in view.kpi_total_margin.cget("text")
+        assert "10 Transaksi" in view.kpi_total_trxs.cget("text")
+        assert "20 Pcs" in view.kpi_total_qty.cget("text")
+        assert "8 Pelanggan" in view.kpi_total_cust.cget("text")
+        assert "SPD" in view.kpi_speed.cget("text")
+
+
+def test_api_and_gui_kpi_identical_across_modes(client_with_token, root):
+    client, headers = client_with_token
+
+    # 1. Pastikan kedua endpoint API (/transactions/summary dan /transactions/items-summary)
+    # menghasilkan angka agregat ringkasan yang sama pada periode yang sama
+    res_summary = client.get(
+        "/api/pos/transactions/summary?store_id=1&start_date=2026-08-01&end_date=2026-08-31",
+        headers=headers
+    )
+    assert res_summary.status_code == 200
+    sum_data = res_summary.json()
+
+    res_items = client.get(
+        "/api/pos/transactions/items-summary?store_id=1&start_date=2026-08-01&end_date=2026-08-31&page=1&limit=50",
+        headers=headers
+    )
+    assert res_items.status_code == 200
+    items_data = res_items.json()
+
+    # Periksa kesamaan nilai antar kedua endpoint
+    assert sum_data["total_sales"] == items_data["total_sales"]
+    assert sum_data["total_cogs"] == items_data["total_cogs"]
+    assert sum_data["total_margin"] == items_data["total_margin"]
+    assert sum_data["total_qty"] == items_data["total_qty"]
+    assert sum_data["total_trxs"] == items_data["total_trxs"]
+    assert sum_data["period_days"] == items_data["period_days"]
+    assert sum_data["period_spd"] == items_data["period_spd"]
+    assert sum_data["period_std"] == items_data["period_std"]
+
+    # 2. Pastikan GUI ReportSalesView merender 6 kartu KPI dengan teks yang sama persis
+    # di ketiga mode: summary, details, dan items
+    mock_common_summary = sum_data
+    with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value=mock_common_summary), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value={"total_count": 0, "items": []}), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_transactions_details", return_value={"total_count": 0, "items": []}), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_sales_by_items", return_value={"total_count": 0, "items": [], **mock_common_summary}), \
+         patch("desktop.views.report_sales_view.api_client.get_categories", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
+
+        view = ReportSalesView(root, initial_mode="summary")
+        view._update_kpi_cards_from_summary(mock_common_summary)
+
+        # Simpan nilai KPI mode 1 (summary)
+        kpi1_sales = view.kpi_total_sales.cget("text")
+        kpi1_margin = view.kpi_total_margin.cget("text")
+        kpi1_trxs = view.kpi_total_trxs.cget("text")
+        kpi1_qty = view.kpi_total_qty.cget("text")
+        kpi1_cust = view.kpi_total_cust.cget("text")
+        kpi1_speed = view.kpi_speed.cget("text")
+
+        # Beralih ke mode 2 (details)
+        view.set_report_mode("details")
+        view._update_kpi_cards_from_summary(mock_common_summary)
+        assert view.kpi_total_sales.cget("text") == kpi1_sales
+        assert view.kpi_total_margin.cget("text") == kpi1_margin
+        assert view.kpi_total_trxs.cget("text") == kpi1_trxs
+        assert view.kpi_total_qty.cget("text") == kpi1_qty
+        assert view.kpi_total_cust.cget("text") == kpi1_cust
+        assert view.kpi_speed.cget("text") == kpi1_speed
+
+        # Beralih ke mode 3 (items)
+        view.set_report_mode("items")
+        view._update_kpi_cards_from_summary(mock_common_summary)
+        assert view.kpi_total_sales.cget("text") == kpi1_sales
+        assert view.kpi_total_margin.cget("text") == kpi1_margin
+        assert view.kpi_total_trxs.cget("text") == kpi1_trxs
+        assert view.kpi_total_qty.cget("text") == kpi1_qty
+        assert view.kpi_total_cust.cget("text") == kpi1_cust
+        assert view.kpi_speed.cget("text") == kpi1_speed
 
 
 

@@ -830,6 +830,8 @@ def get_transactions_summary(
     shift_number: Optional[str] = None,
     customer_id: Optional[int] = None,
     customer_name: Optional[str] = None,
+    category_id: Optional[int] = None,
+    category_name: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
@@ -837,8 +839,20 @@ def get_transactions_summary(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
-    """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Super Cepat <10ms untuk 100k+ data)"""
-    query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
+    """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Standardized across all modes)"""
+    query = db.query(TransactionDetail).join(
+        Transaction, TransactionDetail.transaction_id == Transaction.id
+    ).outerjoin(
+        User, Transaction.user_id == User.id
+    ).outerjoin(
+        Customer, Transaction.customer_id == Customer.id
+    ).outerjoin(
+        ShiftLog, Transaction.shift_id == ShiftLog.id
+    ).outerjoin(
+        Product, TransactionDetail.product_id == Product.id
+    ).outerjoin(
+        Category, Product.category_id == Category.id
+    )
 
     if store_id:
         query = query.filter(Transaction.store_id == store_id)
@@ -853,14 +867,28 @@ def get_transactions_summary(
     if payment_method and payment_method != "ALL":
         query = query.filter(Transaction.payment_method == payment_method)
 
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+    elif category_name and category_name != "Semua Kategori":
+        query = query.filter(Category.name == category_name)
+
+    period_days = 1
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                    query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                    period_days = max(1, (ed.date() - sd.date()).days + 1)
+                except ValueError:
+                    period_days = 1
+            else:
+                period_days = max(1, (date.today() - sd.date()).days + 1)
         except ValueError:
             pass
-
-    if end_date:
+    elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
@@ -874,33 +902,48 @@ def get_transactions_summary(
                 Transaction.transaction_no.ilike(search_kw),
                 Transaction.customer_name.ilike(search_kw),
                 User.full_name.ilike(search_kw),
-                ShiftLog.shift_number.ilike(search_kw)
+                ShiftLog.shift_number.ilike(search_kw),
+                Product.barcode.ilike(search_kw),
+                Product.name.ilike(search_kw),
+                Category.name.ilike(search_kw)
             )
         )
 
-    # 1. Agregasi Transaksi: Omzet, Jumlah Transaksi, Pelanggan Unik
     agg = query.with_entities(
-        func.coalesce(func.sum(Transaction.grand_total), 0).label("tot_sales"),
-        func.count(Transaction.id).label("tot_count"),
+        func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("tot_sales"),
+        func.coalesce(func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)), 0).label("tot_cogs"),
+        func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
+        func.count(func.distinct(Transaction.id)).label("tot_trxs"),
         func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust")
     ).first()
 
-    tot_sales = float(agg.tot_sales or 0.0)
-    tot_count = int(agg.tot_count or 0)
+    tot_sales = round(float(agg.tot_sales or 0.0), 2)
+    tot_cogs = round(float(agg.tot_cogs or 0.0), 2)
+    tot_margin = round(tot_sales - tot_cogs, 2)
+    margin_pct = round((tot_margin / tot_sales * 100.0), 2) if tot_sales > 0 else 0.0
+    tot_count = int(agg.tot_trxs or 0)
+    tot_qty = int(agg.tot_qty or 0)
     unique_cust = int(agg.unique_cust or 0)
-
-    # 2. Agregasi Total Qty Barang Terjual melalui TransactionDetail
-    tot_qty = db.query(
-        func.coalesce(func.sum(TransactionDetail.qty), 0)
-    ).filter(
-        TransactionDetail.transaction_id.in_(query.with_entities(Transaction.id))
-    ).scalar() or 0
+    period_spd = round(tot_sales / period_days, 2)
+    period_std = round(tot_count / period_days, 2)
 
     return {
         "total_sales": tot_sales,
+        "grand_total_sales": tot_sales,
+        "total_revenue": tot_sales,
+        "grand_total_revenue": tot_sales,
+        "total_cogs": tot_cogs,
+        "grand_total_cogs": tot_cogs,
+        "total_margin": tot_margin,
+        "grand_total_margin": tot_margin,
+        "margin_percent": margin_pct,
+        "avg_margin_pct": margin_pct,
         "total_trxs": tot_count,
-        "total_qty": int(tot_qty),
-        "unique_customers": unique_cust
+        "total_qty": tot_qty,
+        "unique_customers": unique_cust,
+        "period_days": period_days,
+        "period_spd": period_spd,
+        "period_std": period_std
     }
 
 
@@ -912,6 +955,8 @@ def list_transaction_details(
     shift_number: Optional[str] = None,
     customer_id: Optional[int] = None,
     customer_name: Optional[str] = None,
+    category_id: Optional[int] = None,
+    category_name: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
@@ -952,6 +997,11 @@ def list_transaction_details(
     if payment_method and payment_method != "ALL":
         query = query.filter(Transaction.payment_method == payment_method)
 
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+    elif category_name and category_name != "Semua Kategori":
+        query = query.filter(Category.name == category_name)
+
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
@@ -975,7 +1025,8 @@ def list_transaction_details(
                 User.full_name.ilike(search_kw),
                 ShiftLog.shift_number.ilike(search_kw),
                 Product.barcode.ilike(search_kw),
-                Product.name.ilike(search_kw)
+                Product.name.ilike(search_kw),
+                Category.name.ilike(search_kw)
             )
         )
 
@@ -1205,10 +1256,11 @@ def get_sales_by_items_summary(
     grand_cogs_float = sum(x["total_cogs"] for x in results_all)
     grand_margin_float = round(grand_sales_float - grand_cogs_float, 2)
     grand_qty_int = sum(x["total_qty"] for x in results_all)
-    grand_trxs_int = sum(x["total_trxs"] for x in results_all)
+    distinct_trxs_int = base_query.with_entities(func.count(func.distinct(Transaction.id))).scalar() or 0
+    unique_cust_int = base_query.with_entities(func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum")))).scalar() or 0
     avg_margin_pct = round((grand_margin_float / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
     period_spd = round(grand_sales_float / period_days, 2)
-    period_std = round(grand_trxs_int / period_days, 2)
+    period_std = round(distinct_trxs_int / period_days, 2)
 
     if page is not None:
         eff_limit = limit or 50
@@ -1220,13 +1272,19 @@ def get_sales_by_items_summary(
             "page": page,
             "limit": eff_limit,
             "total_pages": total_pages,
+            "total_sales": grand_sales_float,
             "grand_total_sales": grand_sales_float,
+            "total_revenue": grand_sales_float,
             "grand_total_revenue": grand_sales_float,
+            "total_cogs": grand_cogs_float,
             "grand_total_cogs": grand_cogs_float,
+            "total_margin": grand_margin_float,
             "grand_total_margin": grand_margin_float,
+            "margin_percent": avg_margin_pct,
             "avg_margin_pct": avg_margin_pct,
             "total_qty": grand_qty_int,
-            "total_trxs": grand_trxs_int,
+            "total_trxs": distinct_trxs_int,
+            "unique_customers": unique_cust_int,
             "period_days": period_days,
             "period_spd": period_spd,
             "period_std": period_std,

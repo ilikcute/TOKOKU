@@ -537,27 +537,36 @@ class ReportSalesView(ctk.CTkFrame):
         # ---------------------------------------------------------------------
         # 3. KPI SUMMARY CARDS
         # ---------------------------------------------------------------------
+        # 3. KPI SUMMARY CARDS (6 Standardized Cards Grid)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
         kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
 
-        for i in range(4):
+        for i in range(6):
             kpi_frame.columnconfigure(i, weight=1)
 
-        # KPI 1: Total Omzet Penjualan
+        # KPI 1: Total Omzet Penjualan (Net Sales)
         self.kpi_total_sales = self._create_kpi_card(
-            kpi_frame, 0, "💰 TOTAL OMSET PENJUALAN", "Rp 0", COLOR_GREEN, "#dcfce7"
+            kpi_frame, 0, "💰 TOTAL NET SALES", "Rp 0", COLOR_GREEN, "#dcfce7"
         )
-        # KPI 2: Total Struk / Transaksi
+        # KPI 2: Total Margin Laba (Rp & %)
+        self.kpi_total_margin = self._create_kpi_card(
+            kpi_frame, 1, "📈 TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_BLUE, "#e0f2fe"
+        )
+        # KPI 3: Total Struk / Transaksi
         self.kpi_total_trxs = self._create_kpi_card(
-            kpi_frame, 1, "🧾 TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, "#e0f2fe"
+            kpi_frame, 2, "🧾 TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_CYAN, "#cffafe"
         )
-        # KPI 3: Total Unit Terjual
+        # KPI 4: Total Unit Terjual
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 2, "📦 TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, "#f3e8ff"
+            kpi_frame, 3, "📦 TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, "#f3e8ff"
         )
-        # KPI 4: Pelanggan Terlayani
+        # KPI 5: Pelanggan Terlayani
         self.kpi_total_cust = self._create_kpi_card(
-            kpi_frame, 3, "👥 PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, "#fef3c7"
+            kpi_frame, 4, "👥 PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, "#fef3c7"
+        )
+        # KPI 6: Kecepatan Ritel (SPD & STD)
+        self.kpi_speed = self._create_kpi_card(
+            kpi_frame, 5, "⏱️ KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, "#ccfbf1"
         )
 
         # ---------------------------------------------------------------------
@@ -740,11 +749,13 @@ class ReportSalesView(ctk.CTkFrame):
                 summary = api_client.get_pos_transactions_summary(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
                     customer_name=cust_name_param, shift_number=shift_num_param,
+                    category_name=cat_name_param,
                     q=q or None
                 ) or {}
                 data_res = api_client.get_pos_transactions_details(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
                     customer_name=cust_name_param, shift_number=shift_num_param,
+                    category_name=cat_name_param,
                     q=q or None, page=page, limit=eff_limit
                 ) or {}
             elif cur_mode == "items":
@@ -762,6 +773,7 @@ class ReportSalesView(ctk.CTkFrame):
                 summary = api_client.get_pos_transactions_summary(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
                     customer_name=cust_name_param, shift_number=shift_num_param,
+                    category_name=cat_name_param,
                     q=q or None
                 ) or {}
                 data_res = api_client.get_pos_transactions(
@@ -850,52 +862,41 @@ class ReportSalesView(ctk.CTkFrame):
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self.winfo_toplevel())
 
     def _update_kpi_cards_from_summary(self, summary):
-        if self.report_mode == "items":
-            grand_sales = float(summary.get("grand_total_sales", summary.get("total_sales", 0.0)))
-            grand_cogs = float(summary.get("grand_total_cogs", 0.0))
-            grand_margin = float(summary.get("grand_total_margin", grand_sales - grand_cogs))
-            avg_margin_pct = float(summary.get("avg_margin_pct", 0.0))
-            tot_qty = int(summary.get("total_qty", 0))
-            tot_trxs = int(summary.get("total_trxs", 0))
-            period_spd = float(summary.get("period_spd", 0.0))
-            period_std = float(summary.get("period_std", 0.0))
+        if not summary or not isinstance(summary, dict):
+            summary = {}
+        sales = float(summary.get("grand_total_sales", summary.get("total_sales", 0.0)))
+        cogs = float(summary.get("grand_total_cogs", summary.get("total_cogs", 0.0)))
+        margin = float(summary.get("grand_total_margin", summary.get("total_margin", sales - cogs)))
+        margin_pct = float(summary.get("avg_margin_pct", summary.get("margin_percent", 0.0)))
+        trxs = int(summary.get("total_trxs", 0))
+        qty = int(summary.get("total_qty", 0))
+        custs = int(summary.get("unique_customers", 0))
+        spd = float(summary.get("period_spd", 0.0))
+        std = float(summary.get("period_std", 0.0))
 
-            if hasattr(self.kpi_total_sales, "title_label"):
-                self.kpi_total_sales.title_label.configure(text="💰 TOTAL NET SALES")
-            self.kpi_total_sales.configure(text=format_rupiah(grand_sales))
+        # KPI 1: Total Net Sales
+        if hasattr(self, "kpi_total_sales") and self.kpi_total_sales:
+            self.kpi_total_sales.configure(text=format_rupiah(sales))
 
-            if hasattr(self.kpi_total_trxs, "title_label"):
-                self.kpi_total_trxs.title_label.configure(text="📈 TOTAL MARGIN SALES (RP)")
-            self.kpi_total_trxs.configure(text=f"{format_rupiah(grand_margin)} ({avg_margin_pct:.1f}%)")
+        # KPI 2: Total Margin Laba
+        if hasattr(self, "kpi_total_margin") and self.kpi_total_margin:
+            self.kpi_total_margin.configure(text=f"{format_rupiah(margin)} ({margin_pct:.1f}%)")
 
-            if hasattr(self.kpi_total_qty, "title_label"):
-                self.kpi_total_qty.title_label.configure(text="📦 TOTAL UNIT & STRUK")
-            self.kpi_total_qty.configure(text=f"{tot_qty:,} Unit ({tot_trxs:,} Struk)".replace(",", "."))
+        # KPI 3: Total Struk Transaksi
+        if hasattr(self, "kpi_total_trxs") and self.kpi_total_trxs:
+            self.kpi_total_trxs.configure(text=f"{trxs:,} Transaksi".replace(",", "."))
 
-            if hasattr(self.kpi_total_cust, "title_label"):
-                self.kpi_total_cust.title_label.configure(text="⏱️ RATA-RATA SPD & STD")
-            self.kpi_total_cust.configure(text=f"SPD: {format_rupiah(period_spd)} | STD: {period_std:.1f}")
-        else:
-            tot_sales = float(summary.get("total_sales", 0.0))
-            tot_trxs = int(summary.get("total_trxs", 0))
-            tot_qty = int(summary.get("total_qty", 0))
-            unique_custs = int(summary.get("unique_customers", 0))
+        # KPI 4: Total Unit Terjual
+        if hasattr(self, "kpi_total_qty") and self.kpi_total_qty:
+            self.kpi_total_qty.configure(text=f"{qty:,} Pcs".replace(",", "."))
 
-            if hasattr(self.kpi_total_sales, "title_label"):
-                self.kpi_total_sales.title_label.configure(text="💰 TOTAL OMSET PENJUALAN")
-            self.kpi_total_sales.configure(text=format_rupiah(tot_sales))
+        # KPI 5: Pelanggan Terlayani
+        if hasattr(self, "kpi_total_cust") and self.kpi_total_cust:
+            self.kpi_total_cust.configure(text=f"{custs:,} Pelanggan".replace(",", "."))
 
-            if hasattr(self.kpi_total_trxs, "title_label"):
-                self.kpi_total_trxs.title_label.configure(text="🧾 TOTAL STRUK TRANSAKSI")
-            self.kpi_total_trxs.configure(text=f"{tot_trxs:,} Transaksi".replace(",", "."))
-
-            if hasattr(self.kpi_total_qty, "title_label"):
-                self.kpi_total_qty.title_label.configure(text="📦 TOTAL UNIT TERJUAL")
-            self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs".replace(",", "."))
-
-            if hasattr(self.kpi_total_cust, "title_label"):
-                self.kpi_total_cust.title_label.configure(text="👥 PELANGGAN TERLAYANI")
-            self.kpi_total_cust.configure(text=f"{unique_custs:,} Pelanggan".replace(",", "."))
+        # KPI 6: Kecepatan Ritel (SPD & STD)
+        if hasattr(self, "kpi_speed") and self.kpi_speed:
+            self.kpi_speed.configure(text=f"SPD: {format_rupiah(spd)} | STD: {std:.1f}")
 
     def apply_filters(self):
         """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""
@@ -928,12 +929,34 @@ class ReportSalesView(ctk.CTkFrame):
         # 2. Update KPI dari dataset lokal
         tot_sales = sum(t.get("grand_total", 0) for t in base_filtered)
         tot_qty = sum(t.get("total_qty", 0) for t in base_filtered)
+        tot_cogs = sum(d.get("qty", 0) * d.get("buy_price", 0.0) for t in base_filtered for d in t.get("items", []))
+        tot_margin = tot_sales - tot_cogs
+        margin_pct = (tot_margin / tot_sales * 100.0) if tot_sales > 0 else 0.0
         unique_custs = len(set(t.get("customer_name", "Umum") for t in base_filtered if t.get("customer_name")))
+        p_days = 1
+        sd_str = self.ent_start_date.get().strip()
+        ed_str = self.ent_end_date.get().strip()
+        if sd_str and ed_str:
+            try:
+                s_d = datetime.strptime(sd_str, "%Y-%m-%d").date()
+                e_d = datetime.strptime(ed_str, "%Y-%m-%d").date()
+                p_days = max(1, (e_d - s_d).days + 1)
+            except Exception:
+                p_days = 1
+        period_spd = round(tot_sales / p_days, 2)
+        period_std = round(len(base_filtered) / p_days, 2)
+
         self._update_kpi_cards_from_summary({
             "total_sales": tot_sales,
+            "total_cogs": tot_cogs,
+            "total_margin": tot_margin,
+            "margin_percent": margin_pct,
             "total_trxs": len(base_filtered),
             "total_qty": tot_qty,
-            "unique_customers": unique_custs
+            "unique_customers": unique_custs,
+            "period_days": p_days,
+            "period_spd": period_spd,
+            "period_std": period_std
         })
 
         # 3. Bentuk dataset sesuai mode laporan aktif
