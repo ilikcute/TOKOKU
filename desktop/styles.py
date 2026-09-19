@@ -12,6 +12,26 @@ from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah,
 setup_indonesian_locale()
 
 # -----------------------------------------------------------------------------
+# Patch CustomTkinter widget scaling to avoid float screen distances on Tkinter
+# -----------------------------------------------------------------------------
+try:
+    from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass
+
+    _orig_apply_widget_scaling = CTkScalingBaseClass._apply_widget_scaling
+
+    def _safe_apply_widget_scaling(self, value):
+        res = _orig_apply_widget_scaling(self, value)
+        if isinstance(res, float) and res.is_integer():
+            return int(res)
+        elif isinstance(value, int) and isinstance(res, (int, float)):
+            return int(round(res))
+        return res
+
+    CTkScalingBaseClass._apply_widget_scaling = _safe_apply_widget_scaling
+except Exception:
+    pass
+
+# -----------------------------------------------------------------------------
 # 0. APPLICATION ASSETS & WINDOW ICON (SHOPPING CART LOGO)
 # -----------------------------------------------------------------------------
 APP_ICON_ICO = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets", "app_icon.ico"))

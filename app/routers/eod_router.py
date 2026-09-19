@@ -1,8 +1,11 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from typing import List, Optional
 from datetime import datetime, date, time
+
+logger = logging.getLogger("tokoku.eod")
 
 from app.database import get_db
 from app.models import (
@@ -193,11 +196,14 @@ def close_the_day(
             {"daily_closing_id": new_closing.id}, synchronize_session=False
         )
 
-        # ⚡ CONC-004: ATOMIC LEDGER INTEGRATION (Snapshot dikompilasi sebelum commit transaksi utama)
-        from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
-        generate_daily_stock_snapshot(db, payload.store_id, target_date)
-        generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
+        # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
+        store_name = store.name if store else "-"
+        closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
+        closing_status_val = new_closing.status.value if hasattr(new_closing.status, "value") else str(new_closing.status or "LOCKED")
 
+        # ⚡ COMMIT TRANSASKI UTAMA DAHULU (closing record + data locking)
+        # Stock snapshot dijalankan sebagai operasi terpisah di luar transaksi ini
+        # agar client tidak timeout menunggu proses snapshot yang berat.
         db.commit()
 
     except IntegrityError:
@@ -207,13 +213,29 @@ def close_the_day(
             detail=f"Tutup Hari (Close The Day) untuk tanggal {payload.closing_date} di toko ini sudah pernah diproses oleh pengguna lain!"
         )
 
+    # ⚡ CONC-004: STOCK SNAPSHOT (best-effort, di luar transaksi utama)
+    # Snapshot dijalankan SETELAH commit utama agar response ke client tidak tertunda.
+    # Jika snapshot gagal, closing tetap valid — snapshot bisa di-retry nanti.
+    try:
+        from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
+        generate_daily_stock_snapshot(db, payload.store_id, target_date)
+        generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
+        db.commit()
+        logger.info(f"[EOD] Stock snapshot untuk {closing_no} pada toko #{payload.store_id} berhasil.")
+    except Exception as snap_err:
+        db.rollback()
+        logger.error(
+            f"[EOD] Stock snapshot gagal (best-effort) untuk {closing_no} pada toko #{payload.store_id}: {snap_err}",
+            exc_info=True
+        )
+
     return {
         "message": "Tutup Hari (Close The Day) Berhasil Diselesaikan & Data Dikunci",
         "z_report": {
             "closing_no": closing_no,
             "closing_date": payload.closing_date,
-            "store_name": new_closing.store.name if new_closing.store else "-",
-            "closed_by": current_user.full_name,
+            "store_name": store_name,
+            "closed_by": closed_by_name,
             "total_shifts_processed": total_shifts_count,
             "total_transactions": total_trxs,
             "grand_total_sales": float(grand_sales),
@@ -227,7 +249,7 @@ def close_the_day(
             "total_cash_drops": float(total_cash_drops),
             "total_float_adds": float(total_float_adds),
             "total_discrepancy": float(total_discrepancy),
-            "status": new_closing.status.value
+            "status": closing_status_val
         }
     }
 
@@ -550,6 +572,12 @@ def close_the_month(
         DailyClosing.closing_date <= last_date
     ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
 
+    # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
+    store_name = store.name if store else "-"
+    closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
+    m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
+    created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
     db.commit()
 
     return {
@@ -557,8 +585,8 @@ def close_the_month(
         "eom_report": {
             "closing_no": closing_no,
             "period": f"{payload.period_year}-{payload.period_month:02d}",
-            "store_name": new_m_closing.store.name if new_m_closing.store else "-",
-            "closed_by": current_user.full_name,
+            "store_name": store_name,
+            "closed_by": closed_by_name,
             "total_days_operated": total_days,
             "total_shifts_processed": total_shifts,
             "total_transactions": total_trxs,
@@ -570,8 +598,8 @@ def close_the_month(
             "total_discrepancy": float(total_discrepancy),
             "total_inventory_items": total_inv_items,
             "total_inventory_cost_value": total_inv_cost,
-            "status": new_m_closing.status.value,
-            "created_at": new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S")
+            "status": m_status_val,
+            "created_at": created_at_str
         }
     }
 

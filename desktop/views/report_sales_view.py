@@ -28,6 +28,9 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.gui.report_sales")
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (

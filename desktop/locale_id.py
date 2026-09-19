@@ -17,18 +17,34 @@ except Exception:
 LOCALE_ID = "id_ID"
 
 def setup_indonesian_locale():
-    """Menginisialisasi locale sistem ke standar Bahasa Indonesia."""
+    """Menginisialisasi locale sistem ke standar Bahasa Indonesia.
+    
+    PENTING: LC_NUMERIC wajib dipertahankan/dikembalikan ke 'C' (standar titik '.')
+    karena Tkinter dan Tcl parsing screen distance, width, height, canvas, scaling,
+    dan koordinat GUI menggunakan parser C runtime standard (strtod).
+    Jika LC_NUMERIC diset ke format Indonesia (pemisah desimal koma ','), Tcl
+    akan menolak angka float seperti '200.0' dan menimbulkan exception:
+    _tkinter.TclError: bad screen distance "200.0"
+    """
     candidates = [
         "id_ID.UTF-8", "id_ID", "indonesian", "Indonesian_Indonesia.1252",
         "id", "Indonesia", "id-ID"
     ]
+    res = "C"
     for loc in candidates:
         try:
             res = locale.setlocale(locale.LC_ALL, loc)
-            return res
+            break
         except Exception:
             continue
-    return "C"
+
+    # Selalu pastikan LC_NUMERIC tetap "C" demi kompatibilitas penuh Tkinter / Tcl / CustomTkinter
+    try:
+        locale.setlocale(locale.LC_NUMERIC, "C")
+    except Exception:
+        pass
+
+    return res
 
 # Run setup on import
 setup_indonesian_locale()

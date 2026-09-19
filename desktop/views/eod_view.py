@@ -17,6 +17,7 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.logger import get_logger
 from desktop.views.receipt_dialog import ReceiptDialog, format_z_report_text
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -24,6 +25,9 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label
+
+logger = get_logger("tokoku.eod")
+
 
 
 class EODView(tk.Frame):
@@ -411,7 +415,62 @@ class EODView(tk.Frame):
         self.progress_eod.start(10)
 
         def _task():
-            return api_client.close_the_day(store_id=store_id, closing_date=target_date, notes=notes)
+            try:
+                return api_client.close_the_day(store_id=store_id, closing_date=target_date, notes=notes)
+            except Exception as initial_err:
+                logger.warning(
+                    f"[EOD] close_the_day error ({type(initial_err).__name__}: {initial_err}). "
+                    f"Memulai verifikasi status closing di backend untuk tanggal {target_date}..."
+                )
+                import time
+                # ⚡ Fallback verification: Polling ke server untuk memastikan closing berhasil
+                # meskipun client timeout/koneksi terputus. Backend mungkin sudah commit.
+                # Gunakan exponential backoff: 2s, 3s, 3s, 5s, 5s, 5s, 5s, 5s = ~33 detik total
+                sleep_schedule = [2.0, 3.0, 3.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+                for attempt in range(len(sleep_schedule)):
+                    try:
+                        time.sleep(sleep_schedule[attempt])
+                        hist = api_client.get_eod_history(store_id=store_id, limit=10)
+                        matched = next((h for h in (hist or []) if str(h.get("closing_date")) == str(target_date)), None)
+                        if matched:
+                            closing_no = matched.get("closing_no")
+                            logger.info(f"[EOD] Verifikasi fallback BERHASIL (attempt #{attempt+1}): closing {closing_no} ditemukan di server!")
+                            z_rep = None
+                            try:
+                                z_rep = api_client.get_z_report(closing_no)
+                            except Exception as z_err:
+                                logger.warning(f"[EOD] Gagal mengambil detail z_report untuk {closing_no}: {z_err}")
+                            if not z_rep:
+                                z_rep = {
+                                    "closing_no": closing_no,
+                                    "closing_date": matched.get("closing_date") or target_date,
+                                    "store_name": matched.get("store_name", "-"),
+                                    "closed_by": matched.get("closed_by", "-"),
+                                    "total_shifts_processed": matched.get("total_shifts", 1),
+                                    "total_transactions": matched.get("total_transactions", 0),
+                                    "grand_total_sales": matched.get("grand_total_sales", 0.0),
+                                    "total_cash": matched.get("total_cash", 0.0),
+                                    "total_qris": matched.get("total_qris", 0.0),
+                                    "total_debit": matched.get("total_debit", 0.0),
+                                    "total_credit": matched.get("total_credit", 0.0),
+                                    "total_cash_float": matched.get("total_cash_float", 0.0),
+                                    "total_other_income": matched.get("total_other_income", 0.0),
+                                    "total_expenses": matched.get("total_expenses", 0.0),
+                                    "total_cash_drops": matched.get("total_cash_drops", 0.0),
+                                    "total_float_adds": matched.get("total_float_adds", 0.0),
+                                    "total_discrepancy": matched.get("total_discrepancy", 0.0),
+                                    "status": matched.get("status", "LOCKED")
+                                }
+                            return {
+                                "message": f"Tutup Hari untuk tanggal {target_date} telah BERHASIL diselesaikan dan dikunci di server!\n\n(No. Closing: {closing_no})",
+                                "z_report": z_rep,
+                                "verified_via_fallback": True
+                            }
+                    except Exception as probe_err:
+                        logger.debug(f"[EOD Fallback Probe #{attempt+1} Failed]: {probe_err}")
+
+                # Jika setelah diverifikasi (8 attempt, ~33 detik) closing memang tidak ditemukan di server, teruskan error aslinya
+                raise initial_err
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -462,27 +521,17 @@ class EODView(tk.Frame):
             self.lbl_eod_info.pack_forget()
             self.btn_eod_exec.configure(state="normal", text="🔒 Eksekusi Tutup Hari & Cetak Z-Report")
 
-            err_str = str(err)
-            # Fallback check: Jika terjadi Timeout, cek apakah server sebenarnya telah berhasil menyelesaikan closing
-            if "timeout" in err_str.lower() or "melebihi batas waktu" in err_str.lower():
-                try:
-                    hist = api_client.get_eod_history(store_id=store_id, limit=5)
-                    matched = next((h for h in (hist or []) if str(h.get("closing_date")) == str(target_date)), None)
-                    if matched:
-                        self.load_data()
-                        if hasattr(self, "main_app") and hasattr(self.main_app, "refresh_active_shift"):
-                            self.main_app.refresh_active_shift()
-                        messagebox.showinfo(
-                            "Tutup Hari Berhasil Selesai",
-                            f"Proses Tutup Hari untuk tanggal {target_date} telah berhasil diproses dan dikunci di server!\n\n"
-                            f"No. Closing: {matched.get('closing_no')}\nTotal Omset: {format_rupiah(matched.get('grand_total_sales', 0))}",
-                            parent=self
-                        )
-                        return
-                except Exception:
-                    pass
-
             self.load_data()
+
+            err_str = str(err)
+            # Jika error timeout/koneksi, tambahkan saran cek riwayat karena closing mungkin sudah berhasil
+            if any(kw in err_str.lower() for kw in ("timeout", "koneksi", "connection", "503", "504")):
+                err_str += (
+                    "\n\n---\n"
+                    "CATATAN: Tutup hari mungkin sudah berhasil diproses di server.\n"
+                    "Silakan cek tabel riwayat Z-Report di bawah. Jika closing untuk tanggal "
+                    f"{target_date} sudah muncul, tidak perlu mengulangi proses ini."
+                )
             messagebox.showerror("Gagal Tutup Hari", err_str, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

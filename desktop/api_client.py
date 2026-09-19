@@ -240,7 +240,8 @@ class APIClient:
             body_bytes = json.dumps(data).encode("utf-8") if data is not None else None
             req = urllib.request.Request(url, data=body_bytes, headers=self._headers(), method=method.upper())
             try:
-                with urllib.request.urlopen(req, timeout=5) as response:
+                actual_timeout = timeout
+                with urllib.request.urlopen(req, timeout=actual_timeout) as response:
                     content = response.read().decode("utf-8")
                     return json.loads(content) if content else {}
             except urllib.error.HTTPError as e:
@@ -996,7 +997,7 @@ class APIClient:
             "store_id": int(store_id),
             "closing_date": str(closing_date),
             "notes": notes
-        }, timeout=120)
+        }, timeout=300)
 
     def get_eod_history(self, store_id=None, limit=30):
         params = {"limit": limit}

@@ -45,6 +45,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_warning
 )
+from desktop.views.pagination_helper import TablePaginator
 
 # Master permissions dictionary fallback directly linked to central registry
 DEFAULT_ALL_PERMS = APP_MODULE_PERMISSIONS
@@ -215,7 +216,10 @@ class RolePermissionDialog(StandardModal):
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Hak akses role '{r_name}' berhasil disimpan!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved()
+                    try:
+                        self.on_saved(target_role_id=self.role["id"])
+                    except TypeError:
+                        self.on_saved()
                 self.close_modal()
 
             def _on_err(e):
@@ -227,9 +231,13 @@ class RolePermissionDialog(StandardModal):
                 return api_client.create_role(payload)
 
             def _on_done(res):
+                new_rid = res.get("role_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Role '{r_name}' dengan hak akses terpilih berhasil dibuat!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved()
+                    try:
+                        self.on_saved(target_role_id=new_rid)
+                    except TypeError:
+                        self.on_saved()
                 self.close_modal()
 
             def _on_err(e):
@@ -383,10 +391,15 @@ class UserFormDialog(StandardModal):
 
         # Find role_id
         role_id = 1
+        found_role = False
         for r in self.roles:
             if r["name"] == sel_role_name:
                 role_id = r["id"]
+                found_role = True
                 break
+        if not found_role:
+            role_map = {"admin": 1, "supervisor": 2, "cashier": 3, "warehouse": 4}
+            role_id = role_map.get(sel_role_name.lower(), 1)
 
         # Find store_id
         sel_store = self.cb_store.get()
@@ -414,9 +427,13 @@ class UserFormDialog(StandardModal):
                 return api_client.update_user(self.user["id"], payload)
 
             def _on_done(res):
+                uid = self.user.get("id") if self.user else None
                 messagebox.showinfo("Sukses", f"Data pengguna '{u_name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved()
+                    try:
+                        self.on_saved(target_user_id=uid)
+                    except TypeError:
+                        self.on_saved()
                 self.close_modal()
 
             def _on_err(e):
@@ -438,9 +455,13 @@ class UserFormDialog(StandardModal):
                 return api_client.create_user(payload)
 
             def _on_done(res):
+                new_uid = res.get("user_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Pengguna '{u_name}' berhasil didaftarkan!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved()
+                    try:
+                        self.on_saved(target_user_id=new_uid)
+                    except TypeError:
+                        self.on_saved()
                 self.close_modal()
 
             def _on_err(e):
@@ -468,6 +489,8 @@ class RBACDialog(StandardModal):
         self.roles = []
         self.stores = []
         self.all_permissions = DEFAULT_ALL_PERMS
+        self.user_sort_col = "id"
+        self.user_sort_desc = False
 
         self._build_ui()
         self._load_initial_data()
@@ -510,6 +533,28 @@ class RBACDialog(StandardModal):
         )
         btn_refresh_u.pack(side="left", padx=(SP_0, SP_8))
 
+        # Search Bar on right side of toolbar
+        search_box = tk.Frame(u_toolbar, bg=BG_SURFACE_CARD)
+        search_box.pack(side="right", padx=(SP_8, SP_0))
+
+        btn_clear_u = create_btn_outline(
+            search_box, text="✕", size="sm", command=self._clear_user_search
+        )
+        btn_clear_u.pack(side="right", padx=(SP_2, SP_0))
+
+        self.ent_search_u = tk.Entry(
+            search_box, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            width=20, relief="solid", bd=1, highlightthickness=1,
+            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_search_u.pack(side="right", padx=(SP_4, SP_2), ipady=2)
+        attach_focus_lifecycle(self.ent_search_u)
+        self.ent_search_u.bind("<KeyRelease>", lambda e: self._on_user_search_changed())
+
+        tk.Label(
+            search_box, text="🔍 Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        ).pack(side="right", padx=(SP_0, SP_4))
+
         # Users Table
         u_tree_frame = tk.Frame(tab_users, bg=BG_SURFACE_CARD)
         u_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
@@ -517,15 +562,15 @@ class RBACDialog(StandardModal):
         cols = ("no", "username", "fullname", "role", "store", "email", "status")
         self.tree_users = ttk.Treeview(u_tree_frame, columns=cols, show="headings", height=13)
 
-        self.tree_users.heading("no", text="No.", anchor="center")
-        self.tree_users.heading("username", text="Username", anchor="w")
-        self.tree_users.heading("fullname", text="Nama Lengkap", anchor="w")
-        self.tree_users.heading("role", text="Hak Akses (Role)", anchor="w")
-        self.tree_users.heading("store", text="Cabang Toko", anchor="w")
-        self.tree_users.heading("email", text="Email", anchor="w")
-        self.tree_users.heading("status", text="Status", anchor="center")
+        self.tree_users.heading("no", text="No. ↕", anchor="center", command=lambda: self._sort_users_by("id"))
+        self.tree_users.heading("username", text="Username ↕", anchor="w", command=lambda: self._sort_users_by("username"))
+        self.tree_users.heading("fullname", text="Nama Lengkap ↕", anchor="w", command=lambda: self._sort_users_by("full_name"))
+        self.tree_users.heading("role", text="Hak Akses (Role) ↕", anchor="w", command=lambda: self._sort_users_by("role_name"))
+        self.tree_users.heading("store", text="Cabang Toko ↕", anchor="w", command=lambda: self._sort_users_by("store_name"))
+        self.tree_users.heading("email", text="Email ↕", anchor="w", command=lambda: self._sort_users_by("email"))
+        self.tree_users.heading("status", text="Status ↕", anchor="center", command=lambda: self._sort_users_by("is_active"))
 
-        self.tree_users.column("no", width=38, anchor="center")
+        self.tree_users.column("no", width=42, anchor="center")
         self.tree_users.column("username", width=120, anchor="w")
         self.tree_users.column("fullname", width=180, anchor="w")
         self.tree_users.column("role", width=140, anchor="w")
@@ -541,9 +586,13 @@ class RBACDialog(StandardModal):
         scroll_u_y.pack(side="right", fill="y")
         self.tree_users.bind("<Double-1>", lambda e: self._open_edit_user_dialog())
 
-        from desktop.views.pagination_helper import TablePaginator
-        self.paginator_users = TablePaginator(tab_users, self._render_users_table, page_size=15, bg=BG_SURFACE_CARD)
-        self.paginator_users.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+        u_footer = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_4)
+        u_footer.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+        self.lbl_user_count = tk.Label(
+            u_footer, text="Total: 0 Pengguna", font=FONT_LABEL,
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        )
+        self.lbl_user_count.pack(side="left", padx=SP_4)
 
         # --- TAB 2: PENGATURAN ROLE & HAK AKSES ---
         tab_roles = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
@@ -630,7 +679,49 @@ class RBACDialog(StandardModal):
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
-    def _load_users(self):
+    def _on_user_search_changed(self):
+        self._render_users_table()
+
+    def _clear_user_search(self):
+        if hasattr(self, "ent_search_u"):
+            self.ent_search_u.delete(0, "end")
+        self._render_users_table()
+
+    def _sort_users_by(self, col):
+        if self.user_sort_col == col:
+            self.user_sort_desc = not self.user_sort_desc
+        else:
+            self.user_sort_col = col
+            self.user_sort_desc = False
+        self._render_users_table()
+
+    def _get_filtered_users(self):
+        q = self.ent_search_u.get().strip().lower() if hasattr(self, "ent_search_u") else ""
+        if q:
+            filtered = [
+                u for u in self.users
+                if q in (u.get("username") or "").lower()
+                or q in (u.get("full_name") or "").lower()
+                or q in (u.get("email") or "").lower()
+                or q in (u.get("role_name") or "").lower()
+                or q in (u.get("store_name") or "").lower()
+            ]
+        else:
+            filtered = list(self.users)
+
+        col = getattr(self, "user_sort_col", "id")
+        descending = getattr(self, "user_sort_desc", False)
+
+        def _sort_key(u):
+            if col in ("no", "id"):
+                return u.get("id") or 0
+            val = u.get(col, "")
+            return "" if val is None else str(val).lower()
+
+        filtered.sort(key=_sort_key, reverse=descending)
+        return filtered
+
+    def _load_users(self, target_user_id=None):
         def _fetch():
             return api_client.get_users()
 
@@ -638,11 +729,24 @@ class RBACDialog(StandardModal):
             if not self.winfo_exists():
                 return
             self.users = users or []
+            if target_user_id:
+                # Reset search if target user is hidden by query
+                if hasattr(self, "ent_search_u") and self.ent_search_u.get().strip():
+                    self.ent_search_u.delete(0, "end")
             self._render_users_table()
+            if target_user_id and self.tree_users.exists(str(target_user_id)):
+                self.tree_users.selection_set(str(target_user_id))
+                self.tree_users.focus(str(target_user_id))
+                self.tree_users.see(str(target_user_id))
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_err(e):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Error", f"Gagal memuat daftar pengguna: {e}", parent=self)
 
-    def _load_roles(self):
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _load_roles(self, target_role_id=None):
         def _fetch():
             return api_client.get_roles()
 
@@ -650,17 +754,33 @@ class RBACDialog(StandardModal):
             if not self.winfo_exists():
                 return
             self.roles = roles or []
+            if target_role_id:
+                idx = next((i for i, r in enumerate(self.roles) if r.get("id") == target_role_id), -1)
+                if idx >= 0:
+                    page_size = max(1, self.paginator_roles.page_size)
+                    self.paginator_roles.current_page = (idx // page_size) + 1
             self._render_roles_table()
+            if target_role_id and self.tree_roles.exists(str(target_role_id)):
+                self.tree_roles.selection_set(str(target_role_id))
+                self.tree_roles.focus(str(target_role_id))
+                self.tree_roles.see(str(target_role_id))
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_err(e):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Error", f"Gagal memuat daftar role: {e}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_users_table(self):
         for item in self.tree_users.get_children():
             self.tree_users.delete(item)
 
-        page_items, start_idx = self.paginator_users.get_slice(self.users)
+        display_users = self._get_filtered_users()
+        total_all = len(self.users)
+        total_disp = len(display_users)
 
-        for idx, u in enumerate(page_items):
+        for idx, u in enumerate(display_users):
             if u.get("is_locked"):
                 rem = u.get("remaining_lock_minutes", 15)
                 status_txt = f"🔒 Terkunci ({rem}m)"
@@ -671,7 +791,7 @@ class RBACDialog(StandardModal):
             role_txt = u.get("role_name", "-")
 
             self.tree_users.insert("", "end", iid=str(u["id"]), values=(
-                start_idx + idx + 1,
+                idx + 1,
                 u.get("username"),
                 u.get("full_name"),
                 role_txt,
@@ -679,6 +799,12 @@ class RBACDialog(StandardModal):
                 u.get("email") or "-",
                 status_txt
             ), tags=(get_zebra_tag(idx),))
+
+        if hasattr(self, "lbl_user_count"):
+            if total_disp == total_all:
+                self.lbl_user_count.configure(text=f"Total: {total_all} Pengguna")
+            else:
+                self.lbl_user_count.configure(text=f"Menampilkan {total_disp} dari {total_all} Pengguna")
 
     def _render_roles_table(self):
         for item in self.tree_roles.get_children():
@@ -789,7 +915,7 @@ class RBACDialog(StandardModal):
 
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Kunci akun '{user['username']}' berhasil dibuka!", parent=self)
-                self._load_users()
+                self._load_users(target_user_id=user["id"])
 
             def _on_err(e):
                 messagebox.showerror("Error", f"Gagal membuka kunci pengguna: {e}", parent=self)

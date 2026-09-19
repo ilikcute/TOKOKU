@@ -17,6 +17,7 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.logger import get_logger
 from desktop.views.receipt_dialog import ReceiptDialog, format_eom_report_text
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -24,6 +25,9 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label
+
+logger = get_logger("tokoku.eom")
+
 
 
 class EOMView(tk.Frame):
@@ -261,7 +265,41 @@ class EOMView(tk.Frame):
         self.progress_eom.start(10)
 
         def _task():
-            return api_client.close_month(store_id=store_id, year=yr, month=mo, notes=notes)
+            try:
+                return api_client.close_month(store_id=store_id, year=yr, month=mo, notes=notes)
+            except Exception as initial_err:
+                logger.warning(
+                    f"[EOM] close_month error ({type(initial_err).__name__}: {initial_err}). "
+                    f"Memulai verifikasi status closing di backend untuk {yr}-{mo:02d}..."
+                )
+                import time
+                period_str = f"{yr}-{mo:02d}"
+                for attempt in range(4):
+                    try:
+                        time.sleep(1.0 if attempt > 0 else 0.5)
+                        closings = api_client.get_monthly_closings(store_id=store_id, limit=12)
+                        matched = next((c for c in (closings or []) if (
+                            str(c.get("period_year")) == str(yr) and str(c.get("period_month")) == str(mo)
+                        ) or c.get("period") == period_str), None)
+                        if matched:
+                            closing_no = matched.get("closing_no")
+                            logger.info(f"[EOM] Verifikasi fallback BERHASIL: monthly closing {closing_no} ditemukan di server!")
+                            eom_rep = None
+                            try:
+                                eom_rep = api_client.get_monthly_report(closing_no)
+                            except Exception:
+                                pass
+                            if not eom_rep:
+                                eom_rep = matched
+                            return {
+                                "message": f"Tutup Buku Bulanan (EOM) periode {period_str} telah BERHASIL diverifikasi di server!\n\n(No: {closing_no})",
+                                "eom_report": eom_rep,
+                                "verified_via_fallback": True
+                            }
+                    except Exception as probe_err:
+                        logger.debug(f"[EOM Fallback Probe #{attempt+1} Failed]: {probe_err}")
+
+                raise initial_err
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -308,6 +346,7 @@ class EOMView(tk.Frame):
             self.progress_eom.pack_forget()
             self.lbl_eom_info.pack_forget()
             self.btn_eom_exec.configure(state="normal", text="🔒 Eksekusi Tutup Bulan (EOM)")
+            self.load_data()
             messagebox.showerror("Gagal Tutup Bulan", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

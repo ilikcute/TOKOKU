@@ -357,7 +357,7 @@ def list_users(
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
-    users = db.query(User).all()
+    users = db.query(User).order_by(User.id.asc()).all()
     result = []
     now = datetime.now()
     for u in users:
