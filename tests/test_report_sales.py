@@ -312,6 +312,7 @@ def test_report_sales_server_pagination_flow(root):
     with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value=mock_summary), \
          patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value=mock_trxs_res), \
          patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_categories", return_value=[]), \
          patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
         view = ReportSalesView(root)
         import time
@@ -379,6 +380,7 @@ def test_report_sales_gui_modes_switching(root):
     with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value={}), \
          patch("desktop.views.report_sales_view.api_client.get_pos_transactions", return_value={"total_count": 0, "items": []}), \
          patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_categories", return_value=[]), \
          patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
         view = ReportSalesView(root, initial_mode="summary")
         assert view.report_mode == "summary"
@@ -441,14 +443,18 @@ def test_export_excel_details_and_items_modes(root):
             {
                 "product_id": 10,
                 "barcode": "899123",
-                "product_name": "KOPI SUSU",
-                "category_name": "MINUMAN",
-                "unit": "CUP",
-                "total_qty": 20,
-                "total_trxs": 10,
-                "avg_price": 18000.0,
-                "total_discount": 0.0,
-                "total_revenue": 360000.0,
+                "product_name": "ROKOK SURYA 16",
+                "category_name": "ROKOK",
+                "unit": "BKS",
+                "total_trxs": 15,
+                "total_qty": 30,
+                "total_sales": 900000.0,
+                "total_revenue": 900000.0,
+                "total_cogs": 750000.0,
+                "margin_amount": 150000.0,
+                "margin_percent": 16.67,
+                "std": 0.48,
+                "spd": 29032.26,
                 "contribution_pct": 100.0
             }
         ]
@@ -458,6 +464,120 @@ def test_export_excel_details_and_items_modes(root):
             view.export_excel()
             assert os.path.exists(test_file_items)
             assert os.path.getsize(test_file_items) > 1000
+
+
+def test_api_fast_moving_items_and_margin_analysis(client_with_token):
+    client, headers = client_with_token
+
+    # 1. Test query with period 2026-08-01 to 2026-08-31 (31 days)
+    res = client.get(
+        "/api/pos/transactions/items-summary?store_id=1&start_date=2026-08-01&end_date=2026-08-31&page=1&limit=20&sort_by=qty",
+        headers=headers
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "period_days" in data
+    assert data["period_days"] == 31
+    assert "grand_total_sales" in data
+    assert "grand_total_cogs" in data
+    assert "grand_total_margin" in data
+    assert "avg_margin_pct" in data
+    assert "period_spd" in data
+    assert "period_std" in data
+    assert "items" in data
+    assert isinstance(data["items"], list)
+
+    if data["items"]:
+        first = data["items"][0]
+        # Check all requested retail metrics
+        assert "total_trxs" in first
+        assert "total_qty" in first
+        assert "total_sales" in first
+        assert "total_cogs" in first
+        assert "margin_amount" in first
+        assert "margin_percent" in first
+        assert "std" in first
+        assert "spd" in first
+        assert "category_name" in first
+
+    # 2. Test filter by category name and search
+    res_cat = client.get(
+        "/api/pos/transactions/items-summary?store_id=1&start_date=2026-08-01&end_date=2026-08-31&category_name=Rokok&q=rokok",
+        headers=headers
+    )
+    assert res_cat.status_code == 200
+
+    # 3. Test various sorting options (margin, sales, trxs, std, spd)
+    for sort_option in ["sales", "margin", "margin_pct", "trxs", "std", "spd"]:
+        res_sort = client.get(
+            f"/api/pos/transactions/items-summary?store_id=1&page=1&limit=5&sort_by={sort_option}&sort_dir=desc",
+            headers=headers
+        )
+        assert res_sort.status_code == 200
+
+
+def test_report_sales_gui_fast_moving_mode_and_category_filter(root):
+    with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value={}), \
+         patch("desktop.views.report_sales_view.api_client.get_pos_sales_by_items", return_value={
+             "total_count": 1,
+             "period_days": 31,
+             "grand_total_sales": 600000.0,
+             "grand_total_cogs": 500000.0,
+             "grand_total_margin": 100000.0,
+             "avg_margin_pct": 16.67,
+             "total_qty": 20,
+             "total_trxs": 10,
+             "period_spd": 19354.84,
+             "period_std": 0.32,
+             "items": [
+                 {
+                     "product_id": 99,
+                     "barcode": "8999901",
+                     "product_name": "SAMPOERNA MILD 16",
+                     "category_name": "Rokok",
+                     "unit": "BKS",
+                     "total_trxs": 10,
+                     "total_qty": 20,
+                     "total_sales": 600000.0,
+                     "total_cogs": 500000.0,
+                     "margin_amount": 100000.0,
+                     "margin_percent": 16.67,
+                     "std": 0.32,
+                     "spd": 19354.84,
+                     "contribution_pct": 100.0
+                 }
+             ]
+         }), \
+         patch("desktop.views.report_sales_view.api_client.get_categories", return_value=[{"id": 1, "name": "Rokok"}, {"id": 2, "name": "Minuman"}]), \
+         patch("desktop.views.report_sales_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.report_sales_view.api_client.get_shift_history", return_value=[]):
+
+        view = ReportSalesView(root, initial_mode="items")
+        assert view.report_mode == "items"
+        assert hasattr(view, "cb_category")
+        assert "total_trxs" in view.tree["columns"]
+        assert "total_cogs" in view.tree["columns"]
+        assert "margin_amount" in view.tree["columns"]
+        assert "margin_percent" in view.tree["columns"]
+        assert "std" in view.tree["columns"]
+        assert "spd" in view.tree["columns"]
+
+        # Check KPI summary update for items mode
+        view._update_kpi_cards_from_summary({
+            "grand_total_sales": 600000.0,
+            "grand_total_cogs": 500000.0,
+            "grand_total_margin": 100000.0,
+            "avg_margin_pct": 16.67,
+            "total_qty": 20,
+            "total_trxs": 10,
+            "period_spd": 19354.84,
+            "period_std": 0.32
+        })
+        assert "600.000" in view.kpi_total_sales.cget("text")
+        assert "100.000" in view.kpi_total_trxs.cget("text")
+        assert "20 Unit" in view.kpi_total_qty.cget("text")
+        assert "SPD" in view.kpi_total_cust.cget("text")
+
 
 
 

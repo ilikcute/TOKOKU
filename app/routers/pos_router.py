@@ -1030,7 +1030,7 @@ def list_transaction_details(
     return results
 
 
-# --- 3D. LAPORAN PENJUALAN PER ITEM / PRODUK (AGREGASI BARANG) ---
+# --- 3D. LAPORAN PENJUALAN PER ITEM / PRODUK (FAST MOVING & ANALISIS MARGIN) ---
 @router.get("/transactions/items-summary")
 def get_sales_by_items_summary(
     store_id: Optional[int] = None,
@@ -1038,9 +1038,13 @@ def get_sales_by_items_summary(
     shift_number: Optional[str] = None,
     customer_id: Optional[int] = None,
     customer_name: Optional[str] = None,
+    category_id: Optional[int] = None,
+    category_name: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
+    sort_by: Optional[str] = "qty",
+    sort_dir: Optional[str] = "desc",
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
@@ -1048,8 +1052,9 @@ def get_sales_by_items_summary(
     db: Session = Depends(get_db)
 ):
     """
-    Mengambil data agregasi penjualan per barang (Item-Level Sales Summary).
-    Mengelompokkan berdasarkan Produk untuk analisis produk terlaris, total qty, dan total omset.
+    Mengambil data agregasi penjualan per barang (Fast Moving & Margin Analysis).
+    Menghitung Jumlah Struk, Total Qty, Net Sales, HPP Modal, Margin Sales (Rp), Margin (%),
+    serta metrik ritel harian: STD (Sales Transaction per Day) dan SPD (Sales per Day).
     """
     base_query = db.query(
         TransactionDetail.product_id,
@@ -1057,10 +1062,12 @@ def get_sales_by_items_summary(
         func.coalesce(Product.name, "Produk").label("product_name"),
         func.coalesce(Category.name, "-").label("category_name"),
         func.coalesce(Product.unit, "PCS").label("unit"),
+        func.coalesce(Product.buy_price, 0.0).label("buy_price"),
         func.sum(TransactionDetail.qty).label("total_qty"),
         func.count(func.distinct(Transaction.id)).label("total_trxs"),
         func.sum(TransactionDetail.discount_amount).label("total_discount"),
-        func.sum(TransactionDetail.subtotal).label("total_sales")
+        func.sum(TransactionDetail.subtotal).label("total_sales"),
+        func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)).label("total_cogs")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -1088,14 +1095,30 @@ def get_sales_by_items_summary(
     if payment_method and payment_method != "ALL":
         base_query = base_query.filter(Transaction.payment_method == payment_method)
 
+    # Filter Kategori (ID atau Nama)
+    if category_id:
+        base_query = base_query.filter(Product.category_id == category_id)
+    elif category_name and category_name != "Semua Kategori":
+        base_query = base_query.filter(Category.name == category_name)
+
+    # Hitung jumlah hari periode (period_days) untuk metrik ritel harian STD dan SPD
+    period_days = 1
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
             base_query = base_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                    base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                    period_days = max(1, (ed.date() - sd.date()).days + 1)
+                except ValueError:
+                    period_days = 1
+            else:
+                period_days = max(1, (date.today() - sd.date()).days + 1)
         except ValueError:
             pass
-
-    if end_date:
+    elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
@@ -1117,51 +1140,80 @@ def get_sales_by_items_summary(
         Product.barcode,
         Product.name,
         Category.name,
-        Product.unit
+        Product.unit,
+        Product.buy_price
     )
 
-    # Order by omset tertinggi
-    ordered_query = grouped_query.order_by(desc("total_sales"), desc("total_qty"))
-
-    # Hitung total unique products
-    all_grouped_rows = ordered_query.all()
+    all_grouped_rows = grouped_query.all()
     total_count = len(all_grouped_rows)
     grand_sales_float = sum(float(r.total_sales or 0.0) for r in all_grouped_rows)
 
-    if page is not None:
-        eff_limit = limit or 50
-        start_idx = (page - 1) * eff_limit
-        rows = all_grouped_rows[start_idx:start_idx + eff_limit]
-    elif limit is not None and limit > 0:
-        rows = all_grouped_rows[:limit]
-    else:
-        rows = all_grouped_rows
-
-    results = []
-    for r in rows:
+    results_all = []
+    for r in all_grouped_rows:
         t_qty = int(r.total_qty or 0)
         t_sales = float(r.total_sales or 0.0)
         t_disc = float(r.total_discount or 0.0)
         t_trxs = int(r.total_trxs or 0)
-        avg_price = (t_sales / t_qty) if t_qty > 0 else 0.0
+        t_cogs = float(r.total_cogs or 0.0)
+        buy_p = float(r.buy_price or 0.0)
+        margin_amt = round(t_sales - t_cogs, 2)
+        margin_pct = round((margin_amt / t_sales * 100.0), 2) if t_sales > 0 else 0.0
+        avg_price = round(t_sales / t_qty, 2) if t_qty > 0 else 0.0
+        std_val = round(t_trxs / period_days, 2)
+        spd_val = round(t_sales / period_days, 2)
         contrib_pct = round((t_sales / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
 
-        results.append({
+        results_all.append({
             "product_id": r.product_id,
             "barcode": r.barcode,
             "product_name": r.product_name,
             "category_name": r.category_name,
             "unit": r.unit,
+            "buy_price": buy_p,
             "total_qty": t_qty,
             "total_trxs": t_trxs,
-            "avg_price": round(avg_price, 2),
+            "avg_price": avg_price,
             "total_discount": t_disc,
             "total_sales": t_sales,
+            "total_revenue": t_sales,
+            "total_cogs": t_cogs,
+            "margin_amount": margin_amt,
+            "margin_percent": margin_pct,
+            "std": std_val,
+            "spd": spd_val,
             "contribution_pct": contrib_pct
         })
 
+    # Pengurutan data (Sorting)
+    is_desc = (sort_dir.lower() != "asc") if sort_dir else True
+    s_col = (sort_by or "qty").lower()
+    if s_col in ("sales", "omset", "revenue"):
+        results_all.sort(key=lambda x: (x["total_sales"], x["total_qty"]), reverse=is_desc)
+    elif s_col in ("margin", "margin_sales", "margin_amount"):
+        results_all.sort(key=lambda x: (x["margin_amount"], x["total_sales"]), reverse=is_desc)
+    elif s_col in ("margin_pct", "margin_percent"):
+        results_all.sort(key=lambda x: (x["margin_percent"], x["margin_amount"]), reverse=is_desc)
+    elif s_col in ("trxs", "struk"):
+        results_all.sort(key=lambda x: (x["total_trxs"], x["total_qty"]), reverse=is_desc)
+    elif s_col == "std":
+        results_all.sort(key=lambda x: (x["std"], x["total_trxs"]), reverse=is_desc)
+    elif s_col == "spd":
+        results_all.sort(key=lambda x: (x["spd"], x["total_sales"]), reverse=is_desc)
+    else:  # Default "qty"
+        results_all.sort(key=lambda x: (x["total_qty"], x["total_sales"]), reverse=is_desc)
+
+    grand_cogs_float = sum(x["total_cogs"] for x in results_all)
+    grand_margin_float = round(grand_sales_float - grand_cogs_float, 2)
+    grand_qty_int = sum(x["total_qty"] for x in results_all)
+    grand_trxs_int = sum(x["total_trxs"] for x in results_all)
+    avg_margin_pct = round((grand_margin_float / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
+    period_spd = round(grand_sales_float / period_days, 2)
+    period_std = round(grand_trxs_int / period_days, 2)
+
     if page is not None:
         eff_limit = limit or 50
+        start_idx = (page - 1) * eff_limit
+        rows = results_all[start_idx:start_idx + eff_limit]
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
             "total_count": total_count,
@@ -1169,9 +1221,20 @@ def get_sales_by_items_summary(
             "limit": eff_limit,
             "total_pages": total_pages,
             "grand_total_sales": grand_sales_float,
-            "items": results
+            "grand_total_revenue": grand_sales_float,
+            "grand_total_cogs": grand_cogs_float,
+            "grand_total_margin": grand_margin_float,
+            "avg_margin_pct": avg_margin_pct,
+            "total_qty": grand_qty_int,
+            "total_trxs": grand_trxs_int,
+            "period_days": period_days,
+            "period_spd": period_spd,
+            "period_std": period_std,
+            "items": rows
         }
-    return results
+    elif limit is not None and limit > 0:
+        return results_all[:limit]
+    return results_all
 
 
 # --- 4. STRUK TRANSAKSI SPESIFIK ---
