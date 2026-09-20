@@ -220,9 +220,9 @@ class ClosingArchiveView(tk.Frame):
 
         def _task():
             if mode == "DAILY":
-                return api_client.get_eod_history(store_id=store_id)
+                return api_client.get_eod_history(store_id=store_id, limit=365)
             elif mode == "SHIFT":
-                return api_client.get_shift_history(store_id=store_id)
+                return api_client.get_shift_history(store_id=store_id, limit=365)
             else:
                 return api_client.get_monthly_closings(store_id=store_id)
 

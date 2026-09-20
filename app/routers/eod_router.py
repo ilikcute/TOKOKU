@@ -438,7 +438,7 @@ def get_pending_eod_dates(
 @router.get("/history")
 def list_daily_closings(
     store_id: Optional[int] = None,
-    limit: int = 30,
+    limit: int = 365,
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):

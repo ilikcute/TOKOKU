@@ -282,7 +282,7 @@ class EODView(tk.Frame):
         store_id = client_config.get("store_id", 1)
 
         def _task():
-            hist = api_client.get_eod_history(store_id=store_id)
+            hist = api_client.get_eod_history(store_id=store_id, limit=365)
             pending = api_client.get_pending_eod_status(store_id=store_id)
             return {"history": hist, "pending": pending}
 

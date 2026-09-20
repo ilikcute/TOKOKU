@@ -166,9 +166,23 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         conn.commit()
         print(f"  [OK] Selesai rekalkulasi. ({rec_res.rowcount:,} transaksi disinkronkan)")
 
-        # 6. Sinkronisasi total omset penjualan kas & non-kas di shift_logs
-        print("\n[6/7] Sinkronisasi total omset & kas di shift_logs dari data transaksi...")
-        sync_shift_res = conn.execute(text("""
+        # 6. Sinkronisasi total omset penjualan kas & non-kas di shift_logs & Z-Reports
+        print("\n[6/7] Sinkronisasi shift_logs & Z-Reports (Daily Closings)...")
+        # 6a. Bersihkan shift_logs kosong (0 transaksi & 0 cash movements & 0 piutang/utang)
+        del_empty_shifts = conn.execute(text(f"""
+            DELETE s FROM shift_logs s
+            LEFT JOIN transactions t ON s.id = t.shift_id
+            LEFT JOIN cash_movements cm ON s.id = cm.shift_id
+            LEFT JOIN payable_installments pi ON s.id = pi.shift_id
+            LEFT JOIN receivable_installments ri ON s.id = ri.shift_id
+            WHERE t.id IS NULL AND cm.id IS NULL AND pi.id IS NULL AND ri.id IS NULL
+              AND s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
+        """))
+        conn.commit()
+        if del_empty_shifts.rowcount > 0:
+            print(f"  - Membersihkan {del_empty_shifts.rowcount:,} shift_logs kosong tanpa transaksi...")
+
+        sync_shift_res = conn.execute(text(f"""
             UPDATE shift_logs s
             JOIN (
                 SELECT 
@@ -189,26 +203,27 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                 s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.discrepancy_amount = 0.00
+            WHERE s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
         """))
         conn.commit()
         print(f"  [OK] Selesai sinkronisasi shift_logs ({sync_shift_res.rowcount:,} shift diperbarui).")
 
         # 7. Sinkronisasi dan Pembersihan EOD & EOM (Monthly & Daily Closings)
-        print("\n[7/7] Menyesuaikan EOD & EOM dengan data transaksi valid (sisakan hanya Agustus 2026)...")
+        print(f"\n[7/7] Menyesuaikan EOD (Z-Report) & EOM dengan data transaksi valid ({retain_start} s.d. {retain_end})...")
         dc_del = conn.execute(text(f"DELETE FROM daily_closings WHERE closing_date < '{retain_start}' OR closing_date > '{retain_end}'"))
         sl_del = conn.execute(text(f"DELETE FROM shift_logs WHERE start_time < '{start_dt}' OR start_time > '{end_dt}'"))
         mc_del = conn.execute(text("DELETE FROM monthly_closings WHERE NOT (period_year = 2026 AND period_month = 8)"))
 
-        # Tautkan transaksi Agustus 2026 ke daily_closings
-        conn.execute(text("""
+        # Tautkan seluruh transaksi ke daily_closings berdasarkan tanggal
+        conn.execute(text(f"""
             UPDATE transactions t
             JOIN daily_closings d ON DATE(t.created_at) = d.closing_date
             SET t.daily_closing_id = d.id
-            WHERE t.created_at >= '2026-08-01 00:00:00' AND t.created_at <= '2026-08-31 23:59:59'
+            WHERE t.created_at >= '{start_dt}' AND t.created_at <= '{end_dt}'
         """))
 
-        # Sinkronisasi daily_closings Agustus 2026 dari transaksi valid
-        conn.execute(text("""
+        # Sinkronisasi seluruh daily_closings dalam rentang dari transaksi valid & shift_logs
+        sync_dc_res = conn.execute(text(f"""
             UPDATE daily_closings d
             JOIN (
                 SELECT 
@@ -221,7 +236,7 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                     SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales,
                     COUNT(DISTINCT shift_id) as shifts_cnt
                 FROM transactions
-                WHERE created_at >= '2026-08-01 00:00:00' AND created_at <= '2026-08-31 23:59:59'
+                WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
                 GROUP BY DATE(created_at)
             ) t ON d.closing_date = t.trx_date
             SET 
@@ -233,9 +248,15 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                 d.total_credit = t.credit_sales,
                 d.total_shifts = t.shifts_cnt,
                 d.total_discrepancy = 0.00,
-                d.monthly_closing_id = (SELECT id FROM monthly_closings WHERE period_year = 2026 AND period_month = 8 LIMIT 1),
                 d.status = 'LOCKED'
-            WHERE d.closing_date BETWEEN '2026-08-01' AND '2026-08-31'
+            WHERE d.closing_date >= '{retain_start}' AND d.closing_date <= '{retain_end}'
+        """))
+
+        # Tautkan daily_closings Agustus 2026 ke monthly_closings
+        conn.execute(text("""
+            UPDATE daily_closings
+            SET monthly_closing_id = (SELECT id FROM monthly_closings WHERE period_year = 2026 AND period_month = 8 LIMIT 1)
+            WHERE closing_date BETWEEN '2026-08-01' AND '2026-08-31'
         """))
 
         # Sinkronisasi monthly_closings Agustus 2026 dari daily_closings
@@ -268,17 +289,43 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
             WHERE m.period_year = 2026 AND m.period_month = 8
         """))
         conn.commit()
-        print(f"  [OK] EOD & EOM disinkronkan ({dc_del.rowcount} daily closings lama dibersihkan, {mc_del.rowcount} monthly closings lama dibersihkan).")
+        print(f"  [OK] EOD (Z-Report, {sync_dc_res.rowcount} hari) & EOM disinkronkan ({dc_del.rowcount} daily closings lama dibersihkan, {mc_del.rowcount} monthly closings lama dibersihkan).")
 
         elapsed = time.time() - start_time
-        print(f"\n[SUKSES] Pembersihan data selesai dalam {elapsed:.2f} detik.")
+        print(f"\n[SUKSES] Pembersihan & Sinkronisasi data selesai dalam {elapsed:.2f} detik.")
 
 
-def sync_shift_logs():
-    """Sinkronisasi agregat omset kas/non-kas pada shift_logs dari seluruh transaksi."""
-    print("\n=== SINKRONISASI SHIFT LOGS DARI TRANSAKSI ===")
+def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"):
+    """
+    Sinkronisasi komprehensif shift_logs dan daily_closings (Z-Report) dari data transaksi:
+    1. Membersihkan shift_logs kosong (0 transaksi & 0 cash movements).
+    2. Menghitung ulang akumulasi kas & non-kas tiap shift di shift_logs.
+    3. Menyesuaikan total_shifts, total_transactions, dan omset di daily_closings agar 100% konsisten.
+    4. Menghubungkan transaksi ke daily_closings dan EOM Agustus 2026.
+    """
+    print(f"\n=== SINKRONISASI SHIFT LOGS & Z-REPORTS ({retain_start} s.d. {retain_end}) ===")
+    start_dt = f"{retain_start} 00:00:00"
+    end_dt = f"{retain_end} 23:59:59"
+
     with engine.connect() as conn:
-        res = conn.execute(text("""
+        # 1. Hapus shift_logs kosong tanpa transaksi dan pergerakan kas
+        del_empty = conn.execute(text(f"""
+            DELETE s FROM shift_logs s
+            LEFT JOIN transactions t ON s.id = t.shift_id
+            LEFT JOIN cash_movements cm ON s.id = cm.shift_id
+            LEFT JOIN payable_installments pi ON s.id = pi.shift_id
+            LEFT JOIN receivable_installments ri ON s.id = ri.shift_id
+            WHERE t.id IS NULL AND cm.id IS NULL AND pi.id IS NULL AND ri.id IS NULL
+              AND s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
+        """))
+        conn.commit()
+        if del_empty.rowcount > 0:
+            print(f"  [1/4] Membersihkan {del_empty.rowcount:,} shift_logs kosong tanpa transaksi.")
+        else:
+            print("  [1/4] Tidak ada shift_logs kosong tanpa transaksi.")
+
+        # 2. Sinkronkan total omset pada shift_logs
+        res_shift = conn.execute(text(f"""
             UPDATE shift_logs s
             JOIN (
                 SELECT 
@@ -299,9 +346,57 @@ def sync_shift_logs():
                 s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.discrepancy_amount = 0.00
+            WHERE s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
         """))
         conn.commit()
-        print(f"[OK] {res.rowcount:,} baris shift_logs berhasil disinkronkan.")
+        print(f"  [2/4] {res_shift.rowcount:,} baris shift_logs berhasil disinkronkan dengan transaksi.")
+
+        # 3. Tautkan transaksi ke daily_closings
+        res_link = conn.execute(text(f"""
+            UPDATE transactions t
+            JOIN daily_closings d ON DATE(t.created_at) = d.closing_date
+            SET t.daily_closing_id = d.id
+            WHERE t.created_at >= '{start_dt}' AND t.created_at <= '{end_dt}'
+        """))
+        conn.commit()
+        print(f"  [3/4] {res_link.rowcount:,} transaksi ditautkan ke daily_closing_id.")
+
+        # 4. Sinkronkan daily_closings (Z-Report)
+        res_dc = conn.execute(text(f"""
+            UPDATE daily_closings d
+            JOIN (
+                SELECT 
+                    DATE(created_at) as trx_date,
+                    COUNT(id) as total_trxs,
+                    SUM(grand_total) as grand_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CASH' THEN grand_total ELSE 0 END) as cash_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'QRIS' THEN grand_total ELSE 0 END) as qris_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'DEBIT' THEN grand_total ELSE 0 END) as debit_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales,
+                    COUNT(DISTINCT shift_id) as shifts_cnt
+                FROM transactions
+                WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
+                GROUP BY DATE(created_at)
+            ) t ON d.closing_date = t.trx_date
+            SET 
+                d.total_transactions = t.total_trxs,
+                d.grand_total_sales = t.grand_sales,
+                d.total_cash = t.cash_sales,
+                d.total_qris = t.qris_sales,
+                d.total_debit = t.debit_sales,
+                d.total_credit = t.credit_sales,
+                d.total_shifts = t.shifts_cnt,
+                d.total_discrepancy = 0.00,
+                d.status = 'LOCKED'
+            WHERE d.closing_date >= '{retain_start}' AND d.closing_date <= '{retain_end}'
+        """))
+        conn.commit()
+        print(f"  [4/4] {res_dc.rowcount:,} data Z-Report (daily_closings) berhasil disinkronkan 100% konsisten dengan shift_logs.")
+
+
+def sync_shift_logs():
+    """Alias kompatibilitas untuk sinkronisasi shift_logs dan daily_closings."""
+    sync_shifts_and_z_reports()
 
 
 def sync_eom_august():
@@ -629,7 +724,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.sync_only:
-        sync_shift_logs()
+        sync_shifts_and_z_reports(retain_start=args.retain_start, retain_end=args.retain_end)
     elif args.sync_eom:
         sync_eom_august()
     elif args.seed_only:

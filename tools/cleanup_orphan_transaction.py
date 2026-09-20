@@ -8,14 +8,14 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from tools.cleanup_orphan_transactions import run_cleanup, seed_transactions, sync_shift_logs, sync_eom_august
+from tools.cleanup_orphan_transactions import run_cleanup, seed_transactions, sync_shift_logs, sync_eom_august, sync_shifts_and_z_reports
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Pembersihan transaksi orphan dan generator seeder transaksi POS")
     parser.add_argument("--clean-only", action="store_true", help="Hanya jalankan pembersihan data tanpa seeding")
     parser.add_argument("--seed-only", action="store_true", help="Hanya jalankan seeder transaksi tanpa pembersihan")
-    parser.add_argument("--sync-only", action="store_true", help="Hanya sinkronisasi total omset pada shift_logs dari transactions")
+    parser.add_argument("--sync-only", action="store_true", help="Hanya sinkronisasi total omset pada shift_logs dan Z-Reports dari transactions")
     parser.add_argument("--sync-eom", action="store_true", help="Hanya sinkronisasi EOM Agustus 2026 dan hapus data EOM di luar Agustus")
     parser.add_argument("--retain-start", default="2026-08-01", help="Awal rentang transaksi yang dipertahankan (YYYY-MM-DD)")
     parser.add_argument("--retain-end", default="2026-09-20", help="Akhir rentang transaksi yang dipertahankan (YYYY-MM-DD)")
@@ -27,7 +27,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.sync_only:
-        sync_shift_logs()
+        sync_shifts_and_z_reports(retain_start=args.retain_start, retain_end=args.retain_end)
     elif args.sync_eom:
         sync_eom_august()
     elif args.seed_only:

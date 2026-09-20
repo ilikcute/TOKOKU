@@ -649,7 +649,7 @@ class APIClient:
     def get_pos_transaction(self, transaction_no):
         return self.request("GET", f"/api/pos/transactions/{transaction_no}")
 
-    def get_pos_transactions_details(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, category_id=None, category_name=None, q=None, page=None, limit=None):
+    def get_pos_transactions_details(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None, page=None, limit=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if start_date: params["start_date"] = str(start_date)
@@ -659,14 +659,12 @@ class APIClient:
         if shift_id is not None: params["shift_id"] = shift_id
         if shift_number: params["shift_number"] = shift_number
         if payment_method: params["payment_method"] = payment_method
-        if category_id is not None: params["category_id"] = category_id
-        if category_name: params["category_name"] = category_name
         if q: params["q"] = q
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/pos/transactions/details", params=params or None)
 
-    def get_all_pos_transactions_details(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, category_id=None, category_name=None, q=None, chunk_size=500):
+    def get_all_pos_transactions_details(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, q=None, chunk_size=500):
         items = []
         page = 1
         while True:
@@ -674,8 +672,7 @@ class APIClient:
                 store_id=store_id, start_date=start_date, end_date=end_date,
                 customer_id=customer_id, customer_name=customer_name,
                 shift_id=shift_id, shift_number=shift_number,
-                payment_method=payment_method, category_id=category_id,
-                category_name=category_name, q=q,
+                payment_method=payment_method, q=q,
                 page=page, limit=chunk_size
             )
             chunk = resp.get("items") if isinstance(resp, dict) else None
