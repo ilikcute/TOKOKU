@@ -661,5 +661,29 @@ def test_api_and_gui_kpi_identical_across_modes(client_with_token, root):
         assert view.kpi_speed.cget("text") == kpi1_speed
 
 
+def test_api_client_get_pos_transactions_details_accepts_category():
+    """Memastikan get_pos_transactions_details & get_all_pos_transactions_details menerima category_name dan category_id tanpa TypeError."""
+    from desktop.api_client import api_client
+
+    with patch.object(api_client, "request", return_value={"total_count": 0, "items": []}) as mock_req:
+        res = api_client.get_pos_transactions_details(
+            store_id=1, start_date="2026-08-01", end_date="2026-08-31",
+            customer_name="Umum", shift_number="260801U00101",
+            category_name="Makanan", category_id=5,
+            q="snack", page=1, limit=50
+        )
+        assert res == {"total_count": 0, "items": []}
+        mock_req.assert_called_once()
+        call_args = mock_req.call_args
+        assert call_args[0][0] == "GET"
+        assert call_args[0][1] == "/api/pos/transactions/details"
+        params = call_args[1]["params"]
+        assert params["category_name"] == "Makanan"
+        assert params["category_id"] == 5
+        assert params["store_id"] == 1
+        assert params["q"] == "snack"
+
+
+
 
 

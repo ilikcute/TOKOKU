@@ -1284,6 +1284,7 @@ class ReportSalesView(ctk.CTkFrame):
                 all_data = api_client.get_all_pos_transactions_details(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
                     customer_name=cust_name_param, shift_number=shift_num_param,
+                    category_name=cat_name_param,
                     q=q or None
                 )
             elif cur_mode == "items":
