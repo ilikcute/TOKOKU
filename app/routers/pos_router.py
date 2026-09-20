@@ -1114,18 +1114,13 @@ def get_sales_by_items_summary(
     Menghitung Jumlah Struk, Total Qty, Net Sales, HPP Modal, Margin Sales (Rp), Margin (%),
     serta metrik ritel harian: STD (Sales Transaction per Day) dan SPD (Sales per Day).
     """
-    base_query = db.query(
-        TransactionDetail.product_id,
-        func.coalesce(Product.barcode, "-").label("barcode"),
-        func.coalesce(Product.name, "Produk").label("product_name"),
-        func.coalesce(Category.name, "-").label("category_name"),
-        func.coalesce(Product.unit, "PCS").label("unit"),
-        func.coalesce(Product.buy_price, 0.0).label("buy_price"),
+    # TAHAP 1: Subquery agregasi transaksi per product_id (GROUP BY hanya pada kolom integer product_id)
+    sub_query = db.query(
+        TransactionDetail.product_id.label("product_id"),
         func.sum(TransactionDetail.qty).label("total_qty"),
         func.count(func.distinct(Transaction.id)).label("total_trxs"),
-        func.sum(TransactionDetail.discount_amount).label("total_discount"),
-        func.sum(TransactionDetail.subtotal).label("total_sales"),
-        func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)).label("total_cogs")
+        func.coalesce(func.sum(TransactionDetail.discount_amount), 0.0).label("total_discount"),
+        func.coalesce(func.sum(TransactionDetail.subtotal), 0.0).label("total_sales")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -1134,41 +1129,33 @@ def get_sales_by_items_summary(
         Customer, Transaction.customer_id == Customer.id
     ).outerjoin(
         ShiftLog, Transaction.shift_id == ShiftLog.id
-    ).outerjoin(
-        Product, TransactionDetail.product_id == Product.id
-    ).outerjoin(
-        Category, Product.category_id == Category.id
+    ).filter(
+        TransactionDetail.product_id.isnot(None)
     )
 
     if store_id:
-        base_query = base_query.filter(Transaction.store_id == store_id)
+        sub_query = sub_query.filter(Transaction.store_id == store_id)
     if shift_id:
-        base_query = base_query.filter(Transaction.shift_id == shift_id)
+        sub_query = sub_query.filter(Transaction.shift_id == shift_id)
     elif shift_number and shift_number != "Semua Shift":
-        base_query = base_query.filter(ShiftLog.shift_number == shift_number)
+        sub_query = sub_query.filter(ShiftLog.shift_number == shift_number)
     if customer_id:
-        base_query = base_query.filter(Transaction.customer_id == customer_id)
+        sub_query = sub_query.filter(Transaction.customer_id == customer_id)
     elif customer_name and customer_name != "Semua Pelanggan":
-        base_query = base_query.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
+        sub_query = sub_query.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
     if payment_method and payment_method != "ALL":
-        base_query = base_query.filter(Transaction.payment_method == payment_method)
-
-    # Filter Kategori (ID atau Nama)
-    if category_id:
-        base_query = base_query.filter(Product.category_id == category_id)
-    elif category_name and category_name != "Semua Kategori":
-        base_query = base_query.filter(Category.name == category_name)
+        sub_query = sub_query.filter(Transaction.payment_method == payment_method)
 
     # Hitung jumlah hari periode (period_days) untuk metrik ritel harian STD dan SPD
     period_days = 1
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            base_query = base_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            sub_query = sub_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
             if end_date:
                 try:
                     ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-                    base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                    sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
                     period_days = max(1, (ed.date() - sd.date()).days + 1)
                 except ValueError:
                     period_days = 1
@@ -1179,13 +1166,41 @@ def get_sales_by_items_summary(
     elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
             pass
 
+    # Buat subquery agregasi (CTE style)
+    item_sales = sub_query.group_by(TransactionDetail.product_id).subquery("item_sales")
+
+    # TAHAP 2: Join hasil agregasi ringan dengan master Product & Category
+    query = db.query(
+        item_sales.c.product_id,
+        func.coalesce(Product.barcode, "-").label("barcode"),
+        func.coalesce(Product.name, "Produk").label("product_name"),
+        func.coalesce(Category.name, "-").label("category_name"),
+        func.coalesce(Product.unit, "PCS").label("unit"),
+        func.coalesce(Product.buy_price, 0.0).label("buy_price"),
+        item_sales.c.total_qty,
+        item_sales.c.total_trxs,
+        item_sales.c.total_discount,
+        item_sales.c.total_sales,
+        (item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)).label("total_cogs")
+    ).join(
+        Product, item_sales.c.product_id == Product.id
+    ).outerjoin(
+        Category, Product.category_id == Category.id
+    )
+
+    # Filter Kategori (ID atau Nama)
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+    elif category_name and category_name != "Semua Kategori":
+        query = query.filter(Category.name == category_name)
+
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
-        base_query = base_query.filter(
+        query = query.filter(
             or_(
                 Product.barcode.ilike(search_kw),
                 Product.name.ilike(search_kw),
@@ -1193,16 +1208,7 @@ def get_sales_by_items_summary(
             )
         )
 
-    grouped_query = base_query.group_by(
-        TransactionDetail.product_id,
-        Product.barcode,
-        Product.name,
-        Category.name,
-        Product.unit,
-        Product.buy_price
-    )
-
-    all_grouped_rows = grouped_query.all()
+    all_grouped_rows = query.all()
     total_count = len(all_grouped_rows)
     grand_sales_float = sum(float(r.total_sales or 0.0) for r in all_grouped_rows)
     grand_discount_float = sum(float(r.total_discount or 0.0) for r in all_grouped_rows)
@@ -1267,8 +1273,73 @@ def get_sales_by_items_summary(
     grand_cogs_float = sum(x["total_cogs"] for x in results_all)
     grand_margin_float = round(grand_sales_float - grand_cogs_float, 2)
     grand_qty_int = sum(x["total_qty"] for x in results_all)
-    distinct_trxs_int = base_query.with_entities(func.count(func.distinct(Transaction.id))).scalar() or 0
-    unique_cust_int = base_query.with_entities(func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum")))).scalar() or 0
+
+    # Hitung total struk & pelanggan unik yang relevan dengan filter
+    tx_base = db.query(Transaction).outerjoin(
+        Customer, Transaction.customer_id == Customer.id
+    ).outerjoin(
+        ShiftLog, Transaction.shift_id == ShiftLog.id
+    )
+    if store_id:
+        tx_base = tx_base.filter(Transaction.store_id == store_id)
+    if shift_id:
+        tx_base = tx_base.filter(Transaction.shift_id == shift_id)
+    elif shift_number and shift_number != "Semua Shift":
+        tx_base = tx_base.filter(ShiftLog.shift_number == shift_number)
+    if customer_id:
+        tx_base = tx_base.filter(Transaction.customer_id == customer_id)
+    elif customer_name and customer_name != "Semua Pelanggan":
+        tx_base = tx_base.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
+    if payment_method and payment_method != "ALL":
+        tx_base = tx_base.filter(Transaction.payment_method == payment_method)
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            tx_base = tx_base.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                    tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                except ValueError:
+                    pass
+        except ValueError:
+            pass
+    elif end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            pass
+
+    if category_id or (category_name and category_name != "Semua Kategori") or (q and q.strip()):
+        tx_base = tx_base.join(
+            TransactionDetail, TransactionDetail.transaction_id == Transaction.id
+        ).outerjoin(
+            Product, TransactionDetail.product_id == Product.id
+        ).outerjoin(
+            Category, Product.category_id == Category.id
+        )
+        if category_id:
+            tx_base = tx_base.filter(Product.category_id == category_id)
+        elif category_name and category_name != "Semua Kategori":
+            tx_base = tx_base.filter(Category.name == category_name)
+        if q and q.strip():
+            search_kw = f"%{q.strip()}%"
+            tx_base = tx_base.filter(
+                or_(
+                    Product.barcode.ilike(search_kw),
+                    Product.name.ilike(search_kw),
+                    Category.name.ilike(search_kw)
+                )
+            )
+
+    tx_agg = tx_base.with_entities(
+        func.count(func.distinct(Transaction.id)).label("tot_trxs"),
+        func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust")
+    ).first()
+
+    distinct_trxs_int = int(tx_agg.tot_trxs or 0) if tx_agg else 0
+    unique_cust_int = int(tx_agg.unique_cust or 0) if tx_agg else 0
     avg_margin_pct = round((grand_margin_float / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
     period_spd = round(grand_sales_float / period_days, 2)
     period_std = round(distinct_trxs_int / period_days, 2)
