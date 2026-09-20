@@ -150,7 +150,7 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
             print("  [OK] Tidak ada transaksi kosong.")
 
         # 5. Rekalkulasi subtotal & grand_total pada transaksi campuran yang tersisa
-        print("\n[5/5] Rekalkulasi subtotal & grand_total pada transaksi tersisa...")
+        print("\n[5/6] Rekalkulasi subtotal & grand_total pada transaksi tersisa...")
         rec_res = conn.execute(text("""
             UPDATE transactions t
             JOIN (
@@ -166,8 +166,65 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         conn.commit()
         print(f"  [OK] Selesai rekalkulasi. ({rec_res.rowcount:,} transaksi disinkronkan)")
 
+        # 6. Sinkronisasi total omset penjualan kas & non-kas di shift_logs
+        print("\n[6/6] Sinkronisasi total omset & kas di shift_logs dari data transaksi...")
+        sync_shift_res = conn.execute(text("""
+            UPDATE shift_logs s
+            JOIN (
+                SELECT 
+                    shift_id,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CASH' THEN grand_total ELSE 0 END) AS cash_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'QRIS' THEN grand_total ELSE 0 END) AS qris_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'DEBIT' THEN grand_total ELSE 0 END) AS debit_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) AS credit_sales
+                FROM transactions
+                WHERE shift_id IS NOT NULL
+                GROUP BY shift_id
+            ) t_sum ON s.id = t_sum.shift_id
+            SET
+                s.total_cash_sales = t_sum.cash_sales,
+                s.total_qris_sales = t_sum.qris_sales,
+                s.total_debit_sales = t_sum.debit_sales,
+                s.total_credit_sales = t_sum.credit_sales,
+                s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
+                s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
+                s.discrepancy_amount = 0.00
+        """))
+        conn.commit()
+        print(f"  [OK] Selesai sinkronisasi shift_logs ({sync_shift_res.rowcount:,} shift diperbarui).")
+
         elapsed = time.time() - start_time
         print(f"\n[SUKSES] Pembersihan data selesai dalam {elapsed:.2f} detik.")
+
+
+def sync_shift_logs():
+    """Sinkronisasi agregat omset kas/non-kas pada shift_logs dari seluruh transaksi."""
+    print("\n=== SINKRONISASI SHIFT LOGS DARI TRANSAKSI ===")
+    with engine.connect() as conn:
+        res = conn.execute(text("""
+            UPDATE shift_logs s
+            JOIN (
+                SELECT 
+                    shift_id,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CASH' THEN grand_total ELSE 0 END) AS cash_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'QRIS' THEN grand_total ELSE 0 END) AS qris_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'DEBIT' THEN grand_total ELSE 0 END) AS debit_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) AS credit_sales
+                FROM transactions
+                WHERE shift_id IS NOT NULL
+                GROUP BY shift_id
+            ) t_sum ON s.id = t_sum.shift_id
+            SET
+                s.total_cash_sales = t_sum.cash_sales,
+                s.total_qris_sales = t_sum.qris_sales,
+                s.total_debit_sales = t_sum.debit_sales,
+                s.total_credit_sales = t_sum.credit_sales,
+                s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
+                s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
+                s.discrepancy_amount = 0.00
+        """))
+        conn.commit()
+        print(f"[OK] {res.rowcount:,} baris shift_logs berhasil disinkronkan.")
 
 
 def seed_transactions(
@@ -199,6 +256,18 @@ def seed_transactions(
         return
 
     with engine.connect() as conn:
+        # Reset / un-link DailyClosing uji coba di rentang seeding agar tanggal siap ditutup di EOD
+        conn.execute(text(f"""
+            UPDATE transactions 
+            SET daily_closing_id = NULL 
+            WHERE created_at >= '{start_date_str} 00:00:00' AND created_at <= '{end_date_str} 23:59:59'
+        """))
+        conn.execute(text(f"""
+            DELETE FROM daily_closings 
+            WHERE closing_date >= '{start_date_str}' AND closing_date <= '{end_date_str}'
+        """))
+        conn.commit()
+
         # Ambil daftar produk aktif yang valid dan memiliki harga jual > 0
         products = conn.execute(text("""
             SELECT id, name, sell_price, buy_price 
@@ -235,8 +304,8 @@ def seed_transactions(
                 s_start = f"{date_str} 07:00:00"
                 s_end = f"{date_str} 22:00:00"
                 ins_shift = conn.execute(text(f"""
-                    INSERT INTO shift_logs (shift_number, register_no, store_id, user_id, start_time, end_time, status, is_synced)
-                    VALUES ('{shift_number}', 'REG-01', {store_id}, {user_id}, '{s_start}', '{s_end}', 'CLOSED', 1)
+                    INSERT INTO shift_logs (shift_number, register_no, store_id, user_id, start_time, end_time, initial_cash_float, status, is_synced)
+                    VALUES ('{shift_number}', 'REG-01', {store_id}, {user_id}, '{s_start}', '{s_end}', 200000.00, 'CLOSED', 1)
                 """))
                 shift_id = ins_shift.lastrowid
                 conn.commit()
@@ -257,6 +326,10 @@ def seed_transactions(
             struk_targets = [(w / sum_weights) * daily_target for w in weights]
 
             day_revenue = 0.0
+            day_cash = 0.0
+            day_qris = 0.0
+            day_debit = 0.0
+            day_credit = 0.0
             day_trxs_inserted = 0
 
             # Kumpulkan batch data per hari
@@ -355,11 +428,36 @@ def seed_transactions(
                         )
                     """))
 
+                if pay_method == "CASH":
+                    day_cash += float(grand_tot)
+                elif pay_method == "QRIS":
+                    day_qris += float(grand_tot)
+                elif pay_method == "DEBIT":
+                    day_debit += float(grand_tot)
+                elif pay_method == "CREDIT":
+                    day_credit += float(grand_tot)
+
                 day_revenue += float(grand_tot)
                 day_trxs_inserted += 1
                 total_seeded_items += len(trx_items)
 
+            # Perbarui akumulasi penjualan dan status kas laci pada shift_logs hari ini
+            conn.execute(text(f"""
+                UPDATE shift_logs
+                SET 
+                    total_cash_sales = {day_cash},
+                    total_qris_sales = {day_qris},
+                    total_debit_sales = {day_debit},
+                    total_credit_sales = {day_credit},
+                    initial_cash_float = 200000.00,
+                    expected_cash_end = 200000.00 + {day_cash},
+                    actual_cash_counted = 200000.00 + {day_cash},
+                    discrepancy_amount = 0.00,
+                    status = 'CLOSED'
+                WHERE id = {shift_id}
+            """))
             conn.commit()
+
             total_seeded_trxs += day_trxs_inserted
             grand_seeded_revenue += day_revenue
             print(f"  [{curr_date}] Berhasil seed {day_trxs_inserted} struk | Omset: Rp {day_revenue:,.0f} (Target: Rp {daily_target:,.0f})")
@@ -381,6 +479,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Pembersihan transaksi orphan dan generator seeder transaksi POS")
     parser.add_argument("--clean-only", action="store_true", help="Hanya jalankan pembersihan data tanpa seeding")
     parser.add_argument("--seed-only", action="store_true", help="Hanya jalankan seeder transaksi tanpa pembersihan")
+    parser.add_argument("--sync-only", action="store_true", help="Hanya sinkronisasi total omset pada shift_logs dari transactions")
     parser.add_argument("--retain-start", default="2026-08-01", help="Awal rentang transaksi yang dipertahankan (YYYY-MM-DD)")
     parser.add_argument("--retain-end", default="2026-09-20", help="Akhir rentang transaksi yang dipertahankan (YYYY-MM-DD)")
     parser.add_argument("--seed-start", default="2026-08-28", help="Awal tanggal seeding transaksi (YYYY-MM-DD)")
@@ -390,7 +489,9 @@ if __name__ == "__main__":
     parser.add_argument("--max-struk", type=int, default=70, help="Maksimal struk per hari (default: 70)")
     args = parser.parse_args()
 
-    if args.seed_only:
+    if args.sync_only:
+        sync_shift_logs()
+    elif args.seed_only:
         seed_transactions(
             start_date_str=args.seed_start,
             end_date_str=args.seed_end,

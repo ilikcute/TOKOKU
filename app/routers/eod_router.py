@@ -124,6 +124,44 @@ def close_the_day(
     total_shifts_count = len(closed_shifts)
     shift_ids = [s.id for s in closed_shifts]
 
+    # ⚡ PERBAIKAN: Sinkronkan akumulasi penjualan pada shift_logs dari transaksi jika belum terisi / nol
+    for s in closed_shifts:
+        s_sales = (
+            Decimal(str(s.total_cash_sales or 0)) +
+            Decimal(str(s.total_qris_sales or 0)) +
+            Decimal(str(s.total_debit_sales or 0)) +
+            Decimal(str(s.total_credit_sales or 0))
+        )
+        if s_sales == Decimal("0"):
+            trx_aggr = db.query(
+                Transaction.payment_method,
+                func.sum(Transaction.grand_total).label("total_pay")
+            ).filter(Transaction.shift_id == s.id).group_by(Transaction.payment_method).all()
+            if trx_aggr:
+                c_cash = Decimal("0.00")
+                c_qris = Decimal("0.00")
+                c_debit = Decimal("0.00")
+                c_credit = Decimal("0.00")
+                for pay_m, pay_val in trx_aggr:
+                    pm_str = getattr(pay_m, "value", str(pay_m or "")).upper()
+                    if pm_str == "CASH":
+                        c_cash += Decimal(str(pay_val or 0))
+                    elif pm_str == "QRIS":
+                        c_qris += Decimal(str(pay_val or 0))
+                    elif pm_str == "DEBIT":
+                        c_debit += Decimal(str(pay_val or 0))
+                    elif pm_str == "CREDIT":
+                        c_credit += Decimal(str(pay_val or 0))
+                s.total_cash_sales = c_cash
+                s.total_qris_sales = c_qris
+                s.total_debit_sales = c_debit
+                s.total_credit_sales = c_credit
+                if not s.actual_cash_counted or Decimal(str(s.actual_cash_counted or 0)) == Decimal("0"):
+                    s.expected_cash_end = float(Decimal(str(s.initial_cash_float or 0)) + c_cash)
+                    s.actual_cash_counted = s.expected_cash_end
+                    s.discrepancy_amount = 0.00
+            db.flush()
+
     # ⚡ EOD-001: DECIMAL-SAFE FINANCIAL AGGREGATION
     grand_sales = sum(
         Decimal(str(s.total_cash_sales or 0)) + Decimal(str(s.total_qris_sales or 0)) + Decimal(str(s.total_debit_sales or 0)) + Decimal(str(s.total_credit_sales or 0))
@@ -294,16 +332,20 @@ def get_pending_eod_status(
         ShiftLog.store_id == target_store_id
     ).group_by(func.date(ShiftLog.start_time)).all()
 
-    # 3. Hitung total transaksi per tanggal operasional untuk store target
+    # 3. Hitung total transaksi dan omset per tanggal operasional untuk store target
     trx_counts = db.query(
         func.date(Transaction.created_at).label("trx_date"),
-        func.count(Transaction.id).label("total_trxs")
+        func.count(Transaction.id).label("total_trxs"),
+        func.sum(Transaction.grand_total).label("total_sales")
     ).filter(
         Transaction.store_id == target_store_id
     ).group_by(func.date(Transaction.created_at)).all()
 
     trx_map = {
-        (r.trx_date.isoformat() if hasattr(r.trx_date, "isoformat") else str(r.trx_date)): int(r.total_trxs or 0)
+        (r.trx_date.isoformat() if hasattr(r.trx_date, "isoformat") else str(r.trx_date)): {
+            "count": int(r.total_trxs or 0),
+            "sales": float(r.total_sales or 0.0)
+        }
         for r in trx_counts if r.trx_date
     }
 
@@ -319,8 +361,13 @@ def get_pending_eod_status(
         total_shifts = int(row.total_shifts or 0)
         open_shifts = int(row.open_shifts or 0)
         closed_shifts = int(row.closed_shifts or 0)
-        total_sales = float(row.total_sales or 0.0)
-        total_trxs = trx_map.get(op_date_str, 0)
+        shift_sales = float(row.total_sales or 0.0)
+        trx_info = trx_map.get(op_date_str, {})
+        total_trxs = trx_info.get("count", 0)
+        trx_sales = trx_info.get("sales", 0.0)
+
+        # ⚡ Gunakan omset shift log jika ada, fallback ke omset transaksi langsung jika shift_log belum terekap
+        total_sales = shift_sales if shift_sales > 0 else trx_sales
 
         is_today = (op_date_str == today_str)
         is_past = (op_date_str < today_str)
