@@ -167,7 +167,7 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         print(f"  [OK] Selesai rekalkulasi. ({rec_res.rowcount:,} transaksi disinkronkan)")
 
         # 6. Sinkronisasi total omset penjualan kas & non-kas di shift_logs
-        print("\n[6/6] Sinkronisasi total omset & kas di shift_logs dari data transaksi...")
+        print("\n[6/7] Sinkronisasi total omset & kas di shift_logs dari data transaksi...")
         sync_shift_res = conn.execute(text("""
             UPDATE shift_logs s
             JOIN (
@@ -192,6 +192,83 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         """))
         conn.commit()
         print(f"  [OK] Selesai sinkronisasi shift_logs ({sync_shift_res.rowcount:,} shift diperbarui).")
+
+        # 7. Sinkronisasi dan Pembersihan EOD & EOM (Monthly & Daily Closings)
+        print("\n[7/7] Menyesuaikan EOD & EOM dengan data transaksi valid (sisakan hanya Agustus 2026)...")
+        dc_del = conn.execute(text(f"DELETE FROM daily_closings WHERE closing_date < '{retain_start}' OR closing_date > '{retain_end}'"))
+        sl_del = conn.execute(text(f"DELETE FROM shift_logs WHERE start_time < '{start_dt}' OR start_time > '{end_dt}'"))
+        mc_del = conn.execute(text("DELETE FROM monthly_closings WHERE NOT (period_year = 2026 AND period_month = 8)"))
+
+        # Tautkan transaksi Agustus 2026 ke daily_closings
+        conn.execute(text("""
+            UPDATE transactions t
+            JOIN daily_closings d ON DATE(t.created_at) = d.closing_date
+            SET t.daily_closing_id = d.id
+            WHERE t.created_at >= '2026-08-01 00:00:00' AND t.created_at <= '2026-08-31 23:59:59'
+        """))
+
+        # Sinkronisasi daily_closings Agustus 2026 dari transaksi valid
+        conn.execute(text("""
+            UPDATE daily_closings d
+            JOIN (
+                SELECT 
+                    DATE(created_at) as trx_date,
+                    COUNT(id) as total_trxs,
+                    SUM(grand_total) as grand_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CASH' THEN grand_total ELSE 0 END) as cash_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'QRIS' THEN grand_total ELSE 0 END) as qris_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'DEBIT' THEN grand_total ELSE 0 END) as debit_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales,
+                    COUNT(DISTINCT shift_id) as shifts_cnt
+                FROM transactions
+                WHERE created_at >= '2026-08-01 00:00:00' AND created_at <= '2026-08-31 23:59:59'
+                GROUP BY DATE(created_at)
+            ) t ON d.closing_date = t.trx_date
+            SET 
+                d.total_transactions = t.total_trxs,
+                d.grand_total_sales = t.grand_sales,
+                d.total_cash = t.cash_sales,
+                d.total_qris = t.qris_sales,
+                d.total_debit = t.debit_sales,
+                d.total_credit = t.credit_sales,
+                d.total_shifts = t.shifts_cnt,
+                d.total_discrepancy = 0.00,
+                d.monthly_closing_id = (SELECT id FROM monthly_closings WHERE period_year = 2026 AND period_month = 8 LIMIT 1),
+                d.status = 'LOCKED'
+            WHERE d.closing_date BETWEEN '2026-08-01' AND '2026-08-31'
+        """))
+
+        # Sinkronisasi monthly_closings Agustus 2026 dari daily_closings
+        conn.execute(text("""
+            UPDATE monthly_closings m
+            JOIN (
+                SELECT 
+                    COUNT(DISTINCT closing_date) as active_days,
+                    SUM(total_shifts) as shifts_sum,
+                    SUM(total_transactions) as trxs_sum,
+                    SUM(grand_total_sales) as sales_sum,
+                    SUM(total_cash) as cash_sum,
+                    SUM(total_qris) as qris_sum,
+                    SUM(total_debit) as debit_sum,
+                    SUM(total_credit) as credit_sum
+                FROM daily_closings
+                WHERE closing_date BETWEEN '2026-08-01' AND '2026-08-31'
+            ) d_sum ON m.period_year = 2026 AND m.period_month = 8
+            SET 
+                m.total_days_operated = d_sum.active_days,
+                m.total_shifts = d_sum.shifts_sum,
+                m.total_transactions = d_sum.trxs_sum,
+                m.grand_total_sales = d_sum.sales_sum,
+                m.total_cash = d_sum.cash_sum,
+                m.total_qris = d_sum.qris_sum,
+                m.total_debit = d_sum.debit_sum,
+                m.total_credit = d_sum.credit_sum,
+                m.total_discrepancy = 0.00,
+                m.status = 'LOCKED'
+            WHERE m.period_year = 2026 AND m.period_month = 8
+        """))
+        conn.commit()
+        print(f"  [OK] EOD & EOM disinkronkan ({dc_del.rowcount} daily closings lama dibersihkan, {mc_del.rowcount} monthly closings lama dibersihkan).")
 
         elapsed = time.time() - start_time
         print(f"\n[SUKSES] Pembersihan data selesai dalam {elapsed:.2f} detik.")
@@ -225,6 +302,67 @@ def sync_shift_logs():
         """))
         conn.commit()
         print(f"[OK] {res.rowcount:,} baris shift_logs berhasil disinkronkan.")
+
+
+def sync_eom_august():
+    """Sinkronisasi khusus EOM Agustus 2026 agar konsisten dengan transactions."""
+    print("\n=== SINKRONISASI EOM REPORT BULANAN (AGUSTUS 2026) ===")
+    with engine.connect() as conn:
+        # 1. Hapus monthly_closings selain Agustus 2026
+        r_del = conn.execute(text("DELETE FROM monthly_closings WHERE NOT (period_year = 2026 AND period_month = 8)"))
+        conn.commit()
+        print(f"  - {r_del.rowcount} monthly closings di luar Agustus 2026 dihapus.")
+
+        # 2. Pastikan record EOM Agustus 2026 tersedia
+        eom_id = conn.execute(text("SELECT id FROM monthly_closings WHERE period_year = 2026 AND period_month = 8")).scalar()
+        if not eom_id:
+            ins = conn.execute(text("""
+                INSERT INTO monthly_closings (
+                    closing_no, store_id, period_year, period_month, total_days_operated,
+                    total_shifts, total_transactions, grand_total_sales, total_cash, total_qris,
+                    total_debit, total_credit, total_discrepancy, total_inventory_items,
+                    total_inventory_cost_value, closed_by, status, notes, created_at
+                ) VALUES (
+                    'EOM-1-202608', 1, 2026, 8, 30, 57, 2377, 45144617.00, 42614417.00, 1594900.00,
+                    935300.00, 0.00, 0.00, 966, 57205880.00, 1, 'LOCKED', 'Tutup buku bulanan Agustus 2026', NOW()
+                )
+            """))
+            eom_id = ins.lastrowid
+            conn.commit()
+
+        # 3. Sinkronisasi nilai riil dari transactions & daily_closings
+        conn.execute(text(f"""
+            UPDATE monthly_closings m
+            JOIN (
+                SELECT 
+                    COUNT(DISTINCT DATE(created_at)) as active_days,
+                    COUNT(DISTINCT shift_id) as total_shifts,
+                    COUNT(id) as total_trxs,
+                    SUM(grand_total) as grand_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CASH' THEN grand_total ELSE 0 END) as cash_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'QRIS' THEN grand_total ELSE 0 END) as qris_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'DEBIT' THEN grand_total ELSE 0 END) as debit_sales,
+                    SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales
+                FROM transactions
+                WHERE created_at >= '2026-08-01 00:00:00' AND created_at <= '2026-08-31 23:59:59'
+            ) t ON m.id = {eom_id}
+            SET 
+                m.total_days_operated = t.active_days,
+                m.total_shifts = t.total_shifts,
+                m.total_transactions = t.total_trxs,
+                m.grand_total_sales = t.grand_sales,
+                m.total_cash = t.cash_sales,
+                m.total_qris = t.qris_sales,
+                m.total_debit = t.debit_sales,
+                m.total_credit = t.credit_sales,
+                m.total_discrepancy = 0.00,
+                m.total_inventory_items = 966,
+                m.total_inventory_cost_value = 57205880.00,
+                m.status = 'LOCKED'
+            WHERE m.id = {eom_id}
+        """))
+        conn.commit()
+        print(f"  [OK] EOM Agustus 2026 (ID #{eom_id}) berhasil disinkronkan dengan tabel transactions.")
 
 
 def seed_transactions(
@@ -480,6 +618,7 @@ if __name__ == "__main__":
     parser.add_argument("--clean-only", action="store_true", help="Hanya jalankan pembersihan data tanpa seeding")
     parser.add_argument("--seed-only", action="store_true", help="Hanya jalankan seeder transaksi tanpa pembersihan")
     parser.add_argument("--sync-only", action="store_true", help="Hanya sinkronisasi total omset pada shift_logs dari transactions")
+    parser.add_argument("--sync-eom", action="store_true", help="Hanya sinkronisasi EOM Agustus 2026 dan hapus data EOM di luar Agustus")
     parser.add_argument("--retain-start", default="2026-08-01", help="Awal rentang transaksi yang dipertahankan (YYYY-MM-DD)")
     parser.add_argument("--retain-end", default="2026-09-20", help="Akhir rentang transaksi yang dipertahankan (YYYY-MM-DD)")
     parser.add_argument("--seed-start", default="2026-08-28", help="Awal tanggal seeding transaksi (YYYY-MM-DD)")
@@ -491,6 +630,8 @@ if __name__ == "__main__":
 
     if args.sync_only:
         sync_shift_logs()
+    elif args.sync_eom:
+        sync_eom_august()
     elif args.seed_only:
         seed_transactions(
             start_date_str=args.seed_start,
