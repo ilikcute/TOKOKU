@@ -283,18 +283,10 @@ def main():
     print("=" * 65)
     t0 = time.time()
     try:
-        # Check if TOKOKU_POS.exe already exists, if so reuse to be fast
-        pos_exe = os.path.join(DIST_DIR, "TOKOKU_POS", "TOKOKU_POS.exe")
-        build_pos_app(clean=False)
+        build_pos_app(clean=True)
 
         # Build installers
-        client_exe = os.path.join(DIST_DIR, "Setup_Client.exe")
-        if not os.path.exists(client_exe):
-            build_client_wizard()
-        else:
-            log("Setup_Client.exe sudah siap.")
-
-        # Re-build server wizard with latest database auto-init
+        build_client_wizard()
         build_server_wizard()
 
         package_client_distribution()

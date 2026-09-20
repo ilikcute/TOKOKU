@@ -135,6 +135,22 @@ def build_pos_app():
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
         raise RuntimeError(f"PyInstaller build failed with exit code {res.returncode}")
+
+    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS
+    build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
+    target_pos = os.path.join(DIST_DIR, "TOKOKU_POS")
+    if os.path.exists(build_src):
+        os.makedirs(target_pos, exist_ok=True)
+        for root, dirs, files in os.walk(build_src):
+            rel = os.path.relpath(root, build_src)
+            dest_dir = os.path.join(target_pos, rel) if rel != "." else target_pos
+            os.makedirs(dest_dir, exist_ok=True)
+            for f in files:
+                try:
+                    shutil.copy2(os.path.join(root, f), os.path.join(dest_dir, f))
+                except Exception:
+                    pass
+
     log(f"Build TOKOKU POS selesai dalam {time.time() - t0:.1f} detik.")
 
     app_exe = os.path.join(DIST_DIR, "TOKOKU_POS", "TOKOKU_POS.exe")
