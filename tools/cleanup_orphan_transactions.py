@@ -1,13 +1,18 @@
 """
-Cleanup Script: 
-1. Menghapus transaksi dan detail transaksi di luar bulan Agustus 2026 (hanya menyisakan periode 01-08-2026 s.d. 31-08-2026).
-2. Menghapus data detail transaksi yang tidak ada di tabel products (orphan details).
-3. Menghapus transaksi kosong dan mere-kalkulasi nilai transaksi yang valid.
+Cleanup & Seeder Script:
+1. Menghapus transaksi dan detail transaksi orphan (produk tidak ada di master products).
+2. Menghapus transaksi kosong dan mere-kalkulasi nilai transaksi yang valid.
+3. Seeder transaksi realistis POS untuk periode 28 Agustus 2026 s.d. 20 September 2026
+   dengan target SPD (Sales per Day) Rp 1.500.000/hari dan jumlah struk 50 - 70 struk/hari.
 """
 import sys
 import os
 import time
+import math
+import random
 import argparse
+from datetime import datetime, date, timedelta, time as dtime
+from decimal import Decimal
 from sqlalchemy import text
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -16,36 +21,36 @@ if PROJECT_ROOT not in sys.path:
 
 from app.database import engine
 
-def run_cleanup(filter_month: str = "2026-08"):
+def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"):
     print("=== MEMULAI PROSES PEMBERSIHAN DATA TRANSAKSI ===")
-    print(f"Target Periode: Hanya transaksi bulan {filter_month} (Agustus 2026) yang dipertahankan.")
+    print(f"Periode Dipertahankan: {retain_start} s.d. {retain_end}")
     start_time = time.time()
 
     with engine.connect() as conn:
         # 1. Audit sebelum pembersihan
-        print("\n[1/6] Memeriksa kondisi awal database...")
+        print("\n[1/5] Memeriksa kondisi awal database...")
         tot_p = conn.execute(text("SELECT COUNT(*) FROM products")).scalar()
         tot_td = conn.execute(text("SELECT COUNT(*) FROM transaction_details")).scalar()
         tot_t = conn.execute(text("SELECT COUNT(*) FROM transactions")).scalar()
 
-        start_range = f"{filter_month}-01 00:00:00"
-        end_range = f"{filter_month}-31 23:59:59"
+        start_dt = f"{retain_start} 00:00:00"
+        end_dt = f"{retain_end} 23:59:59"
 
-        aug_t_count = conn.execute(text(f"""
+        valid_t_count = conn.execute(text(f"""
             SELECT COUNT(*) FROM transactions 
-            WHERE created_at >= '{start_range}' AND created_at <= '{end_range}'
+            WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
         """)).scalar()
-        outside_t_count = tot_t - aug_t_count
+        outside_t_count = tot_t - valid_t_count
 
-        print(f"  - Total Produk di Master: {tot_p:,}")
-        print(f"  - Total Transaksi Saat Ini: {tot_t:,}")
-        print(f"    * Transaksi Bulan Agustus 2026 (Dipertahankan): {aug_t_count:,}")
-        print(f"    * Transaksi di Luar Agustus 2026 (Akan Dihapus): {outside_t_count:,}")
-        print(f"  - Total Detail Transaksi Saat Ini: {tot_td:,}")
+        print(f"  - Total Produk di Master       : {tot_p:,}")
+        print(f"  - Total Transaksi Saat Ini     : {tot_t:,}")
+        print(f"    * Transaksi Dalam Periode    : {valid_t_count:,} (Dipertahankan)")
+        print(f"    * Transaksi Di Luar Periode  : {outside_t_count:,} (Akan Dihapus)")
+        print(f"  - Total Detail Transaksi       : {tot_td:,}")
 
-        # 2. Hapus Transaksi & Detail di Luar Bulan Agustus 2026
+        # 2. Hapus Transaksi & Detail di Luar Periode
         if outside_t_count > 0:
-            print(f"\n[2/6] Menghapus {outside_t_count:,} transaksi di luar bulan {filter_month}...")
+            print(f"\n[2/5] Menghapus {outside_t_count:,} transaksi di luar periode {retain_start} s.d. {retain_end}...")
             
             # 2a. Lepaskan FK sales_returns dari transaksi di luar periode
             sr_res = conn.execute(text(f"""
@@ -53,8 +58,8 @@ def run_cleanup(filter_month: str = "2026-08"):
                 SET sr.transaction_id = NULL
                 WHERE sr.transaction_id IN (
                     SELECT t.id FROM transactions t
-                    WHERE t.created_at < '{start_range}' 
-                       OR t.created_at > '{end_range}' 
+                    WHERE t.created_at < '{start_dt}' 
+                       OR t.created_at > '{end_dt}' 
                        OR t.created_at IS NULL
                 )
             """))
@@ -66,8 +71,8 @@ def run_cleanup(filter_month: str = "2026-08"):
             td_del_res = conn.execute(text(f"""
                 DELETE td FROM transaction_details td
                 JOIN transactions t ON td.transaction_id = t.id
-                WHERE t.created_at < '{start_range}' 
-                   OR t.created_at > '{end_range}' 
+                WHERE t.created_at < '{start_dt}' 
+                   OR t.created_at > '{end_dt}' 
                    OR t.created_at IS NULL
             """))
             conn.commit()
@@ -76,17 +81,17 @@ def run_cleanup(filter_month: str = "2026-08"):
             # 2c. Hapus transactions di luar periode
             t_del_res = conn.execute(text(f"""
                 DELETE FROM transactions
-                WHERE created_at < '{start_range}' 
-                   OR created_at > '{end_range}' 
+                WHERE created_at < '{start_dt}' 
+                   OR created_at > '{end_dt}' 
                    OR created_at IS NULL
             """))
             conn.commit()
-            print(f"  [OK] Selesai menghapus {t_del_res.rowcount:,} transaksi di luar bulan {filter_month}.")
+            print(f"  [OK] Selesai menghapus {t_del_res.rowcount:,} transaksi di luar periode.")
         else:
-            print(f"\n[2/6] Tidak ada transaksi di luar bulan {filter_month}.")
+            print("\n[2/5] Tidak ada transaksi di luar periode.")
 
         # 3. Hapus transaction_details orphan (produk tidak ada di tabel products)
-        print("\n[3/6] Memeriksa detail transaksi orphan terhadap tabel master products...")
+        print("\n[3/5] Memeriksa detail transaksi orphan terhadap tabel master products...")
         orphan_pids = [r[0] for r in conn.execute(text("""
             SELECT DISTINCT td.product_id 
             FROM transaction_details td
@@ -115,7 +120,7 @@ def run_cleanup(filter_month: str = "2026-08"):
             print("  [OK] Semua detail transaksi 100% valid terdaftar di master products.")
 
         # 4. Hapus Transaksi Kosong (0 item produk)
-        print("\n[4/6] Memeriksa transaksi kosong (0 item produk tersisa)...")
+        print("\n[4/5] Memeriksa transaksi kosong (0 item produk tersisa)...")
         empty_trx_count = conn.execute(text("""
             SELECT COUNT(*) FROM transactions t
             LEFT JOIN transaction_details td ON t.id = td.transaction_id
@@ -124,7 +129,6 @@ def run_cleanup(filter_month: str = "2026-08"):
 
         if empty_trx_count > 0:
             print(f"  - Ditemukan {empty_trx_count:,} transaksi kosong. Menghapus...")
-            # Unlink sales_returns
             conn.execute(text("""
                 UPDATE sales_returns sr
                 SET sr.transaction_id = NULL
@@ -146,7 +150,7 @@ def run_cleanup(filter_month: str = "2026-08"):
             print("  [OK] Tidak ada transaksi kosong.")
 
         # 5. Rekalkulasi subtotal & grand_total pada transaksi campuran yang tersisa
-        print("\n[5/6] Rekalkulasi subtotal & grand_total pada transaksi tersisa...")
+        print("\n[5/5] Rekalkulasi subtotal & grand_total pada transaksi tersisa...")
         rec_res = conn.execute(text("""
             UPDATE transactions t
             JOIN (
@@ -162,34 +166,247 @@ def run_cleanup(filter_month: str = "2026-08"):
         conn.commit()
         print(f"  [OK] Selesai rekalkulasi. ({rec_res.rowcount:,} transaksi disinkronkan)")
 
-        # 6. Verifikasi Akhir
-        print("\n=== VERIFIKASI AKHIR ===")
-        remaining_p = conn.execute(text("SELECT COUNT(*) FROM products")).scalar()
-        remaining_t = conn.execute(text("SELECT COUNT(*) FROM transactions")).scalar()
-        remaining_td = conn.execute(text("SELECT COUNT(*) FROM transaction_details")).scalar()
-        date_bounds = conn.execute(text("SELECT MIN(created_at), MAX(created_at) FROM transactions")).fetchone()
-        final_orphan = conn.execute(text("""
-            SELECT COUNT(*) FROM transaction_details td
-            LEFT JOIN products p ON td.product_id = p.id
-            WHERE p.id IS NULL
-        """)).scalar()
-        final_empty_t = conn.execute(text("""
-            SELECT COUNT(*) FROM transactions t
-            LEFT JOIN transaction_details td ON t.id = td.transaction_id
-            WHERE td.id IS NULL
-        """)).scalar()
-
         elapsed = time.time() - start_time
-        print(f"  - Total Master Produk            : {remaining_p:,}")
-        print(f"  - Total Transaksi Tersisa        : {remaining_t:,} (Seluruhnya dari bulan {filter_month})")
-        print(f"  - Total Detail Transaksi Tersisa : {remaining_td:,}")
-        print(f"  - Rentang Tanggal Transaksi      : {date_bounds[0]} s/d {date_bounds[1]}")
-        print(f"  - Sisa Detail Orphan             : {final_orphan} (Target: 0)")
-        print(f"  - Sisa Transaksi Kosong          : {final_empty_t} (Target: 0)")
-        print(f"\n[SUKSES] Seluruh data di luar bulan {filter_month} berhasil dibersihkan dalam {elapsed:.2f} detik.")
+        print(f"\n[SUKSES] Pembersihan data selesai dalam {elapsed:.2f} detik.")
+
+
+def seed_transactions(
+    start_date_str: str = "2026-08-28",
+    end_date_str: str = "2026-09-20",
+    target_spd: float = 1500000.0,
+    min_struk: int = 50,
+    max_struk: int = 70,
+    store_id: int = 1,
+    user_id: int = 1
+):
+    """
+    Menambahkan data seeder transaksi realistis harian:
+    - Periode: start_date_str s.d. end_date_str
+    - SPD (Sales per Day): rata-rata target_spd (Rp 1.500.000/hari)
+    - Total Struk (STD): min_struk s.d. max_struk (50 s.d. 70 struk/hari)
+    - Menggunakan produk aktif dan valid yang ada di tabel master products.
+    """
+    print(f"\n=== MEMULAI SEEDER TRANSAKSI REALISTIS ({start_date_str} s.d. {end_date_str}) ===")
+    print(f"Target: SPD ~Rp {target_spd:,.0f} | Struk {min_struk} - {max_struk} struk/hari")
+    start_time = time.time()
+
+    d_start = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+    d_end = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+    total_days = (d_end - d_start).days + 1
+
+    if total_days <= 0:
+        print("[ERROR] Rentang tanggal seeder tidak valid.")
+        return
+
+    with engine.connect() as conn:
+        # Ambil daftar produk aktif yang valid dan memiliki harga jual > 0
+        products = conn.execute(text("""
+            SELECT id, name, sell_price, buy_price 
+            FROM products 
+            WHERE is_active = 1 AND sell_price > 0
+            ORDER BY id ASC
+        """)).mappings().fetchall()
+
+        if not products:
+            print("[ERROR] Tidak ada produk aktif yang valid di tabel master products!")
+            return
+
+        prod_list = [dict(p) for p in products]
+        print(f"  - Tersedia {len(prod_list):,} master produk aktif sebagai katalog transaksi.")
+
+        # Ambil daftar customer ID yang ada untuk variasi
+        cust_rows = conn.execute(text("SELECT id, name FROM customers WHERE is_active = 1 LIMIT 50")).mappings().fetchall()
+        cust_list = [dict(c) for c in cust_rows]
+
+        # Ambil counter nomor struk awal jika ada
+        total_seeded_trxs = 0
+        total_seeded_items = 0
+        grand_seeded_revenue = 0.0
+
+        for day_offset in range(total_days):
+            curr_date = d_start + timedelta(days=day_offset)
+            date_str = curr_date.strftime("%Y-%m-%d")
+            compact_date = curr_date.strftime("%Y%m%d")
+            shift_number = f"{curr_date.strftime('%y%m%d')}U00101"
+
+            # 1. Pastikan shift_logs tersedia untuk hari ini
+            shift_id = conn.execute(text(f"SELECT id FROM shift_logs WHERE shift_number = '{shift_number}'")).scalar()
+            if not shift_id:
+                s_start = f"{date_str} 07:00:00"
+                s_end = f"{date_str} 22:00:00"
+                ins_shift = conn.execute(text(f"""
+                    INSERT INTO shift_logs (shift_number, register_no, store_id, user_id, start_time, end_time, status, is_synced)
+                    VALUES ('{shift_number}', 'REG-01', {store_id}, {user_id}, '{s_start}', '{s_end}', 'CLOSED', 1)
+                """))
+                shift_id = ins_shift.lastrowid
+                conn.commit()
+
+            # 2. Tentukan target harian (~1.5 Juta dengan variasi tipis +/- 3%)
+            daily_target = target_spd * random.uniform(0.97, 1.03)
+            struk_count = random.randint(min_struk, max_struk)
+
+            # Generate random timestamp untuk struk sepanjang jam operasional (07:30 s.d. 21:30 = 50400 detik)
+            sec_start = 7 * 3600 + 30 * 60
+            sec_end = 21 * 3600 + 30 * 60
+            sorted_secs = sorted(random.sample(range(sec_start, sec_end), struk_count))
+
+            # Hitung target per struk agar totalnya mencapai daily_target
+            # Rata-rata per struk = 1.500.000 / ~60 = ~25.000
+            weights = [random.uniform(0.4, 2.2) for _ in range(struk_count)]
+            sum_weights = sum(weights)
+            struk_targets = [(w / sum_weights) * daily_target for w in weights]
+
+            day_revenue = 0.0
+            day_trxs_inserted = 0
+
+            # Kumpulkan batch data per hari
+            for seq_idx, target_amount in enumerate(struk_targets, start=1):
+                trx_sec = sorted_secs[seq_idx - 1]
+                trx_time = dtime(trx_sec // 3600, (trx_sec % 3600) // 60, trx_sec % 60)
+                trx_datetime = datetime.combine(curr_date, trx_time)
+                trx_no = f"N{compact_date}{seq_idx:03d}"
+
+                # Pilih 1 s.d. 4 item belanja yang totalnya mendekati target_amount
+                num_items = random.choices([1, 2, 3, 4], weights=[0.35, 0.40, 0.20, 0.05])[0]
+                chosen_prods = random.sample(prod_list, min(num_items, len(prod_list)))
+
+                trx_items = []
+                trx_subtotal = Decimal("0.00")
+
+                for p_idx, prod in enumerate(chosen_prods):
+                    p_price = Decimal(str(prod["sell_price"]))
+                    # Jika item tunggal dan harga lebih besar dari target, qty=1
+                    # Jika sisa budget masih ada, sesuaikan qty
+                    qty = 1
+                    if len(chosen_prods) == 1:
+                        if p_price > 0 and target_amount > float(p_price):
+                            qty = max(1, min(4, round(target_amount / float(p_price))))
+                    else:
+                        qty = random.choices([1, 2, 3], weights=[0.80, 0.15, 0.05])[0]
+
+                    item_sub = p_price * qty
+                    trx_items.append({
+                        "product_id": prod["id"],
+                        "qty": qty,
+                        "sell_price": p_price,
+                        "discount_amount": Decimal("0.00"),
+                        "subtotal": item_sub
+                    })
+                    trx_subtotal += item_sub
+
+                # Customer name & id
+                if cust_list and random.random() < 0.25:
+                    c_choice = random.choice(cust_list)
+                    c_id = c_choice["id"]
+                    c_name = c_choice["name"]
+                else:
+                    c_id = None
+                    c_name = "Umum"
+
+                # Payment method & cash handling
+                pay_method = random.choices(["CASH", "QRIS", "DEBIT"], weights=[0.65, 0.25, 0.10])[0]
+                grand_tot = trx_subtotal
+
+                if pay_method == "CASH":
+                    # Pembulatan uang cash ke atas kelipatan 5000 / 10000 / 20000 / 50000
+                    tot_float = float(grand_tot)
+                    if tot_float <= 10000:
+                        pay_amount = Decimal(str(math.ceil(tot_float / 5000) * 5000 if tot_float > 0 else 10000))
+                    elif tot_float <= 50000:
+                        pay_amount = Decimal(str(math.ceil(tot_float / 10000) * 10000))
+                    elif tot_float <= 100000:
+                        pay_amount = Decimal(str(math.ceil(tot_float / 20000) * 20000))
+                    else:
+                        pay_amount = Decimal(str(math.ceil(tot_float / 50000) * 50000))
+                    if pay_amount < grand_tot:
+                        pay_amount = grand_tot
+                else:
+                    pay_amount = grand_tot
+
+                change_amount = pay_amount - grand_tot
+
+                # Insert Transaksi
+                cust_id_val = f"{c_id}" if c_id else "NULL"
+                c_name_escaped = c_name.replace("'", "''")
+                dt_formatted = trx_datetime.strftime("%Y-%m-%d %H:%M:%S")
+
+                ins_t = conn.execute(text(f"""
+                    INSERT INTO transactions (
+                        transaction_no, shift_id, store_id, user_id, 
+                        customer_id, customer_name, subtotal, discount_promo, 
+                        tax, grand_total, payment_method, pay_amount, 
+                        change_amount, status, is_synced, created_at
+                    ) VALUES (
+                        '{trx_no}', {shift_id}, {store_id}, {user_id},
+                        {cust_id_val}, '{c_name_escaped}', {trx_subtotal}, 0.00,
+                        0.00, {grand_tot}, '{pay_method}', {pay_amount},
+                        {change_amount}, 'COMPLETED', 1, '{dt_formatted}'
+                    )
+                """))
+                trx_id = ins_t.lastrowid
+
+                # Insert Detail Transaksi
+                for itm in trx_items:
+                    conn.execute(text(f"""
+                        INSERT INTO transaction_details (
+                            transaction_id, product_id, qty, sell_price, discount_amount, subtotal
+                        ) VALUES (
+                            {trx_id}, {itm['product_id']}, {itm['qty']}, {itm['sell_price']}, 0.00, {itm['subtotal']}
+                        )
+                    """))
+
+                day_revenue += float(grand_tot)
+                day_trxs_inserted += 1
+                total_seeded_items += len(trx_items)
+
+            conn.commit()
+            total_seeded_trxs += day_trxs_inserted
+            grand_seeded_revenue += day_revenue
+            print(f"  [{curr_date}] Berhasil seed {day_trxs_inserted} struk | Omset: Rp {day_revenue:,.0f} (Target: Rp {daily_target:,.0f})")
+
+        # Ringkasan Akhir
+        avg_spd = grand_seeded_revenue / total_days if total_days > 0 else 0.0
+        avg_std = total_seeded_trxs / total_days if total_days > 0 else 0.0
+        elapsed = time.time() - start_time
+
+        print("\n=== RINGKASAN SEEDER BERHASIL ===")
+        print(f"  - Total Hari Digenerate   : {total_days} hari ({start_date_str} s.d. {end_date_str})")
+        print(f"  - Total Struk Dibuat      : {total_seeded_trxs:,} struk (Rata-rata STD: {avg_std:.1f} struk/hari)")
+        print(f"  - Total Item Terjual      : {total_seeded_items:,} baris produk")
+        print(f"  - Total Omset Dihasilkan  : Rp {grand_seeded_revenue:,.2f}")
+        print(f"  - Rata-rata SPD per Hari  : Rp {avg_spd:,.2f} (Target: Rp {target_spd:,.0f})")
+        print(f"  - Waktu Eksekusi          : {elapsed:.2f} detik.")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Pembersihan transaksi orphan dan filter bulan Agustus 2026")
-    parser.add_argument("--month", default="2026-08", help="Periode bulan yang dipertahankan (format: YYYY-MM), default: 2026-08")
+    parser = argparse.ArgumentParser(description="Pembersihan transaksi orphan dan generator seeder transaksi POS")
+    parser.add_argument("--clean-only", action="store_true", help="Hanya jalankan pembersihan data tanpa seeding")
+    parser.add_argument("--seed-only", action="store_true", help="Hanya jalankan seeder transaksi tanpa pembersihan")
+    parser.add_argument("--retain-start", default="2026-08-01", help="Awal rentang transaksi yang dipertahankan (YYYY-MM-DD)")
+    parser.add_argument("--retain-end", default="2026-09-20", help="Akhir rentang transaksi yang dipertahankan (YYYY-MM-DD)")
+    parser.add_argument("--seed-start", default="2026-08-28", help="Awal tanggal seeding transaksi (YYYY-MM-DD)")
+    parser.add_argument("--seed-end", default="2026-09-20", help="Akhir tanggal seeding transaksi (YYYY-MM-DD)")
+    parser.add_argument("--spd", type=float, default=1500000.0, help="Target SPD rata-rata per hari (default: 1500000)")
+    parser.add_argument("--min-struk", type=int, default=50, help="Minimal struk per hari (default: 50)")
+    parser.add_argument("--max-struk", type=int, default=70, help="Maksimal struk per hari (default: 70)")
     args = parser.parse_args()
-    run_cleanup(filter_month=args.month)
+
+    if args.seed_only:
+        seed_transactions(
+            start_date_str=args.seed_start,
+            end_date_str=args.seed_end,
+            target_spd=args.spd,
+            min_struk=args.min_struk,
+            max_struk=args.max_struk
+        )
+    elif args.clean_only:
+        run_cleanup(retain_start=args.retain_start, retain_end=args.retain_end)
+    else:
+        # Default: bersihkan jika ada data di luar periode atau orphan, lalu jalankan seeder
+        run_cleanup(retain_start=args.retain_start, retain_end=args.retain_end)
+        seed_transactions(
+            start_date_str=args.seed_start,
+            end_date_str=args.seed_end,
+            target_spd=args.spd,
+            min_struk=args.min_struk,
+            max_struk=args.max_struk
+        )
