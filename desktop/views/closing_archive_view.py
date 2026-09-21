@@ -119,6 +119,9 @@ class ClosingArchiveView(tk.Frame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
+        self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
+
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_12, SP_4))
 
@@ -137,10 +140,6 @@ class ClosingArchiveView(tk.Frame):
         scroll_x.pack(side="bottom", fill="x")
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_report())
-
-        self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def _configure_tree_headings_daily(self):
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")

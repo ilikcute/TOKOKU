@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
+from desktop.locale_id import get_today_wib, get_now_wib
 
 try:
     import openpyxl
@@ -463,11 +464,12 @@ class ReportPurchaseBPBView(tk.Frame):
         btn_box = tk.Frame(title_bar, bg=BG_SURFACE_CARD)
         btn_box.pack(side="right")
 
-        btn_detail = create_btn_primary(
+        self.btn_detail = create_btn_primary(
             btn_box, text="👁️ Lihat Rincian BPB",
             command=self._view_selected_detail, padx=SP_16, pady=SP_6
         )
-        btn_detail.pack(side="right", padx=(SP_6, SP_0))
+        self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
+        self.btn_detail.configure(state="disabled")
 
         btn_export = create_btn_success(
             btn_box, text="📊 Export ke Excel",
@@ -482,12 +484,13 @@ class ReportPurchaseBPBView(tk.Frame):
         # Periode Mulai
         tk.Label(filt_row, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         
+        today_wib = get_today_wib()
         self.ent_start_date = ctk.CTkEntry(
             filt_row, width=100, height=28, font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        today_30_days_ago = date.today() - timedelta(days=30)
+        today_30_days_ago = today_wib - timedelta(days=30)
         self.ent_start_date.insert(0, str(today_30_days_ago))
         attach_focus_lifecycle(self.ent_start_date)
 
@@ -505,7 +508,7 @@ class ReportPurchaseBPBView(tk.Frame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, str(date.today()))
+        self.ent_end_date.insert(0, str(today_wib))
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
@@ -583,6 +586,10 @@ class ReportPurchaseBPBView(tk.Frame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
+        # Pagination Bar (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
+
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         tbl_box.pack(fill="both", expand=True)
 
@@ -624,10 +631,13 @@ class ReportPurchaseBPBView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
         self.tree.bind("<Return>", lambda e: self._view_selected_detail())
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_detail_btn())
 
-        # Pagination Bar
-        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.frame.pack(fill="x", padx=SP_12, pady=(SP_0, SP_8))
+    def _update_detail_btn(self):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_detail") and self.btn_detail.winfo_exists():
+            self.btn_detail.configure(state=st)
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_col, bg_col):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -768,6 +778,7 @@ class ReportPurchaseBPBView(tk.Frame):
                 format_rupiah(r.get("total_amount", 0)),
                 r.get("received_by", "-")
             ), tags=(get_zebra_tag(idx),))
+        self._update_detail_btn()
 
     def _sort_by(self, col_key):
         if self.sort_col == col_key:
@@ -778,7 +789,7 @@ class ReportPurchaseBPBView(tk.Frame):
         self.apply_filters()
 
     def _set_filter_today(self):
-        t = str(date.today())
+        t = str(get_today_wib())
         self.ent_start_date.delete(0, "end")
         self.ent_start_date.insert(0, t)
         self.ent_end_date.delete(0, "end")
@@ -786,7 +797,7 @@ class ReportPurchaseBPBView(tk.Frame):
         self.load_data()
 
     def _set_filter_this_month(self):
-        t = date.today()
+        t = get_today_wib()
         first_day = str(t.replace(day=1))
         self.ent_start_date.delete(0, "end")
         self.ent_start_date.insert(0, first_day)
@@ -845,7 +856,7 @@ class ReportPurchaseBPBView(tk.Frame):
             ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
             ws.merge_cells("A2:L2")
-            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')} WIB"
+            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {get_now_wib().strftime('%d-%m-%Y %H:%M:%S')} WIB"
             ws["A2"].font = Font(name="Arial", size=9, italic=True, color="475569")
             ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 

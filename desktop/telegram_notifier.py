@@ -59,25 +59,37 @@ def get_telegram_recipients() -> list:
 def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -> str:
     """Menerjemahkan pesan error teknis ke bahasa Indonesia yang jelas dan mudah dipahami."""
     err_str = str(error_obj)
+    err_lower = err_str.lower()
 
-    if "11001" in err_str or "getaddrinfo failed" in err_str or "NameResolutionError" in err_str:
+    if "expecting value" in err_lower or "line 1 column 1" in err_lower or "jsondecodeerror" in err_lower:
+        return (
+            "Respons dari server Telegram tidak valid atau kosong.\n\n"
+            "Penyebab: Koneksi internet terputus saat menerima data atau akses diblokir oleh provider/firewall.\n"
+            "Solusi: Periksa kestabilan koneksi internet kasir dan pastikan akses ke api.telegram.org tidak dibatasi."
+        )
+    elif "telegram_encryption_key" in err_lower:
+        return (
+            "Kunci keamanan enkripsi Telegram belum terpasang pada komputer kasir ini.\n\n"
+            "Solusi: Hubungi administrator sistem untuk melengkapi konfigurasi kunci keamanan."
+        )
+    elif "11001" in err_str or "getaddrinfo failed" in err_str or "nameresolutionerror" in err_lower:
         return (
             "Koneksi Internet atau DNS tidak dapat menjangkau server Telegram (api.telegram.org).\n\n"
             "Solusi:\n"
             "1. Pastikan komputer kasir terhubung ke internet (WiFi / LAN / Hotspot).\n"
             "2. Jika provider internet (ISP) membatasi akses Telegram, gunakan DNS 1.1.1.1 atau 8.8.8.8 di Windows."
         )
-    elif "timed out" in err_str.lower() or "timeout" in err_str.lower():
+    elif "timed out" in err_lower or "timeout" in err_lower:
         return "Koneksi ke server Telegram timeout (terlalu lambat). Periksa kestabilan jaringan internet Anda."
-    elif "chat not found" in err_str.lower():
+    elif "chat not found" in err_lower:
         return (
             "Chat ID tidak ditemukan oleh bot.\n\n"
             "Penyebab: Pemilik Chat ID belum pernah memulai percakapan dengan Bot.\n"
             "Solusi: Buka aplikasi Telegram, cari bot @TokokuLikin_Bot, lalu klik tombol 'START' (/start)."
         )
-    elif "bot was blocked by the user" in err_str.lower():
+    elif "bot was blocked by the user" in err_lower:
         return "Bot telah diblokir oleh user di Telegram. Silakan Unblock bot @TokokuLikin_Bot untuk menerima notifikasi."
-    elif "unauthorized" in err_str.lower() or "401" in err_str:
+    elif "unauthorized" in err_lower or "401" in err_str:
         return "Token Bot Telegram tidak valid atau telah dicabut oleh BotFather."
 
     return f"{default_msg}:\n{err_str}"

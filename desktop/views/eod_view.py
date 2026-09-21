@@ -25,6 +25,8 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label
+from desktop.locale_id import get_today_wib
+from desktop.views.datepicker_modal import DatePickerModal
 
 logger = get_logger("tokoku.eod")
 
@@ -181,8 +183,14 @@ class EODView(tk.Frame):
             input_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=120
         )
-        self.ent_eod_date.insert(0, date.today().strftime("%Y-%m-%d"))
-        self.ent_eod_date.pack(side="left", padx=(SP_6, SP_16))
+        self.ent_eod_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
+        self.ent_eod_date.pack(side="left", padx=(SP_6, SP_4))
+
+        self.btn_eod_cal = create_btn_primary(
+            input_row, text="📅", size="sm",
+            command=lambda: DatePickerModal(self, target_entry=self.ent_eod_date, title="Pilih Tanggal Tutup Hari")
+        )
+        self.btn_eod_cal.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_notes = ctk.CTkEntry(
@@ -234,6 +242,9 @@ class EODView(tk.Frame):
         )
         btn_refresh_hist.pack(side="right")
 
+        self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
+
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
@@ -272,10 +283,6 @@ class EODView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_z_report())
-
-        self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
 
     def load_data(self):
         """Memuat riwayat Z-Report harian dan daftar hari operasional belum tutup hari dari API"""

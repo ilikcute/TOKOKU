@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
+from desktop.locale_id import get_today_wib, get_now_wib
 
 try:
     import openpyxl
@@ -179,10 +180,11 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
         attach_focus_lifecycle(self.ent_search)
 
-        btn_open_card = create_btn_outline(
+        self.btn_open_card = create_btn_outline(
             row2, text="📋 Buka Kartu Stok Item", size="sm", command=self._open_selected_stock_card
         )
-        btn_open_card.pack(side="left", padx=SP_4)
+        self.btn_open_card.pack(side="left", padx=SP_4)
+        self.btn_open_card.configure(state="disabled")
 
         btn_export_excel = create_btn_success(
             row2, text="📊 Export Excel", size="sm", command=self._export_excel
@@ -263,6 +265,13 @@ class ReportMovementSummaryView(tk.Frame):
         scroll_x.pack(side="bottom", fill="x")
 
         self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_open_card_btn())
+
+    def _update_open_card_btn(self):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_open_card") and self.btn_open_card.winfo_exists():
+            self.btn_open_card.configure(state=st)
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -290,7 +299,7 @@ class ReportMovementSummaryView(tk.Frame):
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
         except Exception:
-            curr_val = date.today()
+            curr_val = get_today_wib()
 
         def _on_select(chosen_date):
             target_entry.delete(0, "end")
@@ -299,7 +308,7 @@ class ReportMovementSummaryView(tk.Frame):
         DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
     def _init_defaults(self):
-        today = date.today()
+        today = get_today_wib()
         self.ent_year.delete(0, "end")
         self.ent_year.insert(0, str(today.year))
         self.ent_month.delete(0, "end")
@@ -324,11 +333,11 @@ class ReportMovementSummaryView(tk.Frame):
             try:
                 yr = int(self.ent_year.get().strip())
             except (ValueError, AttributeError):
-                yr = date.today().year
+                yr = get_today_wib().year
             try:
                 mo = int(self.ent_month.get().strip())
             except (ValueError, AttributeError):
-                mo = date.today().month
+                mo = get_today_wib().month
             d_from, d_to = None, None
         else:
             yr, mo = None, None
@@ -456,6 +465,7 @@ class ReportMovementSummaryView(tk.Frame):
         self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
         self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
         self.kpi_cost.configure(text=format_rupiah(tot_val))
+        self._update_open_card_btn()
 
     def _open_selected_stock_card(self):
         sel = self.tree.selection()
@@ -481,7 +491,7 @@ class ReportMovementSummaryView(tk.Frame):
             title="Simpan Laporan Rekapitulasi Mutasi",
             defaultextension=".xlsx",
             filetypes=[("Excel Workbook", "*.xlsx")],
-            initialfile=f"Rekap_Mutasi_Stok_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+            initialfile=f"Rekap_Mutasi_Stok_{get_now_wib().strftime('%Y%m%d_%H%M%S')}.xlsx"
         )
         if not filename:
             return
@@ -501,7 +511,7 @@ class ReportMovementSummaryView(tk.Frame):
 
             ws["A1"] = "LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Item: {len(self.filtered_data)}"
+            ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} | Total Item: {len(self.filtered_data)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [

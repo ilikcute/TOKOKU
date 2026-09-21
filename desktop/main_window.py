@@ -195,6 +195,8 @@ class MainWindow(tk.Tk):
             except Exception:
                 pass
         self.is_kiosk_mode = True
+        if hasattr(self, "header") and self.header.winfo_exists():
+            self.header.pack_forget()
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="🗗 Keluar Kiosk [F11]")
 
@@ -207,6 +209,8 @@ class MainWindow(tk.Tk):
         except Exception:
             pass
         self.is_kiosk_mode = False
+        if hasattr(self, "header") and self.header.winfo_exists():
+            self.header.pack(fill="x", side="top", before=self.body_frame)
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="🗖 Kiosk [F11]")
 
@@ -282,7 +286,7 @@ class MainWindow(tk.Tk):
     # 2. TOP HEADER (Identitas Toko Dinamis dari Database MySQL)
     # =========================================================================
     def _build_header(self):
-        self.header = tk.Frame(self, bg=BG_HEADER_WHITE, padx=20, pady=10, relief="flat")
+        self.header = tk.Frame(self, bg=BG_HEADER_WHITE, padx=16, pady=4, relief="flat")
         self.header.pack(fill="x", side="top")
 
         # Left Info: Store Name, Address, Telp (Loaded dynamically from database)
@@ -291,19 +295,19 @@ class MainWindow(tk.Tk):
 
         self.lbl_store_title = tk.Label(
             info_frame, text="EMS SOFT",
-            font=(FONT_NAME, 18, "bold"), fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 13, "bold"), fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_title.pack(anchor="w")
 
         self.lbl_store_addr = tk.Label(
             info_frame, text="GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 8), fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
         )
-        self.lbl_store_addr.pack(anchor="w", pady=(1, 1))
+        self.lbl_store_addr.pack(anchor="w")
 
         self.lbl_store_phone = tk.Label(
             info_frame, text="Telp. 082243311441",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 8), fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_phone.pack(anchor="w")
 
@@ -313,26 +317,26 @@ class MainWindow(tk.Tk):
 
         self.lbl_clock_time = tk.Label(
             center_clock_box, text=datetime.now().strftime("%H:%M:%S") + " WIB",
-            font=(FONT_NAME, 16, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 13, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_time.pack(anchor="center")
 
         self.lbl_clock_date = tk.Label(
             center_clock_box, text=datetime.now().strftime("%d-%m-%Y"),
-            font=(FONT_NAME, 9, "bold"), fg="#64748b", bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 8), fg="#64748b", bg=BG_HEADER_WHITE
         )
-        self.lbl_clock_date.pack(anchor="center", pady=(1, 0))
+        self.lbl_clock_date.pack(anchor="center")
 
         # Right Header: Store Selector & Badges (Uniform borderless grid)
         right_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        right_frame.pack(side="right", fill="y", padx=10)
+        right_frame.pack(side="right", fill="y", padx=6)
 
         store_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        store_box.pack(anchor="e", pady=(0, 4))
+        store_box.pack(anchor="e", pady=(0, 2))
 
-        tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 6))
-        self.cb_store = ttk.Combobox(store_box, state="readonly", width=28)
-        self.cb_store.pack(side="left", ipady=2)
+        tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 8, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
+        self.cb_store = ttk.Combobox(store_box, state="readonly", width=22)
+        self.cb_store.pack(side="left", ipady=1)
         self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
 
         # Uniform 2x2 Status Badge Grid (Rata, simetris, tanpa border)
@@ -344,31 +348,31 @@ class MainWindow(tk.Tk):
 
         # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
-            badge_grid, text="🟡 Cek Lisensi...", font=(FONT_NAME, 8, "bold"),
-            fg="#b45309", bg="#fef3c7", padx=8, pady=3, relief="flat"
+            badge_grid, text="🟡 Cek Lisensi...", font=(FONT_NAME, 7, "bold"),
+            fg="#b45309", bg="#fef3c7", padx=6, pady=1, relief="flat"
         )
-        self.lbl_license_badge.grid(row=0, column=0, padx=2, pady=2, sticky="nsew")
+        self.lbl_license_badge.grid(row=0, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
-            badge_grid, text="🟠 Shift Ditutup", font=(FONT_NAME, 8, "bold"),
-            fg="#9a3412", bg="#ffedd5", padx=8, pady=3, relief="flat"
+            badge_grid, text="🟠 Shift Ditutup", font=(FONT_NAME, 7, "bold"),
+            fg="#9a3412", bg="#ffedd5", padx=6, pady=1, relief="flat"
         )
-        self.lbl_shift_badge.grid(row=0, column=1, padx=2, pady=2, sticky="nsew")
+        self.lbl_shift_badge.grid(row=0, column=1, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            badge_grid, text="👤 USER : <NONE>", font=(FONT_NAME, 8, "bold"),
-            fg="#64748b", bg="#f1f5f9", padx=8, pady=3, relief="flat"
+            badge_grid, text="👤 USER : <NONE>", font=(FONT_NAME, 7, "bold"),
+            fg="#64748b", bg="#f1f5f9", padx=6, pady=1, relief="flat"
         )
-        self.lbl_status_user.grid(row=1, column=0, padx=2, pady=2, sticky="nsew")
+        self.lbl_status_user.grid(row=1, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 1: Station POS / Server
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 8, "bold"),
-            fg="#0f766e", bg="#f0fdfa", padx=8, pady=3, relief="flat"
+            badge_grid, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 7, "bold"),
+            fg="#0f766e", bg="#f0fdfa", padx=6, pady=1, relief="flat"
         )
-        self.lbl_status_station.grid(row=1, column=1, padx=2, pady=2, sticky="nsew")
+        self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
 
     # =========================================================================
     # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)

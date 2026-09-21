@@ -383,6 +383,11 @@ class StationConfigDialog(StandardModal):
         )
         btn_del_st.pack(side="left")
 
+        # Pagination Control (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        from desktop.views.pagination_helper import TablePaginator
+        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
         # Treeview Table with Expanded Column Widths & Dual Scrollbars
         cols = ("no", "code", "name", "store", "type", "printer", "status")
         
@@ -417,12 +422,6 @@ class StationConfigDialog(StandardModal):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
-
-        # Pagination Control (15 Baris / Halaman)
-        from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD)
-
-        self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
         # Scroll mouse di panel kiri (canvas) — pola sama dengan dialog scrollable lain
         def _on_left_wheel(e):

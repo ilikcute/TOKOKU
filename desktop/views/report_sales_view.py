@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
+from desktop.locale_id import get_today_wib, get_now_wib
 
 try:
     import openpyxl
@@ -19,6 +20,8 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    BG_SUCCESS, BG_ERROR, COLOR_SUCCESS, BG_INFO, BG_INFO_CONTAINER, BG_TEAL_TINT, BG_PURPLE_TINT, BG_WARNING_LIGHT,
+    BG_SIDEBAR_ACTIVE, TEXT_WHITE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -266,8 +269,8 @@ class SalesDetailModal(tk.Toplevel):
         ).pack(side="left")
 
         if is_badge:
-            badge_bg = "#dcfce7" if val in ("COMPLETED", "SELESAI") else "#fee2e2"
-            badge_fg = "#15803d" if val in ("COMPLETED", "SELESAI") else "#b91c1c"
+            badge_bg = BG_SUCCESS if val in ("COMPLETED", "SELESAI") else BG_ERROR
+            badge_fg = COLOR_SUCCESS if val in ("COMPLETED", "SELESAI") else COLOR_RED
             lbl = tk.Label(
                 row, text=f" {val} ", font=(FONT_NAME, 9, "bold"),
                 fg=badge_fg, bg=badge_bg, padx=SP_4, pady=SP_2
@@ -458,7 +461,7 @@ class ReportSalesView(ctk.CTkFrame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, str(date.today()))
+        self.ent_start_date.insert(0, str(get_today_wib()))
         attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_outline(
@@ -475,7 +478,7 @@ class ReportSalesView(ctk.CTkFrame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, str(date.today()))
+        self.ent_end_date.insert(0, str(get_today_wib()))
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
@@ -546,31 +549,31 @@ class ReportSalesView(ctk.CTkFrame):
 
         # KPI 1: Total Gross Sales (Penjualan Kotor sebelum diskon)
         self.kpi_gross_sales = self._create_kpi_card(
-            kpi_frame, 0, "💵 TOTAL GROSS SALES", "Rp 0", COLOR_BLUE, "#eff6ff"
+            kpi_frame, 0, "💵 TOTAL GROSS SALES", "Rp 0", COLOR_BLUE, BG_INFO
         )
         # KPI 2: Total Omzet Penjualan (Net Sales setelah diskon)
         self.kpi_total_sales = self._create_kpi_card(
-            kpi_frame, 1, "💰 TOTAL NET SALES", "Rp 0", COLOR_GREEN, "#dcfce7"
+            kpi_frame, 1, "💰 TOTAL NET SALES", "Rp 0", COLOR_GREEN, BG_SUCCESS
         )
         # KPI 3: Total Margin Laba (Rp & %)
         self.kpi_total_margin = self._create_kpi_card(
-            kpi_frame, 2, "📈 TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_CYAN, "#cffafe"
+            kpi_frame, 2, "📈 TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_CYAN, BG_TEAL_TINT
         )
         # KPI 4: Total Struk / Transaksi
         self.kpi_total_trxs = self._create_kpi_card(
-            kpi_frame, 3, "🧾 TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, "#e0f2fe"
+            kpi_frame, 3, "🧾 TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, BG_INFO_CONTAINER
         )
         # KPI 5: Total Unit Terjual
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 4, "📦 TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, "#f3e8ff"
+            kpi_frame, 4, "📦 TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, BG_PURPLE_TINT
         )
         # KPI 6: Pelanggan Terlayani
         self.kpi_total_cust = self._create_kpi_card(
-            kpi_frame, 5, "👥 PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, "#fef3c7"
+            kpi_frame, 5, "👥 PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, BG_WARNING_LIGHT
         )
         # KPI 7: Kecepatan Ritel (SPD & STD)
         self.kpi_speed = self._create_kpi_card(
-            kpi_frame, 6, "⏱️ KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, "#ccfbf1"
+            kpi_frame, 6, "⏱️ KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, BG_TEAL_TINT
         )
 
         # ---------------------------------------------------------------------
@@ -603,6 +606,13 @@ class ReportSalesView(ctk.CTkFrame):
         )
         self.lbl_mode_desc.pack(side="right", padx=(SP_8, SP_0))
 
+        # 5. Pagination Component (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        self.paginator = TablePaginator(
+            table_card, on_page_changed_callback=self._on_page_changed,
+            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
+        )
+        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_6))
+
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_6))
 
@@ -622,13 +632,6 @@ class ReportSalesView(ctk.CTkFrame):
         setup_treeview_zebra_striping(self.tree)
         self.tree.bind("<Double-1>", self._on_row_double_click)
         self.tree.bind("<Return>", self._on_row_double_click)
-
-        # 5. Pagination Component (Selectable 15/25/50/100/Semua)
-        self.paginator = TablePaginator(
-            table_card, on_page_changed_callback=self._on_page_changed,
-            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
-        )
-        self.paginator.pack(fill="x", padx=SP_12, pady=(SP_0, SP_6))
 
     def set_report_mode(self, mode):
         """Mengganti mode tampilan laporan antara Summary (per Nota), Details (Detail per Nota), dan Items (Fast-Moving & Margin)"""
@@ -664,8 +667,8 @@ class ReportSalesView(ctk.CTkFrame):
         for k, btn in getattr(self, "btn_modes", {}).items():
             if k == self.report_mode:
                 btn.configure(
-                    bg=COLOR_PRIMARY, fg="#ffffff",
-                    activebackground="#004d4d", activeforeground="#ffffff"
+                    bg=COLOR_PRIMARY, fg=TEXT_WHITE,
+                    activebackground=BG_SIDEBAR_ACTIVE, activeforeground=TEXT_WHITE
                 )
             else:
                 btn.configure(
@@ -705,7 +708,7 @@ class ReportSalesView(ctk.CTkFrame):
         return lbl_val
 
     def _set_filter_today(self):
-        t = str(date.today())
+        t = str(get_today_wib())
         self.ent_start_date.delete(0, "end")
         self.ent_start_date.insert(0, t)
         self.ent_end_date.delete(0, "end")
@@ -713,7 +716,7 @@ class ReportSalesView(ctk.CTkFrame):
         self.load_data(reset_page=True)
 
     def _set_filter_this_month(self):
-        today = date.today()
+        today = get_today_wib()
         first_day = today.replace(day=1)
         self.ent_start_date.delete(0, "end")
         self.ent_start_date.insert(0, str(first_day))
@@ -1341,7 +1344,7 @@ class ReportSalesView(ctk.CTkFrame):
                 ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -1442,7 +1445,7 @@ class ReportSalesView(ctk.CTkFrame):
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
                 cat_info = f"  |  Kategori: {self.cb_category.get()}" if hasattr(self, "cb_category") and self.cb_category.get() != "Semua Kategori" else ""
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}{cat_info}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}{cat_info}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -1584,7 +1587,7 @@ class ReportSalesView(ctk.CTkFrame):
                 ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 

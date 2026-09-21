@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
+from desktop.locale_id import get_today_wib, get_now_wib
 
 try:
     import openpyxl
@@ -190,7 +191,7 @@ class PurchaseReturnDetailModal(tk.Toplevel):
             title="Simpan Detail Retur Pembelian",
             defaultextension=".xlsx",
             filetypes=[("Excel Workbook", "*.xlsx")],
-            initialfile=f"Detail_Retur_{ret_no}_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            initialfile=f"Detail_Retur_{ret_no}_{get_now_wib().strftime('%Y%m%d')}.xlsx"
         )
         if not filename:
             return
@@ -311,7 +312,7 @@ class ReportPurchaseReturnView(tk.Frame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
             tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
@@ -326,7 +327,7 @@ class ReportPurchaseReturnView(tk.Frame):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
             tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
@@ -372,10 +373,16 @@ class ReportPurchaseReturnView(tk.Frame):
         )
         btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
+        # 6. Pagination Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        self.paginator = TablePaginator(
+            main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
+            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
+        )
+        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=SP_6)
+
         # 5. Treeview Table & Scrollbars
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_12)
         table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_6))
-
 
         columns = (
             "no", "return_no", "date", "receipt_no", "supplier_name", "total_qty",
@@ -413,19 +420,12 @@ class ReportPurchaseReturnView(tk.Frame):
         v_scroll.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._on_row_double_click())
 
-        # 6. Pagination Footer
-        self.paginator = TablePaginator(
-            main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
-            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
-        )
-        self.paginator.pack(fill="x", padx=SP_12, pady=SP_6)
-
     def _open_datepicker(self, target_entry, companion_entry=None):
         try:
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
         except Exception:
-            curr_val = date.today()
+            curr_val = get_today_wib()
 
         def _on_select(chosen_date):
             target_entry.delete(0, "end")
@@ -435,9 +435,9 @@ class ReportPurchaseReturnView(tk.Frame):
 
     def _reset_filters(self):
         self.ent_start_date.delete(0, "end")
-        self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
         self.ent_end_date.delete(0, "end")
-        self.ent_end_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         self.cb_supplier.current(0)
         self.ent_search.delete(0, "end")
         self.load_data()
@@ -595,7 +595,7 @@ class ReportPurchaseReturnView(tk.Frame):
             title="Simpan Laporan Retur Pembelian",
             defaultextension=".xlsx",
             filetypes=[("Excel Workbook", "*.xlsx")],
-            initialfile=f"Laporan_Retur_Pembelian_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+            initialfile=f"Laporan_Retur_Pembelian_{get_now_wib().strftime('%Y%m%d_%H%M%S')}.xlsx"
         )
         if not filename:
             return
@@ -622,7 +622,7 @@ class ReportPurchaseReturnView(tk.Frame):
             # Title Block
             ws["A1"] = "LAPORAN RETUR PEMBELIAN KE SUPPLIER"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} | Total Dokumen: {len(full)}"
+            ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} WIB | Total Dokumen: {len(full)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -681,7 +681,7 @@ class ReportPurchaseReturnView(tk.Frame):
             title="Simpan Laporan Retur Pembelian (CSV)",
             defaultextension=".csv",
             filetypes=[("CSV Files", "*.csv")],
-            initialfile=f"Laporan_Retur_Pembelian_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+            initialfile=f"Laporan_Retur_Pembelian_{get_now_wib().strftime('%Y%m%d_%H%M%S')}.csv"
         )
         if not filename:
             return

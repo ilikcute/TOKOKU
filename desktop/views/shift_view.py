@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 from decimal import Decimal
 from datetime import datetime, date
+from desktop.locale_id import get_today_wib
 from desktop.styles import (
     BG_CARD,
     BG_INPUT,
@@ -15,6 +16,15 @@ from desktop.styles import (
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     BORDER_FOCUS,
+    BORDER_ERROR_LIGHT,
+    BORDER_WARNING_LIGHT,
+    BORDER_SUCCESS_LIGHT,
+    BG_ERROR,
+    TEXT_ERROR,
+    BG_SUCCESS,
+    TEXT_SUCCESS,
+    BG_WARNING_LIGHT,
+    BG_STATUS_BAR,
     COLOR_BLUE,
     COLOR_BLUE_HOVER,
     COLOR_CYAN,
@@ -23,8 +33,10 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_RED,
     COLOR_RED_HOVER,
+    COLOR_DANGER,
     COLOR_SUCCESS,
     COLOR_YELLOW,
+    COLOR_WARNING,
     COLOR_YELLOW_HOVER,
     FONT_BOLD,
     FONT_LARGE_TOTAL,
@@ -112,9 +124,9 @@ class ShiftView(tk.Frame):
             ("Penjualan Tunai (+)", "lbl_cash", COLOR_GREEN),
             ("Penerimaan Lain (+)", "lbl_other_inc", COLOR_SUCCESS),
             ("Beban Operasional (-)", "lbl_expenses", COLOR_RED),
-            ("Setoran Brankas (-)", "lbl_drops", "#dc2626"),
+            ("Setoran Brankas (-)", "lbl_drops", COLOR_RED),
             ("Omset Non-Tunai", "lbl_nontunai", COLOR_BLUE),
-            ("Ekspektasi Kas di Laci", "lbl_drawer", "#b45309"),
+            ("Ekspektasi Kas di Laci", "lbl_drawer", COLOR_YELLOW_HOVER),
         ]
 
         for i, (title, key, color) in enumerate(metric_configs):
@@ -191,6 +203,10 @@ class ShiftView(tk.Frame):
         )
         btn_reset.pack(side="left")
 
+        from desktop.views.pagination_helper import TablePaginator
+        self.paginator = TablePaginator(history_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_2, SP_6))
+
         table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_2))
 
@@ -224,10 +240,6 @@ class ShiftView(tk.Frame):
         self.tree_history.bind("<<TreeviewSelect>>", self._on_history_select)
         self.tree_history.bind("<Double-1>", self._on_history_double_click)
 
-        from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(history_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_2, SP_6))
-
         self.shift_history = []
 
     def refresh_shift_ui(self):
@@ -243,7 +255,7 @@ class ShiftView(tk.Frame):
                 start_d = shift.get("start_date") or ""
                 self.lbl_shift_status.configure(
                     text=f"⚠️ SHIFT KEDALUWARSA / LINTAS HARI ({start_d}, +{days}h): #{shift['shift_number']} ({shift['register_no']}) - HARAP TUTUP SEGERA!",
-                    fg="#ef4444"
+                    fg=COLOR_DANGER
                 )
             else:
                 self.lbl_shift_status.configure(
@@ -617,7 +629,7 @@ class ShiftView(tk.Frame):
         amt_box = tk.Frame(card, bg=BG_MODAL_CARD)
         amt_box.grid(row=2, column=1, sticky="ew", pady=SP_6)
         
-        ent_amt = tk.Entry(amt_box, font=FONT_SUB_SECTION, bg=BG_INPUT_MUTED, fg="#d97706", relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_amt = tk.Entry(amt_box, font=FONT_SUB_SECTION, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_amt.pack(side="left", fill="x", expand=True, ipady=4)
         
         lbl_preview_amt = tk.Label(amt_box, text="Rp 0", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_MODAL_CARD, padx=SP_8)
@@ -901,7 +913,7 @@ class ShiftView(tk.Frame):
         start_date_str = shift.get("start_date") or ""
         if not start_date_str and shift.get("start_time"):
             start_date_str = str(shift.get("start_time"))[:10]
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = get_today_wib().strftime("%Y-%m-%d")
 
         modal_title = f"Tutup Shift #{shift_num} ({register_no})"
         modal_sub = f"Kasir: {cashier_name} | Rekonsiliasi Kas Laci & Cetak X-Report"
@@ -933,9 +945,9 @@ class ShiftView(tk.Frame):
 
         # Banner jika lintas hari atau milik kasir lain
         if is_cross_day or not is_owner:
-            banner_bg = "#fef2f2"
-            banner_border = "#f87171"
-            banner_fg = "#991b1b"
+            banner_bg = BG_ERROR
+            banner_border = BORDER_ERROR_LIGHT
+            banner_fg = TEXT_ERROR
             banner_frame = tk.Frame(card, bg=banner_bg, highlightthickness=1, highlightbackground=banner_border, padx=SP_10, pady=SP_6)
             banner_frame.pack(fill="x", pady=(0, SP_10))
 
@@ -947,7 +959,7 @@ class ShiftView(tk.Frame):
                 b_desc = f"Shift milik kasir '{cashier_name}'. Penutupan shift kasir lain memerlukan otorisasi password login Supervisor/Admin."
 
             tk.Label(banner_frame, text=b_title, font=(FONT_NAME, 9, "bold"), fg=banner_fg, bg=banner_bg).pack(anchor="w")
-            tk.Label(banner_frame, text=b_desc, font=FONT_MICRO, fg="#7f1d1d", bg=banner_bg, wraplength=600, justify="left").pack(anchor="w", pady=(SP_2, 0))
+            tk.Label(banner_frame, text=b_desc, font=FONT_MICRO, fg=TEXT_ERROR, bg=banner_bg, wraplength=600, justify="left").pack(anchor="w", pady=(SP_2, 0))
 
         # Expected Drawer Card Breakdown Table
         exp_box = tk.Frame(card, bg=BG_MAIN, padx=SP_16, pady=SP_10, relief="solid", bd=1)
@@ -967,7 +979,7 @@ class ShiftView(tk.Frame):
             (f"• Penjualan Tunai (+) : {format_rupiah(f_sales)}", COLOR_GREEN),
             (f"• Penerimaan Lain (+) : {format_rupiah(f_other)}", COLOR_SUCCESS),
             (f"• Beban Operasional (-): {format_rupiah(f_exp)}", COLOR_RED),
-            (f"• Setoran Brankas (-): {format_rupiah(f_drop)}", "#dc2626"),
+            (f"• Setoran Brankas (-): {format_rupiah(f_drop)}", COLOR_RED),
         ]
 
         b_grid = tk.Frame(exp_box, bg=BG_MAIN)
@@ -1034,7 +1046,7 @@ class ShiftView(tk.Frame):
             text=" Rp ",
             font=(FONT_NAME, 13, "bold"),
             fg=COLOR_PRIMARY,
-            bg="#e2e8f0",
+            bg=BG_STATUS_BAR,
             padx=SP_6,
             pady=SP_4,
             relief="solid",
@@ -1045,13 +1057,13 @@ class ShiftView(tk.Frame):
         ent_actual = tk.Entry(
             ent_row,
             font=(FONT_NAME, 14, "bold"),
-            bg="#ffffff",
+            bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY,
             relief="solid",
             bd=1,
             highlightthickness=2,
             highlightcolor=COLOR_PRIMARY,
-            highlightbackground="#94a3b8"
+            highlightbackground=BORDER_DEFAULT
         )
         ent_actual.pack(side="left", fill="x", expand=True, ipady=6)
 
@@ -1070,7 +1082,7 @@ class ShiftView(tk.Frame):
         btn_match_target.pack(side="left", padx=(SP_6, 0))
 
         # Live Difference Banner
-        lbl_diff_box = tk.Frame(input_card, bg="#f8fafc", highlightthickness=1, highlightbackground="#cbd5e1", padx=SP_10, pady=SP_6)
+        lbl_diff_box = tk.Frame(input_card, bg=BG_INPUT_MUTED, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_10, pady=SP_6)
         lbl_diff_box.pack(fill="x", pady=(SP_4, 0))
 
         lbl_diff = tk.Label(
@@ -1078,18 +1090,18 @@ class ShiftView(tk.Frame):
             text="👉 Ketikkan nominal uang fisik di atas untuk melihat selisih kas",
             font=(FONT_NAME, 9, "bold"),
             fg=TEXT_MUTED,
-            bg="#f8fafc"
+            bg=BG_INPUT_MUTED
         )
         lbl_diff.pack(anchor="w")
 
         def _calc_diff(e=None):
             raw = ent_actual.get().strip()
             if not raw:
-                lbl_diff_box.configure(bg="#f8fafc", highlightbackground="#cbd5e1")
+                lbl_diff_box.configure(bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT)
                 lbl_diff.configure(
                     text="👉 Ketikkan nominal uang fisik di atas untuk melihat selisih kas",
                     fg=TEXT_MUTED,
-                    bg="#f8fafc"
+                    bg=BG_INPUT_MUTED
                 )
                 return
 
@@ -1097,25 +1109,25 @@ class ShiftView(tk.Frame):
                 act = _parse_input_amount(raw)
                 diff = act - exp_drawer
                 if diff < 0:
-                    lbl_diff_box.configure(bg="#fef2f2", highlightbackground="#f87171")
+                    lbl_diff_box.configure(bg=BG_ERROR, highlightbackground=BORDER_ERROR_LIGHT)
                     lbl_diff.configure(
                         text=f"❌ SELISIH KURANG: -{format_rupiah(abs(diff))} (Kasir Bertanggung Jawab / Nomplok)",
-                        fg="#dc2626",
-                        bg="#fef2f2"
+                        fg=COLOR_DANGER,
+                        bg=BG_ERROR
                     )
                 elif diff > 0:
-                    lbl_diff_box.configure(bg="#fefce8", highlightbackground="#fde047")
+                    lbl_diff_box.configure(bg=BG_WARNING_LIGHT, highlightbackground=BORDER_WARNING_LIGHT)
                     lbl_diff.configure(
                         text=f"⚠️ SELISIH LEBIH: +{format_rupiah(diff)} (Kelebihan Uang Kas di Laci)",
-                        fg="#b45309",
-                        bg="#fefce8"
+                        fg=COLOR_YELLOW_HOVER,
+                        bg=BG_WARNING_LIGHT
                     )
                 else:
-                    lbl_diff_box.configure(bg="#f0fdf4", highlightbackground="#86efac")
+                    lbl_diff_box.configure(bg=BG_SUCCESS, highlightbackground=BORDER_SUCCESS_LIGHT)
                     lbl_diff.configure(
                         text="✅ SELISIH SESUAI: Rp 0 (Hitungan Fisik Pas Sesuai Target Kas)",
-                        fg="#16a34a",
-                        bg="#f0fdf4"
+                        fg=COLOR_SUCCESS,
+                        bg=BG_SUCCESS
                     )
             except Exception:
                 pass
@@ -1139,7 +1151,7 @@ class ShiftView(tk.Frame):
         ent_note = tk.Entry(
             note_card,
             font=FONT_BODY,
-            bg="#ffffff",
+            bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY,
             relief="solid",
             bd=1,
@@ -1198,7 +1210,7 @@ class ShiftView(tk.Frame):
                 card,
                 text="  🔐 Otorisasi Akun Supervisor / Administrator  ",
                 font=(FONT_NAME, 9, "bold"),
-                fg="#b91c1c",
+                fg=COLOR_RED_HOVER,
                 bg=BG_MODAL_CARD,
                 padx=SP_10,
                 pady=SP_6

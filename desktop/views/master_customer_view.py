@@ -4,6 +4,7 @@ import customtkinter as ctk
 import csv
 import calendar
 from datetime import datetime, date
+from desktop.locale_id import get_today_wib
 
 try:
     import openpyxl
@@ -86,14 +87,17 @@ class MasterCustomerView(tk.Frame):
         btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_customers)
         btn_export.pack(side="right", padx=2)
 
-        btn_points = create_btn_warning(r1, text="⭐ Sesuaikan Poin", command=self.open_adjust_points_dialog)
-        btn_points.pack(side="right", padx=2)
+        self.btn_points = create_btn_warning(r1, text="⭐ Sesuaikan Poin", command=self.open_adjust_points_dialog)
+        self.btn_points.pack(side="right", padx=2)
+        self.btn_points.configure(state="disabled")
 
-        btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_customer)
-        btn_del.pack(side="right", padx=2)
+        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_customer)
+        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.configure(state="disabled")
 
-        btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_customer_dialog)
-        btn_edit.pack(side="right", padx=2)
+        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_customer_dialog)
+        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.configure(state="disabled")
 
         btn_add = create_btn_success(r1, text="+ Tambah Pelanggan", command=self.open_add_customer_dialog)
         btn_add.pack(side="right", padx=2)
@@ -143,11 +147,14 @@ class MasterCustomerView(tk.Frame):
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tree_card.pack(fill="both", expand=True)
 
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
+
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        tree_box.pack(fill="both", expand=True, padx=10, pady=(8, 4))
 
         cols = ("no", "code", "name", "phone", "city", "tier", "discount", "points", "spent", "transactions", "last_trx", "status")
-        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         for col in cols:
             self.tree.heading(col, text=self.cols_title[col], command=lambda c=col: self._on_sort_column(c))
@@ -180,10 +187,17 @@ class MasterCustomerView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_customer_dialog())
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
-        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
+    def _on_tree_selection_changed(self, event=None):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_edit"):
+            self.btn_edit.configure(state=st)
+        if hasattr(self, "btn_del"):
+            self.btn_del.configure(state=st)
+        if hasattr(self, "btn_points"):
+            self.btn_points.configure(state=st)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -322,6 +336,7 @@ class MasterCustomerView(tk.Frame):
         total = getattr(self, "total_count", len(self.customers))
         self.lbl_count.configure(text=f"Menampilkan {len(self.customers)} dari {total} Pelanggan")
         self.paginator.update_pagination(total)
+        self._on_tree_selection_changed()
 
     def _get_selected_customer(self):
         sel = self.tree.selection()
@@ -438,7 +453,7 @@ class MasterCustomerView(tk.Frame):
         f_join.grid(row=0, column=3, sticky="ew", pady=SP_4)
 
         ent_join = tk.Entry(f_join, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_join.insert(0, date.today().strftime("%Y-%m-%d"))
+        ent_join.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_join.pack(side="left", fill="x", expand=True, ipady=3)
         attach_focus_lifecycle(ent_join)
 
@@ -903,14 +918,7 @@ class MasterCustomerView(tk.Frame):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
-    def _fetch_all_customers(self):
-        q = self.ent_search.get().strip() or None
-        tier_filter = self.cb_filter_tier.get()
-        tier = None if tier_filter in ("Semua Tier", "ALL") else tier_filter
-        status_filter = self.cb_filter_status.get()
-        is_active = False if status_filter == "Nonaktif" else (None if status_filter == "Semua Status" else True)
-        sort_by = self.sort_col
-        sort_dir = "desc" if self.sort_reverse else "asc"
+    def _fetch_all_customers(self, q=None, tier=None, is_active=None, sort_by="name", sort_dir="asc"):
         items = []
         page = 1
         while True:
@@ -936,14 +944,9 @@ class MasterCustomerView(tk.Frame):
         return items
 
     def export_customers(self):
-        full = self._fetch_all_customers()
-        if not full:
-            messagebox.showinfo("Export", "Tidak ada data pelanggan untuk diekspor!", parent=self)
-            return
-
         file_types = [("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV File (*.csv)", "*.csv")] if HAS_OPENPYXL else [("CSV File (*.csv)", "*.csv")]
         default_ext = ".xlsx" if HAS_OPENPYXL else ".csv"
-        
+
         file_path = filedialog.asksaveasfilename(
             title="Simpan Data Pelanggan & Loyalty",
             defaultextension=default_ext,
@@ -953,7 +956,20 @@ class MasterCustomerView(tk.Frame):
         if not file_path:
             return
 
-        try:
+        # Ambil nilai filter di UI thread sebelum masuk worker thread
+        q = self.ent_search.get().strip() or None
+        tier_filter = self.cb_filter_tier.get()
+        tier = None if tier_filter in ("Semua Tier", "ALL") else tier_filter
+        status_filter = self.cb_filter_status.get()
+        is_active = False if status_filter == "Nonaktif" else (None if status_filter == "Semua Status" else True)
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+
+        def _task():
+            full = self._fetch_all_customers(q=q, tier=tier, is_active=is_active, sort_by=sort_by, sort_dir=sort_dir)
+            if not full:
+                return 0, None
+
             if file_path.endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
@@ -1046,7 +1062,20 @@ class MasterCustomerView(tk.Frame):
                             "Aktif" if c.get("is_active", True) else "Nonaktif",
                             c.get("notes", "") or ""
                         ])
+            return len(full), file_path
 
-            messagebox.showinfo("Export Berhasil", f"Data pelanggan berhasil diekspor ke file:\n{file_path}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor data: {e}", parent=self)
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            count, path = res
+            if not path:
+                messagebox.showinfo("Export", "Tidak ada data pelanggan untuk diekspor!", parent=self)
+                return
+            messagebox.showinfo("Export Berhasil", f"Berhasil mengekspor {count} data pelanggan ke file:\n{path}", parent=self)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor data: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

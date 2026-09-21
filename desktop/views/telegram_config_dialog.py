@@ -342,6 +342,11 @@ class TelegramConfigDialog(StandardModal):
         )
         btn_del.pack(side="left")
 
+        # Pagination Control (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        from desktop.views.pagination_helper import TablePaginator
+        self.paginator = TablePaginator(right_panel, self._load_recipients_table, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
         # Table Frame with Vertical & Horizontal Scrollbars
         table_container = tk.Frame(right_panel, bg=BG_SURFACE_CARD)
         table_container.pack(fill="both", expand=True)
@@ -373,12 +378,6 @@ class TelegramConfigDialog(StandardModal):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
-
-        # Pagination Control (15 Baris / Halaman)
-        from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._load_recipients_table, page_size=25, bg=BG_SURFACE_CARD)
-
-        self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
     def destroy(self):
         try:
@@ -668,17 +667,22 @@ class TelegramConfigDialog(StandardModal):
         token = get_active_bot_token()
         if not has_encryption_key():
             messagebox.showerror(
-                "Kunci Enkripsi Belum Diatur",
-                "TELEGRAM_ENCRYPTION_KEY belum di-set di file .env.\n\n"
-                "Token TIDAK disimpan untuk mencegah kembali tersimpan sebagai plaintext di "
-                "station_config.json. Setel kunci di .env lalu buka dialog ini lagi.",
+                "Kunci Keamanan Belum Dikonfigurasi",
+                "Kunci enkripsi keamanan data Telegram belum terpasang pada komputer kasir ini.\n\n"
+                "Untuk menjaga keamanan token Bot, silakan hubungi tim IT / Administrator sistem "
+                "untuk melengkapi konfigurasi kunci keamanan (TELEGRAM_ENCRYPTION_KEY).",
                 parent=self
             )
             return
         try:
             save_encrypted_token(token)
         except Exception as e:
-            messagebox.showerror("Gagal Menyimpan Token", f"Token tidak dapat dienkripsi:\n\n{e}", parent=self)
+            messagebox.showerror(
+                "Gagal Menyimpan Token",
+                f"Token bot tidak dapat diamankan secara terenkripsi:\n\n{e}\n\n"
+                "Silakan hubungi administrator sistem.",
+                parent=self
+            )
             return
 
         client_config["telegram_recipients"] = self.recipients_list

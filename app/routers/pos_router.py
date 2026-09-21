@@ -16,6 +16,8 @@ from app.models import (
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
+from decimal import Decimal
+from app.utils.money import to_decimal, quantize_money, money_to_float, ZERO_MONEY
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 
@@ -45,7 +47,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
 
     snapshot = []
     for p in promos:
-        reward_price = float(p.reward_product.sell_price) if p.reward_product else None
+        reward_price = to_decimal(p.reward_product.sell_price) if p.reward_product else None
         snapshot.append({
             "id": p.id,
             "name": p.name,
@@ -53,14 +55,14 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
             "product_id": p.product_id,
             "category_id": p.category_id,
             "min_purchase_qty": p.min_purchase_qty or 1,
-            "discount_amount": float(p.discount_amount or 0.0),
-            "discount_percent": float(p.discount_percent or 0.0),
+            "discount_amount": to_decimal(p.discount_amount or 0.0),
+            "discount_percent": to_decimal(p.discount_percent or 0.0),
             "promo_type": p.promo_type,
             "reward_qty": p.reward_qty or 1,
             "reward_product_sell_price": reward_price,
             "is_stackable": bool(p.is_stackable),
             "floor_price_protection": bool(p.floor_price_protection),
-            "min_purchase_amount": float(p.min_purchase_amount or 0.0)
+            "min_purchase_amount": to_decimal(p.min_purchase_amount or 0.0)
         })
 
     _ACTIVE_PROMO_CACHE["data"] = snapshot
@@ -152,13 +154,13 @@ def calculate_cart_pricing_and_stock(
             ).first()
 
     tier_discount_map = {
-        "REGULAR": 0.0,
-        "SILVER": 2.0,
-        "GOLD": 3.5,
-        "PLATINUM": 5.0
+        "REGULAR": Decimal("0.0"),
+        "SILVER": Decimal("2.0"),
+        "GOLD": Decimal("3.5"),
+        "PLATINUM": Decimal("5.0")
     }
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
-    member_disc_pct = float(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, 0.0)
+    member_disc_pct = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
 
     # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
     prod_ids = list({item.product_id for item in items})
@@ -178,8 +180,8 @@ def calculate_cart_pricing_and_stock(
         store_total_stock_map[s.product_id] = store_total_stock_map.get(s.product_id, 0) + s.stock_qty
 
     validated_items = []
-    canonical_subtotal = 0.0
-    total_line_discounts = 0.0
+    canonical_subtotal = ZERO_MONEY
+    total_line_discounts = ZERO_MONEY
     stock_warnings = []
 
     for item in items:
@@ -190,9 +192,10 @@ def calculate_cart_pricing_and_stock(
         if item.qty <= 0:
             raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
 
-        canonical_price = float(prod.sell_price)
-        buy_price = float(prod.buy_price or 0.0)
-        line_gross = item.qty * canonical_price
+        qty_dec = Decimal(item.qty)
+        canonical_price = to_decimal(prod.sell_price)
+        buy_price = to_decimal(prod.buy_price or 0.0)
+        line_gross = quantize_money(qty_dec * canonical_price)
 
         # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
         applicable_promos = []
@@ -206,31 +209,34 @@ def calculate_cart_pricing_and_stock(
             matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
 
             if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
-                p_disc = 0.0
-                if prm["discount_amount"] > 0:
-                    p_disc = prm["discount_amount"] * item.qty
-                elif prm["discount_percent"] > 0:
-                    p_disc = (prm["discount_percent"] / 100.0) * line_gross
+                p_disc = ZERO_MONEY
+                p_disc_amount = to_decimal(prm["discount_amount"])
+                p_disc_pct = to_decimal(prm["discount_percent"])
+
+                if p_disc_amount > ZERO_MONEY:
+                    p_disc = quantize_money(p_disc_amount * qty_dec)
+                elif p_disc_pct > ZERO_MONEY:
+                    p_disc = quantize_money((p_disc_pct / Decimal("100.0")) * line_gross)
                 elif prm["promo_type"] == "BUY_X_GET_Y":
-                    reward_qty = prm["reward_qty"]
-                    min_qty = prm["min_purchase_qty"]
-                    multiplier = item.qty // min_qty
-                    reward_p = prm["reward_product_sell_price"] if prm["reward_product_sell_price"] is not None else canonical_price
-                    p_disc = multiplier * (reward_qty * reward_p)
+                    reward_qty = Decimal(prm["reward_qty"])
+                    min_qty = Decimal(prm["min_purchase_qty"])
+                    multiplier = Decimal(item.qty // prm["min_purchase_qty"])
+                    reward_p = to_decimal(prm["reward_product_sell_price"]) if prm["reward_product_sell_price"] is not None else canonical_price
+                    p_disc = quantize_money(multiplier * (reward_qty * reward_p))
 
                 applicable_promos.append((prm, p_disc))
 
         # Evaluasi Stacking Policy & Diskon Member Tier
-        member_discount = (member_disc_pct / 100.0) * line_gross if member_disc_pct > 0 else 0.0
-        line_discount = 0.0
+        member_discount = quantize_money((member_disc_pct / Decimal("100.0")) * line_gross) if member_disc_pct > ZERO_MONEY else ZERO_MONEY
+        line_discount = ZERO_MONEY
         promo_tag = ""
 
         if applicable_promos:
             top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
             prm_name = top_prm.get("name") or "Promo"
             if top_prm["is_stackable"]:
-                line_discount = top_p_disc + member_discount
-                promo_tag = f"🏷️ {prm_name} + Member" if member_discount > 0 else f"🏷️ {prm_name}"
+                line_discount = quantize_money(top_p_disc + member_discount)
+                promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
             else:
                 if top_p_disc >= member_discount:
                     line_discount = top_p_disc
@@ -240,10 +246,10 @@ def calculate_cart_pricing_and_stock(
                     promo_tag = f"⭐ Member ({customer_tier})"
 
             if top_prm["floor_price_protection"]:
-                min_floor_total = item.qty * buy_price
-                max_allowable_discount = max(0.0, line_gross - min_floor_total)
+                min_floor_total = quantize_money(qty_dec * buy_price)
+                max_allowable_discount = max(ZERO_MONEY, line_gross - min_floor_total)
                 line_discount = min(line_discount, max_allowable_discount)
-        elif member_discount > 0:
+        elif member_discount > ZERO_MONEY:
             line_discount = member_discount
             promo_tag = f"⭐ Member ({customer_tier})"
 
@@ -284,18 +290,21 @@ def calculate_cart_pricing_and_stock(
         })
 
     # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
-    cart_discount = 0.0
+    cart_discount = ZERO_MONEY
     for prm in active_promos:
-        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= prm["min_purchase_amount"]:
+        min_purch_amt = to_decimal(prm["min_purchase_amount"])
+        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= min_purch_amt:
             if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
                 continue
-            if prm["discount_percent"] > 0:
-                cart_discount = max(cart_discount, (prm["discount_percent"] / 100.0) * canonical_subtotal)
-            elif prm["discount_amount"] > 0:
-                cart_discount = max(cart_discount, prm["discount_amount"])
+            p_disc_pct = to_decimal(prm["discount_percent"])
+            p_disc_amt = to_decimal(prm["discount_amount"])
+            if p_disc_pct > ZERO_MONEY:
+                cart_discount = max(cart_discount, quantize_money((p_disc_pct / Decimal("100.0")) * canonical_subtotal))
+            elif p_disc_amt > ZERO_MONEY:
+                cart_discount = max(cart_discount, p_disc_amt)
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
-    grand_total = max(0.0, canonical_subtotal - total_discount)
+    grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount)
 
     return {
         "canonical_subtotal": canonical_subtotal,
@@ -440,16 +449,18 @@ def pos_checkout(
     total_discount = pricing_result["total_discount"]
     grand_total = pricing_result["grand_total"]
 
+    pay_amount_dec = to_decimal(payload.pay_amount)
+
     if payload.payment_method == PaymentMethodEnum.CASH:
-        if payload.pay_amount < grand_total:
+        if pay_amount_dec < grand_total:
             raise HTTPException(
                 status_code=400,
-                detail=f"Nominal pembayaran kurang! Total: Rp {grand_total:,.0f}, Dibayar: Rp {payload.pay_amount:,.0f}"
+                detail=f"Nominal pembayaran kurang! Total: Rp {grand_total:,.0f}, Dibayar: Rp {pay_amount_dec:,.0f}"
             )
-        change_amount = payload.pay_amount - grand_total
+        change_amount = quantize_money(pay_amount_dec - grand_total)
     else:
-        payload.pay_amount = grand_total
-        change_amount = 0.0
+        pay_amount_dec = grand_total
+        change_amount = ZERO_MONEY
 
     # ⚡ UNIT-OF-WORK WITH BOUNDED RETRY FOR TRANSIENT DEADLOCK (1213) & LOCK TIMEOUT (1205)
     max_retries = 3
@@ -491,10 +502,10 @@ def pos_checkout(
                 customer_name=payload.customer_name or "Umum",
                 subtotal=canonical_subtotal,
                 discount_promo=total_discount,
-                tax=0.00,
+                tax=ZERO_MONEY,
                 grand_total=grand_total,
                 payment_method=payload.payment_method,
-                pay_amount=payload.pay_amount,
+                pay_amount=pay_amount_dec,
                 change_amount=change_amount,
                 status="COMPLETED"
             )
@@ -576,13 +587,13 @@ def pos_checkout(
             pay_method_str = getattr(payload.payment_method, "value", str(payload.payment_method)).upper()
 
             if pay_method_str == PaymentMethodEnum.CASH:
-                shift.total_cash_sales = float(shift.total_cash_sales or 0.0) + grand_total
+                shift.total_cash_sales = to_decimal(shift.total_cash_sales) + grand_total
             elif pay_method_str == PaymentMethodEnum.QRIS:
-                shift.total_qris_sales = float(shift.total_qris_sales or 0.0) + grand_total
+                shift.total_qris_sales = to_decimal(shift.total_qris_sales) + grand_total
             elif pay_method_str == PaymentMethodEnum.DEBIT:
-                shift.total_debit_sales = float(shift.total_debit_sales or 0.0) + grand_total
+                shift.total_debit_sales = to_decimal(shift.total_debit_sales) + grand_total
             elif pay_method_str == PaymentMethodEnum.CREDIT:
-                shift.total_credit_sales = float(shift.total_credit_sales or 0.0) + grand_total
+                shift.total_credit_sales = to_decimal(shift.total_credit_sales) + grand_total
 
 
                 # Hook Atomik: Catat Piutang Pelanggan (Accounts Receivable)
@@ -1504,7 +1515,7 @@ def pos_sales_return(
     db.add(new_sr)
     db.flush()
 
-    total_refund_amount = 0.0
+    total_refund_amount = ZERO_MONEY
     returned_records = []
 
     for itm in sorted_items:
@@ -1542,8 +1553,8 @@ def pos_sales_return(
             db.add(stock_rec)
 
         # Hitung nilai refund proporsional
-        unit_price = float(detail_rec.sell_price)
-        line_refund = itm.qty * unit_price
+        unit_price = to_decimal(detail_rec.sell_price)
+        line_refund = quantize_money(Decimal(itm.qty) * unit_price)
         total_refund_amount += line_refund
 
         # Detail dokumen SalesReturn (SSOT retur penjualan)
@@ -1585,13 +1596,13 @@ def pos_sales_return(
     # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
     refund_method = payload.refund_method or PaymentMethodEnum.CASH
     if refund_method == PaymentMethodEnum.CASH:
-        shift.total_cash_sales = max(0.0, float(shift.total_cash_sales) - total_refund_amount)
+        shift.total_cash_sales = max(ZERO_MONEY, to_decimal(shift.total_cash_sales) - total_refund_amount)
     elif refund_method == PaymentMethodEnum.QRIS:
-        shift.total_qris_sales = max(0.0, float(shift.total_qris_sales) - total_refund_amount)
+        shift.total_qris_sales = max(ZERO_MONEY, to_decimal(shift.total_qris_sales) - total_refund_amount)
     elif refund_method == PaymentMethodEnum.DEBIT:
-        shift.total_debit_sales = max(0.0, float(shift.total_debit_sales) - total_refund_amount)
+        shift.total_debit_sales = max(ZERO_MONEY, to_decimal(shift.total_debit_sales) - total_refund_amount)
     elif refund_method == PaymentMethodEnum.CREDIT:
-        shift.total_credit_sales = max(0.0, float(shift.total_credit_sales) - total_refund_amount)
+        shift.total_credit_sales = max(ZERO_MONEY, to_decimal(shift.total_credit_sales) - total_refund_amount)
 
     try:
         db.commit()

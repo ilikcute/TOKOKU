@@ -63,7 +63,7 @@ def save_encrypted_token(token: str) -> bool:
     fernet = _fernet()
     if fernet is None:
         raise RuntimeError(
-            "TELEGRAM_ENCRYPTION_KEY belum di-set di .env — token TIDAK dapat disimpan terenkripsi."
+            "Kunci enkripsi keamanan (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di sistem kasir ini."
         )
     blob = {"v": 1, "payload": fernet.encrypt(token.encode()).decode("utf-8")}
     tmp_file = SECRETS_FILE + ".tmp"

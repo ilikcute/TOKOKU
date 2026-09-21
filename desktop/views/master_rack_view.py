@@ -61,14 +61,17 @@ class MasterRackView(tk.Frame):
         btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_del = create_btn_danger(r1, text="🗑️ Hapus Rak", command=self._delete_selected_rack)
-        btn_del.pack(side="right", padx=2)
+        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus Rak", command=self._delete_selected_rack)
+        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.configure(state="disabled")
 
-        btn_print = create_btn_warning(r1, text="🖨️ Cetak Lembar Planogram", command=self.open_print_planogram_dialog)
-        btn_print.pack(side="right", padx=2)
+        self.btn_print = create_btn_warning(r1, text="🖨️ Cetak Lembar Planogram", command=self.open_print_planogram_dialog)
+        self.btn_print.pack(side="right", padx=2)
+        self.btn_print.configure(state="disabled")
 
-        btn_view_prods = create_btn_primary(r1, text="📦 Lihat Produk di Rak", command=self.open_view_products_dialog)
-        btn_view_prods.pack(side="right", padx=2)
+        self.btn_view_prods = create_btn_primary(r1, text="📦 Lihat Produk di Rak", command=self.open_view_products_dialog)
+        self.btn_view_prods.pack(side="right", padx=2)
+        self.btn_view_prods.configure(state="disabled")
 
         btn_add = create_btn_success(r1, text="+ Tambah Rak", command=self.open_add_rack_dialog)
         btn_add.pack(side="right", padx=2)
@@ -107,10 +110,14 @@ class MasterRackView(tk.Frame):
         tree_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=12, pady=(12, 4))
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+
+        tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
+        tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
         cols = ("no", "code", "name", "type", "product_count", "desc")
-        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
         self.tree.heading("no", text="No.")
         self.tree.heading("code", text="Kode Rak")
         self.tree.heading("name", text="Nama Rak")
@@ -133,10 +140,17 @@ class MasterRackView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self.open_view_products_dialog())
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
-        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+    def _on_tree_selection_changed(self, event=None):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_del"):
+            self.btn_del.configure(state=st)
+        if hasattr(self, "btn_print"):
+            self.btn_print.configure(state=st)
+        if hasattr(self, "btn_view_prods"):
+            self.btn_view_prods.configure(state=st)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -231,6 +245,7 @@ class MasterRackView(tk.Frame):
         if hasattr(self, "lbl_count_info"):
             self.lbl_count_info.configure(text=f"Total: {total} rak")
         self.paginator.update_pagination(total)
+        self._on_tree_selection_changed()
 
     def _get_selected_rack(self):
         selected = self.tree.selection()

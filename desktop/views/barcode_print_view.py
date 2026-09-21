@@ -13,6 +13,9 @@ from desktop.styles import (
     BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_RED, COLOR_PURPLE,
     BG_MODAL_HEADER, COLOR_PRIMARY, COLOR_SUCCESS,
+    BG_INFO, BG_TEAL_TINT, COLOR_SKY, TEXT_SKY_ACCENT,
+    TEXT_RED_LIGHT, TEXT_EMERALD_LIGHT, TEXT_AMBER_LIGHT,
+    PRINT_INK_BLACK, PRINT_PAPER_WHITE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -149,7 +152,7 @@ class BarcodePrintView(tk.Frame):
 
         lbl_hint = tk.Label(
             f_box, text="💡 Klik '+ Tambah Produk Manual' untuk menambahkan item",
-            font=(FONT_NAME, 8, "italic"), fg="#0ea5e9", bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD
         )
         lbl_hint.pack(side="left", padx=4)
 
@@ -288,7 +291,7 @@ class BarcodePrintView(tk.Frame):
         p_scrollbar_y.pack(side="right", fill="y")
         p_scrollbar_x.pack(side="bottom", fill="x")
 
-        self.paper_sheet = tk.Frame(self.paper_canvas, bg="#ffffff", padx=10, pady=10, relief="solid", bd=1)
+        self.paper_sheet = tk.Frame(self.paper_canvas, bg=PRINT_PAPER_WHITE, padx=10, pady=10, relief="solid", bd=1)
         self.paper_window_id = self.paper_canvas.create_window((10, 10), window=self.paper_sheet, anchor="nw")
 
         self.paper_sheet.bind("<Configure>", lambda e: self.paper_canvas.configure(scrollregion=self.paper_canvas.bbox("all")))
@@ -537,14 +540,14 @@ class BarcodePrintView(tk.Frame):
 
         selected_items = [item for item in self.queue_data.values() if item["selected"]]
         if not selected_items:
-            empty_box = tk.Frame(self.paper_sheet, bg="#ffffff", padx=SP_32, pady=SP_32)
+            empty_box = tk.Frame(self.paper_sheet, bg=PRINT_PAPER_WHITE, padx=SP_32, pady=SP_32)
             empty_box.pack(fill="both", expand=True)
-            tk.Label(empty_box, text="📋", font=(FONT_NAME, 36), bg="#ffffff").pack(pady=(0, 6))
-            tk.Label(empty_box, text="Antrean Cetak Barcode Kosong", font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg="#ffffff").pack()
+            tk.Label(empty_box, text="📋", font=(FONT_NAME, 36), bg=PRINT_PAPER_WHITE).pack(pady=(0, 6))
+            tk.Label(empty_box, text="Antrean Cetak Barcode Kosong", font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg=PRINT_PAPER_WHITE).pack()
             tk.Label(
                 empty_box,
                 text="Klik tombol '+ Tambah Produk Manual' di atas untuk memilih\nproduk curah / tanpa barcode yang ingin dicetak labelnya.",
-                font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg="#ffffff", justify="center"
+                font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE, justify="center"
             ).pack(pady=(6, 12))
             
             btn_add_from_mockup = tk.Button(
@@ -577,7 +580,7 @@ class BarcodePrintView(tk.Frame):
         tk.Label(p_hdr, text=f"📄 {mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Grid Card Frame
-        grid_frame = tk.Frame(self.paper_sheet, bg="#ffffff")
+        grid_frame = tk.Frame(self.paper_sheet, bg=PRINT_PAPER_WHITE)
         grid_frame.pack(fill="both", expand=True)
 
         if "Grid 4 Kolom" in mode:
@@ -600,7 +603,7 @@ class BarcodePrintView(tk.Frame):
             card.grid(row=r, column=c, padx=3, pady=3, sticky="nsew")
 
     def _create_barcode_label_widget(self, parent, prod, show_price, show_store, store_name, is_compact=False):
-        card = tk.Frame(parent, bg="#ffffff", padx=6, pady=5, relief="solid", bd=1)
+        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=6, pady=5, relief="solid", bd=1)
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
         p_code = prod.get("code") or prod.get("sku") or f"{prod.get('id', 1):08d}"
@@ -612,13 +615,13 @@ class BarcodePrintView(tk.Frame):
         if show_store:
             tk.Label(
                 card, text=store_name,
-                font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg="#64748b", bg="#ffffff"
+                font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE
             ).pack(anchor="center")
 
         # 2. Product Name (Bold & Crisp)
         lbl_name = tk.Label(
             card, text=p_name[:24] + ("..." if len(p_name) > 24 else ""),
-            font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#0f172a", bg="#ffffff",
+            font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=TEXT_PRIMARY, bg=PRINT_PAPER_WHITE,
             wraplength=140 if is_compact else 220, justify="center"
         )
         lbl_name.pack(anchor="center", pady=(1, 2))
@@ -626,31 +629,31 @@ class BarcodePrintView(tk.Frame):
         # 3. Real 1D Barcode Image Graphic
         photo = self._get_barcode_photo(barcode_str, module_width=1, height=28 if is_compact else 36)
         if photo:
-            lbl_bc_img = tk.Label(card, image=photo, bg="#ffffff")
+            lbl_bc_img = tk.Label(card, image=photo, bg=PRINT_PAPER_WHITE)
             lbl_bc_img.pack(anchor="center", pady=(1, 1))
         else:
-            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO, 8), fg="#000000", bg="#ffffff").pack()
+            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO, 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
 
         # 4. Barcode String Human-Readable Text
         tk.Label(
             card, text=f"*{barcode_str}*",
-            font=("Consolas", 7 if is_compact else 8, "bold"), fg="#000000", bg="#ffffff"
+            font=("Consolas", 7 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
         ).pack(anchor="center")
 
         # 5. Bottom Metadata Row: 8-Digit Product Code + Price & Unit
-        b_frame = tk.Frame(card, bg="#ffffff")
+        b_frame = tk.Frame(card, bg=PRINT_PAPER_WHITE)
         b_frame.pack(fill="x", pady=(2, 0))
 
         tk.Label(
             b_frame, text=f"PLU: {p_code}",
-            font=("Consolas", 6 if is_compact else 7, "bold"), fg="#0284c7", bg="#ffffff"
+            font=("Consolas", 6 if is_compact else 7, "bold"), fg=COLOR_BLUE, bg=PRINT_PAPER_WHITE
         ).pack(side="left")
 
         if show_price and sell_p > 0:
             price_text = f"{format_rupiah(sell_p)}/{unit}"
             tk.Label(
                 b_frame, text=price_text,
-                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg="#059669", bg="#ffffff"
+                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg=COLOR_SUCCESS, bg=PRINT_PAPER_WHITE
             ).pack(side="right")
 
         return card
@@ -714,7 +717,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
         lbl_badge = tk.Label(
             header, text="🏷️", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 12))
 
@@ -723,7 +726,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
         tk.Label(
             title_f, text="Tambah Produk Manual ke Antrean Barcode",
-            font=FONT_SECTION, fg="#38bdf8", bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -757,7 +760,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         # Loading banner
         self.lbl_loading_banner = tk.Label(
             parent, text="", font=(FONT_NAME, 8, "bold"),
-            fg=COLOR_BLUE, bg="#f0f9ff", padx=8, pady=SP_4, relief="solid", bd=1
+            fg=COLOR_BLUE, bg=BG_INFO, padx=8, pady=SP_4, relief="solid", bd=1
         )
 
         # Filter row
@@ -787,7 +790,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         # Hint default: field kosong sampai pengguna mengetik / scan
         self.lbl_cat_hint = tk.Label(
             parent, text="🔍 Default kosong — ketik SKU / kode / barcode / nama (atau scan barcode), hasil muncul otomatis lalu Enter untuk mengunci, atau klik dua kali untuk menambah.",
-            font=(FONT_NAME, 8, "italic"), fg="#0ea5e9", bg=BG_SURFACE_CARD, justify="left", anchor="w", wraplength=680
+            font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD, justify="left", anchor="w", wraplength=680
         )
         self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
 
@@ -1115,7 +1118,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
         # Row 4: Jumlah Cetak (Qty Stiker)
         tk.Label(grid_f, text="Jumlah Stiker (Qty) *", font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=6)
-        self.ent_cust_qty = tk.Entry(grid_f, font=FONT_SUB_SECTION, width=6, justify="center", bg="#f0fdfa", fg=BG_SIDEBAR_TEAL, relief="solid", bd=1)
+        self.ent_cust_qty = tk.Entry(grid_f, font=FONT_SUB_SECTION, width=6, justify="center", bg=BG_TEAL_TINT, fg=BG_SIDEBAR_TEAL, relief="solid", bd=1)
         self.ent_cust_qty.insert(0, "5")
         self.ent_cust_qty.grid(row=4, column=1, sticky="w", pady=6, ipady=3)
 
@@ -1223,7 +1226,7 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
     pages = []
     for start in range(0, len(items), per_page):
         chunk = items[start:start + per_page]
-        img = Image.new("RGB", (page_w, page_h), "#ffffff")
+        img = Image.new("RGB", (page_w, page_h), PRINT_PAPER_WHITE)
         draw = ImageDraw.Draw(img)
         page_no = (start // per_page) + 1
         total_pages = max(1, (len(items) + per_page - 1) // per_page)
@@ -1231,13 +1234,13 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
         # Banner
         f_title = _load_font(26)
         f_sub = _load_font(15)
-        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], fill="#f0fdfa")
-        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], outline="#0f766e", width=1)
-        draw.text((margin + 14, margin + 8), title, font=f_title, fill="#0f766e")
+        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], fill=BG_TEAL_TINT)
+        draw.rectangle([margin, margin - 8, page_w - margin, margin + banner_h], outline=COLOR_PRIMARY, width=1)
+        draw.text((margin + 14, margin + 8), title, font=f_title, fill=COLOR_PRIMARY)
         draw.text(
             (page_w - margin - 14, margin + 10),
             f"{store_name}  •  Hal. {page_no} dari {total_pages}",
-            font=f_sub, fill="#64748b", anchor="ra"
+            font=f_sub, fill=TEXT_PLACEHOLDER, anchor="ra"
         )
 
         # Grid Cards
@@ -1246,9 +1249,9 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
         f_name = _load_font(16)
         f_code = _load_font(13)
         f_price = _load_font(17)
-        text_gray = "#555555"
-        text_black = "#000000"
-        text_green = "#059669"
+        text_gray = TEXT_MUTED
+        text_black = PRINT_INK_BLACK
+        text_green = COLOR_SUCCESS
 
         for i, prod in enumerate(chunk):
             r = i // num_cols
@@ -1257,7 +1260,7 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
             y0 = margin + banner_h + r * (card_h + gap)
             x1 = x0 + card_w
             y1 = y0 + card_h
-            draw.rectangle([x0, y0, x1, y1], outline="#9ca3af", width=1)
+            draw.rectangle([x0, y0, x1, y1], outline=BORDER_DEFAULT, width=1)
 
             inner_w = card_w - 2 * pad
             cy = y0 + 8
@@ -1291,7 +1294,7 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
 
         pages.append(img)
 
-    return pages or [Image.new("RGB", (page_w, page_h), "#ffffff")]
+    return pages or [Image.new("RGB", (page_w, page_h), PRINT_PAPER_WHITE)]
 
 
 class BarcodePrintPreviewDialog(tk.Toplevel):
@@ -1378,7 +1381,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         tk.Label(
             title_f, text="🖨️ HASIL CETAK BARCODE & HANDBOOK KASIR",
-            font=FONT_SECTION, fg="#38bdf8", bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -1387,11 +1390,11 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         # 2. CONTROL TOOLBAR WITH RESPONSIVE / UNCLIPPED LAYOUT
-        ctrl_bar = tk.Frame(self, bg="#00695c", padx=12, pady=6)
+        ctrl_bar = tk.Frame(self, bg=BG_MODAL_HEADER, padx=12, pady=6)
         ctrl_bar.pack(fill="x")
 
         # Left Container: Page Navigation
-        p_nav = tk.Frame(ctrl_bar, bg="#00695c")
+        p_nav = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
         p_nav.grid(row=0, column=0, sticky="w")
 
         btn_prev = create_btn_dark(
@@ -1401,7 +1404,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         self.lbl_page_info = tk.Label(
             p_nav, text=f"Halaman 1 / {self.total_pages}",
-            font=FONT_LABEL, fg=TEXT_ON_DARK, bg="#00695c"
+            font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         )
         self.lbl_page_info.pack(side="left", padx=6)
 
@@ -1414,10 +1417,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         ctrl_bar.columnconfigure(0, weight=1)
 
         # Right Container: Paper Format + Printer Selection & Action Buttons
-        prn_frame = tk.Frame(ctrl_bar, bg="#00695c")
+        prn_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
         prn_frame.grid(row=1, column=0, sticky="e")
 
-        tk.Label(prn_frame, text="Kertas/Modal:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
+        tk.Label(prn_frame, text="Kertas/Modal:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left", padx=(0, 4))
         self.cb_paper_format = ttk.Combobox(
             prn_frame, values=self.paper_formats, state="readonly", width=17, font=FONT_MICRO
         )
@@ -1425,7 +1428,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.cb_paper_format.pack(side="left", padx=(0, 8))
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
-        tk.Label(prn_frame, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg="#00695c").pack(side="left", padx=(0, 4))
+        tk.Label(prn_frame, text="Printer Tujuan:", font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left", padx=(0, 4))
 
         printers = self.printer_list
         self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=16, font=FONT_MICRO)
@@ -1448,7 +1451,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         # mendorong tombol Cetak keluar dari toolbar (baris penuh di bawah)
         self.lbl_printer_paper_hint = tk.Label(
             ctrl_bar, text="", font=(FONT_NAME, 7, "bold"), fg=TEXT_ON_DARK,
-            bg="#00695c", anchor="e"
+            bg=BG_MODAL_HEADER, anchor="e"
         )
         self.lbl_printer_paper_hint.grid(row=2, column=0, sticky="e", pady=(2, 0))
 
@@ -1467,7 +1470,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         sb_y.pack(side="right", fill="y")
         sb_x.pack(side="bottom", fill="x")
 
-        self.sheet_frame = tk.Frame(self.canvas, bg="#ffffff", padx=16, pady=16, relief="solid", bd=1)
+        self.sheet_frame = tk.Frame(self.canvas, bg=PRINT_PAPER_WHITE, padx=16, pady=16, relief="solid", bd=1)
         self.canvas_window_id = self.canvas.create_window((15, 15), window=self.sheet_frame, anchor="nw")
         
         self.sheet_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
@@ -1502,21 +1505,21 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         store_name = client_config.get("store_name", "TOKOKU MART")
 
         # Page Title Banner
-        banner = tk.Frame(self.sheet_frame, bg="#f8fafc", padx=10, pady=6, relief="solid", bd=1)
+        banner = tk.Frame(self.sheet_frame, bg=BG_INPUT_MUTED, padx=10, pady=6, relief="solid", bd=1)
         banner.pack(fill="x", pady=(0, 10))
 
         tk.Label(
             banner, text=f"KATALOG BARCODE PRODUK CURAH & HANDBOOK KASIR - {store_name}",
-            font=(FONT_NAME, 9, "bold"), fg="#0f766e", bg="#f8fafc"
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(side="left")
 
         tk.Label(
             banner, text=f"Hal. {self.current_page + 1} dari {self.total_pages} | {datetime.now().strftime('%d-%m-%Y %H:%M')}",
-            font=(FONT_NAME, 8), fg="#64748b", bg="#f8fafc"
+            font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
         ).pack(side="right")
 
         # Grid Cards
-        grid = tk.Frame(self.sheet_frame, bg="#ffffff")
+        grid = tk.Frame(self.sheet_frame, bg=PRINT_PAPER_WHITE)
         grid.pack(fill="both", expand=True)
 
         for c in range(self.num_cols):
@@ -1582,42 +1585,42 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         if kind == "a4" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
                 text="⚠️ Kertas A4 TIDAK SESUAI utk Printer Thermal (roll 58/80mm)!",
-                fg="#fca5a5"
+                fg=TEXT_RED_LIGHT
             )
         elif kind == "a4" and is_label_p:
             self.lbl_printer_paper_hint.configure(
                 text="⚠️ A4 TIDAK SESUAI utk Printer Label — pilih kertas label/stiker!",
-                fg="#fca5a5"
+                fg=TEXT_RED_LIGHT
             )
         elif kind == "a4":
             self.lbl_printer_paper_hint.configure(
                 text=f"📄 Sesuai: {actual} (Kertas A4 / Inkjet) — bisa Preview PDF",
-                fg="#a7f3d0"
+                fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "roll" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
                 text=f"✅ Sesuai: {actual} (Thermal Roll 80/58mm)",
-                fg="#a7f3d0"
+                fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "roll" and not is_thermal_p:
             self.lbl_printer_paper_hint.configure(
                 text=f"ℹ️ Struk Roll dipilih pada {actual} (bukan thermal)",
-                fg="#fef08a"
+                fg=TEXT_AMBER_LIGHT
             )
         elif kind == "label" and is_label_p:
             self.lbl_printer_paper_hint.configure(
                 text=f"✅ Sesuai: {actual} (Printer Label Stiker)",
-                fg="#a7f3d0"
+                fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "label" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
                 text=f"ℹ️ Kertas Label pada {actual} (thermal) — pastikan stiker thermal",
-                fg="#fef08a"
+                fg=TEXT_AMBER_LIGHT
             )
         elif kind == "label":
             self.lbl_printer_paper_hint.configure(
                 text=f"ℹ️ Kertas Label Stiker dipilih pada {actual}",
-                fg="#fef08a"
+                fg=TEXT_AMBER_LIGHT
             )
         else:
             self.lbl_printer_paper_hint.configure(text=f"🖨️ Printer: {actual}", fg=TEXT_ON_DARK)

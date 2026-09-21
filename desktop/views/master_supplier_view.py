@@ -79,11 +79,13 @@ class MasterSupplierView(tk.Frame):
         btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_suppliers)
         btn_export.pack(side="right", padx=2)
 
-        btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_supplier)
-        btn_del.pack(side="right", padx=2)
+        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_supplier)
+        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.configure(state="disabled")
 
-        btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_supplier_dialog)
-        btn_edit.pack(side="right", padx=2)
+        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_supplier_dialog)
+        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.configure(state="disabled")
 
         btn_add = create_btn_success(r1, text="+ Tambah Supplier", command=self.open_add_supplier_dialog)
         btn_add.pack(side="right", padx=2)
@@ -133,11 +135,14 @@ class MasterSupplierView(tk.Frame):
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tree_card.pack(fill="both", expand=True)
 
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
+
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        tree_box.pack(fill="both", expand=True, padx=10, pady=(8, 4))
 
         cols = ("no", "code", "name", "contact_person", "phone", "city", "is_pkp", "payment_terms_days", "bank_account", "product_count")
-        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         for col in cols:
             self.tree.heading(col, text=self.cols_title[col], command=lambda c=col: self._on_sort_column(c))
@@ -166,10 +171,15 @@ class MasterSupplierView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self.open_edit_supplier_dialog())
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
-        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
+    def _on_tree_selection_changed(self, event=None):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_edit"):
+            self.btn_edit.configure(state=st)
+        if hasattr(self, "btn_del"):
+            self.btn_del.configure(state=st)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -327,6 +337,7 @@ class MasterSupplierView(tk.Frame):
         total = getattr(self, "total_count", len(self.suppliers))
         self.lbl_count.configure(text=f"Total: {total} Supplier")
         self.paginator.update_pagination(total)
+        self._on_tree_selection_changed()
 
     # =========================================================================
     # ADD SUPPLIER DIALOG
@@ -769,14 +780,7 @@ class MasterSupplierView(tk.Frame):
     # =========================================================================
     # EXPORT SUPPLIERS TO EXCEL / CSV
     # =========================================================================
-    def _fetch_all_suppliers(self):
-        q = self.ent_search.get().strip() or None
-        pkp_filter = self.cb_filter_pkp.get()
-        is_pkp = True if pkp_filter == "PKP (Kena Pajak)" else (False if pkp_filter == "Non-PKP" else None)
-        terms_filter = self.cb_filter_terms.get()
-        terms_mode = "CASH" if terms_filter == "Cash / COD (0 Hari)" else ("TEMPO" if terms_filter == "Tempo" else None)
-        sort_by = self.sort_col
-        sort_dir = "desc" if self.sort_reverse else "asc"
+    def _fetch_all_suppliers(self, q=None, is_pkp=None, terms_mode=None, sort_by="name", sort_dir="asc"):
         items = []
         page = 1
         while True:
@@ -802,11 +806,6 @@ class MasterSupplierView(tk.Frame):
         return items
 
     def export_suppliers(self):
-        full = self._fetch_all_suppliers()
-        if not full:
-            messagebox.showinfo("Tidak Ada Data", "Tidak ada data supplier untuk diekspor!", parent=self)
-            return
-
         filepath = filedialog.asksaveasfilename(
             parent=self,
             title="Export Data Master Supplier",
@@ -816,8 +815,22 @@ class MasterSupplierView(tk.Frame):
         if not filepath:
             return
 
-        try:
-            if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
+        # Ambil nilai filter di UI thread sebelum masuk worker thread
+        q = self.ent_search.get().strip() or None
+        pkp_filter = self.cb_filter_pkp.get()
+        is_pkp = True if pkp_filter == "PKP (Kena Pajak)" else (False if pkp_filter == "Non-PKP" else None)
+        terms_filter = self.cb_filter_terms.get()
+        terms_mode = "CASH" if terms_filter == "Cash / COD (0 Hari)" else ("TEMPO" if terms_filter == "Tempo" else None)
+        sort_by = self.sort_col
+        sort_dir = "desc" if self.sort_reverse else "asc"
+
+        def _task():
+            full = self._fetch_all_suppliers(q=q, is_pkp=is_pkp, terms_mode=terms_mode, sort_by=sort_by, sort_dir=sort_dir)
+            if not full:
+                return 0, None
+
+            out_path = filepath
+            if out_path.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Master Supplier"
@@ -863,13 +876,13 @@ class MasterSupplierView(tk.Frame):
                     col_letter = openpyxl.utils.get_column_letter(col[0].column)
                     ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
-                wb.save(filepath)
+                wb.save(out_path)
 
             else:
-                if filepath.lower().endswith(".xlsx"):
-                    filepath = filepath[:-5] + ".csv"
+                if out_path.lower().endswith(".xlsx"):
+                    out_path = out_path[:-5] + ".csv"
 
-                with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
                     writer = csv.writer(f)
                     headers = [
                         "No", "Kode Supplier", "Nama Supplier", "PIC / Kontak", "No. Telepon / WA",
@@ -896,11 +909,24 @@ class MasterSupplierView(tk.Frame):
                             s.get("product_count", 0),
                             s.get("notes", "-") or "-"
                         ])
+            return len(full), out_path
 
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            count, path = res
+            if not path:
+                messagebox.showinfo("Tidak Ada Data", "Tidak ada data supplier untuk diekspor!", parent=self)
+                return
             messagebox.showinfo(
                 "Export Berhasil",
-                f"Berhasil mengekspor {len(full)} data supplier ke:\n{filepath}",
+                f"Berhasil mengekspor {count} data supplier ke:\n{path}",
                 parent=self
             )
-        except Exception as e:
-            messagebox.showerror("Gagal Export", f"Terjadi kesalahan saat mengekspor data: {e}", parent=self)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Export", f"Terjadi kesalahan saat mengekspor data: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

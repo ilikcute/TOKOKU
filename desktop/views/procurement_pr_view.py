@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import date
+from desktop.locale_id import get_today_wib
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -80,25 +81,58 @@ class ProcurementPRView(tk.Frame):
 
         f = main_card
 
-        # Toolbar
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        # Toolbar (2 Baris Kompak agar tombol Aksi & Approval muat di layar 1366x768)
+        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_filter = ttk.Combobox(tb, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=14)
+        # Row 1: Tombol Aksi CRUD & Approval
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 4))
+
+        btn_add = create_btn_success(
+            tb_r1, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog, size="sm"
+        )
+        btn_add.pack(side="left", padx=(0, SP_4))
+
+        self.btn_appr = create_btn_primary(
+            tb_r1, text="✅ Setujui (Approve)", command=self.approve_selected_pr, size="sm"
+        )
+        self.btn_appr.pack(side="left", padx=SP_4)
+
+        self.btn_rej = create_btn_danger(
+            tb_r1, text="❌ Tolak PR", command=self.reject_selected_pr, size="sm"
+        )
+        self.btn_rej.pack(side="left", padx=SP_4)
+
+        self.btn_view = create_btn_secondary(
+            tb_r1, text="🔍 Detail PR", command=self.view_selected_pr_details, size="sm"
+        )
+        self.btn_view.pack(side="left", padx=SP_4)
+
+        btn_refresh = create_btn_secondary(
+            tb_r1, text="🔄 Segarkan", command=self.load_data, size="sm"
+        )
+        btn_refresh.pack(side="right")
+
+        # Row 2: Filter Pencarian, Status, & Supplier
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
+        tk.Label(tb_r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_filter = ttk.Combobox(tb_r2, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=14)
         self.cb_pr_filter.current(0)
         self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
+        tk.Label(tb_r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_supp_filter = ttk.Combobox(tb_r2, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_pr_supp_filter.current(0)
         self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_pr = ctk.CTkEntry(
-            tb, placeholder_text="No. PR / Pemohon / Catatan...", font=(FONT_NAME, 9),
+            tb_r2, placeholder_text="No. PR / Pemohon / Catatan...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
@@ -106,30 +140,14 @@ class ProcurementPRView(tk.Frame):
         self.ent_search_pr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_pr)
 
-        btn_reset_pr = create_btn_outline(tb, text="↺ Reset", command=self._reset_pr_filters)
+        btn_reset_pr = create_btn_outline(tb_r2, text="↺ Reset", command=self._reset_pr_filters, size="sm")
         btn_reset_pr.pack(side="left", padx=(SP_0, SP_10))
 
-        btn_add = create_btn_success(
-            tb, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog
-        )
-        btn_add.pack(side="left", padx=SP_4)
+        # Pagination Bar (Dipack pertama di bottom card agar tidak terdorong keluar layar)
+        self.paginator_pr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_6))
 
-        self.btn_appr = create_btn_primary(
-            tb, text="✅ Setujui (Approve)", command=self.approve_selected_pr
-        )
-        self.btn_appr.pack(side="left", padx=SP_4)
-
-        self.btn_rej = create_btn_danger(
-            tb, text="❌ Tolak PR", command=self.reject_selected_pr
-        )
-        self.btn_rej.pack(side="left", padx=SP_4)
-
-        btn_view = create_btn_secondary(
-            tb, text="🔍 Detail PR", command=self.view_selected_pr_details
-        )
-        btn_view.pack(side="left", padx=SP_4)
-
-        # Table
+        # Table Box (Mengisi sisa ruang yang tersedia di atas paginator)
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
@@ -140,21 +158,21 @@ class ProcurementPRView(tk.Frame):
         self.tree_pr.heading("supplier", text="Target Supplier")
         self.tree_pr.heading("req_date", text="Tgl Pengajuan")
         self.tree_pr.heading("req_due", text="Tgl Dibutuhkan")
-        self.tree_pr.heading("requester", text="Pemohon (Staff)")
+        self.tree_pr.heading("requester", text="Pemohon")
         self.tree_pr.heading("items_count", text="Jml Item")
         self.tree_pr.heading("approver", text="Disetujui Oleh")
         self.tree_pr.heading("status", text="Status")
-        self.tree_pr.heading("notes", text="Catatan Kebutuhan")
+        self.tree_pr.heading("notes", text="Catatan Keperluan")
 
-        self.tree_pr.column("no", width=35, anchor="center")
-        self.tree_pr.column("req_no", width=130, anchor="center")
-        self.tree_pr.column("supplier", width=180, anchor="w")
-        self.tree_pr.column("req_date", width=95, anchor="center")
-        self.tree_pr.column("req_due", width=95, anchor="center")
-        self.tree_pr.column("requester", width=120, anchor="w")
-        self.tree_pr.column("items_count", width=70, anchor="center")
+        self.tree_pr.column("no", width=36, anchor="center")
+        self.tree_pr.column("req_no", width=140, anchor="w")
+        self.tree_pr.column("supplier", width=160, anchor="w")
+        self.tree_pr.column("req_date", width=105, anchor="center")
+        self.tree_pr.column("req_due", width=105, anchor="center")
+        self.tree_pr.column("requester", width=115, anchor="w")
+        self.tree_pr.column("items_count", width=65, anchor="center")
         self.tree_pr.column("approver", width=115, anchor="w")
-        self.tree_pr.column("status", width=110, anchor="center")
+        self.tree_pr.column("status", width=95, anchor="center")
         self.tree_pr.column("notes", width=180, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_pr.yview)
@@ -165,11 +183,6 @@ class ProcurementPRView(tk.Frame):
 
         self.tree_pr.bind("<Double-1>", lambda e: self.view_selected_pr_details())
         self.tree_pr.bind("<<TreeviewSelect>>", lambda e: self._update_pr_action_buttons())
-
-        # Pagination
-        self.paginator_pr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
     def _reset_pr_filters(self):
         self.cb_pr_filter.set("ALL")
@@ -203,13 +216,19 @@ class ProcurementPRView(tk.Frame):
         self._update_pr_action_buttons()
 
     def _update_pr_action_buttons(self):
+        sel = self.tree_pr.selection()
+        has_sel = bool(sel)
+        if hasattr(self, "btn_view"):
+            self.btn_view.configure(state="normal" if has_sel else "disabled")
+
         if not hasattr(self, "btn_appr") or not hasattr(self, "btn_rej"):
             return
-        sel = self.tree_pr.selection()
-        if not sel:
-            self.btn_appr.configure(state="normal")
-            self.btn_rej.configure(state="normal")
+
+        if not has_sel:
+            self.btn_appr.configure(state="disabled")
+            self.btn_rej.configure(state="disabled")
             return
+
         try:
             req_id = int(sel[0])
             req = next((r for r in self.pr_list if r["id"] == req_id), None)
@@ -217,20 +236,17 @@ class ProcurementPRView(tk.Frame):
             req = None
 
         if not req:
-            self.btn_appr.configure(state="normal")
-            self.btn_rej.configure(state="normal")
+            self.btn_appr.configure(state="disabled")
+            self.btn_rej.configure(state="disabled")
             return
 
         st = req.get("status", "")
         if st == "PENDING":
             self.btn_appr.configure(state="normal")
             self.btn_rej.configure(state="normal")
-        elif st in ("APPROVED", "REJECTED", "CONVERTED_TO_PO"):
-            # Jika sudah Approve tidak bisa di-Reject, jika sudah Reject tidak bisa di-Approve
+        else:
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
-        else:
-            self.btn_appr.configure(state="normal")
             self.btn_rej.configure(state="normal")
 
     def load_data(self, reset_page=True):
@@ -292,11 +308,15 @@ class ProcurementPRView(tk.Frame):
         import math
         dlg = tk.Toplevel(self)
         dlg.title("Buat Pengajuan Permintaan Pembelian (PR)")
-        dlg.geometry("1280x800")
-        dlg.minsize(1024, 600)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1140, max(800, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        dlg.geometry(f"{dlg_w}x{dlg_h}")
+        dlg.minsize(800, 480)
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
-        center_window(dlg, 1280, 800, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # Ensure suppliers/products are loaded before populating dropdown
         if not self.suppliers or not self.products:
@@ -376,7 +396,7 @@ class ProcurementPRView(tk.Frame):
 
         tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
-        ent_due.insert(0, date.today().strftime("%Y-%m-%d"))
+        ent_due.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
         btn_due_cal = create_btn_outline(

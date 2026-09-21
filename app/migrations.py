@@ -1,0 +1,347 @@
+"""
+Modul Migrasi Skema Database TOKOKU.
+Menyediakan runner migrasi skema yang tangguh dengan penanganan error terstruktur:
+- SUCCESS: Perubahan skema berhasil dieksekusi.
+- SKIPPED: Perubahan sudah ada sebelumnya (kolom/indeks duplikat / idempotent).
+- FAILED: Terjadi error kritis (syntax error, permission denied, deadlock, corrupt table).
+"""
+import logging
+from dataclasses import dataclass
+from enum import Enum
+from typing import Callable, List, Optional, Union
+from sqlalchemy import text
+from sqlalchemy.engine import Engine, Connection
+
+logger = logging.getLogger("app.migrations")
+
+
+class MigrationStatus(str, Enum):
+    SUCCESS = "SUCCESS"
+    SKIPPED = "SKIPPED - already exists"
+    FAILED = "FAILED"
+
+
+@dataclass
+class MigrationResult:
+    step_id: str
+    description: str
+    status: MigrationStatus
+    detail: Optional[str] = None
+
+
+def is_idempotent_db_error(exc: Exception) -> bool:
+    """
+    Memeriksa apakah exception database merupakan kondisi idempotent yang diharapkan,
+    seperti:
+    - Kolom sudah ada (MySQL: 1060, SQLite: 'duplicate column name')
+    - Indeks/key sudah ada (MySQL: 1061, SQLite: 'already exists')
+    - Kolom/indeks yang di-drop sudah tidak ada (MySQL: 1091, SQLite: 'no such column' / 'no such index')
+    - Tabel sudah ada (MySQL: 1050, SQLite: 'already exists')
+    
+    Mengembalikan False untuk error fatal seperti:
+    - Syntax error (MySQL: 1064)
+    - Permission / Access denied (MySQL: 1045, 1142)
+    - Deadlock (MySQL: 1213)
+    - Lock wait timeout (MySQL: 1205)
+    - Connection lost / Server gone away (MySQL: 2006, 2013)
+    - Table corrupted / Disconnected
+    """
+    orig = getattr(exc, "orig", None)
+    
+    # 1. Periksa kode error numerik MySQL
+    err_code = None
+    if orig and hasattr(orig, "args") and len(orig.args) > 0:
+        if isinstance(orig.args[0], int):
+            err_code = orig.args[0]
+
+    # MySQL Idempotent Error Codes:
+    # 1050: ER_TABLE_EXISTS_ERROR
+    # 1060: ER_DUP_FIELDNAME (Duplicate column name)
+    # 1061: ER_DUP_KEYNAME (Duplicate key name / index already exists)
+    # 1091: ER_CANT_DROP_FIELD_OR_KEY (Can't DROP; column/key does not exist)
+    mysql_idempotent_codes = {1050, 1060, 1061, 1091}
+    if err_code in mysql_idempotent_codes:
+        return True
+
+    # 2. Periksa pesan teks error (termasuk SQLite)
+    err_msg = str(orig or exc).lower()
+    sqlite_idempotent_patterns = [
+        "duplicate column name",
+        "already exists",
+        "no such column",
+        "no such index"
+    ]
+    if any(pat in err_msg for pat in sqlite_idempotent_patterns):
+        return True
+
+    return False
+
+
+@dataclass
+class MigrationStep:
+    step_id: str
+    description: str
+    action: Union[str, Callable[[Connection, str], None]]
+    dialect: str = "all"  # "all", "mysql", atau "sqlite"
+
+
+def _backfill_product_codes(conn: Connection, dialect: str) -> None:
+    """Backfill 8-digit unique code for existing products if empty."""
+    rows = conn.execute(text("SELECT id FROM products WHERE code IS NULL OR TRIM(code) = '';")).fetchall()
+    updated_count = 0
+    for r in rows:
+        p_id = r[0]
+        new_c = f"{p_id:08d}"
+        conn.execute(text(f"UPDATE products SET code = '{new_c}' WHERE id = {p_id};"))
+        updated_count += 1
+    if updated_count > 0:
+        conn.commit()
+        logger.info(f"Backfilled 8-digit code for {updated_count} products.")
+
+
+def _drop_redundant_mysql_pk_indexes(conn: Connection, dialect: str) -> None:
+    """Drop redundant secondary indexes on clustered primary key (id) in MySQL."""
+    if not dialect.startswith("mysql"):
+        return
+    rows = conn.execute(text("""
+        SELECT table_name, index_name 
+        FROM information_schema.statistics 
+        WHERE table_schema = DATABASE() 
+          AND index_name != 'PRIMARY'
+        GROUP BY table_name, index_name
+        HAVING COUNT(*) = 1 AND MAX(column_name) = 'id'
+    """)).fetchall()
+    for tbl, idx in rows:
+        try:
+            conn.execute(text(f"ALTER TABLE `{tbl}` DROP INDEX `{idx}`;"))
+            conn.commit()
+        except Exception:
+            pass
+
+
+def get_all_migration_steps() -> List[MigrationStep]:
+    """Mendefinisikan daftar lengkap migrasi skema TOKOKU."""
+    steps: List[MigrationStep] = [
+        # 1. Products fundamental columns
+        MigrationStep("MIG-001", "Add products.code", "ALTER TABLE products ADD COLUMN code VARCHAR(50) NULL;"),
+        MigrationStep("MIG-002", "Add products.unit_id", "ALTER TABLE products ADD COLUMN unit_id INT NULL;"),
+        MigrationStep("MIG-003", "Add products.rack_id", "ALTER TABLE products ADD COLUMN rack_id INT NULL;"),
+        MigrationStep("MIG-004", "Add products.order_fraction", "ALTER TABLE products ADD COLUMN order_fraction INT NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-005", "Add products.min_order_qty", "ALTER TABLE products ADD COLUMN min_order_qty INT NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-006", "Add products.lead_time_days", "ALTER TABLE products ADD COLUMN lead_time_days INT NOT NULL DEFAULT 3;"),
+        MigrationStep("MIG-007", "Add products.safety_stock_days", "ALTER TABLE products ADD COLUMN safety_stock_days INT NOT NULL DEFAULT 3;"),
+        MigrationStep("MIG-008", "Add products.target_coverage_days", "ALTER TABLE products ADD COLUMN target_coverage_days INT NOT NULL DEFAULT 14;"),
+        
+        # 2. Suppliers lead time
+        MigrationStep("MIG-009", "Add suppliers.lead_time_days", "ALTER TABLE suppliers ADD COLUMN lead_time_days INT NOT NULL DEFAULT 3;"),
+
+        # 3. Product code backfill
+        MigrationStep("MIG-010", "Backfill empty product codes with 8-digit numbers", _backfill_product_codes),
+
+        # 4. Stock opname items columns
+        MigrationStep("MIG-011", "Add stock_opname_items.initial_physical_qty_display", "ALTER TABLE stock_opname_items ADD COLUMN initial_physical_qty_display INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-012", "Add stock_opname_items.initial_physical_qty_warehouse", "ALTER TABLE stock_opname_items ADD COLUMN initial_physical_qty_warehouse INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-013", "Add stock_opname_items.initial_total_physical_qty", "ALTER TABLE stock_opname_items ADD COLUMN initial_total_physical_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-014", "Add stock_opname_items.is_revised", "ALTER TABLE stock_opname_items ADD COLUMN is_revised TINYINT(1) NOT NULL DEFAULT 0;"),
+
+        # 5. Stock opname sessions status enum (MySQL only)
+        MigrationStep(
+            "MIG-015", 
+            "Modify stock_opname_sessions.status ENUM",
+            "ALTER TABLE stock_opname_sessions MODIFY COLUMN status ENUM('IN_PROGRESS', 'DRAFT_RECONCILED', 'FINALIZED', 'CANCELLED') NOT NULL DEFAULT 'IN_PROGRESS';",
+            dialect="mysql"
+        ),
+
+        # 6. daily_stock_balances cleanup & breakdown columns
+        MigrationStep("MIG-016", "Drop daily_stock_balances.in_qty", "ALTER TABLE daily_stock_balances DROP COLUMN in_qty;"),
+        MigrationStep("MIG-017", "Drop daily_stock_balances.out_qty", "ALTER TABLE daily_stock_balances DROP COLUMN out_qty;"),
+        MigrationStep("MIG-018", "Drop daily_stock_balances.adjustment_qty", "ALTER TABLE daily_stock_balances DROP COLUMN adjustment_qty;"),
+        MigrationStep("MIG-019", "Add daily_stock_balances.purchase_qty", "ALTER TABLE daily_stock_balances ADD COLUMN purchase_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-020", "Add daily_stock_balances.sales_return_qty", "ALTER TABLE daily_stock_balances ADD COLUMN sales_return_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-021", "Add daily_stock_balances.opname_surplus_qty", "ALTER TABLE daily_stock_balances ADD COLUMN opname_surplus_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-022", "Add daily_stock_balances.transfer_in_qty", "ALTER TABLE daily_stock_balances ADD COLUMN transfer_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-023", "Add daily_stock_balances.other_in_qty", "ALTER TABLE daily_stock_balances ADD COLUMN other_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-024", "Add daily_stock_balances.total_in_qty", "ALTER TABLE daily_stock_balances ADD COLUMN total_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-025", "Add daily_stock_balances.sales_qty", "ALTER TABLE daily_stock_balances ADD COLUMN sales_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-026", "Add daily_stock_balances.purchase_return_qty", "ALTER TABLE daily_stock_balances ADD COLUMN purchase_return_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-027", "Add daily_stock_balances.damage_loss_qty", "ALTER TABLE daily_stock_balances ADD COLUMN damage_loss_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-028", "Add daily_stock_balances.opname_deficit_qty", "ALTER TABLE daily_stock_balances ADD COLUMN opname_deficit_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-029", "Add daily_stock_balances.transfer_out_qty", "ALTER TABLE daily_stock_balances ADD COLUMN transfer_out_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-030", "Add daily_stock_balances.other_out_qty", "ALTER TABLE daily_stock_balances ADD COLUMN other_out_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-031", "Add daily_stock_balances.total_out_qty", "ALTER TABLE daily_stock_balances ADD COLUMN total_out_qty INT NOT NULL DEFAULT 0;"),
+
+        # 7. monthly_stock_balances cleanup & breakdown columns
+        MigrationStep("MIG-032", "Drop monthly_stock_balances.in_qty", "ALTER TABLE monthly_stock_balances DROP COLUMN in_qty;"),
+        MigrationStep("MIG-033", "Drop monthly_stock_balances.out_qty", "ALTER TABLE monthly_stock_balances DROP COLUMN out_qty;"),
+        MigrationStep("MIG-034", "Drop monthly_stock_balances.adjustment_qty", "ALTER TABLE monthly_stock_balances DROP COLUMN adjustment_qty;"),
+        MigrationStep("MIG-035", "Add monthly_stock_balances.purchase_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN purchase_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-036", "Add monthly_stock_balances.sales_return_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN sales_return_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-037", "Add monthly_stock_balances.opname_surplus_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN opname_surplus_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-038", "Add monthly_stock_balances.transfer_in_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN transfer_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-039", "Add monthly_stock_balances.other_in_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN other_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-040", "Add monthly_stock_balances.total_in_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN total_in_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-041", "Add monthly_stock_balances.sales_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN sales_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-042", "Add monthly_stock_balances.purchase_return_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN purchase_return_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-043", "Add monthly_stock_balances.damage_loss_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN damage_loss_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-044", "Add monthly_stock_balances.opname_deficit_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN opname_deficit_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-045", "Add monthly_stock_balances.transfer_out_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN transfer_out_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-046", "Add monthly_stock_balances.other_out_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN other_out_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-047", "Add monthly_stock_balances.total_out_qty", "ALTER TABLE monthly_stock_balances ADD COLUMN total_out_qty INT NOT NULL DEFAULT 0;"),
+
+        # 8. daily_closings.monthly_closing_id
+        MigrationStep("MIG-048", "Add daily_closings.monthly_closing_id", "ALTER TABLE daily_closings ADD COLUMN monthly_closing_id INT NULL;"),
+
+        # 9. products max stock & supplier_id
+        MigrationStep("MIG-049", "Add products.max_warehouse_stock", "ALTER TABLE products ADD COLUMN max_warehouse_stock INT NOT NULL DEFAULT 100;"),
+        MigrationStep("MIG-050", "Add products.max_display_stock", "ALTER TABLE products ADD COLUMN max_display_stock INT NOT NULL DEFAULT 50;"),
+        MigrationStep("MIG-051", "Add products.supplier_id", "ALTER TABLE products ADD COLUMN supplier_id INT NULL;"),
+
+        # 10. suppliers extended columns
+        MigrationStep("MIG-052", "Add suppliers.city", "ALTER TABLE suppliers ADD COLUMN city VARCHAR(100) NULL;"),
+        MigrationStep("MIG-053", "Add suppliers.npwp", "ALTER TABLE suppliers ADD COLUMN npwp VARCHAR(50) NULL;"),
+        MigrationStep("MIG-054", "Add suppliers.is_pkp", "ALTER TABLE suppliers ADD COLUMN is_pkp TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-055", "Add suppliers.bank_name", "ALTER TABLE suppliers ADD COLUMN bank_name VARCHAR(50) NULL;"),
+        MigrationStep("MIG-056", "Add suppliers.bank_account_no", "ALTER TABLE suppliers ADD COLUMN bank_account_no VARCHAR(50) NULL;"),
+        MigrationStep("MIG-057", "Add suppliers.bank_account_name", "ALTER TABLE suppliers ADD COLUMN bank_account_name VARCHAR(100) NULL;"),
+        MigrationStep("MIG-058", "Add suppliers.notes", "ALTER TABLE suppliers ADD COLUMN notes TEXT NULL;"),
+        MigrationStep("MIG-059", "Add suppliers.updated_at", "ALTER TABLE suppliers ADD COLUMN updated_at DATETIME NULL;"),
+
+        # 11. purchase_requests.supplier_id
+        MigrationStep("MIG-060", "Add purchase_requests.supplier_id", "ALTER TABLE purchase_requests ADD COLUMN supplier_id INT NULL;"),
+
+        # 12. transactions.customer_id
+        MigrationStep("MIG-061", "Add transactions.customer_id", "ALTER TABLE transactions ADD COLUMN customer_id INT NULL;"),
+
+        # 13. is_synced flags across transactional & customer tables
+        MigrationStep("MIG-062", "Add customers.is_synced", "ALTER TABLE customers ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-063", "Add shift_logs.is_synced", "ALTER TABLE shift_logs ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-064", "Add cash_movements.is_synced", "ALTER TABLE cash_movements ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-065", "Add transactions.is_synced", "ALTER TABLE transactions ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-066", "Add daily_closings.is_synced", "ALTER TABLE daily_closings ADD COLUMN is_synced TINYINT(1) NOT NULL DEFAULT 1;"),
+
+        # 14. promotions enhanced columns
+        MigrationStep("MIG-067", "Add promotions.category_id", "ALTER TABLE promotions ADD COLUMN category_id INT NULL;"),
+        MigrationStep("MIG-068", "Add promotions.reward_product_id", "ALTER TABLE promotions ADD COLUMN reward_product_id INT NULL;"),
+        MigrationStep("MIG-069", "Add promotions.reward_qty", "ALTER TABLE promotions ADD COLUMN reward_qty INT NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-070", "Add promotions.is_stackable", "ALTER TABLE promotions ADD COLUMN is_stackable TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-071", "Add promotions.floor_price_protection", "ALTER TABLE promotions ADD COLUMN floor_price_protection TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-072", "Add promotions.target_tier", "ALTER TABLE promotions ADD COLUMN target_tier VARCHAR(30) NOT NULL DEFAULT 'ALL';"),
+        MigrationStep("MIG-073", "Add promotions.auto_price_tag", "ALTER TABLE promotions ADD COLUMN auto_price_tag TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-074", "Add promotions.updated_at", "ALTER TABLE promotions ADD COLUMN updated_at DATETIME NULL;"),
+
+        # 15. Critical performance indexes
+        MigrationStep("MIG-075", "Create unique index ix_products_code", "CREATE UNIQUE INDEX ix_products_code ON products (code);"),
+        MigrationStep("MIG-076", "Drop legacy index idx_store_product_rack", "ALTER TABLE product_stocks DROP INDEX idx_store_product_rack;", dialect="mysql"),
+        MigrationStep("MIG-077", "Create unique index uq_store_product_rack", "CREATE UNIQUE INDEX uq_store_product_rack ON product_stocks (warehouse_store_id, product_id, rack_shelf_id);"),
+        MigrationStep("MIG-078", "Create index idx_mov_prod_created", "CREATE INDEX idx_mov_prod_created ON stock_movements (product_id, created_at);"),
+        MigrationStep("MIG-079", "Create index idx_trx_store_created", "CREATE INDEX idx_trx_store_created ON transactions (store_id, created_at);"),
+        MigrationStep("MIG-080", "Create index idx_trx_created_id", "CREATE INDEX idx_trx_created_id ON transactions (created_at DESC, id DESC);"),
+        MigrationStep("MIG-081", "Create index idx_td_trx_prod", "CREATE INDEX idx_td_trx_prod ON transaction_details (transaction_id, product_id);"),
+        MigrationStep("MIG-082", "Drop redundant MySQL primary key secondary indexes", _drop_redundant_mysql_pk_indexes, dialect="mysql"),
+
+        # 16. Idempotency keys for BPB & Purchase Returns
+        MigrationStep("MIG-083", "Add goods_receipts.idempotency_key", "ALTER TABLE goods_receipts ADD COLUMN idempotency_key VARCHAR(64) NULL;"),
+        MigrationStep("MIG-084", "Create unique index uq_gr_idempotency", "CREATE UNIQUE INDEX uq_gr_idempotency ON goods_receipts (idempotency_key);"),
+        MigrationStep("MIG-085", "Add purchase_returns.idempotency_key", "ALTER TABLE purchase_returns ADD COLUMN idempotency_key VARCHAR(64) NULL;"),
+        MigrationStep("MIG-086", "Create unique index uq_pret_idempotency", "CREATE UNIQUE INDEX uq_pret_idempotency ON purchase_returns (idempotency_key);"),
+
+        # 17. Cash movements & closing breakdown
+        MigrationStep("MIG-087", "Add cash_movements.category", "ALTER TABLE cash_movements ADD COLUMN category VARCHAR(100) NULL;"),
+        MigrationStep("MIG-088", "Add cash_movements.voucher_no", "ALTER TABLE cash_movements ADD COLUMN voucher_no VARCHAR(50) NULL;"),
+        MigrationStep("MIG-089", "Add cash_movements.person_in_charge", "ALTER TABLE cash_movements ADD COLUMN person_in_charge VARCHAR(100) NULL;"),
+        MigrationStep(
+            "MIG-090",
+            "Modify cash_movements.movement_type ENUM",
+            "ALTER TABLE cash_movements MODIFY COLUMN movement_type ENUM('FLOAT_ADD', 'PAID_OUT', 'EXPENSE', 'OTHER_INCOME', 'CASH_DROP') NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep("MIG-091", "Create index idx_cash_mov_voucher", "CREATE INDEX idx_cash_mov_voucher ON cash_movements (voucher_no);"),
+        MigrationStep("MIG-092", "Add daily_closings.total_other_income", "ALTER TABLE daily_closings ADD COLUMN total_other_income DECIMAL(15,2) DEFAULT 0.00;"),
+        MigrationStep("MIG-093", "Add daily_closings.total_expenses", "ALTER TABLE daily_closings ADD COLUMN total_expenses DECIMAL(15,2) DEFAULT 0.00;"),
+        MigrationStep("MIG-094", "Add daily_closings.total_cash_drops", "ALTER TABLE daily_closings ADD COLUMN total_cash_drops DECIMAL(15,2) DEFAULT 0.00;"),
+        MigrationStep("MIG-095", "Add daily_closings.total_float_adds", "ALTER TABLE daily_closings ADD COLUMN total_float_adds DECIMAL(15,2) DEFAULT 0.00;"),
+
+        # 18. Users brute-force protection
+        MigrationStep("MIG-096", "Add users.failed_login_attempts", "ALTER TABLE users ADD COLUMN failed_login_attempts INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-097", "Add users.locked_until", "ALTER TABLE users ADD COLUMN locked_until DATETIME NULL;"),
+    ]
+    return steps
+
+
+def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[MigrationResult]:
+    """
+    Mengeksekusi semua migrasi skema database secara terstruktur.
+    Setiap step menghasilkan status SUCCESS, SKIPPED (already exists), atau FAILED.
+    """
+    import app.models  # Pastikan model ORM terdaftar
+    from app.database import Base
+    
+    # 1. Pastikan tabel dasar terbuat jika database baru
+    Base.metadata.create_all(bind=engine)
+
+    dialect = engine.dialect.name.lower()
+    results: List[MigrationResult] = []
+    steps = get_all_migration_steps()
+
+    with engine.connect() as conn:
+        for step in steps:
+            # Filter dialek database
+            if step.dialect != "all":
+                if step.dialect == "mysql" and not dialect.startswith("mysql"):
+                    continue
+                if step.dialect == "sqlite" and not dialect.startswith("sqlite"):
+                    continue
+
+            try:
+                if callable(step.action):
+                    step.action(conn, dialect)
+                else:
+                    conn.execute(text(step.action))
+                    conn.commit()
+
+                results.append(MigrationResult(
+                    step_id=step.step_id,
+                    description=step.description,
+                    status=MigrationStatus.SUCCESS
+                ))
+                logger.info(f"[{MigrationStatus.SUCCESS.value}] {step.step_id}: {step.description}")
+
+            except Exception as exc:
+                if is_idempotent_db_error(exc):
+                    results.append(MigrationResult(
+                        step_id=step.step_id,
+                        description=step.description,
+                        status=MigrationStatus.SKIPPED,
+                        detail=str(exc)
+                    ))
+                    logger.debug(f"[{MigrationStatus.SKIPPED.value}] {step.step_id}: {step.description}")
+                else:
+                    # Error fatal tidak boleh ditelan!
+                    err_detail = str(exc)
+                    results.append(MigrationResult(
+                        step_id=step.step_id,
+                        description=step.description,
+                        status=MigrationStatus.FAILED,
+                        detail=err_detail
+                    ))
+                    logger.error(f"[{MigrationStatus.FAILED.value}] {step.step_id}: {step.description} -> {err_detail}")
+
+    # Hitung ringkasan
+    success_count = sum(1 for r in results if r.status == MigrationStatus.SUCCESS)
+    skipped_count = sum(1 for r in results if r.status == MigrationStatus.SKIPPED)
+    failed_count = sum(1 for r in results if r.status == MigrationStatus.FAILED)
+
+    logger.info(
+        f"Schema migration summary: {len(results)} total | "
+        f"{success_count} SUCCESS | {skipped_count} SKIPPED (already up-to-date) | {failed_count} FAILED"
+    )
+
+    if failed_count > 0 and raise_on_error:
+        failures = [f"- {r.step_id} ({r.description}): {r.detail}" for r in results if r.status == MigrationStatus.FAILED]
+        fail_msg = "\n".join(failures)
+        raise RuntimeError(
+            f"FATAL SCHEMA MIGRATION ERROR: {failed_count} migrasi gagal!\n{fail_msg}\n\n"
+            "Server dihentikan untuk mencegah inkonsistensi skema database."
+        )
+
+    return results

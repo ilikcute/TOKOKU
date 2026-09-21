@@ -2,14 +2,17 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
+from desktop.locale_id import get_now_wib
 from PIL import Image, ImageTk
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED,
+    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED,BG_WARNING,
     BG_STATUS_BAR, COLOR_RED_HOVER, COLOR_SUCCESS, COLOR_WARNING, TEXT_WARNING,
+    BG_ERROR, BG_TEAL_TINT, BG_DARK_TEAL, TEXT_TEAL_LIGHT,
+    PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     BG_MODAL_CANVAS, BG_MODAL_CARD
@@ -89,41 +92,65 @@ class PriceTagView(tk.Frame):
         )
         btn_ref.pack(side="left", padx=4)
 
-        # 2. MAIN BODY (GRID SPLIT: LEFT ITEM TABLE & RIGHT PREVIEW/PRINT PANEL — preview lebih lebar)
+        # 2. MAIN BODY (GRID SPLIT: LEFT ITEM TABLE & RIGHT PREVIEW/PRINT PANEL)
         body_split = tk.Frame(container, bg=BG_MAIN)
         body_split.pack(fill="both", expand=True)
         body_split.rowconfigure(0, weight=1)
-        body_split.columnconfigure(0, weight=1, minsize=500)
-        body_split.columnconfigure(1, weight=3, minsize=640)
+        body_split.columnconfigure(0, weight=1, minsize=350)
+        body_split.columnconfigure(1, weight=1, minsize=420)
 
-        # === LEFT PANEL: TABLE & FILTER (±40% WIDTH) ===
+        # === LEFT PANEL: TABLE & FILTER (±45% WIDTH) ===
         left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         # Filter Bar
-        filter_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        filter_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=8)
         filter_bar.pack(fill="x")
 
         tk.Label(filter_bar, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.ent_search = ctk.CTkEntry(
             filter_bar, placeholder_text="Filter barcode / nama produk...", font=FONT_BODY,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=200
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(filter_bar, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.cb_status_filter = ttk.Combobox(
             filter_bar, values=["Semua Antrean", "PENDING (Belum Dicetak)", "PRINTED (Sudah Dicetak)"],
-            state="readonly", width=22
+            state="readonly", width=20
         )
         self.cb_status_filter.current(0)
-        self.cb_status_filter.pack(side="left", ipady=2)
+        self.cb_status_filter.pack(side="left", ipady=1)
         self.cb_status_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        # Table Box
+        # Bottom Selection Controls (Dipack di bottom terlebih dahulu)
+        sel_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=4)
+        sel_bar.pack(fill="x", side="bottom")
+
+        btn_sel_all = create_btn_outline(
+            sel_bar, text="✓ Pilih Semua", size="sm", command=self._select_all
+        )
+        btn_sel_all.pack(side="left", padx=(0, 4))
+
+        btn_desel = create_btn_outline(
+            sel_bar, text="✗ Batal Pilihan", size="sm", command=self._deselect_all
+        )
+        btn_desel.pack(side="left", padx=(0, 4))
+
+        self.btn_del_sel = create_btn_danger(
+            sel_bar, text="🗑️ Hapus Antrean Terpilih", size="sm", command=self._delete_selected_queue
+        )
+        self.btn_del_sel.pack(side="right")
+        self.btn_del_sel.configure(state="disabled")
+
+        # Pagination Bar (Dipack di bottom sebelum tabel mengembang)
+        self.paginator = TablePaginator(left_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
+
+        # Table Box (Mengisi sisa area)
         table_box = tk.Frame(left_card, bg=BG_SURFACE)
         table_box.pack(fill="both", expand=True, padx=12, pady=(0, 4))
 
@@ -150,30 +177,6 @@ class PriceTagView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
-        # Pagination Bar
-        self.paginator = TablePaginator(left_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
-
-        # Bottom Selection Controls
-        sel_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=6)
-        sel_bar.pack(fill="x", side="bottom")
-
-        btn_sel_all = create_btn_outline(
-            sel_bar, text="✓ Pilih Semua", size="sm", command=self._select_all
-        )
-        btn_sel_all.pack(side="left", padx=(0, 4))
-
-        btn_desel = create_btn_outline(
-            sel_bar, text="✗ Batal Pilihan", size="sm", command=self._deselect_all
-        )
-        btn_desel.pack(side="left", padx=(0, 4))
-
-        btn_del_sel = create_btn_danger(
-            sel_bar, text="🗑️ Hapus Antrean Terpilih", size="sm", command=self._delete_selected_queue
-        )
-        btn_del_sel.pack(side="right")
-
         # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (±60% WIDTH — lebih lebar) ===
         right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         right_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
@@ -192,6 +195,7 @@ class PriceTagView(tk.Frame):
             right_content, text="🖨️ CETAK LABEL HARGA RAK ➔", size="md", command=self._do_print_selected
         )
         self.btn_print.pack(side="bottom", fill="x", pady=(4, 0))
+        self.btn_print.configure(state="disabled")
 
         # 3. PRINT CONFIGURATION SECTION (DOCKED DIRECTLY ABOVE PRINT BUTTON)
         cfg_box = ctk.CTkFrame(right_content, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -285,16 +289,16 @@ class PriceTagView(tk.Frame):
         ).pack(side="left")
 
         for icon in ["|◀", "◀"]:
-            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg="#ffffff", relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
+            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
 
         self.lbl_page_indicator = tk.Label(
             self.sheet_footer, text=" 1 / 1 ", font=(FONT_NAME, 7, "bold"),
-            fg=TEXT_PRIMARY, bg="#ffffff", relief="solid", bd=1, padx=6
+            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=6
         )
         self.lbl_page_indicator.pack(side="left", padx=2)
 
         for icon in ["▶", "▶|"]:
-            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg="#ffffff", relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
+            tk.Label(self.sheet_footer, text=icon, font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
 
         self.lbl_paper_summary = tk.Label(
             self.sheet_footer, text="24 Label/Lembar", font=(FONT_NAME, 7),
@@ -303,30 +307,30 @@ class PriceTagView(tk.Frame):
         self.lbl_paper_summary.pack(side="right")
 
         # Sheet Canvas Container (White Paper Page)
-        self.sheet_container = tk.Frame(self.paper_workspace, bg="#ffffff", relief="solid", bd=1, padx=4, pady=4)
+        self.sheet_container = tk.Frame(self.paper_workspace, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=4, pady=4)
         self.sheet_container.pack(side="top", fill="both", expand=True)
 
         # Header Info on Sheet
-        self.sheet_header = tk.Frame(self.sheet_container, bg="#ffffff")
+        self.sheet_header = tk.Frame(self.sheet_container, bg=BG_SURFACE_CARD)
         self.sheet_header.pack(side="top", fill="x", pady=(0, 3))
 
         self.lbl_sheet_title = tk.Label(
             self.sheet_header, text="📄 KERTAS A4 - GRID 3 KOLOM",
-            font=(FONT_NAME, 7, "bold"), fg=TEXT_PLACEHOLDER, bg="#ffffff"
+            font=(FONT_NAME, 7, "bold"), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         )
         self.lbl_sheet_title.pack(side="left")
 
         self.lbl_sheet_store = tk.Label(
             self.sheet_header, text=client_config.get("store_name", "TOKOKU").upper(),
-            font=(FONT_NAME, 7, "bold"), fg="#004d40", bg="#ccfbf1", padx=4, pady=1
+            font=(FONT_NAME, 7, "bold"), fg=BG_DARK_TEAL, bg=TEXT_TEAL_LIGHT, padx=4, pady=1
         )
         self.lbl_sheet_store.pack(side="right")
 
         # Scrollable Canvas for Price Tag items inside the sheet
-        self.preview_canvas = tk.Canvas(self.sheet_container, bg="#ffffff", highlightthickness=0)
+        self.preview_canvas = tk.Canvas(self.sheet_container, bg=BG_SURFACE_CARD, highlightthickness=0)
         self.preview_scroll = ttk.Scrollbar(self.sheet_container, orient="vertical", command=self.preview_canvas.yview)
 
-        self.tags_grid_frame = tk.Frame(self.preview_canvas, bg="#ffffff")
+        self.tags_grid_frame = tk.Frame(self.preview_canvas, bg=BG_SURFACE_CARD)
         self.tags_grid_frame.bind(
             "<Configure>",
             lambda e: self.preview_canvas.configure(scrollregion=self.preview_canvas.bbox("all"))
@@ -458,8 +462,18 @@ class PriceTagView(tk.Frame):
                 status_badge
             ))
         self.paginator.update_pagination(getattr(self, "total_count", len(self.queues)))
+        self._update_selection_buttons()
+
+    def _update_selection_buttons(self):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_del_sel") and self.btn_del_sel.winfo_exists():
+            self.btn_del_sel.configure(state=st)
+        if hasattr(self, "btn_print") and self.btn_print.winfo_exists():
+            self.btn_print.configure(state=st)
 
     def _on_tree_selected(self, event=None):
+        self._update_selection_buttons()
         sel = self.tree.selection()
         if not sel:
             return
@@ -558,7 +572,7 @@ class PriceTagView(tk.Frame):
 
         self._preview_barcode_photos.clear()
         fmt = self.cb_paper_format.get()
-        now_date_str = datetime.now().strftime("%d-%b-%Y")
+        now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
         # Determine items to display in preview
         sel = self.tree.selection()
@@ -583,9 +597,9 @@ class PriceTagView(tk.Frame):
         if "A4" in fmt:
             self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
             self.lbl_paper_summary.configure(text="24 Label/Lembar (3x8)")
-            self.tags_grid_frame.configure(bg="#ffffff")
+            self.tags_grid_frame.configure(bg=BG_SURFACE_CARD)
             if hasattr(self, "preview_canvas"):
-                self.preview_canvas.configure(bg="#ffffff")
+                self.preview_canvas.configure(bg=BG_SURFACE_CARD)
 
             # Setup 3 columns
             for c in range(3):
@@ -613,15 +627,15 @@ class PriceTagView(tk.Frame):
                 card.grid(row=0, column=col_idx, padx=3, pady=4, sticky="nsew")
 
             # Blank spacer simulating rest of A4 page
-            spacer = tk.Frame(self.tags_grid_frame, bg="#ffffff", height=70)
+            spacer = tk.Frame(self.tags_grid_frame, bg=BG_SURFACE_CARD, height=70)
             spacer.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=10)
 
         elif "Thermal" in fmt:
             self.lbl_sheet_title.configure(text="🧾 ROLL KERTAS THERMAL KASIR (58/80 mm)")
             self.lbl_paper_summary.configure(text=f"{len(display_items)} Label di Antrean (Continuous)")
-            self.tags_grid_frame.configure(bg="#f8fafc")
+            self.tags_grid_frame.configure(bg=BG_INPUT_MUTED)
             if hasattr(self, "preview_canvas"):
-                self.preview_canvas.configure(bg="#f8fafc")
+                self.preview_canvas.configure(bg=BG_INPUT_MUTED)
 
             tags_to_render = display_items[:5] if len(display_items) > 5 else display_items
             for idx, item in enumerate(tags_to_render):
@@ -629,20 +643,20 @@ class PriceTagView(tk.Frame):
                 card.pack(fill="x", pady=2)
                 tk.Label(
                     self.tags_grid_frame, text="- - - - - - - [ GUNTING LABEL ] - - - - - - -",
-                    font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg="#f8fafc"
+                    font=(FONT_NAME, 6), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
                 ).pack(fill="x", pady=1)
 
             if len(display_items) > 5:
                 tk.Label(
                     self.tags_grid_frame, text=f"+ {len(display_items) - 5} label lainnya siap dicetak",
-                    font=(FONT_NAME, 7, "italic"), fg=TEXT_PLACEHOLDER, bg="#f8fafc", pady=4
+                    font=(FONT_NAME, 7, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, pady=4
                 ).pack(fill="x")
         else:
             self.lbl_sheet_title.configure(text="🏷️ LABEL RAK STICKER DIE-CUT (70 x 35 mm)")
             self.lbl_paper_summary.configure(text="Direct Thermal Roll")
-            self.tags_grid_frame.configure(bg="#ffffff")
+            self.tags_grid_frame.configure(bg=BG_SURFACE_CARD)
             if hasattr(self, "preview_canvas"):
-                self.preview_canvas.configure(bg="#ffffff")
+                self.preview_canvas.configure(bg=BG_SURFACE_CARD)
 
             item = display_items[0] if display_items else {}
             card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=False)
@@ -717,11 +731,11 @@ class PriceTagView(tk.Frame):
 
             member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
             # Format periode bulan berjalan e.g. 25-12-25 s.d 31-12-25
-            now_dt = datetime.now()
+            now_dt = get_now_wib()
             period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
             badge_text = "KHUSUS MEMBER"
 
-        now_date_str = datetime.now().strftime("%d-%m-%y")
+        now_date_str = get_now_wib().strftime("%d-%m-%y")
 
         return {
             "p_name": p_name,
@@ -751,69 +765,69 @@ class PriceTagView(tk.Frame):
             mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg="#ffeb3b", relief="solid", bd=1)
+            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
 
             # Inner Yellow Content
-            body = tk.Frame(card, bg="#ffeb3b", padx=4 if is_compact else 6, pady=2 if is_compact else 4)
+            body = tk.Frame(card, bg=PRINT_PAPER_YELLOW, padx=4 if is_compact else 6, pady=2 if is_compact else 4)
             body.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 body, text=info["p_name"],
-                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b",
+                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
                 wraplength=115 if is_compact else 340, justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w")
 
             # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
-            r2 = tk.Frame(body, bg="#ffeb3b")
+            r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r2.pack(fill="x", pady=(1, 0))
 
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left")
-            r2_right = tk.Frame(r2, bg="#ffeb3b")
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 6 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
-            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
             # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
-            r3 = tk.Frame(body, bg="#ffeb3b")
+            r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r3.pack(fill="x", pady=(1, 0))
 
             lbl_strike = tk.Label(
                 r3, text=f"Rp.  {reg_str}",
-                font=(FONT_NAME, 7 if is_compact else 8, "bold overstrike"), fg="#1e293b", bg="#ffeb3b"
+                font=(FONT_NAME, 7 if is_compact else 8, "bold overstrike"), fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
             )
             lbl_strike.pack(side="left")
 
             tk.Label(
                 r3, text=info["badge_text"],
-                font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg="#000000", bg="#ffeb3b"
+                font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
             # 4. Row 4: Non-Member Price Row
-            r4 = tk.Frame(body, bg="#ffeb3b")
+            r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r4.pack(fill="x", pady=(0, 0))
-            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg="#000000", bg="#ffeb3b").pack(side="left")
-            tk.Label(r4, text=f"{reg_str}", font=("Arial", 7 if is_compact else 10, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r4, text=f"{reg_str}", font=("Arial", 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
-            r5 = tk.Frame(body, bg="#ffeb3b")
+            r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r5.pack(fill="x", pady=(0, 0))
-            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left", anchor="s")
-            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 6. Row 6: Update Date (left) & Promo Period (right)
-            r6 = tk.Frame(body, bg="#ffeb3b")
+            r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r6.pack(fill="x", pady=(0, 1))
-            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 6), fg="#000000", bg="#ffeb3b").pack(side="left")
-            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
-            banner = tk.Frame(card, bg="#dc2626", height=16)
+            banner = tk.Frame(card, bg=PRINT_BANNER_RED, height=16)
             banner.pack(fill="x", side="bottom")
             lbl_promo_txt = tk.Label(
                 banner, text="P R O M O S I",
-                font=(FONT_NAME, 6 if is_compact else 9, "bold"), fg="#ffeb3b", bg="#dc2626", pady=1
+                font=(FONT_NAME, 6 if is_compact else 9, "bold"), fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1
             )
             lbl_promo_txt.pack(fill="x")
 
@@ -833,45 +847,45 @@ class PriceTagView(tk.Frame):
             price_val = int(price) if price == int(price) else price
             price_str = f"{price_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=4 if is_compact else 6, pady=3 if is_compact else 4)
+            card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=4 if is_compact else 6, pady=3 if is_compact else 4)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 card, text=p_name,
-                font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffffff",
+                font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
                 wraplength=120 if is_compact else 340, justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
             # 2. Giant Price Row (Rp. + Extra Large Bold Price)
-            p_row = tk.Frame(card, bg="#ffffff")
+            p_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
             p_row.pack(fill="both", expand=True, anchor="w", pady=(2, 3))
 
             lbl_rp = tk.Label(
                 p_row, text="Rp.", font=(FONT_NAME, 8 if is_compact else 11, "bold"),
-                fg="#000000", bg="#ffffff"
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_rp.pack(side="left", anchor="s", pady=(0, 2))
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 14 if is_compact else 22, "bold"), fg="#000000", bg="#ffffff"
+                font=("Arial", 14 if is_compact else 22, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_val.pack(side="left", anchor="w", padx=(2, 0))
 
             # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(card, bg="#ffffff")
+            f_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
             f_row.pack(fill="x", side="bottom", pady=(2, 0))
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffffff"
+                font=("Consolas", 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")
 
             lbl_date = tk.Label(
                 f_row, text=f"Update :  {now_date_str}",
-                font=(FONT_NAME, 5 if is_compact else 7), fg="#000000", bg="#ffffff"
+                font=(FONT_NAME, 5 if is_compact else 7), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_date.pack(side="right")
 
@@ -879,21 +893,33 @@ class PriceTagView(tk.Frame):
 
     def _select_all(self):
         self.tree.selection_set(self.tree.get_children())
+        self._update_selection_buttons()
 
     def _deselect_all(self):
         self.tree.selection_set([])
+        self._update_selection_buttons()
 
     def _open_add_manual_dialog(self):
         AddPriceTagQueueDialog(self, products=self.products, on_success=self.load_data)
 
     def _clear_completed(self):
         if messagebox.askyesno("Bersihkan Selesai", "Bersihkan seluruh riwayat label harga yang sudah dicetak?", parent=self):
-            try:
-                res = api_client.clear_completed_price_tags()
-                messagebox.showinfo("Sukses", res["message"], parent=self)
+            def _task():
+                return api_client.clear_completed_price_tags()
+
+            def _on_done(res):
+                if not self.winfo_exists():
+                    return
+                msg = res.get("message", "Riwayat cetak berhasil dibersihkan.") if isinstance(res, dict) else "Riwayat cetak berhasil dibersihkan."
+                messagebox.showinfo("Sukses", msg, parent=self)
                 self.load_data()
-            except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+
+            def _on_err(err):
+                if not self.winfo_exists():
+                    return
+                messagebox.showerror("Gagal", str(err), parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _delete_selected_queue(self):
         sel = self.tree.selection()
@@ -901,14 +927,28 @@ class PriceTagView(tk.Frame):
             messagebox.showinfo("Pilih Data", "Pilih label harga dari tabel yang ingin dihapus dari antrean!", parent=self)
             return
 
-        if messagebox.askyesno("Konfirmasi", f"Hapus {len(sel)} item dari antrean cetak label harga?", parent=self):
-            for iid in sel:
-                try:
-                    api_client.delete_price_tag_queue(int(iid))
-                except Exception:
-                    pass
-            messagebox.showinfo("Sukses", "Item terpilih berhasil dihapus dari antrean.", parent=self)
-            self.load_data()
+        iids = [int(x) for x in sel]
+        if messagebox.askyesno("Konfirmasi", f"Hapus {len(iids)} item dari antrean cetak label harga?", parent=self):
+            def _task():
+                for iid in iids:
+                    try:
+                        api_client.delete_price_tag_queue(iid)
+                    except Exception:
+                        pass
+                return len(iids)
+
+            def _on_done(count):
+                if not self.winfo_exists():
+                    return
+                messagebox.showinfo("Sukses", f"{count} item terpilih berhasil dihapus dari antrean.", parent=self)
+                self.load_data()
+
+            def _on_err(err):
+                if not self.winfo_exists():
+                    return
+                messagebox.showerror("Gagal", str(err), parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _print_pricetags_to_thermal(self, items, printer_name, copies=1, tag_style="PROMO"):
         """Mencetak label harga rak langsung ke printer thermal POS dengan ESC/POS & Barcode fisik."""
@@ -938,7 +978,7 @@ class PriceTagView(tk.Frame):
                 prod_code = prod.get("code") if prod else None
                 code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (f"{int(prod_id):07d}" if str(prod_id).isdigit() else str(prod_id))
 
-                now_date_str = datetime.now().strftime("%d-%b-%Y")
+                now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
                 active_promo = next(
                     (pr for pr in (self.promotions or []) if pr.get("is_active") and (
@@ -962,7 +1002,7 @@ class PriceTagView(tk.Frame):
                     cust_discs = [float(c.get("discount_percent") or 0.0) for c in (self.customers or []) if c.get("discount_percent")]
                     member_disc_pct = max(cust_discs) if cust_discs else 15.0
                     member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-                    period_str = f"BULAN {datetime.now().strftime('%b %Y').upper()}"
+                    period_str = f"BULAN {get_now_wib().strftime('%b %Y').upper()}"
 
                 for _ in range(copies):
                     payload.extend(b"\x1b\x61\x01")  # Center
@@ -1181,13 +1221,13 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
         # Warning banner jika format A4 dipilih dengan printer thermal
         if "A4" in self.format_name and is_thermal_printer(self.printer_name):
-            warn_banner = tk.Frame(self.card_container, bg="#fee2e2", relief="solid", bd=1, padx=10, pady=6)
+            warn_banner = tk.Frame(self.card_container, bg=BG_ERROR, relief="solid", bd=1, padx=10, pady=6)
             warn_banner.pack(fill="x", pady=(0, 6))
             tk.Label(
                 warn_banner,
                 text="⚠️ PERHATIAN: Printer tujuan terdeteksi sebagai Printer Thermal Kasir.\n"
                      "Printer thermal menggunakan kertas roll (80/58 mm) dan tidak dapat memuat kertas lembaran A4!",
-                font=(FONT_NAME, 8, "bold"), fg=COLOR_RED_HOVER, bg="#fee2e2", justify="left"
+                font=(FONT_NAME, 8, "bold"), fg=COLOR_RED_HOVER, bg=BG_ERROR, justify="left"
             ).pack(anchor="w")
 
         # 2. Paper Layout Container (Scrollable Simulated Sheet)
@@ -1231,7 +1271,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
         is_thermal = "Thermal" in self.format_name
 
         store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
-        now_date = datetime.now().strftime("%d/%m/%Y")
+        now_date = get_now_wib().strftime("%d/%m/%Y")
 
         if is_a4:
             # A4 Grid Simulation Notice
@@ -1259,11 +1299,11 @@ class PriceTagPrintPreviewDialog(StandardModal):
                         row_idx += 1
         elif is_thermal:
             # Thermal Continuous Roll Simulation
-            roll_notice = tk.Frame(scroll_content, bg="#fef3c7", relief="solid", bd=1, padx=10, pady=6)
+            roll_notice = tk.Frame(scroll_content, bg=BG_WARNING, relief="solid", bd=1, padx=10, pady=6)
             roll_notice.pack(fill="x", pady=(0, 10))
             tk.Label(
                 roll_notice, text="🧾 ROLL KERTAS THERMAL KASIR (58mm / 80mm Continuous Strip):",
-                font=FONT_LABEL, fg=TEXT_WARNING, bg="#fef3c7"
+                font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING
             ).pack(anchor="w")
 
             for idx, item in enumerate(self.items):
@@ -1342,11 +1382,11 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 member_disc_pct = 15.0
 
             member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-            now_dt = datetime.now()
+            now_dt = get_now_wib()
             period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
             badge_text = "KHUSUS MEMBER"
 
-        now_date_str = datetime.now().strftime("%d-%m-%y")
+        now_date_str = get_now_wib().strftime("%d-%m-%y")
 
         return {
             "p_name": p_name,
@@ -1370,68 +1410,68 @@ class PriceTagPrintPreviewDialog(StandardModal):
             mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg="#ffeb3b", relief="solid", bd=1)
+            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
 
-            body = tk.Frame(card, bg="#ffeb3b", padx=6 if is_compact else 10, pady=4 if is_compact else 8)
+            body = tk.Frame(card, bg=PRINT_PAPER_YELLOW, padx=6 if is_compact else 10, pady=4 if is_compact else 8)
             body.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 body, text=info["p_name"],
-                font=(FONT_NAME, 8 if is_compact else 11, "bold"), fg="#000000", bg="#ffeb3b",
+                font=(FONT_NAME, 8 if is_compact else 11, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
                 wraplength=180 if is_compact else 450, justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w")
 
             # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
-            r2 = tk.Frame(body, bg="#ffeb3b")
+            r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r2.pack(fill="x", pady=(1, 0))
 
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left")
-            r2_right = tk.Frame(r2, bg="#ffeb3b")
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 7 if is_compact else 9, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
-            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
             # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
-            r3 = tk.Frame(body, bg="#ffeb3b")
+            r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r3.pack(fill="x", pady=(2, 2))
 
             lbl_strike = tk.Label(
                 r3, text=f"Rp.  {reg_str}",
-                font=(FONT_NAME, 8 if is_compact else 11, "bold overstrike"), fg="#1e293b", bg="#ffeb3b"
+                font=(FONT_NAME, 8 if is_compact else 11, "bold overstrike"), fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
             )
             lbl_strike.pack(side="left")
 
             tk.Label(
                 r3, text=info["badge_text"],
-                font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b"
+                font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
             # 4. Row 4: Non-Member Price Row
-            r4 = tk.Frame(body, bg="#ffeb3b")
+            r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r4.pack(fill="x", pady=(1, 0))
-            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffeb3b").pack(side="left")
-            tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
-            r5 = tk.Frame(body, bg="#ffeb3b")
+            r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r5.pack(fill="x", pady=(1, 2))
-            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg="#000000", bg="#ffeb3b").pack(side="left", anchor="s")
-            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 14 if is_compact else 22, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 14 if is_compact else 22, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 6. Row 6: Update Date (left) & Promo Period (right)
-            r6 = tk.Frame(body, bg="#ffeb3b")
+            r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r6.pack(fill="x", pady=(2, 2))
-            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg="#000000", bg="#ffeb3b").pack(side="left")
-            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg="#000000", bg="#ffeb3b").pack(side="right")
+            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
-            banner = tk.Frame(card, bg="#dc2626", height=22)
+            banner = tk.Frame(card, bg=PRINT_BANNER_RED, height=22)
             banner.pack(fill="x", side="bottom")
             lbl_promo_txt = tk.Label(
                 banner, text="P R O M O S I",
-                font=(FONT_NAME, 8 if is_compact else 12, "bold"), fg="#ffeb3b", bg="#dc2626", pady=2
+                font=(FONT_NAME, 8 if is_compact else 12, "bold"), fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=2
             )
             lbl_promo_txt.pack(fill="x")
 
@@ -1450,47 +1490,47 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             price_val = int(price) if price == int(price) else price
             price_str = f"{price_val:,}".replace(",", ".")
-            now_date_str = datetime.now().strftime("%d-%b-%Y")
+            now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
-            card = tk.Frame(parent, bg="#ffffff", relief="solid", bd=1, padx=8, pady=8)
+            card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=8, pady=8)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 card, text=p_name,
-                font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg="#000000", bg="#ffffff",
+                font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
                 wraplength=180 if is_compact else 450, justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
 
             # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
-            p_row = tk.Frame(card, bg="#ffffff")
+            p_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
             p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
 
             lbl_rp = tk.Label(
                 p_row, text="Rp.", font=(FONT_NAME, 11 if is_compact else 15, "bold"),
-                fg="#000000", bg="#ffffff"
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_rp.pack(side="left", anchor="s", pady=(0, 3))
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 20 if is_compact else 30, "bold"), fg="#000000", bg="#ffffff"
+                font=("Arial", 20 if is_compact else 30, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_val.pack(side="left", anchor="w", padx=(3, 0))
 
             # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(card, bg="#ffffff")
+            f_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
             f_row.pack(fill="x", side="bottom", pady=(4, 0))
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 8 if is_compact else 10, "bold"), fg="#000000", bg="#ffffff"
+                font=("Consolas", 8 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")
 
             lbl_date = tk.Label(
                 f_row, text=f"Update :  {now_date_str}",
-                font=(FONT_NAME, 7 if is_compact else 9), fg="#000000", bg="#ffffff"
+                font=(FONT_NAME, 7 if is_compact else 9), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_date.pack(side="right")
 
@@ -1586,7 +1626,7 @@ class AddPriceTagQueueDialog(StandardModal):
         # 4. Hasil pencarian (list/hasil bukan dropdown; muncul saat pencarian)
         self.listbox_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
         self.lb_results = tk.Listbox(
-            self.listbox_wrap, font=FONT_BODY, bg="#ffffff", fg=TEXT_PRIMARY,
+            self.listbox_wrap, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_DEFAULT,
             activestyle="dotbox", selectmode="single", height=6
         )
@@ -1613,7 +1653,7 @@ class AddPriceTagQueueDialog(StandardModal):
         )
         self.ent_price.pack(fill="x", pady=(0, 8), ipady=4)
 
-        self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg="#eab308", bg=BG_MODAL_CARD)
+        self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_MODAL_CARD)
         self.lbl_loading.pack(anchor="w", pady=(0, 4))
 
         # Field default kosong — menunggu input ketik / scan dari pengguna

@@ -3,11 +3,13 @@ from tkinter import ttk
 from datetime import datetime
 
 from desktop.styles import (
-    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_HEADER_WHITE, BG_MAIN, BG_SURFACE_CARD,
-    BG_INPUT_MUTED,
+    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE, BG_HEADER_WHITE, BG_MAIN, BG_SURFACE_CARD,
+    BG_INPUT_MUTED, BG_SUCCESS,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BORDER_DEFAULT,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_SUCCESS,
-    COLOR_YELLOW, COLOR_RED, COLOR_PURPLE, COLOR_PRIMARY,
+    COLOR_YELLOW, COLOR_RED, COLOR_DANGER, COLOR_WARNING, COLOR_PURPLE, COLOR_PRIMARY, COLOR_SKY,
+    CHART_PALETTE,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah
 )
@@ -70,7 +72,7 @@ class DashboardView(tk.Frame):
     def _build_header_banner(self, parent):
         header_card = tk.Frame(
             parent, bg=BG_SURFACE_CARD,
-            highlightbackground="#cbd5e1", highlightcolor="#cbd5e1", highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_DEFAULT, highlightthickness=1,
             padx=SP_16, pady=SP_10
         )
         header_card.pack(fill="x", pady=(SP_0, SP_10))
@@ -127,7 +129,7 @@ class DashboardView(tk.Frame):
 
         # Card 2: Retur Penjualan
         c2 = self._create_metric_card(
-            grid, "🔄 RETUR PENJUALAN", "today_return", "Rp 0", "#ef4444",
+            grid, "🔄 RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
             sub_key="today_return_sub", sub_default="0 Kasus Retur"
         )
         c2.grid(row=0, column=1, padx=SP_2, pady=SP_2, sticky="nsew")
@@ -141,14 +143,14 @@ class DashboardView(tk.Frame):
 
         # Card 4: Status Stok & Inventori
         c4 = self._create_metric_card(
-            grid, "📦 PERSEDIAAN", "total_products", "0 Item Aktif", "#008080",
+            grid, "📦 PERSEDIAAN", "total_products", "0 Item Aktif", COLOR_PRIMARY,
             sub_key="stock_sub", sub_default="Stok Kritis: 0"
         )
         c4.grid(row=0, column=3, padx=SP_2, pady=SP_2, sticky="nsew")
 
         # Card 5: Sesi Kasir & Operasional
         c5 = self._create_metric_card(
-            grid, "⏱️ OPERASIONAL", "active_shifts", "0 Shift Aktif", "#d97706",
+            grid, "⏱️ OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
             sub_key="shift_sub", sub_default="Station: POS-01"
         )
         c5.grid(row=0, column=4, padx=SP_2, pady=SP_2, sticky="nsew")
@@ -159,7 +161,7 @@ class DashboardView(tk.Frame):
     def _create_metric_card(self, parent, title, main_key, default_val, accent_color, sub_key=None, sub_default=""):
         card = tk.Frame(
             parent, bg=BG_SURFACE_CARD,
-            highlightbackground="#cbd5e1", highlightcolor="#cbd5e1", highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_DEFAULT, highlightthickness=1,
             padx=SP_10, pady=SP_8
         )
         
@@ -309,7 +311,7 @@ class DashboardView(tk.Frame):
         for i in range(3):
             y = pad_top + chart_h * (i / 2)
             val = max_sales * (1 - i / 2)
-            self.chart_canvas.create_line(pad_left, y, w - pad_right, y, fill="#f1f5f9", dash=(3, 3))
+            self.chart_canvas.create_line(pad_left, y, w - pad_right, y, fill=BG_MAIN_CANVAS, dash=(3, 3))
             
             val_text = f"Rp {int(val/1000)}k" if val >= 1000 else f"Rp {int(val)}"
             self.chart_canvas.create_text(
@@ -317,7 +319,7 @@ class DashboardView(tk.Frame):
             )
 
         # Baseline
-        self.chart_canvas.create_line(pad_left, pad_top + chart_h, w - pad_right, pad_top + chart_h, fill="#cbd5e1", width=1)
+        self.chart_canvas.create_line(pad_left, pad_top + chart_h, w - pad_right, pad_top + chart_h, fill=BORDER_DEFAULT, width=1)
 
         n = len(hourly_data)
         if n == 0:
@@ -340,24 +342,24 @@ class DashboardView(tk.Frame):
             hour_str = item.get("hour", "")
             if i % 3 == 0 or i == n - 1:
                 self.chart_canvas.create_text(
-                    cx, pad_top + chart_h + 10, text=hour_str, font=(FONT_NAME, 8, "bold"), fill="#64748b", anchor="center"
+                    cx, pad_top + chart_h + 10, text=hour_str, font=(FONT_NAME, 8, "bold"), fill=TEXT_PLACEHOLDER, anchor="center"
                 )
 
         # Close polygon under the line for soft green area fill
         poly_coords.extend([pad_left + (n - 1) * slot_w, pad_top + chart_h])
         if len(poly_coords) >= 6:
-            self.chart_canvas.create_polygon(poly_coords, fill="#ecfdf5", outline="", smooth=True)
+            self.chart_canvas.create_polygon(poly_coords, fill=BG_SUCCESS, outline="", smooth=True)
 
         # Smooth Linear Polyline
         if len(line_coords) >= 4:
-            self.chart_canvas.create_line(line_coords, fill="#059669", width=2, smooth=True, capstyle="round", joinstyle="round")
+            self.chart_canvas.create_line(line_coords, fill=COLOR_GREEN_HOVER, width=2, smooth=True, capstyle="round", joinstyle="round")
 
         # Circular Node Points on each hour
         for cx, cy, item in self.chart_points:
             sales = float(item.get("sales") or 0.0)
-            node_fill = "#059669" if sales > 0 else "#cbd5e1"
+            node_fill = COLOR_GREEN_HOVER if sales > 0 else BORDER_DEFAULT
             ix, iy = int(cx), int(cy)
-            self.chart_canvas.create_oval(ix - 3, iy - 3, ix + 3, iy + 3, fill="#ffffff", outline=node_fill, width=2)
+            self.chart_canvas.create_oval(ix - 3, iy - 3, ix + 3, iy + 3, fill=BG_SURFACE_CARD, outline=node_fill, width=2)
 
     def _on_chart_hover(self, event):
         x, y = event.x, event.y
@@ -379,7 +381,7 @@ class DashboardView(tk.Frame):
             # Highlight Active Node
             self.chart_canvas.create_oval(
                 active_cx - 5, active_cy - 5, active_cx + 5, active_cy + 5,
-                fill="#38bdf8", outline="#004d40", width=2, tags="active_node"
+                fill=COLOR_SKY, outline=BG_SIDEBAR_ACTIVE, width=2, tags="active_node"
             )
 
             sales_txt = format_rupiah(hovered_item.get("sales") or 0)
@@ -391,10 +393,10 @@ class DashboardView(tk.Frame):
 
             self.chart_canvas.create_rectangle(
                 box_x - 65, box_y - 12, box_x + 65, box_y + 12,
-                fill="#004d40", outline="#38bdf8", width=1, tags="tooltip"
+                fill=BG_SIDEBAR_ACTIVE, outline=COLOR_SKY, width=1, tags="tooltip"
             )
             self.chart_canvas.create_text(
-                box_x, box_y, text=text, font=(FONT_NAME, 8, "bold"), fill="#ffffff", justify="center", tags="tooltip"
+                box_x, box_y, text=text, font=(FONT_NAME, 8, "bold"), fill=TEXT_ON_DARK, justify="center", tags="tooltip"
             )
 
     def _on_chart_leave(self, event):
@@ -417,7 +419,7 @@ class DashboardView(tk.Frame):
         if total_base <= 0:
             total_base = today_sales_f if today_sales_f > 0 else 1.0
 
-        cat_colors = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
+        cat_colors = CHART_PALETTE
 
         for i, item in enumerate(category_sales[:4]):
             cat_name = item.get("category", "Umum")

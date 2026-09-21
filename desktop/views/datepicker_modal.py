@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import calendar
 from datetime import datetime, date
+from desktop.locale_id import get_today_wib
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -51,7 +52,7 @@ class DatePickerModal(tk.Toplevel):
         self.grab_set()
         set_window_icon(self)
 
-        today = date.today()
+        today = get_today_wib()
         self.sel_year = today.year
         self.sel_month = today.month
         self.sel_day = today.day
@@ -124,7 +125,7 @@ class DatePickerModal(tk.Toplevel):
         self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_nav_change())
 
         # Year combobox
-        current_year = date.today().year
+        current_year = get_today_wib().year
         year_list = [str(y) for y in range(1930, current_year + 10)]
         self.cb_year = ttk.Combobox(sel_bar, values=year_list, state="readonly", width=8, font=FONT_CAPTION)
         year_idx = year_list.index(str(self.sel_year)) if str(self.sel_year) in year_list else len(year_list) - 1
@@ -166,7 +167,7 @@ class DatePickerModal(tk.Toplevel):
         try:
             self.sel_year = int(self.cb_year.get())
         except Exception:
-            self.sel_year = date.today().year
+            self.sel_year = get_today_wib().year
         max_days = calendar.monthrange(self.sel_year, self.sel_month)[1]
         if self.sel_day > max_days:
             self.sel_day = max_days
@@ -199,7 +200,7 @@ class DatePickerModal(tk.Toplevel):
             self.cb_year.set(year_str)
 
     def _select_today(self):
-        today = date.today()
+        today = get_today_wib()
         self.sel_year = today.year
         self.sel_month = today.month
         self.sel_day = today.day
@@ -223,7 +224,7 @@ class DatePickerModal(tk.Toplevel):
         cal = calendar.Calendar(firstweekday=6) # 6 = Sunday
         month_days = cal.monthdayscalendar(self.sel_year, self.sel_month)
 
-        today = date.today()
+        today = get_today_wib()
 
         for r_idx, week in enumerate(month_days):
             for c_idx, day_num in enumerate(week):

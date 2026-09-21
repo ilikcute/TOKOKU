@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import date, datetime, timedelta
+from desktop.locale_id import get_today_wib
 import threading
 import time
 
@@ -14,6 +15,18 @@ from desktop.styles import (
     BG_SURFACE_CARD,
     COLOR_BLUE,
     COLOR_PRIMARY,
+    COLOR_GREEN,
+    COLOR_GREEN_HOVER,
+    COLOR_RED,
+    COLOR_YELLOW,
+    COLOR_WARNING,
+    BG_INFO,
+    BG_SUCCESS,
+    BG_TEAL_TINT,
+    BG_PURPLE_TINT,
+    COLOR_PURPLE_VIBRANT,
+    TEXT_SKY_ACCENT,
+    TEXT_RED_LIGHT,
     FONT_MONO_NAME,
     FONT_NAME,
     TEXT_MUTED,
@@ -26,7 +39,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, post_to_ui
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_danger, create_btn_secondary
@@ -86,10 +99,10 @@ class InventoryRecalculationDialog(StandardModal):
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
 
-        self.kpi_box_days = self._create_kpi_card(kpi_row, 0, "Hari Rekonstruksi", "-", COLOR_BLUE, "#f0f9ff")
-        self.kpi_box_healed = self._create_kpi_card(kpi_row, 1, "Selisih Dipulihkan", "-", "#16a34a", "#f0fdf4")
-        self.kpi_box_prods = self._create_kpi_card(kpi_row, 2, "Total Produk Toko", "-", "#8b5cf6", "#f5f3ff")
-        self.kpi_box_status = self._create_kpi_card(kpi_row, 3, "Integritas Persediaan", "SIAP", BG_MODAL_HEADER, "#f0fdfa")
+        self.kpi_box_days = self._create_kpi_card(kpi_row, 0, "Hari Rekonstruksi", "-", COLOR_BLUE, BG_INFO)
+        self.kpi_box_healed = self._create_kpi_card(kpi_row, 1, "Selisih Dipulihkan", "-", COLOR_GREEN, BG_SUCCESS)
+        self.kpi_box_prods = self._create_kpi_card(kpi_row, 2, "Total Produk Toko", "-", COLOR_PURPLE_VIBRANT, BG_PURPLE_TINT)
+        self.kpi_box_status = self._create_kpi_card(kpi_row, 3, "Integritas Persediaan", "SIAP", BG_MODAL_HEADER, BG_TEAL_TINT)
 
         # --- B. PARAMETER & SCOPE CONFIGURATION BOX ---
         cfg_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
@@ -110,7 +123,7 @@ class InventoryRecalculationDialog(StandardModal):
             r1, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, width=14
         )
-        self.ent_start_date.insert(0, (date.today() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
         self.ent_start_date.pack(side="left")
         self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
 
@@ -129,13 +142,13 @@ class InventoryRecalculationDialog(StandardModal):
 
         rb_90 = tk.Radiobutton(
             r2, text="90 Hari Terakhir", variable=self.scope_var, value="90_DAYS",
-            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg="#8b5cf6", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PURPLE_VIBRANT, command=self._on_scope_change
         )
         rb_90.pack(side="left", padx=(SP_0, SP_12))
 
         rb_custom = tk.Radiobutton(
             r2, text="Rentang Tanggal Kustom", variable=self.scope_var, value="CUSTOM",
-            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg="#d97706", command=self._on_scope_change
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, command=self._on_scope_change
         )
         rb_custom.pack(side="left", padx=(SP_0, SP_12))
 
@@ -173,7 +186,7 @@ class InventoryRecalculationDialog(StandardModal):
         log_box.pack(fill="both", expand=True)
 
         self.txt_log = tk.Text(
-            log_box, bg=TEXT_PRIMARY, fg="#38bdf8", font=(FONT_MONO_NAME, 9),
+            log_box, bg=TEXT_PRIMARY, fg=TEXT_SKY_ACCENT, font=(FONT_MONO_NAME, 9),
             wrap="word", relief="flat", padx=SP_12, pady=SP_10
         )
         scroll_log = ttk.Scrollbar(log_box, orient="vertical", command=self.txt_log.yview)
@@ -224,10 +237,10 @@ class InventoryRecalculationDialog(StandardModal):
         prefix = f"[{ts}]"
         self.txt_log.configure(state="normal")
         self.txt_log.insert("end", f"{prefix} {message}\n", level.lower())
-        self.txt_log.tag_config("info", foreground="#38bdf8")
-        self.txt_log.tag_config("success", foreground="#4ade80")
-        self.txt_log.tag_config("warn", foreground="#facc15")
-        self.txt_log.tag_config("error", foreground="#f87171")
+        self.txt_log.tag_config("info", foreground=TEXT_SKY_ACCENT)
+        self.txt_log.tag_config("success", foreground=COLOR_GREEN_HOVER)
+        self.txt_log.tag_config("warn", foreground=COLOR_YELLOW)
+        self.txt_log.tag_config("error", foreground=TEXT_RED_LIGHT)
         self.txt_log.see("end")
         self.txt_log.configure(state="disabled")
 
@@ -245,7 +258,7 @@ class InventoryRecalculationDialog(StandardModal):
 
         scope = self.scope_var.get()
         start_date = None
-        today = date.today()
+        today = get_today_wib()
 
         if scope == "30_DAYS":
             start_date = today - timedelta(days=30)
@@ -278,7 +291,7 @@ class InventoryRecalculationDialog(StandardModal):
 
         self.progressbar.configure(mode="indeterminate")
         self.progressbar.start(12)
-        self.lbl_status.configure(text="Status: Sedang memproses rekalkulasi dan sinkronisasi persediaan...", fg="#d97706")
+        self.lbl_status.configure(text="Status: Sedang memproses rekalkulasi dan sinkronisasi persediaan...", fg=COLOR_WARNING)
         self.lbl_pct.configure(text="Memproses...")
 
         self.txt_log.configure(state="normal")
@@ -289,23 +302,16 @@ class InventoryRecalculationDialog(StandardModal):
         self._log(f"Rentang audit: {start_date_str} s/d {today.strftime('%Y-%m-%d')}")
         self._log("Langkah 1: Menghubungkan ke buku besar stock_movements (Single Source of Truth)...")
 
-        def _worker():
-            try:
-                time.sleep(0.3)
-                self.after(100, lambda: self._log("Langkah 2: Memeriksa dan merekonstruksi snapshot saldo harian (DailyStockBalance)..."))
+        def _task():
+            time.sleep(0.3)
+            post_to_ui(self._log, "Langkah 2: Memeriksa dan merekonstruksi snapshot saldo harian (DailyStockBalance)...")
+            return api_client.recalculate_inventory(
+                store_id=target_store_id,
+                start_date=start_date.strftime("%Y-%m-%d") if start_date else None,
+                timeout=None
+            )
 
-                res = api_client.recalculate_inventory(
-                    store_id=target_store_id,
-                    start_date=start_date.strftime("%Y-%m-%d") if start_date else None,
-                    timeout=None
-                )
-
-                self.after(200, lambda r=res: self._on_success(r))
-            except Exception as e:
-                err_msg = str(e)
-                self.after(100, lambda msg=err_msg: self._on_error(msg))
-
-        threading.Thread(target=_worker, daemon=True).start()
+        run_in_background(_task, on_done=self._on_success, on_error=self._on_error, root=self)
 
     def _on_success(self, res):
         if not self.winfo_exists():
@@ -315,7 +321,7 @@ class InventoryRecalculationDialog(StandardModal):
         self.progressbar.stop()
         self.progressbar.configure(mode="determinate", value=100)
         self.lbl_pct.configure(text="100% Selesai")
-        self.lbl_status.configure(text="Status: Rekalkulasi & Sinkronisasi Selesai 100%!", fg="#16a34a")
+        self.lbl_status.configure(text="Status: Rekalkulasi & Sinkronisasi Selesai 100%!", fg=COLOR_GREEN)
 
         self.btn_start.configure(state="normal", text="▶️ Jalankan Ulang")
         self.btn_close.configure(state="normal")
@@ -335,7 +341,7 @@ class InventoryRecalculationDialog(StandardModal):
         self.kpi_box_days.configure(text=f"{days} Hari")
         self.kpi_box_healed.configure(text=f"{healed} Item Dipulihkan")
         self.kpi_box_prods.configure(text=f"{prods} Produk")
-        self.kpi_box_status.configure(text="100% SINKRON", fg="#16a34a")
+        self.kpi_box_status.configure(text="100% SINKRON", fg=COLOR_GREEN)
 
         messagebox.showinfo(
             "Rekalkulasi Berhasil",
@@ -358,14 +364,14 @@ class InventoryRecalculationDialog(StandardModal):
         self.is_running = False
         self.progressbar.stop()
         self.lbl_pct.configure(text="Gagal")
-        self.lbl_status.configure(text="Status: Terjadi kesalahan saat rekalkulasi!", fg="#dc2626")
+        self.lbl_status.configure(text="Status: Terjadi kesalahan saat rekalkulasi!", fg=COLOR_RED)
 
         self.btn_start.configure(state="normal", text="▶️ Coba Lagi")
         self.btn_close.configure(state="normal")
         self.cb_store.configure(state="readonly")
 
         self._log(f"ERROR: {err_msg}", level="ERROR")
-        self.kpi_box_status.configure(text="GAGAL", fg="#dc2626")
+        self.kpi_box_status.configure(text="GAGAL", fg=COLOR_RED)
 
         messagebox.showerror("Gagal Rekalkulasi", f"Proses rekalkulasi terhenti:\n\n{err_msg}", parent=self)
 

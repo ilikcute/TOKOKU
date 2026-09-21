@@ -28,6 +28,7 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
@@ -151,17 +152,20 @@ class ReportStockCardView(tk.Frame):
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
-        btn_query = create_btn_primary(
+        self.btn_query = create_btn_primary(
             row2, text="🔍 Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
         )
-        btn_query.pack(side="left", padx=(SP_0, SP_12))
+        self.btn_query.pack(side="left", padx=(SP_0, SP_12))
 
         # Presets
         tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_6, SP_4))
+        self.preset_btns = []
         for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
-            create_btn_outline(
+            b_p = create_btn_outline(
                 row2, text=label, size="sm", command=lambda d=days: self._set_date_preset(d)
-            ).pack(side="left", padx=SP_2)
+            )
+            b_p.pack(side="left", padx=SP_2)
+            self.preset_btns.append(b_p)
 
         # Row 3: Movement Type Filter
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
@@ -177,15 +181,15 @@ class ReportStockCardView(tk.Frame):
         self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: self._render_card())
 
         # Export Buttons
-        btn_export_excel = create_btn_success(
+        self.btn_export_excel = create_btn_success(
             row2, text="📊 Export Excel", command=self._export_excel, size="sm"
         )
-        btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_export_csv = create_btn_outline(
+        self.btn_export_csv = create_btn_outline(
             row2, text="📄 CSV", command=self._export_csv, size="sm"
         )
-        btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
+        self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # Product Profile Info Banner
         self.info_banner = tk.Frame(main_card, bg="#f0fdf4", relief="solid", bd=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
@@ -256,12 +260,25 @@ class ReportStockCardView(tk.Frame):
         lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
         return lbl_val
 
+    def _update_action_buttons_state(self):
+        has_prod = bool(getattr(self, "_selected_product", None) or getattr(self, "selected_product", None))
+        st = "normal" if has_prod else "disabled"
+        if hasattr(self, "btn_query"):
+            self.btn_query.configure(state=st)
+        if hasattr(self, "preset_btns"):
+            for b in self.preset_btns:
+                b.configure(state=st)
+        if hasattr(self, "btn_export_excel"):
+            self.btn_export_excel.configure(state=st)
+        if hasattr(self, "btn_export_csv"):
+            self.btn_export_csv.configure(state=st)
+
     def _open_datepicker(self, target_entry, companion_entry=None):
         try:
             curr_str = target_entry.get().strip()
             curr_val = datetime.strptime(curr_str, "%Y-%m-%d").date()
         except Exception:
-            curr_val = date.today()
+            curr_val = get_today_wib()
 
         def _on_select(chosen_date):
             target_entry.delete(0, "end")
@@ -270,15 +287,16 @@ class ReportStockCardView(tk.Frame):
         DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
     def _init_defaults(self):
-        today = date.today()
+        today = get_today_wib()
         start_30 = today - timedelta(days=30)
         self.ent_start.delete(0, "end")
         self.ent_start.insert(0, str(start_30))
         self.ent_end.delete(0, "end")
         self.ent_end.insert(0, str(today))
+        self._update_action_buttons_state()
 
     def _set_date_preset(self, preset):
-        today = date.today()
+        today = get_today_wib()
         self.ent_end.delete(0, "end")
         self.ent_end.insert(0, str(today))
         self.ent_start.delete(0, "end")
@@ -302,6 +320,7 @@ class ReportStockCardView(tk.Frame):
     def load_products_and_card(self):
         self.is_loading = True
         self._selected_product = None
+        self._update_action_buttons_state()
         self.ent_search_prod.delete(0, "end")
         self._hide_dropdown()
         self.is_loading = False
@@ -314,6 +333,9 @@ class ReportStockCardView(tk.Frame):
 
     # ---- Search-as-you-type for product combobox ----
     def _on_search_key(self, event=None):
+        if not self.ent_search_prod.get().strip():
+            self._selected_product = None
+            self._update_action_buttons_state()
         if self._search_debounce_id:
             self.after_cancel(self._search_debounce_id)
         self._search_debounce_id = self.after(250, self._do_search)
@@ -351,6 +373,11 @@ class ReportStockCardView(tk.Frame):
         self.prod_listbox.bind("<Escape>", lambda e: self._hide_dropdown())
         self.prod_listbox.focus_set()
 
+    def _hide_dropdown(self):
+        if self.prod_listbox:
+            self.prod_listbox.destroy()
+            self.prod_listbox = None
+
     def _on_dropdown_select(self, event=None):
         sel = self.prod_listbox.curselection()
         if not sel:
@@ -359,6 +386,7 @@ class ReportStockCardView(tk.Frame):
         if idx < len(self._dropdown_products):
             p = self._dropdown_products[idx]
             self._selected_product = p
+            self._update_action_buttons_state()
             label = f"{p.get('barcode', '')} - {p.get('name', '')} ({p.get('unit', 'PCS')})"
             self.ent_search_prod.delete(0, "end")
             self.ent_search_prod.insert(0, label)

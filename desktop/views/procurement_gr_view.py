@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import date
+from desktop.locale_id import get_today_wib
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -10,6 +11,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
+    BG_DARK_TEAL, TEXT_EMERALD_LIGHT, COLOR_SKY, TEXT_SKY_ACCENT,
+    BG_INFO_CONTAINER, TEXT_INFO, BG_SUCCESS, COLOR_SUCCESS,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -85,31 +88,56 @@ class ProcurementGRView(tk.Frame):
         f = main_card
 
         # Info Banner
-        info = tk.Frame(f, bg="#064e3b", padx=SP_12, pady=SP_6)
+        info = tk.Frame(f, bg=BG_DARK_TEAL, padx=SP_12, pady=SP_6)
         info.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
         lbl_info = tk.Label(
             info,
             text="⚡ Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
             font=(FONT_NAME, 9, "bold"),
-            fg="#6ee7b7",
-            bg="#064e3b"
+            fg=TEXT_EMERALD_LIGHT,
+            bg=BG_DARK_TEAL
         )
         lbl_info.pack(anchor="w")
         auto_wrap_label(lbl_info)
 
-        # Toolbar
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        # Toolbar (2 Baris agar responsif pada resolusi 1366x768)
+        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_gr_supp_filter = ttk.Combobox(tb, values=["Semua Supplier"], state="readonly", width=18)
+        # Baris 1: Tombol Aksi Utama
+        tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_actions.pack(fill="x", pady=(0, SP_4))
+
+        btn_add = create_btn_success(
+            tb_actions, text="📥 Terima Barang (BPB)", command=self.open_add_gr_dialog
+        )
+        btn_add.pack(side="left", padx=(0, SP_6))
+
+        self.btn_view = create_btn_primary(
+            tb_actions, text="🔍 Detail BPB", command=self.view_selected_gr_details
+        )
+        self.btn_view.pack(side="left", padx=SP_4)
+        self.btn_view.configure(state="disabled")
+
+        self.btn_print = create_btn_secondary(
+            tb_actions, text="🖨️ Cetak BPB", command=self.print_selected_gr
+        )
+        self.btn_print.pack(side="left", padx=SP_4)
+        self.btn_print.configure(state="disabled")
+
+        # Baris 2: Filter Data
+        tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_filters.pack(fill="x")
+
+        tk.Label(tb_filters, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_gr_supp_filter = ttk.Combobox(tb_filters, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_gr_supp_filter.current(0)
         self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_filters, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_gr = ctk.CTkEntry(
-            tb, placeholder_text="No. BPB / No. PO / Surat Jalan...", font=(FONT_NAME, 9),
+            tb_filters, placeholder_text="No. BPB / No. PO / Surat Jalan...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
         )
@@ -117,23 +145,12 @@ class ProcurementGRView(tk.Frame):
         self.ent_search_gr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_gr)
 
-        btn_reset_gr = create_btn_outline(tb, text="↺ Reset", command=self._reset_gr_filters)
+        btn_reset_gr = create_btn_outline(tb_filters, text="↺ Reset", command=self._reset_gr_filters)
         btn_reset_gr.pack(side="left", padx=(SP_0, SP_10))
 
-        btn_add = create_btn_success(
-            tb, text="📥 Terima Barang (BPB)", command=self.open_add_gr_dialog
-        )
-        btn_add.pack(side="left", padx=SP_4)
-
-        btn_view = create_btn_primary(
-            tb, text="🔍 Detail BPB", command=self.view_selected_gr_details
-        )
-        btn_view.pack(side="left", padx=SP_4)
-
-        btn_print = create_btn_secondary(
-            tb, text="🖨️ Cetak BPB", command=self.print_selected_gr
-        )
-        btn_print.pack(side="left", padx=SP_4)
+        # Pagination (Dipasang lebih dulu ke sisi bawah agar tidak terpotong di layar 1366x768)
+        self.paginator_gr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_gr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
         # Table
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
@@ -168,11 +185,15 @@ class ProcurementGRView(tk.Frame):
         sb.pack(fill="y", side="right")
 
         self.tree_gr.bind("<Double-1>", lambda e: self.view_selected_gr_details())
+        self.tree_gr.bind("<<TreeviewSelect>>", lambda e: self._update_gr_action_buttons())
 
-        # Pagination
-        self.paginator_gr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator_gr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
+    def _update_gr_action_buttons(self):
+        has_sel = bool(self.tree_gr.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_view") and self.btn_view.winfo_exists():
+            self.btn_view.configure(state=st)
+        if hasattr(self, "btn_print") and self.btn_print.winfo_exists():
+            self.btn_print.configure(state=st)
 
     def _reset_gr_filters(self):
         self.cb_gr_supp_filter.set("Semua Supplier")
@@ -202,6 +223,7 @@ class ProcurementGRView(tk.Frame):
             ), tags=(get_zebra_tag(idx),))
 
         self.paginator_gr.update_pagination(getattr(self, "gr_total_count", len(self.gr_list)))
+        self._update_gr_action_buttons()
 
     def load_data(self, reset_page=True):
         """Memuat halaman BPB dari backend (server-side pagination) + data pendukung dialog"""
@@ -281,15 +303,19 @@ class ProcurementGRView(tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (BPB)")
-        dlg.geometry("980x680")
-        dlg.minsize(900, 600)
+        sw = dlg.winfo_screenwidth()
+        sh = dlg.winfo_screenheight()
+        dlg_w = min(980, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        dlg.geometry(f"{dlg_w}x{dlg_h}")
+        dlg.minsize(min(860, sw - 40), min(500, sh - 80))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -297,7 +323,7 @@ class ProcurementGRView(tk.Frame):
 
         lbl_badge = tk.Label(
             header, text="📥", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
@@ -306,7 +332,7 @@ class ProcurementGRView(tk.Frame):
 
         tk.Label(
             title_box, text="Bukti Penerimaan Barang (BPB)",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -356,12 +382,12 @@ class ProcurementGRView(tk.Frame):
 
         tk.Label(r2, text="No. Surat Jalan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
         ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=22)
-        ent_sj.insert(0, f"SJ-{date.today().strftime('%Y%m%d')}-01")
+        ent_sj.insert(0, f"SJ-{get_today_wib().strftime('%Y%m%d')}-01")
         ent_sj.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
         tk.Label(r2, text="Tgl Terima *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         ent_rec_date = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
-        ent_rec_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        ent_rec_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_rec_date.pack(side="left", ipady=3)
 
         btn_cal = create_btn_outline(
@@ -371,17 +397,17 @@ class ProcurementGRView(tk.Frame):
         btn_cal.pack(side="left", padx=(SP_2, SP_16))
 
         tk.Label(r2, text="Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        lbl_lokasi = tk.Label(r2, text=" 🏢 Stok Umum Gudang (Wajib) ", font=(FONT_NAME, 9, "bold"), bg="#e0f2fe", fg="#0369a1", relief="solid", bd=1, padx=SP_6, pady=SP_2)
+        lbl_lokasi = tk.Label(r2, text=" 🏢 Stok Umum Gudang (Wajib) ", font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
         lbl_lokasi.pack(side="left")
 
         # Notice Card
-        notice_box = tk.Frame(card, bg="#f0fdf4", padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        notice_box = tk.Frame(card, bg=BG_SUCCESS, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         notice_box.pack(fill="x", pady=(SP_0, SP_6))
 
         lbl_notice = tk.Label(
             notice_box,
             text="📦 Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol '✏️ Ubah Qty Diterima' jika barang yang datang sebagian / parsial.",
-            font=(FONT_NAME, 9), fg="#166534", bg="#f0fdf4"
+            font=(FONT_NAME, 9), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         )
         lbl_notice.pack(anchor="w")
         auto_wrap_label(lbl_notice)
@@ -505,7 +531,7 @@ class ProcurementGRView(tk.Frame):
             f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_12))
 
             tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Qty Dipesan di PO: {it['ordered_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg="#166534", bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Qty Dipesan di PO: {it['ordered_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
             tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
             f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
@@ -595,7 +621,7 @@ class ProcurementGRView(tk.Frame):
         lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         lbl_loading.pack(side="left", padx=SP_10)
 
-        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg="#15803d", bg=BG_SURFACE_CARD)
+        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
         # Trigger initial loading of selected PO items
@@ -627,7 +653,7 @@ class ProcurementGRView(tk.Frame):
                 return
 
             supp_id = po.get("supplier_id")
-            rec_date_str = ent_rec_date.get().strip() or date.today().strftime("%Y-%m-%d")
+            rec_date_str = ent_rec_date.get().strip() or get_today_wib().strftime("%Y-%m-%d")
 
             payload = {
                 "po_id": po_id,
@@ -759,7 +785,7 @@ class ProcurementGRView(tk.Frame):
 
         lbl_badge = tk.Label(
             header, text="📋", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
@@ -768,7 +794,7 @@ class ProcurementGRView(tk.Frame):
 
         tk.Label(
             title_box, text=f"Detail Bukti Penerimaan Barang: {gr.get('receipt_no', '-')}",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -860,19 +886,19 @@ class ProcurementGRView(tk.Frame):
             unit_counts[u] = unit_counts.get(u, 0) + int(it.get("received_qty", 0) or 0)
         unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
 
-        recap_box = tk.Frame(card, bg="#f0fdf4", padx=SP_16, pady=SP_8, relief="solid", bd=1)
+        recap_box = tk.Frame(card, bg=BG_SUCCESS, padx=SP_16, pady=SP_8, relief="solid", bd=1)
         recap_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
             recap_box,
             text=f"📊 REKAPAN PENERIMAAN:  {total_items_count} Macam Produk   |   Total Diterima: {unit_summary_str}",
-            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
         tk.Label(
             recap_box,
             text=f"Total Nilai: {format_rupiah(gr.get('total_amount', 0))}",
-            font=(FONT_NAME, 11, "bold"), fg="#15803d", bg="#f0fdf4"
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="right")
 
         # Table of Items

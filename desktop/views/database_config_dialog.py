@@ -19,6 +19,10 @@ from desktop.styles import (
     COLOR_BLUE,
     COLOR_GREEN,
     COLOR_PRIMARY,
+    COLOR_WARNING,
+    COLOR_SUCCESS,
+    BG_WARNING_LIGHT,
+    BG_TEAL_TINT,
     FONT_BOLD,
     FONT_MONO,
     FONT_REGULAR,
@@ -298,7 +302,7 @@ class DatabaseConfigDialog(StandardModal):
         self.lbl_mode_warning = tk.Label(
             card_container,
             text="",
-            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#fffbeb", justify="left",
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
             anchor="w"
         )
         self.lbl_mode_warning.pack(fill="x", pady=(SP_0, SP_10))
@@ -367,24 +371,24 @@ class DatabaseConfigDialog(StandardModal):
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
-        sync_card = tk.Frame(card_container, bg="#f0fdfa", relief="solid", bd=1, padx=SP_10, pady=SP_8)
+        sync_card = tk.Frame(card_container, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_10, pady=SP_8)
         sync_card.pack(fill="x", pady=(SP_0, SP_4))
 
         self.lbl_sync_engine = tk.Label(
             sync_card, text="Status Engine: Memeriksa koneksi...",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg="#f0fdfa"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         )
         self.lbl_sync_engine.pack(anchor="w")
 
         self.lbl_sync_details = tk.Label(
             sync_card, text="Replika Lokal: tokoku.db | Terakhir Disinkronkan: -",
-            font=FONT_MICRO, fg=TEXT_MUTED, bg="#f0fdfa"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_TEAL_TINT
         )
         self.lbl_sync_details.pack(anchor="w", pady=(SP_2, SP_2))
 
         self.lbl_offline_trxs = tk.Label(
             sync_card, text="Antrian Transaksi Offline: 0 data",
-            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#f0fdfa"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_TEAL_TINT
         )
         self.lbl_offline_trxs.pack(anchor="w")
 
@@ -403,7 +407,7 @@ class DatabaseConfigDialog(StandardModal):
 
         self.btn_upload_trxs = tk.Button(
             sync_btn_bar, text="⬆️ Unggah Transaksi (SQLite ➔ MySQL)", font=(FONT_NAME, 8, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", pady=SP_6, command=self._do_upload_offline_trxs
         )
         self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
@@ -446,7 +450,7 @@ class DatabaseConfigDialog(StandardModal):
                       "Mode ini hanya untuk situasi darurat / station terisolasi. "
                       "Untuk kembali ke mode online, pilih \"Online — MySQL Terpusat\" lalu "
                       "lengkapi kredensial MySQL dan simpan."),
-                fg="#b45309", bg="#fffbeb"
+                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
             )
             if hasattr(self, "btn_test"):
                 try:
@@ -459,7 +463,7 @@ class DatabaseConfigDialog(StandardModal):
                       "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
                       "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
                       "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."),
-                fg=COLOR_PRIMARY, bg="#f0fdfa"
+                fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
             )
             if hasattr(self, "btn_test"):
                 try:
@@ -492,13 +496,13 @@ class DatabaseConfigDialog(StandardModal):
             if is_offline:
                 self.lbl_sync_engine.configure(
                     text="Status Engine: 🟠 MODE OFFLINE AKTIF (Menggunakan SQLite Lokal)",
-                    fg="#b45309"
+                    fg=COLOR_WARNING
                 )
             else:
                 status_txt = "🟢 ONLINE (Terhubung ke MySQL Server)" if mysql_ok else "🟡 MYSQL TERHUBUNG LOKAL"
                 self.lbl_sync_engine.configure(
                     text=f"Status Engine: {status_txt}",
-                    fg="#15803d"
+                    fg=COLOR_SUCCESS
                 )
 
             self.lbl_sync_details.configure(

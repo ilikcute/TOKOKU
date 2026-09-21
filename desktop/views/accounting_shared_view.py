@@ -222,43 +222,68 @@ class AccountingLedgerView(tk.Frame):
         self.card_count = self._create_kpi_card(cards_frame, cfg["kpi_count_title"], cfg["kpi_count_zero"], COLOR_CYAN)
 
         flt_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        flt_card.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
-        flt_bar = tk.Frame(flt_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        flt_card.pack(fill="x", padx=SP_16, pady=(SP_0, SP_6))
+        flt_bar = tk.Frame(flt_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         flt_bar.pack(fill="x")
 
-        tk.Label(flt_bar, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.cb_status = ttk.Combobox(flt_bar, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], state="readonly", width=13)
+        # Baris 1 Filter: Status, Supplier/Customer, & Cari
+        r1 = tk.Frame(flt_bar, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 4))
+
+        tk.Label(r1, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.cb_status = ttk.Combobox(r1, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], state="readonly", width=13)
         self.cb_status.current(0)
         self.cb_status.pack(side="left", padx=(SP_4, SP_12), ipady=2)
         self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text=cfg["party_filter_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        cb_party = ttk.Combobox(flt_bar, values=[cfg["party_all_opt"]], state="readonly", width=22)
+        tk.Label(r1, text=cfg["party_filter_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        cb_party = ttk.Combobox(r1, values=[cfg["party_all_opt"]], state="readonly", width=22)
         cb_party.current(0)
         setattr(self, cfg["cb_party_attr"], cb_party)
         cb_party.pack(side="left", padx=(SP_4, SP_12), ipady=2)
         cb_party.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = tk.Entry(flt_bar, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=18)
+        tk.Label(r1, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_search = tk.Entry(r1, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=18)
         self.ent_search.pack(side="left", padx=(SP_4, SP_8), ipady=2)
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
 
-        tk.Label(flt_bar, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_start_date = tk.Entry(flt_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
+        # Baris 2 Filter: Periode Tanggal, Terapkan, & Reset
+        r2 = tk.Frame(flt_bar, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        tk.Label(r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_start_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_start_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_outline(r2, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(flt_bar, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_end_date = tk.Entry(flt_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
+        tk.Label(r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.ent_end_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_end_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
-        create_btn_outline(flt_bar, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
+        create_btn_outline(r2, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
 
-        create_btn_primary(flt_bar, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
-        create_btn_secondary(flt_bar, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")
+        create_btn_primary(r2, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_secondary(r2, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")
 
+        # Bottom Action Bar & Pagination (Dipack pertama di bottom agar tidak terdorong)
+        bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
+        bottom_frame.pack(fill="x", side="bottom", pady=(SP_0, SP_6))
+
+        btn_box = tk.Frame(bottom_frame, bg=BG_MAIN)
+        btn_box.pack(side="left")
+        self.btn_pay = create_btn_success(btn_box, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm")
+        self.btn_pay.pack(side="left", padx=(SP_0, SP_8))
+        self.btn_detail = create_btn_primary(btn_box, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
+        self.btn_detail.pack(side="left", padx=(SP_0, SP_8))
+        self.btn_export = create_btn_outline(btn_box, text="📊 Export Excel", command=self._export_to_excel, size="sm")
+        self.btn_export.pack(side="left")
+
+        self.paginator = TablePaginator(bottom_frame, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_MAIN, fg=TEXT_PRIMARY)
+        self.paginator.pack(side="right")
+
+        # Table Card (Mengisi sisa area)
         tbl_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        tbl_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_6))
+        tbl_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
         cols = tuple(k for k, *_ in cfg["tree_columns"])
         self.tree = ttk.Treeview(tbl_card, columns=cols, show="headings", height=15)
@@ -278,21 +303,6 @@ class AccountingLedgerView(tk.Frame):
         sb_x.pack(fill="x", side="bottom", padx=(SP_10, SP_10))
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
-
-        bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
-        bottom_frame.pack(fill="x", side="bottom", pady=(SP_0, SP_8))
-
-        btn_box = tk.Frame(bottom_frame, bg=BG_MAIN)
-        btn_box.pack(side="left")
-        self.btn_pay = create_btn_success(btn_box, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm")
-        self.btn_pay.pack(side="left", padx=(SP_0, SP_8))
-        self.btn_detail = create_btn_primary(btn_box, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
-        self.btn_detail.pack(side="left", padx=(SP_0, SP_8))
-        self.btn_export = create_btn_outline(btn_box, text="📊 Export Excel", command=self._export_to_excel, size="sm")
-        self.btn_export.pack(side="left")
-
-        self.paginator = TablePaginator(bottom_frame, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_MAIN, fg=TEXT_PRIMARY)
-        self.paginator.pack(side="right")
 
     def _reset_filters(self):
         cfg = self.CONFIG

@@ -4,6 +4,7 @@ from sqlalchemy import or_, and_, desc, func
 from typing import List, Optional, Dict, Any, Union
 from datetime import datetime, date, timedelta
 from decimal import Decimal
+from app.utils.money import to_decimal, quantize_money
 
 from app.database import get_db
 from app.models import (
@@ -500,7 +501,7 @@ def pay_accounts_receivable_installment(
 
     # Tambah omset kas masuk ke shift kasir aktif jika cash
     if active_shift and method_enum == PaymentMethodEnum.CASH:
-        active_shift.total_cash_sales = float(active_shift.total_cash_sales) + float(inst.amount)
+        active_shift.total_cash_sales = to_decimal(active_shift.total_cash_sales) + to_decimal(inst.amount)
 
     db.commit()
     db.refresh(inst)

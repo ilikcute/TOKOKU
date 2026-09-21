@@ -190,6 +190,9 @@ def test_instantiate_dialogs_with_standard_modal_contract(root_tk):
 
 def test_attach_focus_lifecycle_and_set_entry_state(root_tk):
     """Test that attach_focus_lifecycle and set_entry_state work safely without TclError on standard Tkinter Entry"""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
     from desktop.styles import attach_focus_lifecycle, set_entry_state
     import tkinter as tk
 

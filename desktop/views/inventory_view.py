@@ -23,6 +23,8 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_PRIMARY, TEXT_SUCCESS,
     BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, BG_SIDEBAR_TEAL,
+    BG_SUCCESS, BG_ERROR, BG_WARNING, BG_INFO, BG_TEAL_TINT, BG_INDIGO_TINT, COLOR_INDIGO,
+    BG_DARK_AMBER, TEXT_AMBER_LIGHT, TEXT_TEAL_LIGHT,
     FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -34,6 +36,7 @@ from desktop.design_system import (
 from desktop.spacing import SP_4, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
@@ -60,10 +63,10 @@ class InventoryView(tk.Frame):
 
         # 1. Active KKSO Banner Card
         self.kkso_banner_frame = ctk.CTkFrame(
-            self.container, fg_color=BG_SIDEBAR_TEAL, corner_radius=8, border_width=1, border_color="#0d9488"
+            self.container, fg_color=BG_SIDEBAR_TEAL, corner_radius=8, border_width=1, border_color=COLOR_PRIMARY
         )
         self.lbl_kkso_banner = tk.Label(
-            self.kkso_banner_frame, text="", font=FONT_EMPHASIS, fg="#ccfbf1", bg=BG_SIDEBAR_TEAL
+            self.kkso_banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_TEAL_LIGHT, bg=BG_SIDEBAR_TEAL
         )
         self.lbl_kkso_banner.pack(side="left", padx=SP_16, pady=8)
 
@@ -84,10 +87,10 @@ class InventoryView(tk.Frame):
 
         # 2. Low stock alert banner
         self.banner_frame = ctk.CTkFrame(
-            self.container, fg_color="#78350f", corner_radius=8, border_width=1, border_color=COLOR_YELLOW_HOVER
+            self.container, fg_color=BG_DARK_AMBER, corner_radius=8, border_width=1, border_color=COLOR_YELLOW_HOVER
         )
         self.lbl_banner = tk.Label(
-            self.banner_frame, text="", font=FONT_EMPHASIS, fg="#fef08a", bg="#78350f"
+            self.banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_AMBER_LIGHT, bg=BG_DARK_AMBER
         )
         self.lbl_banner.pack(side="left", padx=SP_16, pady=8)
 
@@ -151,10 +154,11 @@ class InventoryView(tk.Frame):
         )
         btn_kkso_start.pack(side="left", padx=4)
 
-        btn_so_single = create_btn_warning(
+        self.btn_so_single = create_btn_warning(
             act_frame, text="📝 Koreksi Stok Satuan", command=self.open_stock_opname_dialog
         )
-        btn_so_single.pack(side="left", padx=4)
+        self.btn_so_single.pack(side="left", padx=4)
+        self.btn_so_single.configure(state="disabled")
 
         btn_ref = create_btn_secondary(
             act_frame, text="🔄 Segarkan Data", command=self.load_data
@@ -164,6 +168,9 @@ class InventoryView(tk.Frame):
         # 4. Inventory Table
         table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
+
+        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, 8))
 
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(15, 4))
@@ -205,10 +212,12 @@ class InventoryView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
-        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, 8))
+    def _on_tree_selection_changed(self, event=None):
+        st = "normal" if self.tree.selection() else "disabled"
+        if hasattr(self, "btn_so_single"):
+            self.btn_so_single.configure(state=st)
 
     def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
@@ -352,6 +361,7 @@ class InventoryView(tk.Frame):
             ), tags=(get_zebra_tag(idx),))
 
         self.paginator.update_pagination(getattr(self, "products_total", len(self.page_items)))
+        self._on_tree_selection_changed()
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -468,7 +478,7 @@ class InventoryView(tk.Frame):
 
         tk.Label(
             title_box, text="Audit & Sesuaikan Saldo Stok Produk Tertentu secara Cepat",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM BUTTONS (PACK BOTTOM FIRST)
@@ -620,11 +630,11 @@ class StartKKSODialog(StandardModal):
         attach_focus_lifecycle(self.ent_notes)
 
         # Operational Rules Note Card
-        rule_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        rule_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         rule_box.pack(fill="x", pady=(0, 6))
         tk.Label(
             rule_box, text="ℹ️ Mekanisme Live Audit & Saldo Berjalan:",
-            font=FONT_LABEL, fg=TEXT_SUCCESS, bg="#f0fdf4"
+            font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS
         ).pack(anchor="w")
         rule_text = (
             "1. Sistem akan meng-capture saldo buku on-hand saat ini sebagai baseline awal.\n"
@@ -632,7 +642,7 @@ class StartKKSODialog(StandardModal):
             "3. Petugas menghitung fisik secara terpisah: Lokasi Toko dan Lokasi Gudang."
         )
         tk.Label(
-            rule_box, text=rule_text, font=FONT_MICRO, fg=COLOR_GREEN_HOVER, bg="#f0fdf4", justify="left", wraplength=490
+            rule_box, text=rule_text, font=FONT_MICRO, fg=COLOR_GREEN_HOVER, bg=BG_SUCCESS, justify="left", wraplength=490
         ).pack(anchor="w", pady=(4, 0))
 
         self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
@@ -739,16 +749,16 @@ class KKSOQRCodeDialog(StandardModal):
         self.ent_url.pack(fill="x", pady=(3, 8), ipady=3)
         attach_focus_lifecycle(self.ent_url)
 
-        info_box = tk.Frame(card, bg="#f0fdf4", padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
-        tk.Label(info_box, text="💡 Petunjuk Penggunaan:", font=FONT_LABEL, fg=TEXT_SUCCESS, bg="#f0fdf4").pack(anchor="w")
+        tk.Label(info_box, text="💡 Petunjuk Penggunaan:", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w")
         info_text = (
             "1. Pastikan Smartphone / Tablet terhubung ke Wi-Fi yang sama dengan PC.\n"
             "2. Arahkan kamera HP ke QR Code di atas, lalu buka link yang muncul.\n"
             "3. Petugas dapat scan barcode pakai kamera HP & simpan hitungan fisik.\n"
             "4. Hasil input dari HP akan otomatis masuk ke monitor PC ini secara live!"
         )
-        lbl_info = tk.Label(info_box, text=info_text, font=FONT_MICRO, fg=COLOR_GREEN_HOVER, bg="#f0fdf4", justify="left")
+        lbl_info = tk.Label(info_box, text=info_text, font=FONT_MICRO, fg=COLOR_GREEN_HOVER, bg=BG_SUCCESS, justify="left")
         lbl_info.pack(anchor="w", pady=(3, 0))
         auto_wrap_label(lbl_info)
 
@@ -775,7 +785,7 @@ class KKSOQRCodeDialog(StandardModal):
                 )
                 qr.add_data(full_url)
                 qr.make(fit=True)
-                img = qr.make_image(fill_color=COLOR_PRIMARY, back_color="#ffffff")
+                img = qr.make_image(fill_color=COLOR_PRIMARY, back_color=BG_SURFACE_CARD)
                 self.qr_image_tk = ImageTk.PhotoImage(img)
                 self.lbl_qr_container.configure(image=self.qr_image_tk, text="")
             except Exception as e:
@@ -814,13 +824,17 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self._is_saving = False
 
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
-        self.geometry("1060x700")
-        self.minsize(960, 620)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1060, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
         self._build_ui()
-        center_window(self, 1060, 700, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self.load_items()
         self._start_auto_sync_timer()
         self.focus_set()
@@ -920,7 +934,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         target_name = f"Rak: {self.session_data.get('target_rack_name')}" if self.session_data.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
         tk.Label(
             title_box, text=f"Cakupan: {target_name} | Input fisik terpisah: Lokasi Toko/Display dan Lokasi Gudang",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Button Bar (PACK BOTTOM FIRST)
@@ -1662,7 +1676,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
         tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(anchor="w")
-        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=FONT_MICRO, fg="#ccfbf1", bg=BG_MODAL_HEADER).pack(anchor="w")
+        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER).pack(anchor="w")
 
         # Bottom bar
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=10)
@@ -1763,13 +1777,17 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.recon_data = None
 
         self.title(f"Draft Rekonsiliasi & Finalisasi: {session_data.get('opname_no')}")
-        self.geometry("1180x750")
-        self.minsize(1020, 620)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1180, max(700, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(960, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
         self._build_ui()
-        center_window(self, 1180, 750, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self.load_reconciliation()
         self.focus_set()
 
@@ -1794,7 +1812,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Tahap 2: Investigasi Selisih & Koreksi Hitung Ulang | Hitungan Fisik Awal Terkunci untuk Audit",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
@@ -1838,10 +1856,10 @@ class KKSOReconciliationDialog(tk.Toplevel):
         kpi_row.columnconfigure(4, weight=1)
 
         self.kpi_total = self._create_kpi_card(kpi_row, 0, "Total Produk", "0 Item", COLOR_PRIMARY, BG_INPUT_MUTED)
-        self.kpi_accuracy = self._create_kpi_card(kpi_row, 1, "Akurasi Hitung Awal", "0%", COLOR_GREEN, "#f0fdf4")
-        self.kpi_surplus = self._create_kpi_card(kpi_row, 2, "Varian Lebih (+)", "0 Item", COLOR_BLUE, "#f0f9ff")
-        self.kpi_deficit = self._create_kpi_card(kpi_row, 3, "Varian Kurang (-)", "0 Item", COLOR_RED, "#fef2f2")
-        self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", COLOR_YELLOW, "#fffbeb")
+        self.kpi_accuracy = self._create_kpi_card(kpi_row, 1, "Akurasi Hitung Awal", "0%", COLOR_GREEN, BG_SUCCESS)
+        self.kpi_surplus = self._create_kpi_card(kpi_row, 2, "Varian Lebih (+)", "0 Item", COLOR_BLUE, BG_INFO)
+        self.kpi_deficit = self._create_kpi_card(kpi_row, 3, "Varian Kurang (-)", "0 Item", COLOR_RED, BG_ERROR)
+        self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", COLOR_YELLOW, BG_WARNING)
 
         # Action and Filter Bar
         info_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=10, pady=6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -1907,10 +1925,10 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.column("diff_rp", width=105, anchor="e")
         self.tree.column("status", width=105, anchor="center")
 
-        self.tree.tag_configure("surplus", background="#f0f9ff", foreground=COLOR_BLUE)
-        self.tree.tag_configure("deficit", background="#fef2f2", foreground=COLOR_RED)
+        self.tree.tag_configure("surplus", background=BG_INFO, foreground=COLOR_BLUE)
+        self.tree.tag_configure("deficit", background=BG_ERROR, foreground=COLOR_RED)
         self.tree.tag_configure("match", background=BG_SURFACE_CARD, foreground=TEXT_PRIMARY)
-        self.tree.tag_configure("revised", background="#fffbeb", foreground=COLOR_YELLOW)
+        self.tree.tag_configure("revised", background=BG_WARNING, foreground=COLOR_YELLOW)
         self.tree.tag_configure("uncounted", background=BG_INPUT_MUTED, foreground=TEXT_MUTED)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
@@ -2235,13 +2253,17 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.opname_no = opname_no
 
         self.title(f"Pratinjau Dokumen Berita Acara KKSO: {opname_no}")
-        self.geometry("1080x740")
-        self.minsize(960, 580)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1080, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(880, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
         self._build_ui()
-        center_window(self, 1080, 740, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self.focus_set()
 
     def _build_ui(self):
@@ -2265,7 +2287,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Dokumen Audit Siap Dicetak / Disimpan untuk Arsip & Pengesahan Manajemen Toko",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
@@ -2383,14 +2405,18 @@ class KKSOReportDialog(tk.Toplevel):
     def __init__(self, parent):
         super().__init__(parent)
         self.title("Laporan Hasil Stock Opname (KKSO)")
-        self.geometry("1140x720")
-        self.minsize(980, 580)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1140, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
         self.sessions = []
         self._build_ui()
-        center_window(self, 1140, 720, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self.load_sessions()
         self.focus_set()
 
@@ -2415,7 +2441,7 @@ class KKSOReportDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Arsip & Riwayat Seluruh Sesi Audit Fisik Toko, Penyesuaian Saldo, Analisis Akurasi, dan Cetak Berita Acara",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
@@ -2458,9 +2484,9 @@ class KKSOReportDialog(tk.Toplevel):
         kpi_row.columnconfigure(3, weight=1)
 
         self.kpi_total_sessions = self._create_kpi_card(kpi_row, 0, "Total Sesi KKSO", "0 Sesi", COLOR_PRIMARY, BG_INPUT_MUTED)
-        self.kpi_finalized_sessions = self._create_kpi_card(kpi_row, 1, "Sesi Selesai (Adjusted)", "0 Sesi", COLOR_GREEN, "#f0fdf4")
-        self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", COLOR_BLUE, "#f0f9ff")
-        self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", COLOR_YELLOW, "#fffbeb")
+        self.kpi_finalized_sessions = self._create_kpi_card(kpi_row, 1, "Sesi Selesai (Adjusted)", "0 Sesi", COLOR_GREEN, BG_SUCCESS)
+        self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", COLOR_BLUE, BG_INFO)
+        self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", COLOR_YELLOW, BG_WARNING)
 
         # Filter Bar
         filter_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -2708,8 +2734,12 @@ class StockCardDialog(tk.Toplevel):
     def __init__(self, parent, products=None, initial_product_id=None):
         super().__init__(parent)
         self.title("Kartu Stok Barang (Inventory Stock Card)")
-        self.geometry("1140x740")
-        self.minsize(980, 600)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1140, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
@@ -2718,7 +2748,7 @@ class StockCardDialog(tk.Toplevel):
         self.card_data = None
 
         self._build_ui()
-        center_window(self, 1140, 740, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self._init_defaults()
         self.focus_set()
 
@@ -2743,7 +2773,7 @@ class StockCardDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
@@ -2755,11 +2785,11 @@ class StockCardDialog(tk.Toplevel):
         )
         btn_close.pack(side="right")
 
-        btn_print = create_btn_primary(
+        self.btn_print = create_btn_primary(
             bottom_bar, text="🖨️ Cetak Kartu Stok", size="md",
             command=self._do_print_preview
         )
-        btn_print.pack(side="right", padx=(0, 8))
+        self.btn_print.pack(side="right", padx=(0, 8))
 
         # 3. Main Container Card
         card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -2778,7 +2808,8 @@ class StockCardDialog(tk.Toplevel):
         self.prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
         self.cb_prod = ttk.Combobox(row1, values=self.prod_options, font=FONT_CAPTION, width=50)
         self.cb_prod.pack(side="left", padx=(0, 12))
-        self.cb_prod.bind("<<ComboboxSelected>>", lambda e: self.load_stock_card())
+        self.cb_prod.bind("<<ComboboxSelected>>", self._on_prod_selected)
+        self.cb_prod.bind("<KeyRelease>", self._on_prod_selected)
 
         # Row 2: Date Filters & Preset Buttons
         row2 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
@@ -2794,26 +2825,29 @@ class StockCardDialog(tk.Toplevel):
         self.ent_end.pack(side="left", padx=(0, 10), ipady=2)
         attach_focus_lifecycle(self.ent_end)
 
-        btn_query = create_btn_primary(
+        self.btn_query = create_btn_primary(
             row2, text="🔍 Tampilkan Kartu Stok", size="sm",
             command=self.load_stock_card
         )
-        btn_query.pack(side="left", padx=(0, 12))
+        self.btn_query.pack(side="left", padx=(0, 12))
 
         # Quick Presets
         tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 4))
+        self.preset_btns = []
         for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
-            create_btn_outline(
+            b_p = create_btn_outline(
                 row2, text=label, size="sm",
                 command=lambda d=days: self._set_date_preset(d)
-            ).pack(side="left", padx=2)
+            )
+            b_p.pack(side="left", padx=2)
+            self.preset_btns.append(b_p)
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(card, bg="#f0fdf4", relief="solid", bd=1, padx=12, pady=6, highlightbackground=BORDER_DEFAULT)
+        self.info_banner = tk.Frame(card, bg=BG_SUCCESS, relief="solid", bd=1, padx=12, pady=6, highlightbackground=BORDER_DEFAULT)
         self.info_banner.pack(fill="x", pady=(0, 8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
-            font=FONT_LABEL, fg=TEXT_SUCCESS, bg="#f0fdf4"
+            font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS
         )
         self.lbl_prod_info.pack(side="left")
 
@@ -2825,10 +2859,10 @@ class StockCardDialog(tk.Toplevel):
         kpi_row.columnconfigure(2, weight=1)
         kpi_row.columnconfigure(3, weight=1)
 
-        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", COLOR_PRIMARY, "#f0fdfa")
-        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", COLOR_GREEN, "#f0fdf4")
-        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", COLOR_RED, "#fef2f2")
-        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", COLOR_BLUE, "#f0f9ff")
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Saldo Awal Periode", "0 PCS", COLOR_PRIMARY, BG_TEAL_TINT)
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0 PCS", COLOR_GREEN, BG_SUCCESS)
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0 PCS", COLOR_RED, BG_ERROR)
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Saldo Akhir Berjalan", "0 PCS", COLOR_BLUE, BG_INFO)
 
         # Treeview Table
         tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -2876,8 +2910,24 @@ class StockCardDialog(tk.Toplevel):
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
 
+    def _update_action_buttons_state(self):
+        has_prod = bool(self._get_selected_product_id())
+        st = "normal" if has_prod else "disabled"
+        if hasattr(self, "btn_query"):
+            self.btn_query.configure(state=st)
+        if hasattr(self, "preset_btns"):
+            for b in self.preset_btns:
+                b.configure(state=st)
+        if hasattr(self, "btn_print"):
+            self.btn_print.configure(state=st)
+
+    def _on_prod_selected(self, event=None):
+        self._update_action_buttons_state()
+        if self._get_selected_product_id():
+            self.load_stock_card()
+
     def _init_defaults(self):
-        today = date.today()
+        today = get_today_wib()
         start_30 = today - timedelta(days=30)
         self.ent_start.insert(0, str(start_30))
         self.ent_end.insert(0, str(today))
@@ -2891,11 +2941,12 @@ class StockCardDialog(tk.Toplevel):
         elif self.products:
             self.cb_prod.current(0)
 
+        self._update_action_buttons_state()
         if self.cb_prod.get():
             self.load_stock_card()
 
     def _set_date_preset(self, preset):
-        today = date.today()
+        today = get_today_wib()
         self.ent_end.delete(0, "end")
         self.ent_end.insert(0, str(today))
         self.ent_start.delete(0, "end")
@@ -3066,8 +3117,12 @@ class StockMovementSummaryDialog(tk.Toplevel):
     def __init__(self, parent, products=None):
         super().__init__(parent)
         self.title("Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary)")
-        self.geometry("1240x760")
-        self.minsize(1050, 620)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        dlg_w = min(1200, max(600, sw - 60))
+        dlg_h = min(640, max(480, sh - 95))
+        self.geometry(f"{dlg_w}x{dlg_h}")
+        self.minsize(min(940, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
@@ -3076,7 +3131,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         self.filtered_data = []
 
         self._build_ui()
-        center_window(self, 1240, 760, parent)
+        center_window(self, dlg_w, dlg_h, parent)
         self._init_defaults()
         self.focus_set()
 
@@ -3101,7 +3156,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Matriks Terperinci: Saldo Awal | Pembelian | Retur Jual | Opname (+) | Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar (PACK BOTTOM FIRST)
@@ -3200,11 +3255,11 @@ class StockMovementSummaryDialog(tk.Toplevel):
         kpi_row.columnconfigure(3, weight=1)
         kpi_row.columnconfigure(4, weight=1)
 
-        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Total Saldo Awal", "0", COLOR_PRIMARY, "#f0fdfa")
-        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", COLOR_GREEN, "#f0fdf4")
-        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", COLOR_RED, "#fef2f2")
-        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", COLOR_BLUE, "#f0f9ff")
-        self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", "#4338ca", "#eef2ff")
+        self.kpi_opening = self._create_kpi_card(kpi_row, 0, "Total Saldo Awal", "0", COLOR_PRIMARY, BG_TEAL_TINT)
+        self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", COLOR_GREEN, BG_SUCCESS)
+        self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", COLOR_RED, BG_ERROR)
+        self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", COLOR_BLUE, BG_INFO)
+        self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", COLOR_INDIGO, BG_INDIGO_TINT)
 
         # Treeview Matrix Table
         tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -3280,7 +3335,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
             self.f_daily_inputs.pack(side="left")
 
     def _init_defaults(self):
-        today = date.today()
+        today = get_today_wib()
         self.ent_year.insert(0, str(today.year))
         self.ent_month.insert(0, str(today.month))
         self.ent_daily_from.insert(0, str(today - timedelta(days=7)))
@@ -3296,11 +3351,11 @@ class StockMovementSummaryDialog(tk.Toplevel):
             try:
                 yr = int(self.ent_year.get().strip())
             except (ValueError, AttributeError):
-                yr = date.today().year
+                yr = get_today_wib().year
             try:
                 mo = int(self.ent_month.get().strip())
             except (ValueError, AttributeError):
-                mo = date.today().month
+                mo = get_today_wib().month
             d_from, d_to = None, None
         else:
             yr, mo = None, None

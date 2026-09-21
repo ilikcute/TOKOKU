@@ -11,6 +11,8 @@ try:
 except Exception:
     TIMEZONE_JKT = datetime.timezone(datetime.timedelta(hours=7), name="WIB")
 
+WIB_TZ = TIMEZONE_JKT
+
 # -----------------------------------------------------------------------------
 # 2. LOCALE SETUP (id_ID / indonesian)
 # -----------------------------------------------------------------------------
@@ -80,6 +82,10 @@ MONTHS_ID = {
 def get_now_wib() -> datetime.datetime:
     """Mengembalikan waktu saat ini di zona waktu Asia/Jakarta (WIB)."""
     return datetime.datetime.now(TIMEZONE_JKT)
+
+def get_today_wib() -> datetime.date:
+    """Mengembalikan tanggal hari ini (date) di zona waktu Asia/Jakarta (WIB)."""
+    return get_now_wib().date()
 
 def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None) -> str:
     """

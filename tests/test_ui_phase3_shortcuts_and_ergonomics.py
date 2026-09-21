@@ -9,16 +9,11 @@ def test_main_window_shortcuts_no_f3_collision():
     """
     from desktop.main_window import MainWindow
 
-    root = tk.Tk()
-    root.withdraw()
-    try:
-        # Periksa implementasi _bind_global_shortcuts pada class MainWindow
-        import inspect
-        src = inspect.getsource(MainWindow._bind_global_shortcuts)
-        assert '"<F3>"' not in src and "'<F3>'" not in src, "F3 masih ter-bind di main_window!"
-        assert "<Control-b>" in src, "Ctrl+B harus ter-bind untuk toggle_sidebar"
-    finally:
-        root.destroy()
+    # Periksa implementasi _bind_global_shortcuts pada class MainWindow
+    import inspect
+    src = inspect.getsource(MainWindow._bind_global_shortcuts)
+    assert '"<F3>"' not in src and "'<F3>'" not in src, "F3 masih ter-bind di main_window!"
+    assert "<Control-b>" in src, "Ctrl+B harus ter-bind untuk toggle_sidebar"
 
 def test_pos_view_shortcuts_and_ergonomics():
     """

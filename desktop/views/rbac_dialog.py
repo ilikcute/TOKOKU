@@ -31,6 +31,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_WHITE,
+    TEXT_PLACEHOLDER,
     attach_focus_lifecycle,
     center_window,
     get_zebra_tag,
@@ -555,6 +556,19 @@ class RBACDialog(StandardModal):
             search_box, text="🔍 Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         ).pack(side="right", padx=(SP_0, SP_4))
 
+        # Users Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        u_footer = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_4)
+        u_footer.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+        self.lbl_user_count = tk.Label(
+            u_footer, text="Total: 0 Pengguna Terdaftar", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        )
+        self.lbl_user_count.pack(side="left", padx=SP_4)
+        tk.Label(
+            u_footer, text="💡 Klik ganda baris untuk mengedit data pengguna", font=FONT_CAPTION,
+            fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+        ).pack(side="right", padx=SP_4)
+
         # Users Table
         u_tree_frame = tk.Frame(tab_users, bg=BG_SURFACE_CARD)
         u_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
@@ -586,14 +600,6 @@ class RBACDialog(StandardModal):
         scroll_u_y.pack(side="right", fill="y")
         self.tree_users.bind("<Double-1>", lambda e: self._open_edit_user_dialog())
 
-        u_footer = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_4)
-        u_footer.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
-        self.lbl_user_count = tk.Label(
-            u_footer, text="Total: 0 Pengguna", font=FONT_LABEL,
-            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        )
-        self.lbl_user_count.pack(side="left", padx=SP_4)
-
         # --- TAB 2: PENGATURAN ROLE & HAK AKSES ---
         tab_roles = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         self.notebook.add(tab_roles, text="Pengaturan Hak Akses Role (RBAC)")
@@ -622,6 +628,10 @@ class RBACDialog(StandardModal):
         )
         btn_refresh_r.pack(side="left", padx=(SP_0, SP_8))
 
+        # Pagination Roles (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        self.paginator_roles = TablePaginator(tab_roles, self._render_roles_table, page_size=15, bg=BG_SURFACE_CARD)
+        self.paginator_roles.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
         # Role Table Frame
         r_tree_frame = tk.Frame(tab_roles, bg=BG_SURFACE_CARD)
         r_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
@@ -648,9 +658,6 @@ class RBACDialog(StandardModal):
         self.tree_roles.pack(side="left", fill="both", expand=True)
         scroll_r_y.pack(side="right", fill="y")
         self.tree_roles.bind("<Double-1>", lambda e: self._open_edit_role_dialog())
-
-        self.paginator_roles = TablePaginator(tab_roles, self._render_roles_table, page_size=15, bg=BG_SURFACE_CARD)
-        self.paginator_roles.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
     # =========================================================================
     # DATA LOADER & USER ACTIONS

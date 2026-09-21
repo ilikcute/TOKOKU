@@ -1,0 +1,129 @@
+import pytest
+from unittest.mock import MagicMock
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+from app.migrations import (
+    MigrationStatus,
+    MigrationStep,
+    MigrationResult,
+    is_idempotent_db_error,
+    run_all_migrations,
+    get_all_migration_steps
+)
+
+
+def test_is_idempotent_db_error_mysql():
+    """Memverifikasi klasifikasi error MySQL: idempotent vs fatal"""
+    # 1. Error Idempotent yang Diharapkan
+    for code in [1050, 1060, 1061, 1091]:
+        mock_orig = MagicMock()
+        mock_orig.args = (code, f"Mock MySQL error {code}")
+        exc = OperationalError("statement", {}, mock_orig)
+        assert is_idempotent_db_error(exc) is True, f"Error code {code} harus dianggap idempotent"
+
+    # 2. Error Fatal yang TIDAK BOLEH ditelan
+    fatal_codes = [
+        1064,  # Syntax error
+        1045,  # Access denied
+        1142,  # Permission denied
+        1205,  # Lock wait timeout
+        1213,  # Deadlock
+        2006,  # Server gone away
+        2013,  # Lost connection
+    ]
+    for code in fatal_codes:
+        mock_orig = MagicMock()
+        mock_orig.args = (code, f"Fatal MySQL error {code}")
+        exc = ProgrammingError("statement", {}, mock_orig)
+        assert is_idempotent_db_error(exc) is False, f"Error code {code} harus dianggap fatal (bukan idempotent)"
+
+
+def test_is_idempotent_db_error_sqlite():
+    """Memverifikasi klasifikasi error SQLite: idempotent vs fatal"""
+    # 1. Error Idempotent SQLite
+    idempotent_messages = [
+        "duplicate column name: code",
+        "index ix_products_code already exists",
+        "table products already exists",
+        "no such column: in_qty",
+        "no such index: idx_old"
+    ]
+    for msg in idempotent_messages:
+        exc = OperationalError("statement", {}, Exception(msg))
+        assert is_idempotent_db_error(exc) is True, f"Pesan '{msg}' harus dianggap idempotent"
+
+    # 2. Error Fatal SQLite
+    fatal_messages = [
+        "near 'CRASH_SYNTAX': syntax error",
+        "attempt to write a readonly database",
+        "database disk image is malformed",
+        "database is locked"
+    ]
+    for msg in fatal_messages:
+        exc = OperationalError("statement", {}, Exception(msg))
+        assert is_idempotent_db_error(exc) is False, f"Pesan '{msg}' harus dianggap fatal"
+
+
+def test_migration_runner_idempotency_on_sqlite():
+    """
+    Menjalankan migrasi dua kali pada database SQLite:
+    - Run 1: Semua tabel dan kolom terbentuk (status SUCCESS).
+    - Run 2: Tidak ada error, kolom/indeks yang sudah ada menghasilkan SKIPPED (already exists).
+    - Tidak boleh ada yang FAILED.
+    """
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    # Eksekusi pertama
+    results_run1 = run_all_migrations(engine, raise_on_error=True)
+    failed_run1 = [r for r in results_run1 if r.status == MigrationStatus.FAILED]
+    assert len(failed_run1) == 0, f"Run 1 tidak boleh memiliki step FAILED: {failed_run1}"
+
+    # Eksekusi kedua (menguji idempotency)
+    results_run2 = run_all_migrations(engine, raise_on_error=True)
+    failed_run2 = [r for r in results_run2 if r.status == MigrationStatus.FAILED]
+    assert len(failed_run2) == 0, f"Run 2 tidak boleh memiliki step FAILED: {failed_run2}"
+
+    # Pada run kedua, sebagian besar ALTER TABLE ADD COLUMN harus berstatus SKIPPED
+    skipped_run2 = [r for r in results_run2 if r.status == MigrationStatus.SKIPPED]
+    assert len(skipped_run2) > 0, "Pada run kedua, kolom yang sudah ada harus tercatat SKIPPED"
+
+
+def test_migration_runner_detects_fatal_syntax_error():
+    """
+    Memverifikasi bahwa syntax error atau query rusak TIDAK DITELAN,
+    melainkan tercatat sebagai FAILED dan menaikkan RuntimeError saat raise_on_error=True.
+    """
+    from unittest.mock import patch
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    # Simulasikan ada step dengan query yang sengaja rusak
+    broken_step = MigrationStep(
+        step_id="MIG-BROKEN",
+        description="Broken syntax test step",
+        action="ALTER TABLE non_existent_table CRASH SYNTAX HERE INVALID;"
+    )
+
+    with patch("app.migrations.get_all_migration_steps", return_value=[broken_step]):
+        # Dengan raise_on_error=True, harus melempar RuntimeError
+        with pytest.raises(RuntimeError) as excinfo:
+            run_all_migrations(engine, raise_on_error=True)
+
+        assert "FATAL SCHEMA MIGRATION ERROR" in str(excinfo.value)
+        assert "MIG-BROKEN" in str(excinfo.value)
+
+        # Dengan raise_on_error=False, harus mengembalikan status FAILED tanpa crash
+        results = run_all_migrations(engine, raise_on_error=False)
+        assert len(results) == 1
+        assert results[0].status == MigrationStatus.FAILED
+        assert results[0].step_id == "MIG-BROKEN"

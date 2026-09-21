@@ -105,10 +105,13 @@ def start_ui_pump(root, interval_ms=30):
         except Exception:
             _ACTIVE_PUMP_ROOTS.discard(root_id)
 
-    try:
-        root.after(interval_ms, _pump)
-    except Exception:
-        pass
+def post_to_ui(callback, *args):
+    """
+    Kirimkan callback fungsi untuk dieksekusi secara aman di thread utama UI (Tkinter).
+    Dapat dipanggil dari worker thread manapun tanpa resiko crash / hang di Windows.
+    """
+    if callback:
+        _UI_QUEUE.put((callback, args))
 
 def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
     """

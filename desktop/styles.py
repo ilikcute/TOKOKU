@@ -2,11 +2,17 @@ import os
 import tkinter as tk
 from tkinter import ttk, font
 try:
-    import ttkbootstrap as tb
+    import ttkbootstrap as tb  # type: ignore
 except ImportError:
     tb = None
 
-from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah, get_now_wib, setup_indonesian_locale
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    Image = None
+    ImageTk = None
+
+from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah, get_now_wib, get_today_wib, setup_indonesian_locale
 
 # Inisialisasi default locale sistem ke id_ID
 setup_indonesian_locale()
@@ -48,13 +54,19 @@ def set_window_icon(window):
         if os.path.exists(APP_ICON_ICO):
             window.iconbitmap(APP_ICON_ICO)
         elif os.path.exists(APP_ICON_PNG):
-            img = ImageTk.PhotoImage(Image.open(APP_ICON_PNG))
+            if ImageTk and Image:
+                img = ImageTk.PhotoImage(Image.open(APP_ICON_PNG))
+            else:
+                img = tk.PhotoImage(file=APP_ICON_PNG)
             window.iconphoto(False, img)
             window._app_icon_ref = img
     except Exception:
         try:
             if os.path.exists(APP_ICON_PNG):
-                img = ImageTk.PhotoImage(Image.open(APP_ICON_PNG))
+                if ImageTk and Image:
+                    img = ImageTk.PhotoImage(Image.open(APP_ICON_PNG))
+                else:
+                    img = tk.PhotoImage(file=APP_ICON_PNG)
                 window.iconphoto(False, img)
                 window._app_icon_ref = img
         except Exception:
@@ -171,6 +183,46 @@ COLOR_BLUE_HOVER = "#0369a1"
 COLOR_CYAN = "#0f766e"
 COLOR_PURPLE = "#7c3aed"
 COLOR_PURPLE_HOVER = "#6d28d9"
+
+# Soft Info Tokens
+BG_INFO = "#f0f9ff"             # Sky-50: Soft informative background
+BG_INFO_CONTAINER = "#e0f2fe"   # Sky-100: Notice badge / container
+TEXT_INFO = "#0369a1"           # Sky-700: High readability info text
+BORDER_INFO = "#7dd3fc"         # Sky-300: Soft info border
+COLOR_SKY = "#38bdf8"           # Sky-400: Vibrant sky accent
+
+# Header Contrast, Subtitle & Dark Banner Tokens
+TEXT_TEAL_LIGHT = "#ccfbf1"     # Teal-100: High-contrast text on BG_MODAL_HEADER
+TEXT_TEAL_ACCENT = "#5eead4"    # Teal-300: High-contrast teal accent on dark
+TEXT_SKY_ACCENT = "#38bdf8"     # Sky-400: Accent for modal titles / dark headers
+BG_TEAL_TINT = "#f0fdfa"        # Teal-50: Soft teal surface / KPI cards
+BG_DARK_TEAL = "#064e3b"        # Teal-900: Dark teal banner
+TEXT_EMERALD_LIGHT = "#6ee7b7"  # Emerald-300: Light text on dark teal
+BG_DARK_RED = "#7f1d1d"         # Red-900: Dark red banner
+TEXT_RED_LIGHT = "#fecaca"      # Red-200: Light text on dark red
+BG_DARK_AMBER = "#78350f"       # Amber-900: Dark amber banner
+TEXT_AMBER_LIGHT = "#fef08a"    # Amber-200: Light text on dark amber
+
+# Soft Borders & Surface Tints
+BORDER_ERROR_LIGHT = "#f87171"   # Red-400: Soft error outline
+BORDER_WARNING_LIGHT = "#fde047" # Yellow-300: Soft warning outline
+BORDER_SUCCESS_LIGHT = "#86efac" # Green-300: Soft success outline
+BG_WARNING_LIGHT = "#fefce8"     # Yellow-50: Very soft warning surface
+BG_INDIGO_TINT = "#eef2ff"       # Indigo-50: KPI indigo surface
+COLOR_INDIGO = "#4338ca"         # Indigo-700: KPI indigo text
+BG_PURPLE_TINT = "#f5f3ff"       # Purple-50: KPI purple surface
+COLOR_PURPLE_VIBRANT = "#8b5cf6" # Violet-500: Vibrant purple accent
+
+# Dashboard Chart Series Palette
+CHART_PALETTE = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
+
+# Hardware & Physical Print Tokens (Thermal / Sticker / Paper Labels)
+# Khusus area cetak fisik nyata (kertas & tinta printer), bukan tema UI.
+PRINT_INK_BLACK = "#000000"     # Tinta hitam murni printer fisik
+PRINT_PAPER_WHITE = "#ffffff"   # Kertas / stiker putih fisik
+PRINT_PAPER_YELLOW = "#ffeb3b"  # Kertas kuning label rak promo fisik
+PRINT_BANNER_RED = "#dc2626"    # Tinta merah pita promo fisik
+
 
 # -----------------------------------------------------------------------------
 # 2.1 WIDGET FOCUS & STATE LIFECYCLE HELPERS
@@ -313,11 +365,18 @@ def apply_ttk_theme(root, theme_name="flatly"):
     set_window_icon(root)
 
     try:
-        if _CURRENT_TB_STYLE is None:
-            _CURRENT_TB_STYLE = tb.Style(theme=theme_name)
+        if tb is not None:
+            if _CURRENT_TB_STYLE is None:
+                _CURRENT_TB_STYLE = tb.Style(theme=theme_name)
+            else:
+                _CURRENT_TB_STYLE.theme_use(theme_name)
+            style = _CURRENT_TB_STYLE
         else:
-            _CURRENT_TB_STYLE.theme_use(theme_name)
-        style = _CURRENT_TB_STYLE
+            style = ttk.Style(root)
+            try:
+                style.theme_use("clam")
+            except Exception:
+                pass
     except Exception:
         style = ttk.Style(root)
         try:
@@ -402,6 +461,16 @@ def center_window(window, width, height, parent=None):
     Otomatis memasang Logo Keranjang Belanjaan pada titlebar.
     """
     set_window_icon(window)
+    try:
+        sw = window.winfo_screenwidth()
+        sh = window.winfo_screenheight()
+        max_safe_w = max(480, sw - 40)
+        max_safe_h = max(360, sh - 90)
+        width = min(width, max_safe_w)
+        height = min(height, max_safe_h)
+    except Exception:
+        pass
+
     try:
         window.update_idletasks()
     except Exception:

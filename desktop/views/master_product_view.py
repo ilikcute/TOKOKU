@@ -16,6 +16,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PRIMARY,
+    COLOR_WARNING, BG_SUCCESS, BG_WARNING_LIGHT, BG_ERROR, BG_SIDEBAR_HOVER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD, BG_MODAL_CANVAS
@@ -86,11 +87,13 @@ class MasterProductView(tk.Frame):
         btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_products)
         btn_export.pack(side="right", padx=2)
 
-        btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_product)
-        btn_del.pack(side="right", padx=2)
+        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_product)
+        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.configure(state="disabled")
 
-        btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_product_dialog)
-        btn_edit.pack(side="right", padx=2)
+        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_product_dialog)
+        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.configure(state="disabled")
 
         btn_add = create_btn_success(r1, text="+ Tambah Produk", command=self.open_add_product_dialog)
         btn_add.pack(side="right", padx=2)
@@ -150,11 +153,15 @@ class MasterProductView(tk.Frame):
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tree_card.pack(fill="both", expand=True)
 
+        # Pagination Bar (Dipack pertama di dasar tree_card)
+        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=12, pady=(12, 4))
+        tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
         cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "min_stock", "max_stock")
-        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=13)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         self._update_tree_headings()
 
@@ -173,9 +180,9 @@ class MasterProductView(tk.Frame):
         self.tree.column("max_stock", width=70, anchor="center")
 
         # Treeview row tag colors for margin
-        self.tree.tag_configure("margin_minus", foreground="#dc2626")
-        self.tree.tag_configure("margin_bep", foreground="#d97706")
-        self.tree.tag_configure("margin_plus", foreground="#16a34a")
+        self.tree.tag_configure("margin_minus", foreground=COLOR_RED)
+        self.tree.tag_configure("margin_bep", foreground=COLOR_WARNING)
+        self.tree.tag_configure("margin_plus", foreground=COLOR_GREEN)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -186,10 +193,15 @@ class MasterProductView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
-        self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+    def _on_tree_selection_changed(self, event=None):
+        has_sel = bool(self.tree.selection())
+        st = "normal" if has_sel else "disabled"
+        if hasattr(self, "btn_edit"):
+            self.btn_edit.configure(state=st)
+        if hasattr(self, "btn_del"):
+            self.btn_del.configure(state=st)
 
     def _update_tree_headings(self):
         for col, base_title in self.cols_title.items():
@@ -471,24 +483,51 @@ class MasterProductView(tk.Frame):
                 f"{min_stk} {p.get('unit', 'PCS')}",
                 f"{max_stk} {p.get('unit', 'PCS')}"
             ), tags=(get_zebra_tag(idx), tag))
+        self._on_tree_selection_changed()
+
+    def _ensure_metadata(self, callback):
+        """Memastikan categories, racks, dan units telah dimuat secara asinkron sebelum membuka dialog."""
+        needs_cat = not self.categories
+        needs_racks = not self.racks
+        needs_units = not self.units or not (isinstance(self.units, list) and self.units and isinstance(self.units[0], dict))
+
+        if not (needs_cat or needs_racks or needs_units):
+            callback()
+            return
+
+        store_id = client_config.get("store_id", 1)
+
+        def _task():
+            cat = self.categories if not needs_cat else (api_client.get_categories() or [])
+            racks = self.racks if not needs_racks else (api_client.get_racks(store_id=store_id) or [])
+            units = self.units if not needs_units else (api_client.get_units() or [])
+            return cat, racks, units
+
+        def _on_done(result):
+            if not self.winfo_exists():
+                return
+            self.categories, self.racks, self.units = result
+            callback()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            if needs_cat and not self.categories:
+                self.categories = []
+            if needs_racks and not self.racks:
+                self.racks = []
+            if needs_units and not self.units:
+                self.units = []
+            callback()
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_product_dialog(self):
-        # Lazy load categories, racks & units if empty or invalid format
-        if not self.categories:
-            try:
-                self.categories = api_client.get_categories() or []
-            except Exception:
-                self.categories = []
-        if not self.racks:
-            try:
-                self.racks = api_client.get_racks(store_id=client_config.get("store_id", 1)) or []
-            except Exception:
-                self.racks = []
-        if not self.units or not isinstance(self.units[0], dict):
-            try:
-                self.units = api_client.get_units() or []
-            except Exception:
-                self.units = []
+        self._ensure_metadata(self._open_add_product_dialog_ui)
+
+    def _open_add_product_dialog_ui(self):
+        if not self.winfo_exists():
+            return
 
         """⚡ Modern StandardModal: Dialog Tambah Master Produk & Stok Awal."""
         dlg = StandardModal(
@@ -638,17 +677,17 @@ class MasterProductView(tk.Frame):
                 if diff > 0:
                     lbl_margin_badge.configure(
                         text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
-                        fg=COLOR_GREEN, bg="#f0fdf4"
+                        fg=COLOR_GREEN, bg=BG_SUCCESS
                     )
                 elif diff == 0:
                     lbl_margin_badge.configure(
                         text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
-                        fg=COLOR_YELLOW, bg="#fffbeb"
+                        fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                     )
                 else:
                     lbl_margin_badge.configure(
                         text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
-                        fg=COLOR_RED, bg="#fef2f2"
+                        fg=COLOR_RED, bg=BG_ERROR
                     )
             except Exception:
                 lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
@@ -823,22 +862,13 @@ class MasterProductView(tk.Frame):
             if not prod:
                 return
 
-        # Lazy load categories, racks & units if empty
-        if not self.categories:
-            try:
-                self.categories = api_client.get_categories() or []
-            except Exception:
-                self.categories = []
-        if not self.racks:
-            try:
-                self.racks = api_client.get_racks(store_id=client_config.get("store_id", 1)) or []
-            except Exception:
-                self.racks = []
-        if not self.units or not isinstance(self.units[0], dict):
-            try:
-                self.units = api_client.get_units() or []
-            except Exception:
-                self.units = []
+        self._ensure_metadata(lambda p=prod: self._open_edit_product_dialog_ui(p))
+
+    def _open_edit_product_dialog_ui(self, prod):
+        if not self.winfo_exists() or not prod:
+            return
+
+        prod_id = prod.get("id") or prod["id"]
 
         """⚡ Modern StandardModal: Dialog Edit Data Produk."""
         dlg = StandardModal(
@@ -1039,17 +1069,17 @@ class MasterProductView(tk.Frame):
                 if diff > 0:
                     lbl_margin_badge.configure(
                         text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
-                        fg=COLOR_GREEN, bg="#f0fdf4"
+                        fg=COLOR_GREEN, bg=BG_SUCCESS
                     )
                 elif diff == 0:
                     lbl_margin_badge.configure(
                         text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
-                        fg=COLOR_YELLOW, bg="#fffbeb"
+                        fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                     )
                 else:
                     lbl_margin_badge.configure(
                         text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
-                        fg=COLOR_RED, bg="#fef2f2"
+                        fg=COLOR_RED, bg=BG_ERROR
                     )
             except Exception:
                 lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
@@ -1426,14 +1456,14 @@ class MasterProductView(tk.Frame):
 
         btn_pick = tk.Button(
             ctrl_frame, text="📂 Pilih File Excel / CSV...", font=(FONT_NAME, 9, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=12, pady=4
         )
         btn_pick.pack(side="left", padx=(0, 10))
 
         btn_dl = tk.Button(
             ctrl_frame, text="📋 Unduh Template Contoh", font=(FONT_NAME, 9, "bold"),
-            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, activebackground="#115e59", activeforeground=TEXT_ON_DARK,
+            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=12, pady=4,
             command=lambda: self.download_template(dlg)
         )

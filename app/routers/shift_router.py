@@ -4,6 +4,7 @@ from sqlalchemy import func, case
 from typing import List, Optional
 from datetime import datetime, date, time
 from decimal import Decimal
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
 
 from app.database import get_db
 from app.models import (
@@ -195,9 +196,9 @@ def open_shift(
             - expenses
         )
         active_shift.end_time = stale_end
-        active_shift.expected_cash_end = float(expected_cash)
-        active_shift.actual_cash_counted = float(expected_cash)
-        active_shift.discrepancy_amount = 0.00
+        active_shift.expected_cash_end = quantize_money(expected_cash)
+        active_shift.actual_cash_counted = quantize_money(expected_cash)
+        active_shift.discrepancy_amount = ZERO_MONEY
         active_shift.discrepancy_note = (
             f"Shift lintas hari: ditutup otomatis pada {today_dt} karena kasir membuka "
             f"shift baru tanpa menutup shift {active_shift.shift_number} ({active_shift.register_no})."
@@ -482,9 +483,9 @@ def close_shift(
             closing_time = datetime.now()
 
     shift.end_time = closing_time
-    shift.expected_cash_end = float(expected_cash)
-    shift.actual_cash_counted = float(actual_counted)
-    shift.discrepancy_amount = float(discrepancy)
+    shift.expected_cash_end = quantize_money(expected_cash)
+    shift.actual_cash_counted = quantize_money(actual_counted)
+    shift.discrepancy_amount = quantize_money(discrepancy)
     shift.discrepancy_note = payload.discrepancy_note
     shift.status = ShiftStatusEnum.CLOSED
 

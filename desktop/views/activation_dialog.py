@@ -43,6 +43,11 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_WHITE,
+    TEXT_TEAL_LIGHT,
+    BG_INFO_CONTAINER,
+    BG_SUCCESS,
+    BG_ERROR,
+    BG_WARNING_LIGHT,
     attach_focus_lifecycle,
     center_window,
 )
@@ -122,7 +127,7 @@ class ActivationDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Sistem Keamanan & Registrasi Lisensi Terikat Hardware ID Komputer Fisik",
-            font=FONT_MICRO, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. MAIN BODY CONTAINER (2 EQUAL-HEIGHT CARDS)
@@ -172,7 +177,7 @@ class ActivationDialog(tk.Toplevel):
         hw_box.grid(row=3, column=1, sticky="ew", pady=SP_4)
         hw_box.columnconfigure(0, weight=1)
 
-        self.ent_hwid = tk.Entry(hw_box, font=FONT_LABEL, bg="#e0f2fe", fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_hwid = tk.Entry(hw_box, font=FONT_LABEL, bg=BG_INFO_CONTAINER, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_hwid.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=3)
         self.ent_hwid.insert(0, self.current_hwid)
         self.ent_hwid.configure(state="readonly")
@@ -228,12 +233,12 @@ class ActivationDialog(tk.Toplevel):
         self.btn_cancel.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
 
         # Status Card (Bawah Kiri)
-        self.status_card = tk.Frame(left_card, bg="#f0fdf4", relief="solid", bd=1, padx=SP_10, pady=SP_8, highlightbackground=BORDER_DEFAULT)
+        self.status_card = tk.Frame(left_card, bg=BG_SUCCESS, relief="solid", bd=1, padx=SP_10, pady=SP_8, highlightbackground=BORDER_DEFAULT)
         self.status_card.pack(fill="x", side="bottom")
 
         self.lbl_status = tk.Label(
             self.status_card, text="Memeriksa Status Lisensi...",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg="#f0fdf4", wraplength=420, justify="left"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS, wraplength=420, justify="left"
         )
         self.lbl_status.pack(anchor="w")
 
@@ -312,12 +317,12 @@ class ActivationDialog(tk.Toplevel):
         ).grid(row=0, column=1, sticky="w", padx=(SP_8, SP_0))
 
         # Hardware Notes Card
-        notes_card = tk.Frame(right_card, bg="#fffbeb", relief="solid", bd=1, padx=SP_10, pady=SP_8)
+        notes_card = tk.Frame(right_card, bg=BG_WARNING_LIGHT, relief="solid", bd=1, padx=SP_10, pady=SP_8)
         notes_card.pack(fill="x", pady=(SP_4, SP_8))
 
         tk.Label(
             notes_card, text="CATATAN KEAMANAN HARDWARE:",
-            font=(FONT_NAME, 8, "bold"), fg="#b45309", bg="#fffbeb", anchor="w"
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, anchor="w"
         ).pack(anchor="w")
 
         notes_text = (
@@ -327,7 +332,7 @@ class ActivationDialog(tk.Toplevel):
         )
         tk.Label(
             notes_card, text=notes_text,
-            font=FONT_MICRO, fg="#92400e", bg="#fffbeb", justify="left", anchor="w", wraplength=440
+            font=FONT_MICRO, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left", anchor="w", wraplength=440
         ).pack(anchor="w", pady=(SP_4, SP_0))
 
         # Bottom Developer Contact Box
@@ -384,31 +389,31 @@ class ActivationDialog(tk.Toplevel):
                 self.ent_k4.insert(0, parts[3])
                 self.ent_k5.insert(0, parts[4])
 
-            self.status_card.configure(bg="#f0fdf4")
+            self.status_card.configure(bg=BG_SUCCESS)
             self.lbl_status.configure(
                 text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {serial}\n(Terkunci pada {self.current_hwid})",
-                fg="#15803d", bg="#f0fdf4"
+                fg=COLOR_SUCCESS, bg=BG_SUCCESS
             )
             
             # Kunci Tombol Aktivasi dan Input Field jika sudah teraktivasi permanen
             self.btn_activate.configure(
                 state="disabled", text="✓ Teraktivasi",
-                bg="#cbd5e1", fg=TEXT_PLACEHOLDER, relief="flat", cursor="arrow"
+                bg=BORDER_DEFAULT, fg=TEXT_PLACEHOLDER, relief="flat", cursor="arrow"
             )
             for ent in (self.ent_app_code, self.ent_user_name, self.ent_phone, self.ent_install_date, self.ent_k1, self.ent_k2, self.ent_k3, self.ent_k4, self.ent_k5):
                 ent.configure(state="readonly")
         elif lic["status"] == "EXPIRED":
-            self.status_card.configure(bg="#fee2e2")
+            self.status_card.configure(bg=BG_ERROR)
             self.lbl_status.configure(
                 text=f"🔴 STATUS: TRIAL TELAH HABIS (0 Hari)\nWajib Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi",
-                fg="#991b1b", bg="#fee2e2"
+                fg=COLOR_RED, bg=BG_ERROR
             )
             self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang", bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", cursor="hand2")
         else:
-            self.status_card.configure(bg="#fef3c7")
+            self.status_card.configure(bg=BG_WARNING_LIGHT)
             self.lbl_status.configure(
                 text=f"🟡 STATUS: VERSI TRIAL (Sisa {lic['days_remaining']} Hari Percobaan)\n(Hardware ID: {self.current_hwid})",
-                fg="#b45309", bg="#fef3c7"
+                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
             )
             self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang", bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", cursor="hand2")
 
@@ -453,10 +458,10 @@ class ActivationDialog(tk.Toplevel):
                 except Exception as e:
                     print(f"Telegram notification error: {e}")
 
-                self.status_card.configure(bg="#f0fdf4")
+                self.status_card.configure(bg=BG_SUCCESS)
                 self.lbl_status.configure(
                     text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
-                    fg="#15803d", bg="#f0fdf4"
+                    fg=COLOR_SUCCESS, bg=BG_SUCCESS
                 )
                 messagebox.showinfo("Sukses Aktivasi", f"Aplikasi Berhasil Diaktifkan Permanen!\n\nSerial Number:\n{entered_key}\n\nLisensi telah dikunci khusus untuk komputer ini ({self.current_hwid}).", parent=self)
                 if self.on_success:
