@@ -826,7 +826,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_buy",
         "label": "Pembelian",
-        "items": ["procurement_pr", "procurement_po", "procurement_gr", "procurement_return"]
+        "items": ["procurement_pr", "procurement_po", "procurement_gr", "procurement_return", "procurement"]
     },
     {
         "attr": "menu_accounting",
@@ -836,12 +836,12 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_pos",
         "label": "Penjualan",
-        "items": ["pos", "sales_return", "report_sales", "report_sales_detail", "report_sales_items"]
+        "items": ["pos", "sales_return"]
     },
     {
         "attr": "menu_period",
         "label": "Tutup Periode",
-        "items": ["shift", "eod", "eom", "closing_archive"]
+        "items": ["shift_open", "shift_close", "shift", "eod", "eom", "closing_archive"]
     },
     {
         "attr": "menu_trx_lain",
