@@ -13,7 +13,7 @@ from desktop.styles import (
     BG_DARK_RED, TEXT_RED_LIGHT, COLOR_SKY, TEXT_SKY_ACCENT, BG_ERROR, COLOR_SUCCESS,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
-    setup_treeview_zebra_striping, get_zebra_tag
+    setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
 )
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
@@ -284,19 +284,29 @@ class ProcurementReturnView(tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Retur Pembelian Barang ke Supplier")
-        sw = dlg.winfo_screenwidth()
-        sh = dlg.winfo_screenheight()
-        dlg_w = min(980, max(600, sw - 60))
-        dlg_h = min(640, max(480, sh - 95))
-        dlg.geometry(f"{dlg_w}x{dlg_h}")
-        dlg.minsize(min(860, sw - 40), min(500, sh - 80))
+
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(960)
+        h = scale_dpi(600)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
+        dlg.geometry(f"{w}x{h}")
+        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -762,15 +772,29 @@ class ProcurementReturnView(tk.Frame):
     def open_view_ret_detail_dialog(self, ret):
         dlg = tk.Toplevel(self)
         dlg.title(f"Detail Retur Pembelian - {ret.get('return_no', '-')}")
-        dlg.geometry("980x680")
-        dlg.minsize(900, 600)
+
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(960)
+        h = scale_dpi(600)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
+        dlg.geometry(f"{w}x{h}")
+        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)

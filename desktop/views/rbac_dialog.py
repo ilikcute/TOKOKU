@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import json
+import inspect
 
 from desktop.styles import (
     BG_HEADER_WHITE,
@@ -51,6 +52,27 @@ from desktop.views.pagination_helper import TablePaginator
 # Master permissions dictionary fallback directly linked to central registry
 DEFAULT_ALL_PERMS = APP_MODULE_PERMISSIONS
 
+
+def _safe_invoke_callback(callback, **kwargs):
+    """
+    Memanggil callback dengan aman tanpa menelan TypeError internal di dalam callback.
+    Mendukung callback yang menerima **kwargs, parameter spesifik, atau tanpa parameter.
+    """
+    if not callback or not callable(callback):
+        return
+    params_to_pass = {}
+    try:
+        sig = inspect.signature(callback)
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        if has_varkw:
+            params_to_pass = kwargs
+        else:
+            params_to_pass = {k: v for k, v in kwargs.items() if k in sig.parameters}
+    except (ValueError, TypeError):
+        params_to_pass = kwargs
+
+    callback(**params_to_pass)
+
 # =============================================================================
 # 1. DIALOG ATUR HAK AKSES ROLE (CUSTOMIZABLE PERMISSION MATRIX)
 # =============================================================================
@@ -68,7 +90,7 @@ class RolePermissionDialog(StandardModal):
             parent,
             title="Atur Hak Akses Role & Otoritas Form" if is_edit else "Tambah Role Baru",
             width=680,
-            height=700,
+            height=620,
             icon_symbol="🛡️",
             subtitle=title_txt,
             resizable=True
@@ -217,10 +239,7 @@ class RolePermissionDialog(StandardModal):
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Hak akses role '{r_name}' berhasil disimpan!", parent=self.master)
                 if self.on_saved:
-                    try:
-                        self.on_saved(target_role_id=self.role["id"])
-                    except TypeError:
-                        self.on_saved()
+                    _safe_invoke_callback(self.on_saved, target_role_id=self.role["id"])
                 self.close_modal()
 
             def _on_err(e):
@@ -235,10 +254,7 @@ class RolePermissionDialog(StandardModal):
                 new_rid = res.get("role_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Role '{r_name}' dengan hak akses terpilih berhasil dibuat!", parent=self.master)
                 if self.on_saved:
-                    try:
-                        self.on_saved(target_role_id=new_rid)
-                    except TypeError:
-                        self.on_saved()
+                    _safe_invoke_callback(self.on_saved, target_role_id=new_rid)
                 self.close_modal()
 
             def _on_err(e):
@@ -265,15 +281,24 @@ class UserFormDialog(StandardModal):
         self.stores = stores or []
         self.on_saved = on_saved
 
+        if not self.roles:
+            try:
+                fetched = api_client.get_roles()
+                if isinstance(fetched, list) and fetched:
+                    self.roles = fetched
+            except Exception:
+                pass
+
         is_edit = bool(user)
         super().__init__(
             parent,
             title="Edit Pengguna" if is_edit else "Tambah Pengguna Baru",
-            width=540,
-            height=580,
+            width=560,
+            height=560,
             icon_symbol="👤",
             subtitle="Atur Kredensial Login, Role Hak Akses, & Lokasi Toko",
-            resizable=False
+            resizable=True,
+            scrollable=True
         )
 
         self._build_ui()
@@ -391,16 +416,35 @@ class UserFormDialog(StandardModal):
                 return
 
         # Find role_id
-        role_id = 1
-        found_role = False
-        for r in self.roles:
-            if r["name"] == sel_role_name:
-                role_id = r["id"]
-                found_role = True
+        if not sel_role_name:
+            messagebox.showwarning("Peringatan", "Hak Akses (Role) wajib dipilih!", parent=self)
+            return
+
+        role_id = None
+        for r in (self.roles or []):
+            if str(r.get("name", "")).strip().lower() == sel_role_name.lower():
+                role_id = r.get("id")
                 break
-        if not found_role:
-            role_map = {"admin": 1, "supervisor": 2, "cashier": 3, "warehouse": 4}
-            role_id = role_map.get(sel_role_name.lower(), 1)
+
+        if role_id is None and not self.roles:
+            try:
+                fetched_roles = api_client.get_roles()
+                if isinstance(fetched_roles, list):
+                    self.roles = fetched_roles
+                    for r in self.roles:
+                        if str(r.get("name", "")).strip().lower() == sel_role_name.lower():
+                            role_id = r.get("id")
+                            break
+            except Exception:
+                pass
+
+        if role_id is None:
+            messagebox.showwarning(
+                "Peringatan",
+                f"Role '{sel_role_name}' tidak ditemukan di sistem. Silakan pilih role yang valid dari daftar!",
+                parent=self
+            )
+            return
 
         # Find store_id
         sel_store = self.cb_store.get()
@@ -431,10 +475,7 @@ class UserFormDialog(StandardModal):
                 uid = self.user.get("id") if self.user else None
                 messagebox.showinfo("Sukses", f"Data pengguna '{u_name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
-                    try:
-                        self.on_saved(target_user_id=uid)
-                    except TypeError:
-                        self.on_saved()
+                    _safe_invoke_callback(self.on_saved, target_user_id=uid)
                 self.close_modal()
 
             def _on_err(e):
@@ -459,10 +500,7 @@ class UserFormDialog(StandardModal):
                 new_uid = res.get("user_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Pengguna '{u_name}' berhasil didaftarkan!", parent=self.master)
                 if self.on_saved:
-                    try:
-                        self.on_saved(target_user_id=new_uid)
-                    except TypeError:
-                        self.on_saved()
+                    _safe_invoke_callback(self.on_saved, target_user_id=new_uid)
                 self.close_modal()
 
             def _on_err(e):
@@ -728,7 +766,7 @@ class RBACDialog(StandardModal):
         filtered.sort(key=_sort_key, reverse=descending)
         return filtered
 
-    def _load_users(self, target_user_id=None):
+    def _load_users(self, target_user_id=None, **kwargs):
         def _fetch():
             return api_client.get_users()
 
@@ -753,7 +791,7 @@ class RBACDialog(StandardModal):
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
-    def _load_roles(self, target_role_id=None):
+    def _load_roles(self, target_role_id=None, **kwargs):
         def _fetch():
             return api_client.get_roles()
 

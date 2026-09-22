@@ -1,5 +1,5 @@
 import tkinter as tk
-from desktop.styles import FONT_NAME
+from desktop.styles import FONT_NAME, scale_dpi
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
 BUTTON_VARIANTS = {
@@ -95,26 +95,27 @@ BUTTON_VARIANTS = {
     }
 }
 
+# Skala Ukuran Tombol Ergonomis & Touch-Friendly (Minimalkan Missclick di Kiosk/Touchscreen)
 BUTTON_SIZES = {
     "sm": {
-        "font": (FONT_NAME, 8, "bold"),
-        "padx": 8,
-        "pady": 2
+        "font": (FONT_NAME, 9, "bold"),
+        "padx": scale_dpi(10),
+        "pady": scale_dpi(5)
     },
     "md": {
-        "font": (FONT_NAME, 9, "bold"),
-        "padx": 12,
-        "pady": 4
+        "font": (FONT_NAME, 10, "bold"),
+        "padx": scale_dpi(14),
+        "pady": scale_dpi(8)
     },
     "lg": {
-        "font": (FONT_NAME, 10, "bold"),
-        "padx": 16,
-        "pady": 6
+        "font": (FONT_NAME, 11, "bold"),
+        "padx": scale_dpi(18),
+        "pady": scale_dpi(10)
     },
     "xl": {
-        "font": (FONT_NAME, 11, "bold"),
-        "padx": 20,
-        "pady": 8
+        "font": (FONT_NAME, 12, "bold"),
+        "padx": scale_dpi(22),
+        "pady": scale_dpi(12)
     }
 }
 

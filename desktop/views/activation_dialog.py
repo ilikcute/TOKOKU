@@ -50,6 +50,7 @@ from desktop.styles import (
     BG_WARNING_LIGHT,
     attach_focus_lifecycle,
     center_window,
+    scale_dpi,
 )
 from desktop.design_system import FONT_LABEL, FONT_MICRO
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_4, SP_6, SP_8
@@ -89,10 +90,23 @@ from desktop.license_core import (
 class ActivationDialog(tk.Toplevel):
     def __init__(self, parent, is_mandatory=False, on_success_callback=None):
         super().__init__(parent)
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(960)
+        h = scale_dpi(580)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
         self.title("Aktivasi Lisensi Aplikasi - Hardware Locked Security")
-        self.geometry("1060x610")
-        self.minsize(980, 560)
-        self.resizable(False, False)
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(w, scale_dpi(720)), min(h, scale_dpi(460)))
+        self.resizable(True, True)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
         self.grab_set()
@@ -104,11 +118,11 @@ class ActivationDialog(tk.Toplevel):
         self._build_ui()
         self._load_saved_data()
 
-        center_window(self, 1060, 650, parent)
+        center_window(self, w, h, parent)
 
     def _build_ui(self):
         # 1. TOP HEADER BAR
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=SP_20, pady=SP_10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
         lbl_gear = tk.Label(
@@ -134,10 +148,9 @@ class ActivationDialog(tk.Toplevel):
         body = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_12)
         body.pack(fill="both", expand=True)
 
-        # --- LEFT CARD: FORM REGISTRASI & SERIAL (WIDTH ~470PX) ---
-        left_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_16, pady=SP_16, width=470, highlightbackground=BORDER_DEFAULT)
-        left_card.pack(side="left", fill="both", padx=(SP_0, SP_12))
-        left_card.pack_propagate(False)
+        # --- LEFT CARD: FORM REGISTRASI & SERIAL (RESPONSIVE FLEX) ---
+        left_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_16, pady=SP_16, highlightbackground=BORDER_DEFAULT)
+        left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_12))
 
         tk.Label(
             left_card, text="FORM REGISTRASI LISENSI",

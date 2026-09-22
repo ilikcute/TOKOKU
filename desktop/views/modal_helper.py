@@ -8,7 +8,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_PRIMARY, COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    set_window_icon, center_window, setup_treeview_zebra_striping, get_zebra_tag
+    set_window_icon, center_window, setup_treeview_zebra_striping, get_zebra_tag,
+    scale_dpi
 )
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -33,17 +34,24 @@ class StandardModal(tk.Toplevel):
         height=500,
         icon_symbol="📋",
         subtitle=None,
-        resizable=False,
+        resizable=True,
+        scrollable=False,
+        min_width=None,
+        min_height=None,
         on_close=None,
         **kwargs
     ):
         super().__init__(parent, **kwargs)
-        # Proteksi dimensi: otomatis batasi ukuran modal agar muat di layar laptop / POS (misal 1366x768)
+        # Terapkan High-DPI scaling pada dimensi modal
+        width = scale_dpi(width)
+        height = scale_dpi(height)
+
+        # Proteksi dimensi: otomatis batasi ukuran modal agar muat di layar laptop / POS (misal 1024x768 / 1280x720)
         try:
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
-            max_safe_w = max(480, sw - 60)
-            max_safe_h = max(360, sh - 105)
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
             width = min(width, max_safe_w)
             height = min(height, max_safe_h)
         except Exception:
@@ -57,7 +65,9 @@ class StandardModal(tk.Toplevel):
         # Konfigurasi Window
         self.title(title)
         self.geometry(f"{width}x{height}")
-        self.minsize(min(width, 460), min(height, 340))
+        calc_min_w = scale_dpi(min_width) if min_width is not None else min(width, scale_dpi(460))
+        calc_min_h = scale_dpi(min_height) if min_height is not None else min(height, scale_dpi(340))
+        self.minsize(min(width, calc_min_w), min(height, calc_min_h))
         self.resizable(resizable, resizable)
         self.configure(bg=BG_MODAL_CANVAS)
 
@@ -70,18 +80,18 @@ class StandardModal(tk.Toplevel):
         set_window_icon(self)
 
         # 1. HEADER BRAND (DEEP TEAL)
-        header_height = 78 if subtitle else 56
-        header_pady = (6, 6) if subtitle else (10, 10)
-        self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, height=header_height, padx=16, pady=header_pady[0])
+        # Hilangkan pack_propagate(False) dan fixed height agar header dapat membesar dinamis
+        # saat subtitle panjang / wrap tanpa memotong teks subtitle di layar kecil.
+        header_pady = (scale_dpi(8), scale_dpi(8)) if subtitle else (scale_dpi(10), scale_dpi(10))
+        self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, padx=scale_dpi(16), pady=header_pady[0])
         self.header_frame.pack(fill="x", side="top")
-        self.header_frame.pack_propagate(False)
 
         if icon_symbol:
             self.lbl_badge = tk.Label(
                 self.header_frame, text=icon_symbol, font=("Segoe UI Emoji", 14),
-                bg="#115e59", fg="#ffffff", padx=8, pady=4, relief="flat"
+                bg="#115e59", fg="#ffffff", padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
             )
-            self.lbl_badge.pack(side="left", padx=(0, 12))
+            self.lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
 
         title_box = tk.Frame(self.header_frame, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="both", expand=True)
@@ -94,14 +104,14 @@ class StandardModal(tk.Toplevel):
 
         if subtitle:
             self.lbl_modal_subtitle = tk.Label(
-                title_box, text=subtitle, font=(FONT_NAME, 8),
+                title_box, text=subtitle, font=(FONT_NAME, 9),
                 fg="#ccfbf1", bg=BG_MODAL_HEADER, anchor="w",
-                wraplength=max(400, width - 130), justify="left"
+                wraplength=max(scale_dpi(400), width - scale_dpi(130)), justify="left"
             )
             self.lbl_modal_subtitle.pack(anchor="w", pady=(1, 0))
 
         # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST)
-        self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=16, pady=10)
+        self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=scale_dpi(16), pady=scale_dpi(10))
         self.bottom_bar.pack(fill="x", side="bottom")
 
         # Tombol Batal / Tutup Standar di Kanan
@@ -109,14 +119,21 @@ class StandardModal(tk.Toplevel):
             self.bottom_bar, text="✕ Batal [Esc]",
             command=self.close_modal, size="sm"
         )
-        self.btn_cancel.pack(side="right", padx=(6, 0))
+        self.btn_cancel.pack(side="right", padx=(scale_dpi(6), 0))
 
         # 3. MAIN CARD CONTAINER (WHITE FORM CONTAINER)
-        self.card_container = ctk.CTkFrame(
-            self, fg_color=BG_MODAL_CARD, corner_radius=8,
-            border_width=1, border_color=BORDER_DEFAULT
-        )
-        self.card_container.pack(fill="both", expand=True, padx=16, pady=(10, 6))
+        if scrollable:
+            self.card_container = ctk.CTkScrollableFrame(
+                self, fg_color=BG_MODAL_CARD, corner_radius=8,
+                border_width=1, border_color=BORDER_DEFAULT
+            )
+        else:
+            self.card_container = ctk.CTkFrame(
+                self, fg_color=BG_MODAL_CARD, corner_radius=8,
+                border_width=1, border_color=BORDER_DEFAULT
+            )
+        self.card_container.pack(fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6)))
+        self.card = self.card_container
 
         # Keyboard Shortcut: Escape untuk menutup modal
         self.bind("<Escape>", lambda e: self.close_modal())

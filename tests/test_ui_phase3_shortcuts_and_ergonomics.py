@@ -31,6 +31,7 @@ def test_pos_view_shortcuts_and_ergonomics():
     assert "<F6>" in src, "F6 harus ter-bind ke sales return"
     assert "<Control-z>" in src, "Ctrl+Z harus ter-bind ke undo remove"
     assert "<Alt-t>" in src, "Alt+T harus ter-bind ke transfer payment"
+    assert "<Escape>" in src, "Escape harus ter-bind ke _clear_cart"
 
 def test_pos_view_scan_alert_and_undo_helpers():
     """
@@ -170,5 +171,49 @@ def test_shortcut_behavior_pos_vs_non_pos():
     mock_win.views["pos"].open_checkout.reset_mock()
     MainWindow._shortcut_pay_qris(mock_win)
     mock_win.views["pos"].open_checkout.assert_not_called()
+
+
+def test_cross_day_shift_message_no_misleading_f7():
+    """
+    ⚡ Verifikasi H2: Pesan shift lintas hari tidak boleh mencantumkan '[F7]'
+    karena F7 adalah Kartu Debit di POS dan shift diarahkan secara otomatis.
+    """
+    from desktop.main_window import MainWindow
+    import inspect
+
+    src = inspect.getsource(MainWindow.switch_to_tab)
+    assert "Shift Kasir [F7]" not in src, "Pesan shift lintas hari masih menyebut 'Shift Kasir [F7]'!"
+    assert "menu Shift Kasir" in src
+
+
+def test_payment_dialog_shortcuts_consistency():
+    """
+    ⚡ Verifikasi H2: PaymentDialog harus memetakan F7 ke DEBIT dan Escape ke destroy,
+    bukan F9 ke DEBIT.
+    """
+    from desktop.views.payment_dialog import PaymentDialog
+    import inspect
+
+    src = inspect.getsource(PaymentDialog._bind_keys)
+    assert "<F7>" in src, "F7 harus ter-bind ke DEBIT di PaymentDialog"
+    assert "<F9>" not in src, "F9 tidak boleh ter-bind ke DEBIT di PaymentDialog!"
+    assert "<Escape>" in src, "Escape harus ter-bind ke destroy di PaymentDialog"
+
+
+def test_main_window_close_active_view_pos_guard():
+    """
+    ⚡ Verifikasi H2: close_active_view tidak boleh melakukan switch_to_tab('pos')
+    jika active_view_key sudah 'pos'.
+    """
+    from desktop.main_window import MainWindow
+    from unittest.mock import MagicMock
+
+    mock_win = MagicMock(spec=MainWindow)
+    mock_win.active_view_key = "pos"
+    mock_win.current_user = {"id": 1, "username": "kasir"}
+
+    MainWindow.close_active_view(mock_win)
+    mock_win.switch_to_tab.assert_not_called()
+
 
 

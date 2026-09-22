@@ -83,11 +83,11 @@ class BackupRestoreDialog(StandardModal):
         super().__init__(
             parent,
             title="Manajemen Backup & Restore Database",
-            width=880,
-            height=680,
+            width=860,
+            height=600,
             icon_symbol="💾",
             subtitle="Pencadangan, Pemulihan Aman Bergaransi, & Penjadwalan Otomatis Windows",
-            resizable=False
+            resizable=True
         )
 
         self._build_tabs()

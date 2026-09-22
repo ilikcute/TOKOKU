@@ -52,6 +52,12 @@ def test_pos_unified_scanner_and_limited_lazy_load():
             pos.ent_scan.insert(0, "899999900001")
             pos._on_enter_pressed()
 
+            import time
+            t_end = time.time() + 3.0
+            while time.time() < t_end and not pos.cart:
+                time.sleep(0.02)
+                root.update()
+
             assert len(pos.cart) == 1
             assert pos.cart[0]["product_id"] == 1
             assert pos.cart[0]["qty"] == 1

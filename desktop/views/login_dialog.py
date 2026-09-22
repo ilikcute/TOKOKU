@@ -226,8 +226,11 @@ class LoginDialog(tk.Toplevel):
                 return
             self._stop_loading_animation()
             user_data = res.get("user") if isinstance(res, dict) else res
-            self.on_success(user_data)
-            self.destroy()
+            try:
+                self.on_success(user_data)
+            finally:
+                if self.winfo_exists():
+                    self.destroy()
 
         def _on_err(err):
             if not self.winfo_exists():

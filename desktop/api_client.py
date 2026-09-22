@@ -81,6 +81,15 @@ def start_ui_pump(root, interval_ms=30):
     _ACTIVE_PUMP_ROOTS.add(root_id)
 
     def _pump():
+        # Cek apakah root window masih eksis sebelum memproses queue
+        try:
+            if not (root and hasattr(root, "winfo_exists") and root.winfo_exists()):
+                _ACTIVE_PUMP_ROOTS.discard(root_id)
+                return
+        except Exception:
+            _ACTIVE_PUMP_ROOTS.discard(root_id)
+            return
+
         # Process all pending tasks in the queue
         while True:
             try:
@@ -92,9 +101,19 @@ def start_ui_pump(root, interval_ms=30):
                 if cb:
                     cb(*args)
             except Exception as err:
-                import traceback
-                print(f"[UI Callback Error]: {err}")
-                traceback.print_exc()
+                err_msg = str(err).lower()
+                # Jika window/aplikasi sudah ditutup sebelum background callback tiba, abaikan secara tenang
+                if (
+                    "application has been destroyed" in err_msg
+                    or "can't invoke \"winfo\" command" in err_msg
+                    or "invalid command name" in err_msg
+                ):
+                    logger.debug(f"[UI Callback Discarded - Window Destroyed]: {err}")
+                else:
+                    import traceback
+                    logger.error(f"[UI Callback Error]: {err}", exc_info=True)
+                    print(f"[UI Callback Error]: {err}")
+                    traceback.print_exc()
 
         # Check if root is still alive before re-scheduling
         try:
@@ -104,6 +123,15 @@ def start_ui_pump(root, interval_ms=30):
                 _ACTIVE_PUMP_ROOTS.discard(root_id)
         except Exception:
             _ACTIVE_PUMP_ROOTS.discard(root_id)
+
+    # Inisialisasi siklus pump pertama di thread utama Tkinter
+    try:
+        if root.winfo_exists():
+            root.after(interval_ms, _pump)
+        else:
+            _ACTIVE_PUMP_ROOTS.discard(root_id)
+    except Exception:
+        _ACTIVE_PUMP_ROOTS.discard(root_id)
 
 def post_to_ui(callback, *args):
     """
@@ -137,6 +165,23 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
             if on_error:
                 _UI_QUEUE.put((on_error, (e,)))
+        except APIError as e:
+            # Expected API response (404 Not Found, 400, timeout, connection issue)
+            # Ditangani resmi oleh on_error callback di UI, tidak perlu dump traceback internal
+            status_code = getattr(e, "status_code", None)
+            err_lower = str(e).lower()
+            if status_code == 404 or "not found" in err_lower or "tidak ditemukan" in err_lower:
+                logger.info(f"[Background Task Info] task={task_name}: {e}")
+            elif status_code in (400, 422):
+                logger.warning(f"[Background Task Warning] task={task_name}: {e}")
+            elif status_code in (502, 503, 504) or "timeout" in err_lower or "koneksi" in err_lower:
+                logger.warning(f"[Background Task Network Notice] task={task_name}: {e}")
+            else:
+                logger.error(f"[Background Task Error] task={task_name}: {e}")
+            if on_error:
+                _UI_QUEUE.put((on_error, (e,)))
+            else:
+                print(f"[Background Task Error]: {e}")
         except Exception as e:
             logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
             if on_error:
@@ -223,7 +268,7 @@ class APIClient:
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
                 raise
             except requests.exceptions.Timeout as e:
-                logger.error(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s", exc_info=True)
+                logger.warning(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s")
                 raise APIError(f"Koneksi ke Server Backend ({self.base_url}) melebihi batas waktu (Timeout). Pastikan server backend sedang berjalan dan responsif.", status_code=504)
             except requests.exceptions.ConnectionError as e:
                 logger.error(f"[API Connection Error] {method.upper()} {path} -> Gagal tersambung ke {self.base_url}: {e}")
@@ -441,8 +486,8 @@ class APIClient:
             "store_id": store_id
         })
 
-    def scan_product(self, code, store_id):
-        return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id})
+    def scan_product(self, code, store_id, timeout=3.5):
+        return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id}, timeout=timeout)
 
     # --- PRICE TAGS (LABEL HARGA RAK) ---
     def get_price_tag_queue(self, status=None, q=None, page=None, limit=None):

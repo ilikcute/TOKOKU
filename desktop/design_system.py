@@ -79,6 +79,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping, get_zebra_tag,
     center_window,
     format_date_id, format_datetime_id, format_rupiah, get_now_wib,
+    DPI_SCALE, scale_dpi, get_system_dpi_scale, is_widget_alive,
 )
 
 from desktop.views.button_helper import (
@@ -108,10 +109,10 @@ from desktop.spacing import (
 FONT_PAGE_TITLE = FONT_TITLE
 FONT_SECTION = (FONT_NAME, 12, "bold")
 FONT_SUB_SECTION = FONT_SUBTITLE
-FONT_LABEL = (FONT_NAME, 9, "bold")
+FONT_LABEL = (FONT_NAME, 10, "bold")
 FONT_BODY = FONT_REGULAR
 FONT_CAPTION = FONT_SMALL
-FONT_MICRO = (FONT_NAME, 8)
+FONT_MICRO = (FONT_NAME, 9)
 FONT_EMPHASIS = FONT_BOLD
 
 TYPOGRAPHIC_STYLES = {

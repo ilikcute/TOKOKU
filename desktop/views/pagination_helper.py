@@ -37,7 +37,7 @@ class TablePaginator:
     def _build_ui(self):
         # 1. Left: Total Records Info
         self.lbl_info = tk.Label(
-            self.frame, text="Menampilkan 0 data", font=(FONT_NAME, 8, "bold"),
+            self.frame, text="Menampilkan 0 data", font=(FONT_NAME, 9, "bold"),
             fg=self.fg, bg=self.bg
         )
         self.lbl_info.pack(side="left", padx=SP_8)
@@ -59,7 +59,7 @@ class TablePaginator:
         self.btn_prev.pack(side="left", padx=SP_2)
 
         self.lbl_page = tk.Label(
-            btn_box, text="Hal 1 / 1", font=(FONT_NAME, 8, "bold"),
+            btn_box, text="Hal 1 / 1", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY, bg=self.bg, padx=SP_8
         )
         self.lbl_page.pack(side="left")
@@ -81,13 +81,13 @@ class TablePaginator:
         size_box.pack(side="right", padx=(0, SP_16))
 
         tk.Label(
-            size_box, text="Baris / Hal:", font=(FONT_NAME, 8),
+            size_box, text="Baris / Hal:", font=(FONT_NAME, 9),
             fg=TEXT_MUTED, bg=self.bg
         ).pack(side="left", padx=(0, SP_4))
 
         self.cb_page_size = ttk.Combobox(
             size_box, values=self.PAGE_SIZE_OPTIONS, state="readonly",
-            width=7, font=(FONT_NAME, 8, "bold")
+            width=7, font=(FONT_NAME, 9, "bold")
         )
         self.cb_page_size.set(self.current_page_size_str)
         self.cb_page_size.pack(side="left")

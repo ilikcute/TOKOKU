@@ -109,7 +109,7 @@ class ShortcutsDialog(StandardModal):
             ("[ Ctrl + B ]", "Toggle Sidebar Menu", "Sembunyikan atau tampilkan menu navigasi samping (Minimize / Maximize)"),
             ("[ Alt + T ]", "Bayar Transfer Bank", "Set metode pembayaran via Transfer Rekening Toko"),
             ("[ Alt + K ]", "Bayar Kredit (Piutang AR)", "Set metode pembayaran tempo / utang langganan terdaftar"),
-            ("[ Escape / Esc ]", "Tutup Dialog / Batal", "Tutup modal pop-up yang sedang aktif atau batalkan aksi"),
+            ("[ Escape / Esc ]", "Batal / Reset Transaksi Kasir", "Di Layar POS: Kosongkan keranjang belanja / reset kasir.\nDi Modal/Dialog: Tutup jendela pop-up yang aktif."),
         ]
 
         self._render_shortcut_grid(scroll_frame, cart_shortcuts)

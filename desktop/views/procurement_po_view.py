@@ -16,7 +16,7 @@ from desktop.styles import (
     BG_SUCCESS, TEXT_SUCCESS, BG_WARNING, BG_ERROR,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
-    setup_treeview_zebra_striping, get_zebra_tag
+    setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
 )
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
@@ -28,22 +28,12 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline
 )
 
 
 class ProcurementPOView(tk.Frame):
-    """
-    Halaman Terpisah: Purchase Order Supplier Resmi (PO)
-    Fitur:
-    - Filter Status PO & Filter Supplier
-    - Pencarian Cepat (No. PO, Supplier, Pembuat)
-    - Terbitkan PO Resmi (Dapat merujuk ke PR yang disetujui atau PO Langsung)
-    - Cetak Lembar Surat Pesanan PO
-    - Detail Dokumen PO
-    - Batalkan PO
-    - Tabel Interaktif dengan Pagination
-    """
+    """View Manajemen Purchase Order (PO) Supplier dengan Filter, Pagination, & Quick Actions."""
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -280,15 +270,29 @@ class ProcurementPOView(tk.Frame):
     def open_add_po_dialog(self):
         dlg = tk.Toplevel(self)
         dlg.title("Penerbitan Purchase Order (PO Supplier)")
-        dlg.geometry("980x680")
-        dlg.minsize(920, 600)
+
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(960)
+        h = scale_dpi(600)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
+        dlg.geometry(f"{w}x{h}")
+        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -881,15 +885,29 @@ class ProcurementPOView(tk.Frame):
     def open_view_po_detail_dialog(self, po):
         dlg = tk.Toplevel(self)
         dlg.title(f"Detail Purchase Order - {po.get('po_no', '-')}")
-        dlg.geometry("980x680")
-        dlg.minsize(900, 600)
+
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(960)
+        h = scale_dpi(600)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
+        dlg.geometry(f"{w}x{h}")
+        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)

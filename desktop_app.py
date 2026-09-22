@@ -190,11 +190,12 @@ def main():
     _setup_windows_dpi()
 
     import customtkinter as ctk
-    # Kunci scaling CustomTkinter ke 1.0 agar tidak ada float fractional (bad screen distance)
-    # sementara Windows OS secara native mengelola resolusi penuh monitor
-    ctk.set_widget_scaling(1.0)
+    from desktop.styles import DPI_SCALE
+    # Widget scaling disinkronkan dengan DPI_SCALE sistem (Windows Per-Monitor DPI aware).
+    # CustomTkinter font & widget scaling aman dari bug float ("bad screen distance") karena
+    # styles.py telah mem-patch _apply_widget_scaling dengan pembulatan integer int(round()).
+    ctk.set_widget_scaling(DPI_SCALE)
     ctk.set_window_scaling(1.0)
-    ctk.deactivate_automatic_dpi_awareness()
 
     logger.info("Menginisialisasi Antarmuka Kasir Desktop Tkinter MainWindow...")
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")

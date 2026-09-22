@@ -23,6 +23,7 @@ from desktop.styles import (
     TEXT_SECONDARY,
     center_window,
     format_rupiah,
+    scale_dpi,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_10, SP_16, SP_20, SP_4, SP_6, SP_8
@@ -49,24 +50,27 @@ class PaymentDialog(StandardModal):
 
     def _bind_keys(self):
         self.bind("<F4>", lambda e: (self._select_method("CASH"), "break"))
+        self.bind("<F7>", lambda e: (self._select_method("DEBIT"), "break"))
         self.bind("<F8>", lambda e: (self._select_method("QRIS"), "break"))
-        self.bind("<F9>", lambda e: (self._select_method("DEBIT"), "break"))
+        self.bind("<Alt-k>", lambda e: (self._select_method("CREDIT"), "break"))
+        self.bind("<Alt-K>", lambda e: (self._select_method("CREDIT"), "break"))
         self.bind("<F12>", lambda e: (self._do_submit(), "break"))
         self.bind("<Return>", lambda e: (self._do_submit(), "break"))
+        self.bind("<Escape>", lambda e: (self.destroy(), "break"))
 
     def _build_ui(self):
         # Grand Total Badge on modal header
         tot_badge = tk.Frame(self.header_frame, bg=BG_SIDEBAR_HOVER, padx=SP_16, pady=SP_6, relief="solid", bd=1)
         tot_badge.pack(side="right", padx=(SP_10, SP_0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 8, "bold"), fg="#99f6e4", bg=BG_SIDEBAR_HOVER).pack(anchor="e")
+        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg="#99f6e4", bg=BG_SIDEBAR_HOVER).pack(anchor="e")
         tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER).pack(anchor="e")
 
         # 1. ACTION BUTTON IN BOTTOM BAR
         btn_submit = create_btn_success(
-            self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter] ➔", size="sm",
+            self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter] ➔", size="md",
             command=self._do_submit
         )
-        btn_submit.pack(side="right", padx=(SP_0, SP_8))
+        btn_submit.pack(side="right", padx=(SP_0, SP_8), ipady=scale_dpi(6))
 
         # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
         card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16, relief="solid", bd=1)
@@ -79,16 +83,16 @@ class PaymentDialog(StandardModal):
         method_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         self.method_buttons = {}
-        methods = [("💵 Tunai [F4]", "CASH"), ("📱 QRIS [F8]", "QRIS"), ("💳 Debit [F9]", "DEBIT"), ("💳 Kredit", "CREDIT")]
+        methods = [("💵 Tunai [F4]", "CASH"), ("📱 QRIS [F8]", "QRIS"), ("💳 Debit [F7]", "DEBIT"), ("🤝 Kredit [Alt+K]", "CREDIT")]
 
         for text, key in methods:
             btn = tk.Button(
-                method_frame, text=text, font=FONT_LABEL,
+                method_frame, text=text, font=(FONT_NAME, 11, "bold"),
                 bg=COLOR_BLUE if key == "CASH" else BG_SURFACE_CARD,
                 fg=TEXT_ON_DARK if key == "CASH" else TEXT_MUTED,
                 activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
                 relief="flat" if key == "CASH" else "solid", bd=1,
-                cursor="hand2", padx=SP_10, pady=SP_6,
+                cursor="hand2", padx=scale_dpi(12), pady=scale_dpi(12),
                 command=lambda m=key: self._select_method(m)
             )
             btn.pack(side="left", fill="x", expand=True, padx=SP_4)
@@ -118,9 +122,9 @@ class PaymentDialog(StandardModal):
         cash_presets = [("Uang Pas", self.grand_total), ("10.000", 10000), ("20.000", 20000), ("50.000", 50000), ("100.000", 100000), ("200.000", 200000)]
         for i, (label, val) in enumerate(cash_presets):
             btn = tk.Button(
-                presets_frame, text=label, font=FONT_LABEL,
+                presets_frame, text=label, font=(FONT_NAME, 11, "bold"),
                 bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
-                relief="solid", bd=1, cursor="hand2", pady=SP_4,
+                relief="solid", bd=1, cursor="hand2", pady=scale_dpi(10),
                 command=lambda v=val: self._set_quick_cash(v)
             )
             row, col = divmod(i, 3)
@@ -157,14 +161,6 @@ class PaymentDialog(StandardModal):
 
         # Initial display
         self._select_method("CASH")
-
-        # Hotkeys
-        self.bind("<F4>", lambda e: self._select_method("CASH"))
-        self.bind("<F8>", lambda e: self._select_method("QRIS"))
-        self.bind("<F9>", lambda e: self._select_method("DEBIT"))
-        self.bind("<F12>", lambda e: self._do_submit())
-        self.bind("<Return>", lambda e: self._do_submit())
-        self.bind("<Escape>", lambda e: self.destroy())
 
         self.ent_pay_amount.focus_set()
 

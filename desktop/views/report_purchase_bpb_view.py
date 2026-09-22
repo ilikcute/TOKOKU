@@ -22,7 +22,7 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
-    setup_treeview_zebra_striping, get_zebra_tag
+    setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
 )
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
@@ -46,8 +46,23 @@ class BPBDetailModal(tk.Toplevel):
         super().__init__(parent)
         self.gr_data = gr_data
         self.title(f"Rincian BPB: {gr_data.get('receipt_no', '-')}")
-        self.geometry("1120x700")
-        self.minsize(1000, 580)
+
+        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
+        w = scale_dpi(980)
+        h = scale_dpi(620)
+        try:
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            w = min(w, max_safe_w)
+            h = min(h, max_safe_h)
+        except Exception:
+            pass
+
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
+        self.resizable(True, True)
         self.configure(bg=BG_MAIN)
         self.transient(parent)
         try:
@@ -56,7 +71,7 @@ class BPBDetailModal(tk.Toplevel):
             pass
 
         self._build_ui()
-        center_window(self, 1120, 700, parent)
+        center_window(self, w, h, parent)
 
     def _build_ui(self):
         # 1. Header Bar

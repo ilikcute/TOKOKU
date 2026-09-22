@@ -18,12 +18,68 @@ from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah,
 setup_indonesian_locale()
 
 # -----------------------------------------------------------------------------
-# Patch CustomTkinter widget scaling to avoid float screen distances on Tkinter
+# 0. WINDOWS DPI DETECTION & CUSTOMTKINTER UNIFIED SCALING PATCH
+# -----------------------------------------------------------------------------
+import sys
+
+def get_system_dpi_scale() -> float:
+    """
+    Mendeteksi rasio scaling DPI monitor Windows saat ini (1.0=100%, 1.25=125%, 1.5=150%, 2.0=200%).
+    Menggunakan API Win32 GetDpiForSystem / GetDeviceCaps.
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            try:
+                dpi = ctypes.windll.user32.GetDpiForSystem()
+                if dpi > 0:
+                    return float(dpi) / 96.0
+            except Exception:
+                pass
+            try:
+                hdc = ctypes.windll.user32.GetDC(0)
+                if hdc:
+                    LOGPIXELSX = 88
+                    dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, LOGPIXELSX)
+                    ctypes.windll.user32.ReleaseDC(0, hdc)
+                    if dpi > 0:
+                        return float(dpi) / 96.0
+            except Exception:
+                pass
+        except Exception:
+            pass
+    return 1.0
+
+DPI_SCALE = get_system_dpi_scale()
+
+def scale_dpi(value: int | float) -> int:
+    """Menskalakan nilai piksel secara proporsional sesuai rasio DPI monitor."""
+    return int(round(value * DPI_SCALE))
+
+def is_widget_alive(widget) -> bool:
+    """
+    Memeriksa apakah widget Tkinter masih hidup tanpa memicu TclError
+    jika aplikasi atau widget telah di-destroy saat background thread selesai.
+    """
+    if not widget:
+        return False
+    try:
+        return bool(hasattr(widget, "winfo_exists") and widget.winfo_exists())
+    except Exception:
+        return False
+
+# -----------------------------------------------------------------------------
+# Patch CustomTkinter widget scaling:
+# 1. Rounding floats to prevent 'bad screen distance' on Windows Tkinter
+# 2. Convert point-based font sizes to physical pixels so CTk fonts match Tkinter
 # -----------------------------------------------------------------------------
 try:
     from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass
+    from customtkinter.windows.widgets.core_widget_classes import CTkBaseClass
+    import customtkinter as ctk
 
     _orig_apply_widget_scaling = CTkScalingBaseClass._apply_widget_scaling
+    _orig_apply_font_scaling = CTkBaseClass._apply_font_scaling
 
     def _safe_apply_widget_scaling(self, value):
         res = _orig_apply_widget_scaling(self, value)
@@ -33,7 +89,33 @@ try:
             return int(round(res))
         return res
 
+    def _safe_apply_font_scaling(self, font):
+        """
+        Menyelaraskan font tuple (family, size, [style]) antara CustomTkinter dan Tkinter standar.
+        Tkinter menganggap ukuran positif sebagai 'point' (1 pt = 96/72 px pada 96 DPI).
+        CustomTkinter secara default menganggap ukuran sebagai 'pixel', sehingga font CTk
+        tampak 25-50% lebih kecil dibanding label Tkinter di sebelahnya.
+        Patch ini mengonversi poin ke piksel proporsional secara otomatis.
+        """
+        if isinstance(font, tuple) and len(font) >= 2 and isinstance(font[1], (int, float)):
+            family = font[0]
+            size = font[1]
+            style = font[2:] if len(font) > 2 else ()
+            scale = self._get_widget_scaling() if hasattr(self, "_get_widget_scaling") else getattr(self, "_widget_scaling", DPI_SCALE)
+            if size > 0:
+                # Konversi point ke physical pixel (point * 96/72 * DPI_scale)
+                px = round(size * (96.0 / 72.0) * scale)
+            else:
+                px = round(abs(size) * scale)
+            return (family, -px) + style
+        return _orig_apply_font_scaling(self, font)
+
     CTkScalingBaseClass._apply_widget_scaling = _safe_apply_widget_scaling
+    CTkBaseClass._apply_font_scaling = _safe_apply_font_scaling
+
+    # Terapkan scaling DPI monitor ke CustomTkinter
+    ctk.set_widget_scaling(DPI_SCALE)
+    ctk.set_window_scaling(1.0)
 except Exception:
     pass
 
@@ -105,7 +187,7 @@ FONT_SUBTITLE = (FONT_NAME, 11, "bold")
 FONT_LARGE_TOTAL = (FONT_MONO_NAME, 22, "bold")
 FONT_BOLD = (FONT_NAME, 10, "bold")
 FONT_REGULAR = (FONT_NAME, 10)
-FONT_SMALL = (FONT_NAME, 9)
+FONT_SMALL = (FONT_NAME, 10)
 FONT_MONO = (FONT_MONO_NAME, 10)
 
 # -----------------------------------------------------------------------------
@@ -405,11 +487,14 @@ def apply_ttk_theme(root, theme_name="flatly"):
     hd_bg = "#1e293b" if is_dark else "#e2e8f0"
     hd_fg = "#ffffff" if is_dark else "#0f172a"
 
+    tv_rowheight = max(30, scale_dpi(30))
+    tv_hd_pad = max(6, scale_dpi(6))
+
     style.configure("Treeview",
         background=tv_bg,
         foreground=tv_fg,
         fieldbackground=tv_bg,
-        rowheight=30,
+        rowheight=tv_rowheight,
         font=(FONT_NAME, 10),
         borderwidth=1
     )
@@ -417,7 +502,7 @@ def apply_ttk_theme(root, theme_name="flatly"):
         background=hd_bg,
         foreground=hd_fg,
         font=(FONT_NAME, 10, "bold"),
-        padding=[6, 6],
+        padding=[tv_hd_pad, tv_hd_pad],
         relief="flat"
     )
     style.map("Treeview",
@@ -426,10 +511,10 @@ def apply_ttk_theme(root, theme_name="flatly"):
     )
 
     # Scrollbars
-    style.configure("Vertical.TScrollbar", background="#cbd5e1", troughcolor="#f1f5f9", borderwidth=0, arrowsize=14)
+    style.configure("Vertical.TScrollbar", background="#cbd5e1", troughcolor="#f1f5f9", borderwidth=0, arrowsize=max(14, scale_dpi(14)))
 
     # Comboboxes
-    style.configure("TCombobox", padding=4, font=(FONT_NAME, 9))
+    style.configure("TCombobox", padding=max(4, scale_dpi(4)), font=(FONT_NAME, 9))
 
     return style
 
@@ -464,8 +549,8 @@ def center_window(window, width, height, parent=None):
     try:
         sw = window.winfo_screenwidth()
         sh = window.winfo_screenheight()
-        max_safe_w = max(480, sw - 40)
-        max_safe_h = max(360, sh - 90)
+        max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+        max_safe_h = max(scale_dpi(360), sh - scale_dpi(90))
         width = min(width, max_safe_w)
         height = min(height, max_safe_h)
     except Exception:
@@ -513,8 +598,8 @@ def center_window(window, width, height, parent=None):
                     px = parent.winfo_rootx() if hasattr(parent, "winfo_rootx") else parent.winfo_x()
                     py = parent.winfo_rooty() if hasattr(parent, "winfo_rooty") else parent.winfo_y()
                     if all(isinstance(v, (int, float)) for v in (pw, ph, px, py)):
-                        sidebar_offset = 225 if (hasattr(top, "sidebar") or hasattr(parent, "sidebar")) else 0
-                        header_offset = 75 if (hasattr(top, "header") or hasattr(parent, "header")) else 0
+                        sidebar_offset = scale_dpi(225) if (hasattr(top, "sidebar") or hasattr(parent, "sidebar")) else 0
+                        header_offset = scale_dpi(75) if (hasattr(top, "header") or hasattr(parent, "header")) else 0
                         cw = max(100, pw - sidebar_offset)
                         ch = max(100, ph - header_offset)
                         x = max(0, int(px + sidebar_offset + (cw - width) // 2))
@@ -536,14 +621,14 @@ def center_window(window, width, height, parent=None):
     try:
         sw = window.winfo_screenwidth()
         sh = window.winfo_screenheight()
-        # Cadangkan minimal 85px untuk taskbar Windows dan titlebar
-        max_y = max(10, sh - height - 85)
+        # Cadangkan minimal untuk taskbar Windows dan titlebar
+        max_y = max(10, sh - height - scale_dpi(85))
         if y > max_y:
             y = max_y
         if y < 10:
             y = 10
 
-        max_x = max(10, sw - width - 20)
+        max_x = max(10, sw - width - scale_dpi(20))
         if x > max_x:
             x = max_x
         if x < 10:

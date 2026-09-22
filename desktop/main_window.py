@@ -32,9 +32,9 @@ _setup_windows_dpi()
 
 try:
     import customtkinter as ctk
-    ctk.set_widget_scaling(1.0)
+    from desktop.styles import DPI_SCALE
+    ctk.set_widget_scaling(DPI_SCALE)
     ctk.set_window_scaling(1.0)
-    ctk.deactivate_automatic_dpi_awareness()
 except Exception:
     pass
 
@@ -791,7 +791,7 @@ class MainWindow(tk.Tk):
                     f"Sesi shift Anda #{self.active_shift.get('shift_number')} dibuka pada {start_d} ({days} hari yang lalu) dan telah melewati pergantian hari operasional.\n\n"
                     f"Untuk menjaga keakuratan rekonsiliasi kas laci, laporan Z-Report, dan Tutup Hari (EOD), "
                     f"Anda WAJIB menutup shift ini terlebih dahulu sebelum dapat membuka transaksi baru.\n\n"
-                    f"Sistem akan mengarahkan Anda ke menu Shift Kasir [F7] untuk proses penutupan.",
+                    f"Sistem akan otomatis mengarahkan Anda ke menu Shift Kasir untuk proses penutupan.",
                     parent=self
                 )
                 self.switch_to_tab("shift")
@@ -850,6 +850,8 @@ class MainWindow(tk.Tk):
             shift_view.open_cash_movement_dialog()
 
     def close_active_view(self):
+        if self.active_view_key == "pos":
+            return
         if self.current_user:
             self.switch_to_tab("pos")
         else:
