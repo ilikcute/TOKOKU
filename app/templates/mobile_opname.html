@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light">
     <title>TOKOKU - Mobile Stock Opname</title>
     <!-- HTML5 QR/Barcode Scanner library CDN -->
@@ -12,9 +12,9 @@
             --primary: #009688;
             --primary-dark: #004d40;
             --primary-light: #4db6ac;
-            --accent: #0284c7;
-            --accent-hover: #0369a1;
-            --success: #059669;
+            --accent: #0369a1;
+            --accent-hover: #0284c7;
+            --success: #15803d;
             --warning: #d97706;
             --danger: #dc2626;
             --bg-page: #f1f5f9;
@@ -727,6 +727,30 @@
         .toast.show {
             transform: translateX(-50%) translateY(0);
         }
+
+        @media (min-width: 600px) {
+            .container {
+                max-width: 680px;
+                padding: 16px;
+            }
+            .header {
+                padding: 16px 24px;
+            }
+            .header-title {
+                font-size: 17px;
+            }
+            .loc-input {
+                font-size: 24px;
+                padding: 8px;
+            }
+            .btn-step {
+                padding: 8px 14px;
+                font-size: 13px;
+            }
+            .item-card {
+                padding: 12px 16px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -842,7 +866,7 @@
 
                 <div class="search-input-box">
                     <span class="search-icon">🔍</span>
-                    <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
+                    <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
                 </div>
             </div>
 
@@ -860,7 +884,7 @@
                         <!-- Display Location -->
                         <div class="loc-box">
                             <div class="loc-title">🏬 Fisik Toko / Rak</div>
-                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
                             <div class="quick-steppers">
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
@@ -872,7 +896,7 @@
                         <!-- Warehouse Location -->
                         <div class="loc-box">
                             <div class="loc-title">📦 Fisik Gudang</div>
-                            <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" oninput="updateTotalSum()">
+                            <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
                             <div class="quick-steppers">
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>

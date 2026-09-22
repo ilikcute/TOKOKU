@@ -45,7 +45,8 @@ from desktop.styles import (
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
     TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
     COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL
+    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    EMOJI_SUPPORTED, strip_emoji
 )
 from desktop.views.button_helper import (
     UIButton, create_btn_dark, create_btn_primary, create_btn_success,
@@ -446,11 +447,14 @@ class MainWindow(tk.Tk):
             btn_frame.pack_propagate(False)
 
             # Crisp Unified Icon Badge (No clipping white canvas)
+            icon_font = ("Segoe UI Emoji", 11) if EMOJI_SUPPORTED else (FONT_NAME, 9, "bold")
+            display_icon = icon if EMOJI_SUPPORTED else (strip_emoji(icon) or "•")
             icon_lbl = tk.Label(
-                btn_frame, text=icon, font=("Segoe UI Emoji", 11),
+                btn_frame, text=display_icon, font=icon_font,
                 bg="#004d4d", fg="#ffffff", width=3, anchor="center", cursor="hand2"
             )
             icon_lbl.pack(side="left", padx=(6, 8), pady=3)
+
 
             # Symmetrical Bold Text Label
             lbl_txt = tk.Label(
@@ -540,7 +544,11 @@ class MainWindow(tk.Tk):
             switch_theme(self, theme_name=theme_name)
             client_config["theme"] = theme_name
             save_client_config(client_config)
-            messagebox.showinfo("Tema Berhasil Diubah", f"Tema antarmuka berhasil diubah ke [{theme_name.upper()}].", parent=self)
+            logger.info(f"Tema native diubah ke [{theme_name.upper()}]: berlaku pada tabel, scrollbar, dan tab")
+            if hasattr(self, "lbl_current_view_title") and self.lbl_current_view_title.winfo_exists():
+                orig_text = self.lbl_current_view_title.cget("text")
+                self.lbl_current_view_title.configure(text=f"Tema [{theme_name.upper()}] aktif (Tabel/Scrollbar/Tab)")
+                self.after(4000, lambda: self.lbl_current_view_title.configure(text=orig_text) if hasattr(self, "lbl_current_view_title") and self.lbl_current_view_title.winfo_exists() else None)
         except Exception as e:
             messagebox.showerror("Error Tema", f"Gagal mengubah tema: {e}", parent=self)
 

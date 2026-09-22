@@ -6,8 +6,18 @@ dan numerik (1, 2, 3...) untuk Sub-menu, serta kontrol hak akses granular (RBAC)
 
 import tkinter as tk
 from desktop.logger import get_logger
+from desktop.styles import EMOJI_SUPPORTED, sanitize_emoji
 
 logger = get_logger("tokoku.gui.rbac_menu")
+
+def _format_menu_icon(icon: str) -> str:
+    if not icon:
+        return ""
+    if not EMOJI_SUPPORTED:
+        return sanitize_emoji(icon, force=True).strip()
+    return icon
+
+
 
 
 class AutoNumberedMenuBar(tk.Menu):
@@ -86,7 +96,8 @@ class AutoNumberedMenu(tk.Menu):
     def add_action(self, icon, label, command=None, accelerator=None, perm_keys=None, **kwargs):
         self._item_index += 1
         num_str = f"{self._item_index}. "
-        full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
+        eff_icon = _format_menu_icon(icon)
+        full_label = f"{eff_icon} {num_str}{label}".strip() if eff_icon else f"{num_str}{label}"
         if accelerator:
             self.add_command(label=full_label, command=command, accelerator=accelerator, **kwargs)
         else:
@@ -102,7 +113,8 @@ class AutoNumberedMenu(tk.Menu):
     def add_cascade_menu(self, icon, label, menu, perm_keys=None, **kwargs):
         self._item_index += 1
         num_str = f"{self._item_index}. "
-        full_label = f"{icon} {num_str}{label}" if icon else f"{num_str}{label}"
+        eff_icon = _format_menu_icon(icon)
+        full_label = f"{eff_icon} {num_str}{label}".strip() if eff_icon else f"{num_str}{label}"
         self.add_cascade(label=full_label, menu=menu, **kwargs)
         entry_idx = self.index("end")
         self._items.append({
@@ -114,7 +126,8 @@ class AutoNumberedMenu(tk.Menu):
         })
 
     def add_sub_action(self, icon, sub_code, label, command=None, perm_keys=None, **kwargs):
-        full_label = f"{icon} {sub_code} {label}" if icon else f"{sub_code} {label}"
+        eff_icon = _format_menu_icon(icon)
+        full_label = f"{eff_icon} {sub_code} {label}".strip() if eff_icon else f"{sub_code} {label}"
         self.add_command(label=full_label, command=command, **kwargs)
         entry_idx = self.index("end")
         self._items.append({
@@ -123,6 +136,7 @@ class AutoNumberedMenu(tk.Menu):
             "perm_keys": perm_keys,
             "label": full_label
         })
+
 
     def update_permissions(self, has_perm_func, is_logged_in: bool) -> bool:
         """

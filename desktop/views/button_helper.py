@@ -1,5 +1,5 @@
 import tkinter as tk
-from desktop.styles import FONT_NAME, scale_dpi
+from desktop.styles import FONT_NAME, scale_dpi, sanitize_emoji
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
 BUTTON_VARIANTS = {
@@ -165,8 +165,9 @@ class UIButton(tk.Button):
         actual_font = font if font is not None else size_spec["font"]
 
         btn_kwargs = {
-            "text": text,
+            "text": sanitize_emoji(text) if text else text,
             "command": command,
+
             "font": actual_font,
             "bg": self._normal_bg,
             "fg": self._normal_fg,
@@ -223,6 +224,8 @@ class UIButton(tk.Button):
             )
 
     def configure(self, **kwargs):
+        if "text" in kwargs and kwargs["text"]:
+            kwargs["text"] = sanitize_emoji(kwargs["text"])
         if "state" in kwargs:
             new_state = kwargs["state"]
             if new_state == "disabled":
@@ -232,6 +235,7 @@ class UIButton(tk.Button):
                 kwargs.setdefault("bg", self._normal_bg)
                 kwargs.setdefault("fg", self._normal_fg)
         super().configure(**kwargs)
+
 
     config = configure
 

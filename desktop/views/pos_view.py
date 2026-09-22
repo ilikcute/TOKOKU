@@ -4,6 +4,9 @@ import customtkinter as ctk
 from datetime import datetime
 import uuid
 import threading
+import json
+import os
+from pathlib import Path
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -33,6 +36,9 @@ from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
+
+# --- M4: Persist pending sales ke disk ---
+_PENDING_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "pending_sales.json"
 
 class ProductSearchModal(tk.Toplevel):
     """
@@ -433,7 +439,7 @@ class POSView(tk.Frame):
         self.customers = []
         self.selected_customer = None
         self.selected_payment_method = "CASH"
-        self.pending_sales = []
+        self.pending_sales = []  # akan di-load dari disk di _load_pending()
         self._search_timer = None
         self._preview_sync_timer = None
         self.stock_warnings = []
@@ -444,8 +450,44 @@ class POSView(tk.Frame):
         if not is_unauth_main:
             self.load_catalog()
             self.load_active_promotions()
+            self._load_pending()
         self._bind_pos_shortcuts()
         self._update_clock()
+
+    # --- M4: Disk Persistence Helpers ---
+
+    def _load_pending(self):
+        """Load pending sales dari disk. Filter per shift_id aktif; buang entri shift lama."""
+        try:
+            if not _PENDING_FILE.exists():
+                return
+            data = json.loads(_PENDING_FILE.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                return
+            current_shift_id = None
+            if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+                current_shift_id = self.main_app.active_shift.get("id")
+            if current_shift_id is not None:
+                data = [p for p in data if p.get("shift_id") == current_shift_id]
+            else:
+                # Shift belum buka — simpan semua, biarkan kasir recall setelah buka shift
+                pass
+            self.pending_sales = data
+            count = len(self.pending_sales)
+            if count and hasattr(self, "btn_pending"):
+                self.btn_pending.configure(text=f"\U0001f4e6 Recall Pending ({count})")
+        except Exception:
+            self.pending_sales = []
+
+    def _persist_pending(self):
+        """Tulis self.pending_sales ke disk JSON secara aman (atomic-ish write)."""
+        try:
+            _PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _PENDING_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.pending_sales, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(_PENDING_FILE)
+        except Exception:
+            pass  # Kegagalan write tidak boleh crash aplikasi POS
 
     def _update_clock(self):
         if not is_widget_alive(self):
@@ -1291,34 +1333,119 @@ class POSView(tk.Frame):
             self.focus_scanner()
 
     def _toggle_pending_sales(self):
+        """M4: Push cart ke pending (jika ada isi), atau recall pending via dialog pilih."""
         if self.cart:
-            cust = self.ent_customer.get().strip() or "Umum"
-            self.pending_sales.append({
-                "cart": list(self.cart),
-                "customer": cust
-            })
-            self.cart.clear()
-            self.ent_customer.delete(0, "end")
-            self.ent_customer.insert(0, "Umum")
-            self._recalculate_promos()
-            self.render_cart()
-            count = len(self.pending_sales)
-            self.btn_pending.configure(text=f"📦 Recall Pending ({count})")
-            self.lbl_catalog_status.configure(text=f"Transaksi dipending. Antrean tersimpan: {count}")
-            self.focus_scanner()
+            self._push_pending()
         elif self.pending_sales:
-            stashed = self.pending_sales.pop()
-            self.cart = stashed["cart"]
-            self.ent_customer.delete(0, "end")
-            self.ent_customer.insert(0, stashed["customer"])
-            self._recalculate_promos()
-            self.render_cart()
-            count = len(self.pending_sales)
-            self.btn_pending.configure(text=f"📦 Recall ({count})" if count else "📦 [F3] Pending")
-            self.lbl_catalog_status.configure(text="Transaksi dipulihkan dari antrean pending.")
-            self.focus_scanner()
+            if len(self.pending_sales) == 1:
+                self._recall_pending(0)
+            else:
+                self._show_pending_dialog()
         else:
             messagebox.showinfo("Pending Sales", "Keranjang kosong dan tidak ada transaksi antrean pending.", parent=self)
+
+    def _push_pending(self):
+        """M4: Simpan cart saat ini ke antrean pending dan tulis ke disk."""
+        cust = self.ent_customer.get().strip() or "Umum"
+        shift_id = None
+        if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+            shift_id = self.main_app.active_shift.get("id")
+        entry = {
+            "id": str(uuid.uuid4()),
+            "shift_id": shift_id,
+            "customer": cust,
+            "cart": list(self.cart),
+            "saved_at": datetime.now().isoformat()
+        }
+        self.pending_sales.append(entry)
+        self._persist_pending()
+        self.cart.clear()
+        self.ent_customer.delete(0, "end")
+        self.ent_customer.insert(0, "Umum")
+        self._recalculate_promos()
+        self.render_cart()
+        count = len(self.pending_sales)
+        self.btn_pending.configure(text=f"📦 Recall Pending ({count})")
+        self.lbl_catalog_status.configure(text=f"Transaksi dipending. Antrean tersimpan: {count}")
+        self.focus_scanner()
+
+    def _recall_pending(self, idx):
+        """M4: Pulihkan pending[idx] ke cart aktif dan hapus dari antrean."""
+        if not (0 <= idx < len(self.pending_sales)):
+            return
+        stashed = self.pending_sales.pop(idx)
+        self._persist_pending()
+        self.cart = stashed["cart"]
+        self.ent_customer.delete(0, "end")
+        self.ent_customer.insert(0, stashed.get("customer", "Umum"))
+        self._recalculate_promos()
+        self.render_cart()
+        count = len(self.pending_sales)
+        self.btn_pending.configure(text=f"📦 Recall ({count})" if count else "📦 [F3] Pending")
+        self.lbl_catalog_status.configure(text="Transaksi dipulihkan dari antrean pending.")
+        self.focus_scanner()
+
+    def _show_pending_dialog(self):
+        """M4: Dialog pilih salah satu transaksi pending jika ada lebih dari 1."""
+        dlg = tk.Toplevel(self)
+        dlg.title("Pilih Transaksi Pending")
+        modal_w = scale_dpi(460)
+        modal_h = scale_dpi(340)
+        dlg.geometry(f"{modal_w}x{modal_h}")
+        dlg.minsize(modal_w, modal_h)
+        dlg.configure(bg=BG_MAIN)
+        dlg.transient(self)
+        dlg.grab_set()
+        center_window(dlg, modal_w, modal_h, parent=self)
+
+        tk.Label(dlg, text="Pilih transaksi pending yang ingin di-recall:",
+                 font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=8, anchor="w")
+
+        tree_f = tk.Frame(dlg, bg=BG_MAIN)
+        tree_f.pack(fill="both", expand=True, padx=12, pady=4)
+
+        cols = ("no", "pelanggan", "item", "waktu")
+        tree = ttk.Treeview(tree_f, columns=cols, show="headings", selectmode="browse")
+        tree.heading("no", text="#")
+        tree.heading("pelanggan", text="Pelanggan")
+        tree.heading("item", text="Item")
+        tree.heading("waktu", text="Disimpan")
+        tree.column("no", width=scale_dpi(30), anchor="center")
+        tree.column("pelanggan", width=scale_dpi(160))
+        tree.column("item", width=scale_dpi(60), anchor="center")
+        tree.column("waktu", width=scale_dpi(140))
+
+        scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scr.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scr.pack(side="right", fill="y")
+
+        for i, p in enumerate(self.pending_sales):
+            n_items = sum(it.get("qty", 1) for it in p.get("cart", []))
+            saved = p.get("saved_at", "-")
+            if saved != "-":
+                try:
+                    saved = datetime.fromisoformat(saved).strftime("%H:%M:%S")
+                except Exception:
+                    pass
+            tree.insert("", "end", iid=str(i),
+                        values=(i + 1, p.get("customer", "Umum"), f"{n_items} item", saved))
+
+        btn_bar = tk.Frame(dlg, bg=BG_MAIN)
+        btn_bar.pack(fill="x", padx=12, pady=8)
+
+        def _do_recall():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning("Pilih Transaksi", "Silakan pilih transaksi pending dari daftar.", parent=dlg)
+                return
+            dlg.destroy()
+            self._recall_pending(int(sel[0]))
+
+        create_btn_primary(btn_bar, text="Recall Transaksi Terpilih", command=_do_recall).pack(side="left", padx=4)
+        create_btn_secondary(btn_bar, text="Batal", command=dlg.destroy).pack(side="left", padx=4)
+
+        tree.bind("<Double-1>", lambda e: _do_recall())
 
     # --- CUSTOMER LOOKUP & MEMBERSHIP ---
     def _on_customer_change(self):

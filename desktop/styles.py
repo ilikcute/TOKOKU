@@ -56,6 +56,80 @@ def scale_dpi(value: int | float) -> int:
     """Menskalakan nilai piksel secara proporsional sesuai rasio DPI monitor."""
     return int(round(value * DPI_SCALE))
 
+def _segoe_emoji_available() -> bool:
+    """Periksa ketersediaan font Segoe UI Emoji di sistem Windows."""
+    if sys.platform != "win32":
+        return False
+    windir = os.getenv("WINDIR", r"C:\Windows")
+    font_path = os.path.join(windir, "Fonts", "seguiemj.ttf")
+    if os.path.exists(font_path):
+        return True
+    try:
+        from tkinter import font as tkfont
+        available = tkfont.families()
+        return "Segoe UI Emoji" in available
+    except Exception:
+        return False
+
+EMOJI_SUPPORTED: bool = _segoe_emoji_available()
+
+import re
+
+_EMOJI_PATTERN = re.compile(
+    r"[\U00010000-\U0010ffff"  # Supplemental symbols, pictographs, emoji
+    r"\u2190-\u21ff"            # Arrows (termasuk ↩ \u21a9)
+    r"\u2300-\u23ff"            # Misc Technical
+    r"\u2600-\u26ff"            # Misc symbols
+    r"\u2700-\u27bf"            # Dingbats
+    r"\u2b00-\u2bff"            # Misc Symbols and Arrows
+    r"\ufe00-\ufe0f"            # Variation selectors
+    r"\u200d"                   # Zero-width joiner
+    r"\u20e3"                   # Keycap
+    r"]+",
+    flags=re.UNICODE
+)
+
+EMOJI_FALLBACK_MAP = {
+    "📦": "[P]",
+    "🛒": "[+]",
+    "➕": "[+]",
+    "➖": "[-]",
+    "🗑️": "[X]",
+    "🗑": "[X]",
+    "↩️": "[<]",
+    "↩": "[<]",
+    "🔄": "[R]",
+    "💾": "[S]",
+    "🔍": "[?]",
+    "🔐": "[#]",
+    "🔑": "[*]",
+    "🏠": "[H]",
+    "❌": "[X]",
+}
+
+def strip_emoji(text: str) -> str:
+    """Hapus karakter emoji dari string jika font emoji tidak didukung."""
+    if not text:
+        return text
+    return _EMOJI_PATTERN.sub("", text).strip()
+
+def sanitize_emoji(text: str, force: bool = False) -> str:
+    """
+    Jika sistem tidak mendukung font emoji (atau force=True),
+    gantikan emoji dengan fallback teks atau hapus emoji.
+    Jika emoji didukung dan tidak dipaksa, kembalikan teks asli tanpa perubahan.
+    """
+    if not text:
+        return text
+    if EMOJI_SUPPORTED and not force:
+        return text
+    result = text
+    for emoji_char, fallback in EMOJI_FALLBACK_MAP.items():
+        result = result.replace(emoji_char, fallback)
+    return strip_emoji(result)
+
+
+
 def is_widget_alive(widget) -> bool:
     """
     Memeriksa apakah widget Tkinter masih hidup tanpa memicu TclError

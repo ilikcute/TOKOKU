@@ -7,8 +7,10 @@ routing view, dan navigasi sidebar untuk seluruh modul antarmuka TOKOKU POS Kasi
 import importlib
 from typing import Dict, List, Optional, Any
 from desktop.logger import get_logger
+from desktop.styles import EMOJI_SUPPORTED, strip_emoji
 
 logger = get_logger("tokoku.gui.navigation")
+
 
 # =============================================================================
 # FEATURE REGISTRY: SATU-SATUNYA SUMBER KEBENARAN (SINGLE SOURCE OF TRUTH)
@@ -99,15 +101,15 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "action": "_open_receipt_template_dialog"
     },
     "settings_theme": {
-        "title": "Tema Tampilan (ttkbootstrap)",
+        "title": "Tema Tabel & Elemen Native",
         "icon": "🎨",
         "perm": ["settings_profile", "settings_station"],
         "category": "Pengaturan",
         "separator_before": True,
         "sub_items": [
-            {"code": "5.a", "theme": "flatly", "title": "Flatly (Modern Clean Light - Default)", "icon": "🌟", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.b", "theme": "darkly", "title": "Darkly (Sleek Dark Mode)", "icon": "🌙", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.c", "theme": "litera", "title": "Litera (Clean Typography Light)", "icon": "📖", "perm": ["settings_profile", "settings_station"]}
+            {"code": "5.a", "theme": "flatly", "title": "Flatly (Light - Default)", "icon": "🌟", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.b", "theme": "darkly", "title": "Darkly (Dark Tabel & Tab)", "icon": "🌙", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.c", "theme": "litera", "title": "Litera (Light Typography)", "icon": "📖", "perm": ["settings_profile", "settings_station"]}
         ]
     },
     "settings_station": {
@@ -883,8 +885,10 @@ for feat_key, feat in FEATURE_REGISTRY.items():
     view_meta = feat.get("view")
     if view_meta:
         tab_key = feat.get("tab", feat_key)
+        raw_title = view_meta.get("header_title", f"{feat.get('icon', '')} {feat['title']}".strip())
+        final_title = raw_title if EMOJI_SUPPORTED else strip_emoji(raw_title)
         TAB_DEFINITIONS[tab_key] = {
-            "title": view_meta.get("header_title", f"{feat.get('icon', '')} {feat['title']}".strip()),
+            "title": final_title,
             "perm_keys": feat.get("perm"),
             "module": view_meta["module"],
             "class_name": view_meta["class_name"],
@@ -949,16 +953,32 @@ def get_tab_permissions(tab_name: str) -> Optional[List[str]]:
 def get_tab_title(tab_name: str) -> str:
     """Mengambil judul header lengkap untuk sebuah tab."""
     canonical = get_canonical_tab_key(tab_name)
+    title = "TOKOKU SYSTEM"
     if canonical in FEATURE_REGISTRY:
         feat = FEATURE_REGISTRY[canonical]
         if "view" in feat and "header_title" in feat["view"]:
-            return feat["view"]["header_title"]
-        if "title" in feat:
+            title = feat["view"]["header_title"]
+        elif "title" in feat:
             icon = feat.get("icon", "")
-            return f"{icon} {feat['title']}".strip()
-    if canonical in TAB_DEFINITIONS:
-        return TAB_DEFINITIONS[canonical].get("title", "TOKOKU SYSTEM")
-    return "TOKOKU SYSTEM"
+            title = f"{icon} {feat['title']}".strip() if icon else feat["title"]
+    elif canonical in TAB_DEFINITIONS:
+        title = TAB_DEFINITIONS[canonical].get("title", "TOKOKU SYSTEM")
+
+    return title if EMOJI_SUPPORTED else strip_emoji(title)
+
+
+def get_sidebar_item_info(key: str) -> tuple:
+    """
+    Mengembalikan (icon, title, action) yang sudah disesuaikan dengan dukungan emoji font.
+    """
+    feat = FEATURE_REGISTRY.get(key, {})
+    sb = feat.get("sidebar", {})
+    sb_title = sb.get("title", feat.get("title", key.upper()))
+    raw_icon = sb.get("icon", feat.get("icon", ""))
+    icon = raw_icon if EMOJI_SUPPORTED else strip_emoji(raw_icon)
+    action = sb.get("action", key)
+    return icon, sb_title, action
+
 
 
 # =============================================================================
