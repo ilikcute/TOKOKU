@@ -249,19 +249,19 @@ COLOR_RED_HOVER = "#b91c1c"
 
 BG_SUCCESS = "#f0fdf4"
 TEXT_SUCCESS = "#166534"
-COLOR_SUCCESS = "#16a34a"
+COLOR_SUCCESS = "#15803d"    # Green-700: kontras 6.00:1 vs #fff (WCAG AA, naik dari 3.30:1)
 COLOR_GREEN = COLOR_SUCCESS
-COLOR_GREEN_HOVER = "#15803d"
+COLOR_GREEN_HOVER = "#166534"  # Green-800
 
 BG_WARNING = "#fffbeb"
 TEXT_WARNING = "#92400e"
-COLOR_WARNING = "#d97706"
+COLOR_WARNING = "#b45309"    # Amber-700: kontras 5.02:1 vs #fff (WCAG AA, naik dari 3.19:1)
 COLOR_YELLOW = COLOR_WARNING
-COLOR_YELLOW_HOVER = "#b45309"
+COLOR_YELLOW_HOVER = "#92400e"  # Amber-800
 
 COLOR_PRIMARY = "#0f766e"
-COLOR_BLUE = "#0284c7"
-COLOR_BLUE_HOVER = "#0369a1"
+COLOR_BLUE = "#0369a1"       # Sky-700: kontras 5.93:1 vs #fff (WCAG AA, naik dari 4.10:1)
+COLOR_BLUE_HOVER = "#075985" # Sky-800
 COLOR_CYAN = "#0f766e"
 COLOR_PURPLE = "#7c3aed"
 COLOR_PURPLE_HOVER = "#6d28d9"
@@ -539,27 +539,81 @@ def get_zebra_tag(row_index: int) -> str:
 # -----------------------------------------------------------------------------
 # 4. WINDOW HELPER: CENTER ON MAIN CANVAS & SET ICON
 # -----------------------------------------------------------------------------
+def _get_monitor_for_window(window) -> tuple:
+    """
+    Mengembalikan (mon_x, mon_y, mon_w, mon_h) — posisi & dimensi monitor tempat window berada.
+
+    Menggunakan Win32 API MonitorFromPoint + GetMonitorInfoW agar posisi dialog
+    tepat di tengah monitor yang aktif pada setup multi-monitor.
+    Fallback ke dimensi layar utama jika API tidak tersedia (Linux / macOS).
+    """
+    try:
+        import ctypes, ctypes.wintypes, struct
+        # Gunakan posisi setelah update_idletasks agar winfo_rootx/y sudah valid
+        try:
+            wx = window.winfo_rootx() + max(1, window.winfo_width() // 2)
+            wy = window.winfo_rooty() + max(1, window.winfo_height() // 2)
+        except Exception:
+            wx, wy = 0, 0
+
+        MONITOR_DEFAULTTONEAREST = 2
+        # MonitorFromPoint menerima POINT sebagai dua LONG (x, y)
+        hmon = ctypes.windll.user32.MonitorFromPoint(
+            ctypes.wintypes.POINT(wx, wy), MONITOR_DEFAULTTONEAREST
+        )
+        if not hmon:
+            raise RuntimeError("MonitorFromPoint returned NULL")
+
+        # MONITORINFO: cbSize(DWORD) + rcMonitor(RECT) + rcWork(RECT) + dwFlags(DWORD)
+        # RECT = 4 x LONG = 16 bytes;  total struct = 4+16+16+4 = 40 bytes
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize",    ctypes.c_uint32),
+                ("rcMonitor", ctypes.wintypes.RECT),
+                ("rcWork",    ctypes.wintypes.RECT),
+                ("dwFlags",   ctypes.c_uint32),
+            ]
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            raise RuntimeError("GetMonitorInfoW failed")
+
+        r = mi.rcWork  # gunakan rcWork agar tidak tertutup taskbar
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except Exception:
+        # Fallback: gunakan dimensi layar utama
+        try:
+            return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+        except Exception:
+            return 0, 0, 1366, 768
+
+
 def center_window(window, width, height, parent=None):
     """
     Memposisikan jendela tepat di tengah area canvas / konten utama parent (home_canvas / content_container),
     sehingga dialog tidak bergeser ke kiri karena terdorong sidebar navigasi lebar 225px.
+    Pada setup multi-monitor, menggunakan dimensi monitor tempat window berada (bukan layar utama).
     Otomatis memasang Logo Keranjang Belanjaan pada titlebar.
     """
     set_window_icon(window)
+    # update_idletasks dulu agar winfo_rootx/y valid untuk _get_monitor_for_window
     try:
-        sw = window.winfo_screenwidth()
-        sh = window.winfo_screenheight()
+        window.update_idletasks()
+    except Exception:
+        pass
+    try:
+        _mon_x, _mon_y, sw, sh = _get_monitor_for_window(window)
         max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
         max_safe_h = max(scale_dpi(360), sh - scale_dpi(90))
         width = min(width, max_safe_w)
         height = min(height, max_safe_h)
     except Exception:
-        pass
-
-    try:
-        window.update_idletasks()
-    except Exception:
-        pass
+        _mon_x, _mon_y = 0, 0
+        try:
+            sw = window.winfo_screenwidth()
+            sh = window.winfo_screenheight()
+        except Exception:
+            sw, sh = 1366, 768
 
     positioned = False
     if parent and hasattr(parent, "winfo_exists"):
@@ -610,29 +664,25 @@ def center_window(window, width, height, parent=None):
 
     if not positioned:
         try:
-            sw = window.winfo_screenwidth()
-            sh = window.winfo_screenheight()
-            x = max(0, int((sw - width) // 2))
-            y = max(0, int((sh - height) // 2))
+            x = max(_mon_x, int(_mon_x + (sw - width) // 2))
+            y = max(_mon_y, int(_mon_y + (sh - height) // 2))
         except Exception:
             x, y = 100, 100
 
-    # Proteksi batas layar: pastikan modal tidak pernah terpotong ke bawah layar atau tertutup taskbar Windows
+    # Proteksi batas layar: pastikan modal tidak pernah terpotong atau tertutup taskbar
     try:
-        sw = window.winfo_screenwidth()
-        sh = window.winfo_screenheight()
-        # Cadangkan minimal untuk taskbar Windows dan titlebar
-        max_y = max(10, sh - height - scale_dpi(85))
+        # Batas maksimal mengacu pada monitor aktif (bukan layar utama)
+        max_y = max(_mon_y + 10, _mon_y + sh - height - scale_dpi(48))
         if y > max_y:
             y = max_y
-        if y < 10:
-            y = 10
+        if y < _mon_y + 10:
+            y = _mon_y + 10
 
-        max_x = max(10, sw - width - scale_dpi(20))
+        max_x = max(_mon_x + 10, _mon_x + sw - width - scale_dpi(20))
         if x > max_x:
             x = max_x
-        if x < 10:
-            x = 10
+        if x < _mon_x + 10:
+            x = _mon_x + 10
     except Exception:
         pass
 

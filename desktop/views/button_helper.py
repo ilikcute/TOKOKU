@@ -4,20 +4,20 @@ from desktop.styles import FONT_NAME, scale_dpi
 # Standard Palette matching RBAC Management Modal & Desktop Theme
 BUTTON_VARIANTS = {
     "primary": {
-        "bg": "#0284c7",
+        "bg": "#0369a1",      # Sky-700  — kontras 5.93:1 vs #fff (WCAG AA)
         "fg": "#ffffff",
-        "hover": "#0369a1",
-        "active_bg": "#0369a1",
+        "hover": "#075985",   # Sky-800
+        "active_bg": "#075985",
         "active_fg": "#ffffff",
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "success": {
-        "bg": "#059669",
+        "bg": "#047857",      # Emerald-700 — kontras 5.48:1 vs #fff (WCAG AA)
         "fg": "#ffffff",
-        "hover": "#047857",
-        "active_bg": "#047857",
+        "hover": "#065f46",   # Emerald-900
+        "active_bg": "#065f46",
         "active_fg": "#ffffff",
         "relief": "flat",
         "bd": 0,
@@ -34,10 +34,10 @@ BUTTON_VARIANTS = {
         "highlightthickness": 0
     },
     "warning": {
-        "bg": "#d97706",
+        "bg": "#b45309",      # Amber-700 — kontras 5.02:1 vs #fff (WCAG AA)
         "fg": "#ffffff",
-        "hover": "#b45309",
-        "active_bg": "#b45309",
+        "hover": "#92400e",   # Amber-800
+        "active_bg": "#92400e",
         "active_fg": "#ffffff",
         "relief": "flat",
         "bd": 0,
@@ -75,10 +75,10 @@ BUTTON_VARIANTS = {
     },
     "outline_primary": {
         "bg": "#ffffff",
-        "fg": "#0284c7",
+        "fg": "#0369a1",        # Sky-700
         "hover": "#eff6ff",
         "active_bg": "#dbeafe",
-        "active_fg": "#0284c7",
+        "active_fg": "#0369a1",
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 0
@@ -244,11 +244,11 @@ def create_button(parent, text, command=None, variant="primary", size="md", **kw
     return UIButton(parent, text=text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_primary(parent, text, command=None, size="md", **kwargs):
-    """Tombol Aksi Utama / Edit / Detail (Biru #0284c7)"""
+    """Tombol Aksi Utama / Edit / Detail (Biru Sky-700 #0369a1, kontras 5.93:1)"""
     return UIButton(parent, text=text, command=command, variant="primary", size=size, **kwargs)
 
 def create_btn_success(parent, text, command=None, size="md", **kwargs):
-    """Tombol Tambah Data / Simpan / Kirim / Selesai (Hijau #059669)"""
+    """Tombol Tambah Data / Simpan / Kirim / Selesai (Hijau Emerald-700 #047857, kontras 5.48:1)"""
     return UIButton(parent, text=text, command=command, variant="success", size=size, **kwargs)
 
 def create_btn_danger(parent, text, command=None, size="md", **kwargs):
@@ -264,7 +264,7 @@ def create_btn_outline(parent, text, command=None, size="md", **kwargs):
     return UIButton(parent, text=text, command=command, variant="outline", size=size, **kwargs)
 
 def create_btn_warning(parent, text, command=None, size="md", **kwargs):
-    """Tombol Peringatan / Otorisasi Khusus (Amber #d97706)"""
+    """Tombol Peringatan / Otorisasi Khusus (Amber-700 #b45309, kontras 5.02:1)"""
     return UIButton(parent, text=text, command=command, variant="warning", size=size, **kwargs)
 
 def create_btn_dark(parent, text, command=None, size="md", **kwargs):
