@@ -1648,14 +1648,15 @@ class POSView(tk.Frame):
             self._lbl_kemb_title.configure(fg=change_fg, bg=box_bg)
         if hasattr(self, "_box_change"):
             try:
-                self._box_change.configure(bg=box_bg)
+                self._box_change["bg"] = box_bg
                 for child in self._box_change.winfo_children():
                     try:
-                        child.configure(bg=box_bg)
+                        child["bg"] = box_bg
                     except Exception:
                         pass
             except Exception:
                 pass
+
 
     def _get_grand_total(self):
         return sum((i["qty"] * i["sell_price"]) - i["discount_amount"] for i in self.cart)
