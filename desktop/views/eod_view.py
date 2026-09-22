@@ -8,6 +8,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
+    COLOR_PRIMARY,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -48,45 +49,81 @@ class EODView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Banner
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        head_inner.pack(fill="x")
+        # 1. Ramping Top Header
+        top_header = tk.Frame(container, bg=BG_MAIN)
+        top_header.pack(fill="x", pady=(SP_0, SP_8))
 
         lbl_badge = tk.Label(
-            head_inner, text="📊", font=(FONT_NAME, 16),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
+            top_header, text="📊", font=(FONT_NAME, 13),
+            bg=COLOR_PRIMARY, fg="#ffffff", width=2, height=1, relief="flat"
         )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
+        lbl_badge.pack(side="left", padx=(SP_0, SP_8))
 
-        t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
+        t_box = tk.Frame(top_header, bg=BG_MAIN)
         t_box.pack(side="left", fill="y")
 
         tk.Label(
             t_box, text="PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
         ).pack(anchor="w")
 
         lbl_eod_subtitle = tk.Label(
-            t_box, text="Konsolidasi harian seluruh shift kasir, penguncian transaksi harian permanen, dan rekonsiliasi kas register",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            t_box, text="Konsolidasi harian seluruh shift kasir, penguncian transaksi permanen, dan rekonsiliasi kas register",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_MAIN
         )
         lbl_eod_subtitle.pack(anchor="w")
-        auto_wrap_label(lbl_eod_subtitle)
 
-        # 1.5. Card Daftar Hari Belum Tutup Harian (Pending EOD)
-        pending_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        pending_card.pack(fill="x", pady=(SP_0, SP_10))
+        # 2. Tab Switcher Bar (Modern Segmented Navigation)
+        nav_tab_bar = tk.Frame(container, bg=BG_MAIN)
+        nav_tab_bar.pack(fill="x", pady=(SP_0, SP_8))
+
+        self.btn_tab_exec = tk.Button(
+            nav_tab_bar,
+            text="🔒 EKSEKUSI TUTUP HARI (EOD)",
+            font=(FONT_NAME, 9, "bold"),
+            relief="flat",
+            bd=0,
+            padx=18,
+            pady=7,
+            cursor="hand2",
+            command=lambda: self._switch_tab("exec")
+        )
+        self.btn_tab_exec.pack(side="left", padx=(SP_0, SP_6))
+
+        self.btn_tab_hist = tk.Button(
+            nav_tab_bar,
+            text="📜 RIWAYAT Z-REPORT TOKO",
+            font=(FONT_NAME, 9, "bold"),
+            relief="flat",
+            bd=0,
+            padx=18,
+            pady=7,
+            cursor="hand2",
+            command=lambda: self._switch_tab("hist")
+        )
+        self.btn_tab_hist.pack(side="left")
+
+        # 3. Tab Content Container
+        self.tab_content = tk.Frame(container, bg=BG_MAIN)
+        self.tab_content.pack(fill="both", expand=True)
+
+        self.tab_frame_exec = tk.Frame(self.tab_content, bg=BG_MAIN)
+        self.tab_frame_hist = tk.Frame(self.tab_content, bg=BG_MAIN)
+
+        # =====================================================================
+        # TAB 1: EKSEKUSI TUTUP HARI & PEMERIKSAAN PENDING EOD
+        # =====================================================================
+
+        # Card 1: Daftar Hari Belum Tutup Harian (Pending EOD)
+        pending_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        pending_card.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         pending_inner = tk.Frame(pending_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        pending_inner.pack(fill="x")
+        pending_inner.pack(fill="both", expand=True)
 
-        # Header baris card pending
         p_head_row = tk.Frame(pending_inner, bg=BG_SURFACE_CARD)
         p_head_row.pack(fill="x", pady=(SP_0, SP_6))
 
@@ -111,7 +148,6 @@ class EODView(tk.Frame):
         )
         btn_select_pending.pack(side="right", padx=(SP_0, SP_6))
 
-        # Petunjuk Singkat
         lbl_p_tip = tk.Label(
             pending_inner,
             text="💡 Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
@@ -121,12 +157,11 @@ class EODView(tk.Frame):
         lbl_p_tip.pack(anchor="w", pady=(SP_0, SP_6))
         auto_wrap_label(lbl_p_tip)
 
-        # Tabel Hari Pending
         p_table_box = tk.Frame(pending_inner, bg=BG_SURFACE_CARD)
-        p_table_box.pack(fill="x", pady=(SP_0, SP_4))
+        p_table_box.pack(fill="both", expand=True, pady=(SP_0, SP_4))
 
         p_cols = ("no", "date", "time_tag", "shifts", "closed_shifts", "open_shifts", "trxs", "sales", "status")
-        self.tree_pending = ttk.Treeview(p_table_box, columns=p_cols, show="headings", selectmode="browse", height=4)
+        self.tree_pending = ttk.Treeview(p_table_box, columns=p_cols, show="headings", selectmode="browse", height=5)
 
         self.tree_pending.heading("no", text="No.")
         self.tree_pending.heading("date", text="Tanggal Operasional")
@@ -154,21 +189,21 @@ class EODView(tk.Frame):
         setup_treeview_zebra_striping(self.tree_pending)
 
         p_scroll_x.pack(side="bottom", fill="x")
-        self.tree_pending.pack(side="left", fill="x", expand=True)
+        self.tree_pending.pack(side="left", fill="both", expand=True)
         p_scroll_y.pack(side="right", fill="y")
 
         self.tree_pending.bind("<ButtonRelease-1>", self._on_pending_date_selected)
         self.tree_pending.bind("<Double-1>", self._on_pending_date_selected)
 
-        # 2. Form Eksekusi Tutup Hari
-        exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        exec_card.pack(fill="x", pady=(SP_0, SP_10))
+        # Card 2: Form Eksekusi Tutup Hari
+        exec_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        exec_card.pack(fill="x", pady=(SP_0, SP_4))
 
-        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         exec_inner.pack(fill="x")
 
         tk.Label(
-            exec_inner, text="EKSEKUSI PENUTUPAN HARI INI (CLOSE THE DAY):",
+            exec_inner, text="🔒 FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
             font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
@@ -178,7 +213,7 @@ class EODView(tk.Frame):
         self.lbl_selected_eod_info.pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
-        input_row.pack(fill="x", pady=(SP_0, SP_8))
+        input_row.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_date = ctk.CTkEntry(
@@ -211,26 +246,29 @@ class EODView(tk.Frame):
         self.progress_eod = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat
-        guide_box = tk.Frame(exec_inner, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_12, pady=SP_8)
+        guide_box = tk.Frame(exec_inner, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_12, pady=SP_6)
         guide_box.pack(fill="x", pady=(SP_4, SP_0))
         lbl_eod_guide = tk.Label(
             guide_box,
-            text="💡 Petunjuk: Pastikan seluruh sesi kasir pada hari terkait telah ditutup (X-Report). "
-                 "Setelah proses Tutup Hari dijalankan, sistem akan mengunci transaksi hari ini dan mencetak Laporan Resmi Z-Report.",
+            text="💡 Petunjuk Operasional: Pastikan seluruh sesi kasir pada hari terkait telah ditutup (X-Report). "
+                 "Setelah proses Tutup Hari dijalankan, sistem akan merekonsiliasi kas register, membuat snapshot stok harian, "
+                 "mengunci seluruh transaksi permanen, dan menerbitkan Laporan Resmi Z-Report.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
         )
         lbl_eod_guide.pack(anchor="w")
         auto_wrap_label(lbl_eod_guide)
 
-        # 3. Riwayat Penutupan Hari (Z-Report History)
-        hist_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        # =====================================================================
+        # TAB 2: RIWAYAT Z-REPORT TOKO (FULL SCREEN TABLE VIEW)
+        # =====================================================================
+        hist_card = ctk.CTkFrame(self.tab_frame_hist, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         hist_card.pack(fill="both", expand=True)
 
         hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         hist_head.pack(fill="x")
 
         tk.Label(
-            hist_head, text="📜 RIWAYAT PENUTUPAN HARI (Z-REPORT TOKO):",
+            hist_head, text="📜 RIWAYAT PENUTUPAN HARI (Z-REPORT RESMI TOKO):",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -244,14 +282,16 @@ class EODView(tk.Frame):
         )
         btn_refresh_hist.pack(side="right")
 
+        # Paginator dipasang di bawah card
         self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_4, SP_6))
 
+        # Wadah tabel berekspansi penuh 100% sisa ruang vertikal
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "other_income", "expenses", "discrepancy", "closed_by", "status")
-        self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=12)
+        self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="No.")
         self.tree.heading("closing_no", text="No. Closing Z-Report")
@@ -265,17 +305,17 @@ class EODView(tk.Frame):
         self.tree.heading("closed_by", text="Diproses Oleh")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("no", width=35, anchor="center")
-        self.tree.column("closing_no", width=150, anchor="w")
-        self.tree.column("date", width=95, anchor="center")
-        self.tree.column("shifts", width=65, anchor="center")
-        self.tree.column("trxs", width=85, anchor="center")
-        self.tree.column("grand_total", width=125, anchor="e")
-        self.tree.column("other_income", width=120, anchor="e")
-        self.tree.column("expenses", width=120, anchor="e")
-        self.tree.column("discrepancy", width=110, anchor="e")
-        self.tree.column("closed_by", width=120, anchor="w")
-        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("no", width=40, anchor="center")
+        self.tree.column("closing_no", width=155, anchor="w")
+        self.tree.column("date", width=100, anchor="center")
+        self.tree.column("shifts", width=70, anchor="center")
+        self.tree.column("trxs", width=90, anchor="center")
+        self.tree.column("grand_total", width=135, anchor="e")
+        self.tree.column("other_income", width=125, anchor="e")
+        self.tree.column("expenses", width=125, anchor="e")
+        self.tree.column("discrepancy", width=115, anchor="e")
+        self.tree.column("closed_by", width=130, anchor="w")
+        self.tree.column("status", width=85, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
@@ -287,6 +327,36 @@ class EODView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_z_report())
+
+        # Inisialisasi awal pada Tab Eksekusi
+        self._switch_tab("exec")
+
+    def _switch_tab(self, tab_name: str):
+        """Beralih tampilan antara Tab Eksekusi EOD dan Tab Riwayat Z-Report."""
+        self._active_tab = tab_name
+        if tab_name == "exec":
+            self.tab_frame_hist.pack_forget()
+            self.tab_frame_exec.pack(fill="both", expand=True)
+            self.btn_tab_exec.configure(
+                bg=COLOR_PRIMARY, fg="#ffffff",
+                activebackground=COLOR_PRIMARY, activeforeground="#ffffff"
+            )
+            self.btn_tab_hist.configure(
+                bg="#e2e8f0", fg=TEXT_SECONDARY,
+                activebackground="#cbd5e1", activeforeground=TEXT_SECONDARY
+            )
+        else:
+            self.tab_frame_exec.pack_forget()
+            self.tab_frame_hist.pack(fill="both", expand=True)
+            self.btn_tab_hist.configure(
+                bg=COLOR_PRIMARY, fg="#ffffff",
+                activebackground=COLOR_PRIMARY, activeforeground="#ffffff"
+            )
+            self.btn_tab_exec.configure(
+                bg="#e2e8f0", fg=TEXT_SECONDARY,
+                activebackground="#cbd5e1", activeforeground=TEXT_SECONDARY
+            )
+
 
     def load_data(self):
         """Memuat riwayat Z-Report harian dan daftar hari operasional belum tutup hari dari API"""
@@ -305,6 +375,12 @@ class EODView(tk.Frame):
             self.pending_dates = pending_res.get("pending_dates") or []
             self._render_history()
             self._render_pending_dates()
+
+            p_count = len(self.pending_dates)
+            h_count = len(self.daily_history)
+            p_suffix = f" ({p_count})" if p_count > 0 else ""
+            self.btn_tab_exec.configure(text=f"🔒 EKSEKUSI TUTUP HARI (EOD){p_suffix}")
+            self.btn_tab_hist.configure(text=f"📜 RIWAYAT Z-REPORT TOKO ({h_count})")
 
         def _on_err(err):
             if not self.winfo_exists():
@@ -523,6 +599,7 @@ class EODView(tk.Frame):
                 print(f"[Telegram EOD Error]: {tg_err}")
 
             ReceiptDialog(self, "Laporan Resmi Z-Report (Tutup Hari)", z_txt)
+            self._switch_tab("hist")
 
         def _on_err(err):
             if not self.winfo_exists():
@@ -540,7 +617,7 @@ class EODView(tk.Frame):
                 err_str += (
                     "\n\n---\n"
                     "CATATAN: Tutup hari mungkin sudah berhasil diproses di server.\n"
-                    "Silakan cek tabel riwayat Z-Report di bawah. Jika closing untuk tanggal "
+                    "Silakan periksa Tab 'RIWAYAT Z-REPORT TOKO'. Jika closing untuk tanggal "
                     f"{target_date} sudah muncul, tidak perlu mengulangi proses ini."
                 )
             messagebox.showerror("Gagal Tutup Hari", err_str, parent=self)
