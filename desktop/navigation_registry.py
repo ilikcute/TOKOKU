@@ -807,7 +807,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": [
             "settings_db", "settings_backup_restore", "settings_rbac",
             "settings_profile", "settings_receipt", "settings_theme",
-            "settings_station", "inventory_recalculation", "settings_database_reset"
+            "settings_station", "settings_telegram", "inventory_recalculation", "settings_database_reset"
         ]
     },
     {
