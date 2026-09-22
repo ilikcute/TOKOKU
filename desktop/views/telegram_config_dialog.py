@@ -487,16 +487,35 @@ class TelegramConfigDialog(StandardModal):
         self.cb_status.set("Aktif (Menerima Pesan)" if r.get("is_active", True) else "Nonaktif (Senyap)")
 
         # APPLY READ-ONLY LOCK FOR DEVELOPER
+        # Chat ID hanya dikunci jika DEV_CHAT_ID sudah dikonfigurasi (bukan placeholder "000000000")
+        dev_chat_id_is_placeholder = (DEV_CHAT_ID in ("000000000", "", "YOUR_DEV_CHAT_ID"))
+        chat_id_locked = is_dev and not dev_chat_id_is_placeholder
+
         if is_dev:
-            self.lbl_badge_role.configure(
-                text="🔒 Akun Developer & System Administrator (Hardcoded & Read-Only)",
-                fg=COLOR_SUCCESS, bg="#ecfdf5"
+            if dev_chat_id_is_placeholder:
+                badge_text = (
+                    "✏️ Akun Developer — Chat ID belum dikonfigurasi, silakan isi Chat ID Telegram Anda lalu Simpan"
+                )
+                badge_fg, badge_bg = COLOR_YELLOW, "#fffbeb"
+            else:
+                badge_text = "🔒 Akun Developer & System Administrator (Chat ID Terkunci)"
+                badge_fg, badge_bg = COLOR_SUCCESS, "#ecfdf5"
+
+            self.lbl_badge_role.configure(text=badge_text, fg=badge_fg, bg=badge_bg)
+
+            # Chat ID: terkunci hanya jika sudah terkonfigurasi
+            self.ent_chat_id.configure(
+                state="readonly" if chat_id_locked else "normal",
+                fg=COLOR_SUCCESS if chat_id_locked else TEXT_PRIMARY,
+                bg=BG_INPUT_MUTED
             )
-            self.ent_chat_id.configure(state="readonly", fg=COLOR_SUCCESS)
-            self.ent_recipient_name.configure(state="readonly", fg=COLOR_SUCCESS)
-            self.ent_username.configure(state="readonly", fg=COLOR_SUCCESS)
-            self.cb_status.configure(state="disabled")
-            self.btn_save_rec.configure(state="disabled", bg=TEXT_PLACEHOLDER)
+            # Nama & Username: SELALU bisa diedit untuk developer
+            self.ent_recipient_name.configure(state="normal", fg=TEXT_PRIMARY)
+            self.ent_username.configure(state="normal", fg=TEXT_PRIMARY)
+            # Status: tetap bisa diubah
+            self.cb_status.configure(state="readonly")
+            # Tombol Simpan: aktif agar admin bisa update chat_id / nama
+            self.btn_save_rec.configure(state="normal", bg=COLOR_SUCCESS)
         else:
             self.lbl_badge_role.configure(
                 text="👤 Akun Penerima Notifikasi Tambahan (Dapat Diedit & Disesuaikan)",
@@ -540,9 +559,24 @@ class TelegramConfigDialog(StandardModal):
                 self._fill_form(r)
 
     def _do_save_recipient(self):
-        if self.selected_recipient and (self.selected_recipient.get("is_developer") or str(self.selected_recipient.get("chat_id")) == DEV_CHAT_ID):
-            messagebox.showwarning("Terkunci", "Akun Developer bersifat permanen dan tidak dapat diubah.", parent=self)
-            return
+        # Developer entry boleh disimpan (untuk update chat_id jika masih placeholder)
+        # Hanya blokir jika chat_id developer sudah dikonfigurasi dan user mencoba
+        # menyalin/mengubah ke chat_id yang sama dengan DEV_CHAT_ID lewat form user biasa
+        pass_through = True
+        if self.selected_recipient and (
+            self.selected_recipient.get("is_developer")
+            or str(self.selected_recipient.get("chat_id")) == DEV_CHAT_ID
+        ):
+            dev_chat_id_is_placeholder = (DEV_CHAT_ID in ("000000000", "", "YOUR_DEV_CHAT_ID"))
+            if not dev_chat_id_is_placeholder:
+                # Chat ID sudah terkunci — tidak boleh mengubah entri developer ini
+                messagebox.showwarning(
+                    "Terkunci",
+                    "Chat ID Akun Developer sudah dikonfigurasi dan bersifat permanen.\n"
+                    "Untuk mengubah, update variabel TELEGRAM_DEV_CHAT_ID di file .env server.",
+                    parent=self
+                )
+                return
 
         chat_id = self.ent_chat_id.get().strip()
         name = self.ent_recipient_name.get().strip()
