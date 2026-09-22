@@ -52,6 +52,7 @@ hiddenimports = [
     'passlib',
     'passlib.handlers.bcrypt',
     'customtkinter',
+    'ttkbootstrap',
     'PIL',
     'PIL.Image',
     'PIL.ImageTk',
