@@ -431,32 +431,59 @@ class ServerInstallerWizard(tk.Tk):
 
             # 1. Buat folder target
             os.makedirs(target_dir, exist_ok=True)
-            self.after(0, lambda: self.var_status.set(f"Menyalin berkas aplikasi ke {target_dir}..."))
 
             # 2. Salin seluruh isi source_dir ke target_dir
-            if os.path.abspath(self.source_dir) != target_dir:
-                for item in os.listdir(self.source_dir):
-                    s = os.path.join(self.source_dir, item)
+            # CATATAN: Jika source_dir == target_dir (Setup_Server.exe berjalan dari dalam
+            # folder yang sudah terpasang oleh Inno Setup), lewati langkah salin —
+            # file sudah ada di tempat yang benar dan tidak perlu disalin ulang.
+            src_abs = os.path.abspath(self.source_dir) if self.source_dir else None
+            if src_abs and src_abs != target_dir:
+                self.after(0, lambda: self.var_status.set(f"Menyalin berkas aplikasi ke {target_dir}..."))
+                for item in os.listdir(src_abs):
+                    s = os.path.join(src_abs, item)
                     d = os.path.join(target_dir, item)
-                    if os.path.isdir(s):
-                        if os.path.exists(d):
-                            shutil.rmtree(d, ignore_errors=True)
-                        shutil.copytree(s, d)
-                    else:
-                        shutil.copy2(s, d)
+                    try:
+                        if os.path.isdir(s):
+                            if os.path.exists(d):
+                                shutil.rmtree(d, ignore_errors=True)
+                            shutil.copytree(s, d)
+                        else:
+                            shutil.copy2(s, d)
+                    except OSError:
+                        # Abaikan file yang terkunci (misal Setup_Server.exe itu sendiri)
+                        pass
+            else:
+                self.after(0, lambda: self.var_status.set(
+                    "Berkas aplikasi terdeteksi di folder target (lewati langkah salin)..."
+                ))
 
-            # 3. Salin berkas pendukung (START_SERVER.bat & SQL schema)
+            # 3. Salin berkas pendukung (START_SERVER.bat & SQL schema) jika belum ada
             base_dir = get_base_dir()
-            for cand in [os.path.join(base_dir, "START_SERVER.bat"), os.path.join(base_dir, "..", "START_SERVER.bat")]:
-                if os.path.exists(cand):
-                    shutil.copy2(cand, os.path.join(target_dir, "START_SERVER.bat"))
-                    break
+            bat_target = os.path.join(target_dir, "START_SERVER.bat")
+            if not os.path.exists(bat_target):
+                for cand in [
+                    os.path.join(base_dir, "START_SERVER.bat"),
+                    os.path.join(base_dir, "..", "START_SERVER.bat"),
+                ]:
+                    if os.path.exists(cand) and os.path.abspath(cand) != bat_target:
+                        try:
+                            shutil.copy2(cand, bat_target)
+                        except OSError:
+                            pass
+                        break
 
             sql_target = os.path.join(target_dir, "skema_database_mysql_pos_inventory.sql")
-            for cand in [os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"), os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql")]:
-                if os.path.exists(cand):
-                    shutil.copy2(cand, sql_target)
-                    break
+            if not os.path.exists(sql_target):
+                for cand in [
+                    os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"),
+                    os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql"),
+                ]:
+                    if os.path.exists(cand) and os.path.abspath(cand) != sql_target:
+                        try:
+                            shutil.copy2(cand, sql_target)
+                        except OSError:
+                            pass
+                        break
 
             # 4. Inisialisasi Database MySQL jika dipilih
             if self.var_init_db.get():
