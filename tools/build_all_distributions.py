@@ -80,9 +80,13 @@ def clean_dist_temporary(keep_final_setups=True):
     for f in os.listdir(DIST_DIR):
         p = os.path.join(DIST_DIR, f)
         if os.path.isfile(p):
-            # Jika sedang pembersihan akhir, simpan hanya 2 file installer target
+            # Jika sedang pembersihan akhir, simpan hanya file installer target
             if keep_final_setups:
-                if f in ("TOKOKU_POS_Client_Setup.exe", "TOKOKU_POS_Server_Setup.exe"):
+                if f in (
+                    "TOKOKU_POS_Client_Setup.exe",
+                    "TOKOKU_POS_Server_Setup.exe",
+                    "TOKOKU_POS_Update.zip",
+                ):
                     continue
             if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe"):
                 try:
@@ -175,6 +179,47 @@ def build_inno_setup(iscc_path, iss_file, expected_output_name):
     return out_exe
 
 
+def build_update_zip():
+    """
+    Membuat TOKOKU_POS_Update.zip — paket update mandiri.
+    Berisi TOKOKU_POS.exe + folder _internal dari hasil PyInstaller.
+    User cukup extract dan timpa folder instalasi untuk memperbarui aplikasi.
+    """
+    log("MEMBUAT PAKET UPDATE: TOKOKU_POS_Update.zip...")
+    t0 = time.time()
+
+    app_dir = os.path.join(DIST_DIR, "TOKOKU_POS")
+    update_zip = os.path.join(DIST_DIR, "TOKOKU_POS_Update.zip")
+
+    if not os.path.exists(app_dir):
+        raise FileNotFoundError(f"Direktori build tidak ditemukan: {app_dir}")
+    if not os.path.exists(os.path.join(app_dir, "TOKOKU_POS.exe")):
+        raise FileNotFoundError("TOKOKU_POS.exe tidak ditemukan di dist/TOKOKU_POS/")
+
+    # Buat zip yang berisi TOKOKU_POS.exe + _internal
+    import zipfile
+    files_zipped = 0
+    with zipfile.ZipFile(update_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for root, dirs, files in os.walk(app_dir):
+            # Hanya sertakan TOKOKU_POS.exe dan folder _internal
+            rel_root = os.path.relpath(root, app_dir)
+            if rel_root != "." and not rel_root.startswith("_internal"):
+                dirs.clear()   # jangan masuk subfolder selain _internal
+                continue
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                arcname = os.path.join("TOKOKU_POS", rel_root, fname) if rel_root != "." else os.path.join("TOKOKU_POS", fname)
+                zf.write(fpath, arcname)
+                files_zipped += 1
+
+    if not os.path.exists(update_zip):
+        raise FileNotFoundError(f"Gagal membuat ZIP update: {update_zip}")
+
+    size_mb = os.path.getsize(update_zip) / (1024 * 1024)
+    log(f"TOKOKU_POS_Update.zip berhasil dibuat! {files_zipped} file, Ukuran: {size_mb:.2f} MB ({time.time() - t0:.1f}s)")
+    return update_zip
+
+
 def main():
     print("=" * 70)
     print("  TOKOKU POS - MASTER REBUILD INSTALLER (INNO SETUP 7)")
@@ -208,7 +253,11 @@ def main():
     server_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_server_installer.iss")
     server_exe = build_inno_setup(iscc, server_iss, "TOKOKU_POS_Server_Setup.exe")
 
-    # 6. Pembersihan berkas & direktori tidak terpakai di dist/
+    # 6. Buat paket update TOKOKU_POS_Update.zip
+    log("\n--- MEMBUAT PAKET UPDATE ZIP ---")
+    update_zip = build_update_zip()
+
+    # 7. Pembersihan berkas & direktori tidak terpakai di dist/
     log("\n--- PEMBERSIHAN AKHIR DIREKTORI DIST ---")
     clean_dist_temporary(keep_final_setups=True)
     # Hapus juga folder dist/TOKOKU_POS dan dist/TOKOKU_POS_Build agar dist bersih hanya berisi installer setup EXE
@@ -229,13 +278,16 @@ def main():
     total_time = time.time() - t_start
     c_size = os.path.getsize(client_exe) / (1024 * 1024)
     s_size = os.path.getsize(server_exe) / (1024 * 1024)
+    u_size = os.path.getsize(update_zip) / (1024 * 1024)
 
     print("\n" + "=" * 70)
-    print("  SELURUH INSTALLER SELESAI DIBANGUN DENGAN SUKSES!")
+    print("  SELURUH DISTRIBUSI SELESAI DIBANGUN DENGAN SUKSES!")
     print("=" * 70)
-    print(f"1. Client Installer : {client_exe} ({c_size:.2f} MB)")
-    print(f"2. Server Installer : {server_exe} ({s_size:.2f} MB)")
-    print(f"Total Waktu Proses : {total_time:.1f} detik")
+    print(f"1. Client Installer  : {client_exe} ({c_size:.2f} MB)")
+    print(f"2. Server Installer  : {server_exe} ({s_size:.2f} MB)")
+    print(f"3. Paket Update ZIP  : {update_zip} ({u_size:.2f} MB)")
+    print(f"   -> Cara update    : Extract TOKOKU_POS_Update.zip, timpa folder instalasi")
+    print(f"Total Waktu Proses  : {total_time:.1f} detik")
     print("Folder dist/ telah dibersihkan dari berkas sementara.")
     print("=" * 70 + "\n")
 
