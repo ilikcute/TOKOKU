@@ -149,7 +149,8 @@ class AccountingLedgerDetailModal(tk.Toplevel):
             self.tree_inst.column(key, width=width, anchor=anchor)
 
         sb = ttk.Scrollbar(tbl_card, orient="vertical", command=self.tree_inst.yview)
-        self.tree_inst.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(tbl_card, orient="horizontal", command=self.tree_inst.xview)
+        self.tree_inst.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_inst)
 
         self.tree_inst.pack(fill="both", expand=True, side="left", padx=(SP_8, SP_0), pady=SP_8)

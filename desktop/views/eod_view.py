@@ -149,9 +149,11 @@ class EODView(tk.Frame):
         self.tree_pending.column("status", width=150, anchor="center")
 
         p_scroll_y = ttk.Scrollbar(p_table_box, orient="vertical", command=self.tree_pending.yview)
-        self.tree_pending.configure(yscrollcommand=p_scroll_y.set)
+        p_scroll_x = ttk.Scrollbar(p_table_box, orient="horizontal", command=self.tree_pending.xview)
+        self.tree_pending.configure(yscrollcommand=p_scroll_y.set, xscrollcommand=p_scroll_x.set)
         setup_treeview_zebra_striping(self.tree_pending)
 
+        p_scroll_x.pack(side="bottom", fill="x")
         self.tree_pending.pack(side="left", fill="x", expand=True)
         p_scroll_y.pack(side="right", fill="y")
 
@@ -276,9 +278,11 @@ class EODView(tk.Frame):
         self.tree.column("status", width=80, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
+        scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 

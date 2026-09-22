@@ -176,7 +176,8 @@ class ProcurementPRView(tk.Frame):
         self.tree_pr.column("notes", width=180, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_pr.yview)
-        self.tree_pr.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_pr.xview)
+        self.tree_pr.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_pr)
         self.tree_pr.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
@@ -621,7 +622,9 @@ class ProcurementPRView(tk.Frame):
         tree_bulk.column("unit", width=60, minwidth=50, anchor="center")
 
         sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_bulk.yview)
-        tree_bulk.configure(yscrollcommand=sb_y.set)
+        sb_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_bulk.xview)
+        tree_bulk.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+        sb_x.pack(side="bottom", fill="x")
         tree_bulk.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 

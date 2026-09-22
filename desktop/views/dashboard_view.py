@@ -250,7 +250,9 @@ class DashboardView(tk.Frame):
         self.tree_top.column("revenue", width=90, anchor="e")
 
         sc_top = ttk.Scrollbar(top_box, orient="vertical", command=self.tree_top.yview)
-        self.tree_top.configure(yscrollcommand=sc_top.set)
+        sc_top_x = ttk.Scrollbar(top_box, orient="horizontal", command=self.tree_top.xview)
+        self.tree_top.configure(yscrollcommand=sc_top.set, xscrollcommand=sc_top_x.set)
+        sc_top_x.pack(side="bottom", fill="x")
         self.tree_top.pack(side="left", fill="both", expand=True)
         sc_top.pack(side="right", fill="y")
 
@@ -280,7 +282,9 @@ class DashboardView(tk.Frame):
         self.tree_recent.column("total", width=80, anchor="e")
 
         sc_rec = ttk.Scrollbar(recent_box, orient="vertical", command=self.tree_recent.yview)
-        self.tree_recent.configure(yscrollcommand=sc_rec.set)
+        sc_rec_x = ttk.Scrollbar(recent_box, orient="horizontal", command=self.tree_recent.xview)
+        self.tree_recent.configure(yscrollcommand=sc_rec.set, xscrollcommand=sc_rec_x.set)
+        sc_rec_x.pack(side="bottom", fill="x")
         self.tree_recent.pack(side="left", fill="both", expand=True)
         sc_rec.pack(side="right", fill="y")
 

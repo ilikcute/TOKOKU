@@ -191,9 +191,11 @@ class EOMView(tk.Frame):
         self.tree.column("status", width=90, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
+        scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 

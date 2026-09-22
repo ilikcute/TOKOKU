@@ -179,7 +179,8 @@ class ProcurementGRView(tk.Frame):
         self.tree_gr.column("notes", width=180, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_gr.yview)
-        self.tree_gr.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_gr.xview)
+        self.tree_gr.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_gr)
         self.tree_gr.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
@@ -445,8 +446,10 @@ class ProcurementGRView(tk.Frame):
         tree_gr_items.column("subtotal", width=135, minwidth=105, anchor="e")
 
         sb_gr_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_gr_items.yview)
-        tree_gr_items.configure(yscrollcommand=sb_gr_y.set)
+        sb_gr_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_gr_items.xview)
+        tree_gr_items.configure(yscrollcommand=sb_gr_y.set, xscrollcommand=sb_gr_x.set)
         setup_treeview_zebra_striping(tree_gr_items)
+        sb_gr_x.pack(side="bottom", fill="x")
         tree_gr_items.pack(side="left", fill="both", expand=True)
         sb_gr_y.pack(side="right", fill="y")
 
@@ -948,8 +951,10 @@ class ProcurementGRView(tk.Frame):
         tree_dtl.column("subtotal", width=140, minwidth=100, anchor="e")
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
-        tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        sb_dtl_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_dtl.xview)
+        tree_dtl.configure(yscrollcommand=sb_dtl_y.set, xscrollcommand=sb_dtl_x.set)
         setup_treeview_zebra_striping(tree_dtl)
+        sb_dtl_x.pack(side="bottom", fill="x")
         tree_dtl.pack(side="left", fill="both", expand=True)
         sb_dtl_y.pack(side="right", fill="y")
 

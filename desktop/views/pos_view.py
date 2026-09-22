@@ -598,8 +598,10 @@ class POSView(tk.Frame):
         self.cart_tree.column("subtotal", width=scale_dpi(85), anchor="e")
 
         scroll_cart = ttk.Scrollbar(cart_box, orient="vertical", command=self.cart_tree.yview)
-        self.cart_tree.configure(yscrollcommand=scroll_cart.set)
+        scroll_cart_x = ttk.Scrollbar(cart_box, orient="horizontal", command=self.cart_tree.xview)
+        self.cart_tree.configure(yscrollcommand=scroll_cart.set, xscrollcommand=scroll_cart_x.set)
         setup_treeview_zebra_striping(self.cart_tree)
+        scroll_cart_x.pack(side="bottom", fill="x")
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
 
@@ -1382,7 +1384,9 @@ class POSView(tk.Frame):
         tree.column("tier", width=scale_dpi(90), anchor="center")
 
         scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scr.set)
+        scr_x = ttk.Scrollbar(tree_f, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=scr.set, xscrollcommand=scr_x.set)
+        scr_x.pack(side="bottom", fill="x")
         tree.pack(side="left", fill="both", expand=True)
         scr.pack(side="right", fill="y")
 

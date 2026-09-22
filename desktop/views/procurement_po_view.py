@@ -162,7 +162,8 @@ class ProcurementPOView(tk.Frame):
         self.tree_po.column("created_by", width=115, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_po.yview)
-        self.tree_po.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_po.xview)
+        self.tree_po.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_po)
         self.tree_po.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
@@ -630,8 +631,10 @@ class ProcurementPOView(tk.Frame):
         tree_po_items.column("subtotal", width=140, minwidth=110, anchor="e")
 
         sb_po_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_po_items.yview)
-        tree_po_items.configure(yscrollcommand=sb_po_y.set)
+        sb_po_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_po_items.xview)
+        tree_po_items.configure(yscrollcommand=sb_po_y.set, xscrollcommand=sb_po_x.set)
         setup_treeview_zebra_striping(tree_po_items)
+        sb_po_x.pack(side="bottom", fill="x")
         tree_po_items.pack(side="left", fill="both", expand=True)
         sb_po_y.pack(side="right", fill="y")
 
@@ -1071,8 +1074,10 @@ class ProcurementPOView(tk.Frame):
         tree_dtl.column("subtotal", width=150, minwidth=120, anchor="e")
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
-        tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        sb_dtl_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_dtl.xview)
+        tree_dtl.configure(yscrollcommand=sb_dtl_y.set, xscrollcommand=sb_dtl_x.set)
         setup_treeview_zebra_striping(tree_dtl)
+        sb_dtl_x.pack(side="bottom", fill="x")
         tree_dtl.pack(side="left", fill="both", expand=True)
         sb_dtl_y.pack(side="right", fill="y")
 

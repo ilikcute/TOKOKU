@@ -231,8 +231,10 @@ class ShiftView(tk.Frame):
         self.tree_history.column("status", width=90, anchor="center")
 
         scroll_h = ttk.Scrollbar(table_box, orient="vertical", command=self.tree_history.yview)
-        self.tree_history.configure(yscrollcommand=scroll_h.set)
+        scroll_h_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree_history.xview)
+        self.tree_history.configure(yscrollcommand=scroll_h.set, xscrollcommand=scroll_h_x.set)
 
+        scroll_h_x.pack(side="bottom", fill="x")
         self.tree_history.pack(side="left", fill="both", expand=True)
         scroll_h.pack(side="right", fill="y")
         setup_treeview_zebra_striping(self.tree_history)
@@ -846,8 +848,10 @@ class ShiftView(tk.Frame):
         tree.column("notes", width=140, anchor="w")
 
         scroll_y = ttk.Scrollbar(card, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(card, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
+        scroll_x.pack(side="bottom", fill="x")
         tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         setup_treeview_zebra_striping(tree)

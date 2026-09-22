@@ -149,8 +149,17 @@ class SalesReturnDetailModal(tk.Toplevel):
         tree.column("price", width=130, anchor="e")
         tree.column("subtotal", width=140, anchor="e")
 
+        tree_box = tk.Frame(p_inner, bg=BG_SURFACE_CARD)
+        tree_box.pack(fill="both", expand=True)
+
+        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=tree.yview)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(tree)
-        tree.pack(fill="both", expand=True)
+
+        scroll_x.pack(side="bottom", fill="x")
+        tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
 
         qty_v = self.ret_data.get("return_qty", 1)
         price_v = self.ret_data.get("unit_price", 0.0)

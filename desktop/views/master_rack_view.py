@@ -133,9 +133,11 @@ class MasterRackView(tk.Frame):
         self.tree.column("desc", width=300, anchor="w")
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
+        scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
@@ -311,9 +313,11 @@ class MasterRackView(tk.Frame):
         prod_tree.column("stock", width=75, anchor="center")
 
         prod_scroll = ttk.Scrollbar(table_box, orient="vertical", command=prod_tree.yview)
-        prod_tree.configure(yscrollcommand=prod_scroll.set)
+        prod_scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=prod_tree.xview)
+        prod_tree.configure(yscrollcommand=prod_scroll.set, xscrollcommand=prod_scroll_x.set)
         setup_treeview_zebra_striping(prod_tree)
 
+        prod_scroll_x.pack(side="bottom", fill="x")
         prod_tree.pack(side="left", fill="both", expand=True)
         prod_scroll.pack(side="right", fill="y")
 

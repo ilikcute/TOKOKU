@@ -171,8 +171,10 @@ class PriceTagView(tk.Frame):
         self.tree.column("status", width=85, anchor="center")
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
+        scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)

@@ -816,8 +816,10 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.catalog_tree.column("price", width=85, anchor="e")
 
         sb = ttk.Scrollbar(t_frame, orient="vertical", command=self.catalog_tree.yview)
-        self.catalog_tree.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(t_frame, orient="horizontal", command=self.catalog_tree.xview)
+        self.catalog_tree.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
 
+        sb_x.pack(side="bottom", fill="x")
         self.catalog_tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 

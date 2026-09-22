@@ -231,8 +231,10 @@ class BackupRestoreDialog(StandardModal):
         self.tree_history.column("checksum", width=140, anchor="center")
 
         scroll_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree_history.yview)
-        self.tree_history.configure(yscrollcommand=scroll_y.set)
+        scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree_history.xview)
+        self.tree_history.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
+        scroll_x.pack(side="bottom", fill="x")
         self.tree_history.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         setup_treeview_zebra_striping(self.tree_history)

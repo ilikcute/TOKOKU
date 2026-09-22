@@ -165,8 +165,10 @@ class SalesDetailModal(tk.Toplevel):
         self.tree.column("subtotal", width=130, anchor="e")
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb_y.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
 
+        sb_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 

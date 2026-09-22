@@ -1,0 +1,285 @@
+========================================================================================
+ AUDIT M7: Treeview lebar tanpa scroll horizontal  (threshold=600px)
+ Discan: 75 file .py di bawah 'desktop'
+========================================================================================
+
+⚠️  Ditemukan 37 Treeview BERMASALAH (lebar > 600px, TIDAK ada scroll horizontal):
+
+  • desktop/views/inventory_view.py
+      class      : InventoryView
+      method     : _build_ui()  (baris 179)
+      variabel   : self.tree
+      total lebar: 1230px dari 13 kolom terukur
+      kolom      : no=35, barcode=110, name=200, category=110, supplier=110, buy_price=90, sell_price=90, stock_warehouse=75, stock_display=75, total_stock=70, min_stock=65, asset_value=100, status=100
+
+  • desktop/views/master_customer_view.py
+      class      : MasterCustomerView
+      method     : _build_ui()  (baris 157)
+      variabel   : self.tree
+      total lebar: 1155px dari 12 kolom terukur
+      kolom      : no=35, code=105, name=190, phone=115, city=95, tier=85, discount=75, points=85, spent=115, transactions=75, last_trx=115, status=65
+
+  • desktop/views/master_promo_view.py
+      class      : MasterPromoView
+      method     : _build_ui()  (baris 135)
+      variabel   : self.tree
+      total lebar: 1155px dari 11 kolom terukur
+      kolom      : no=35, code=95, name=170, target=160, type=120, discount=95, min_qty=60, min_amount=95, stacking=100, period=150, status=75
+
+  • desktop/views/master_supplier_view.py
+      class      : MasterSupplierView
+      method     : _build_ui()  (baris 145)
+      variabel   : self.tree
+      total lebar: 1155px dari 10 kolom terukur
+      kolom      : no=35, code=95, name=220, contact_person=130, phone=115, city=100, is_pkp=90, payment_terms_days=110, bank_account=180, product_count=80
+
+  • desktop/views/procurement_gr_view.py
+      class      : ProcurementGRView
+      method     : _build_ui()  (baris 160)
+      variabel   : self.tree_gr
+      total lebar: 1130px dari 9 kolom terukur
+      kolom      : no=35, receipt_no=130, po_no=130, supplier=180, surat_jalan=130, receipt_date=95, total=130, received_by=120, notes=180
+
+  • desktop/views/procurement_pr_view.py
+      class      : ProcurementPRView
+      method     : _build_ui()  (baris 155)
+      variabel   : self.tree_pr
+      total lebar: 1116px dari 10 kolom terukur
+      kolom      : no=36, req_no=140, supplier=160, req_date=105, req_due=105, requester=115, items_count=65, approver=115, status=95, notes=180
+
+  • desktop/views/eod_view.py
+      class      : EODView
+      method     : _build_ui()  (baris 252)
+      variabel   : self.tree
+      total lebar: 1105px dari 11 kolom terukur
+      kolom      : no=35, closing_no=150, date=95, shifts=65, trxs=85, grand_total=125, other_income=120, expenses=120, discrepancy=110, closed_by=120, status=80
+
+  • desktop/views/inventory_view.py
+      class      : KKSOReconciliationDialog
+      method     : _build_ui()  (baris 1901)
+      variabel   : self.tree
+      total lebar: 1055px dari 12 kolom terukur
+      kolom      : no=35, barcode=110, name=220, cap_stk=65, sales=60, rcvd=60, adj_stk=65, init_tot=75, phys_tot=75, diff_qty=80, diff_rp=105, status=105
+
+  • desktop/views/procurement_po_view.py
+      class      : ProcurementPOView
+      method     : _build_ui()  (baris 141)
+      variabel   : self.tree_po
+      total lebar: 1046px dari 10 kolom terukur
+      kolom      : no=36, po_no=140, supplier=160, order_date=105, exp_date=105, term=65, due_date=105, total=120, status=95, created_by=115
+
+  • desktop/views/procurement_return_view.py
+      class      : ProcurementReturnView
+      method     : _build_ui()  (baris 155)
+      variabel   : self.tree_ret
+      total lebar: 1040px dari 8 kolom terukur
+      kolom      : no=35, return_no=130, supplier=180, return_date=95, total=130, reason=170, processed_by=120, notes=180
+
+  • desktop/views/eom_view.py
+      class      : EOMView
+      method     : _build_ui()  (baris 169)
+      variabel   : self.tree
+      total lebar: 1033px dari 10 kolom terukur
+      kolom      : no=38, closing_no=170, period=100, days=75, shifts=75, trxs=85, grand_total=140, inv_val=140, closed_by=120, status=90
+
+  • desktop/views/inventory_view.py
+      class      : KKSOPhysicalCountDialog
+      method     : _build_ui()  (baris 1048)
+      variabel   : self.tree
+      total lebar: 978px dari 9 kolom terukur
+      kolom      : no=38, barcode=120, name=250, unit=65, disp_qty=95, wh_qty=95, tot_qty=95, status=110, time=110
+
+  • desktop/views/report_sales_view.py
+      class      : SalesDetailModal
+      method     : _build_ui()  (baris 147)
+      variabel   : self.tree
+      total lebar: 976px dari 8 kolom terukur
+      kolom      : no=36, barcode=120, name=360, qty=60, unit=65, sell_price=110, discount=95, subtotal=130
+
+  • desktop/views/procurement_return_view.py
+      class      : ProcurementReturnView
+      method     : open_add_ret_dialog()  (baris 412)
+      variabel   : tree_ret_items
+      total lebar: 975px dari 8 kolom terukur
+      kolom      : no=35, barcode=120, name=220, received_qty=90, return_qty=95, buy_price=115, subtotal=130, reason=170
+
+  • desktop/views/master_unit_view.py
+      class      : MasterUnitView
+      method     : _build_ui()  (baris 113)
+      variabel   : self.tree
+      total lebar: 970px dari 6 kolom terukur
+      kolom      : no=40, code=140, name=240, symbol=120, desc=340, status=90
+
+  • desktop/views/inventory_view.py
+      class      : KKSORevisionHistoryDialog
+      method     : _build_ui()  (baris 1695)
+      variabel   : self.tree
+      total lebar: 965px dari 9 kolom terukur
+      kolom      : no=35, time=125, prod=180, init_tot=70, rev_tot=70, init_diff=80, rev_diff=85, reason=220, user=100
+
+  • desktop/views/rbac_dialog.py
+      class      : RBACDialog
+      method     : _build_ui()  (baris 678)
+      variabel   : self.tree_roles
+      total lebar: 958px dari 5 kolom terukur
+      kolom      : no=38, name=140, desc=250, perms_count=110, summary=420
+
+  • desktop/views/master_rack_view.py
+      class      : MasterRackView
+      method     : _build_ui()  (baris 120)
+      variabel   : self.tree
+      total lebar: 950px dari 6 kolom terukur
+      kolom      : no=40, code=120, name=220, type=160, product_count=110, desc=300
+
+  • desktop/views/procurement_pr_view.py
+      class      : ProcurementPRView
+      method     : open_add_pr_dialog()  (baris 602)
+      variabel   : tree_bulk
+      total lebar: 936px dari 9 kolom terukur
+      kolom      : check=36, no=40, name=260, ads=120, soh=100, buffer=110, fraction=130, qty=80, unit=60
+
+  • desktop/views/rbac_dialog.py
+      class      : RBACDialog
+      method     : _build_ui()  (baris 615)
+      variabel   : self.tree_users
+      total lebar: 912px dari 7 kolom terukur
+      kolom      : no=42, username=120, fullname=180, role=140, store=180, email=160, status=90
+
+  • desktop/views/eod_view.py
+      class      : EODView
+      method     : _build_ui()  (baris 129)
+      variabel   : self.tree_pending
+      total lebar: 890px dari 9 kolom terukur
+      kolom      : no=35, date=120, time_tag=110, shifts=80, closed_shifts=95, open_shifts=95, trxs=80, sales=125, status=150
+
+  • desktop/views/master_product_view.py
+      class      : MasterProductView
+      method     : open_import_dialog()  (baris 1482)
+      variabel   : tree_prev
+      total lebar: 885px dari 11 kolom terukur
+      kolom      : no=35, sku=75, barcode=105, name=180, category=100, unit=50, buy_price=80, sell_price=80, min_stock=60, max_stock=60, init_stock=60
+
+  • desktop/views/procurement_gr_view.py
+      class      : ProcurementGRView
+      method     : open_view_gr_detail_dialog()  (baris 933)
+      variabel   : tree_dtl
+      total lebar: 880px dari 7 kolom terukur
+      kolom      : no=40, barcode=120, name=250, rack=110, qty=100, price=120, subtotal=140
+
+  • desktop/views/shift_view.py
+      class      : ShiftView
+      method     : open_shift_cash_logs_dialog()  (baris 829)
+      variabel   : tree
+      total lebar: 875px dari 8 kolom terukur
+      kolom      : no=35, voucher=120, time=110, type=90, category=160, person=110, amount=110, notes=140
+
+  • desktop/views/procurement_gr_view.py
+      class      : ProcurementGRView
+      method     : open_add_gr_dialog()  (baris 430)
+      variabel   : tree_gr_items
+      total lebar: 870px dari 7 kolom terukur
+      kolom      : no=35, barcode=120, name=260, ordered_qty=95, received_qty=105, buy_price=120, subtotal=135
+
+  • desktop/views/report_purchase_return_view.py
+      class      : PurchaseReturnDetailModal
+      method     : _build_ui()  (baris 135)
+      variabel   : tree
+      total lebar: 870px dari 8 kolom terukur
+      kolom      : no=35, name=220, barcode=110, qty=70, unit=65, price=115, subtotal=125, reason=130
+
+  • desktop/views/master_category_view.py
+      class      : MasterCategoryView
+      method     : _build_ui()  (baris 115)
+      variabel   : self.tree
+      total lebar: 860px dari 4 kolom terukur
+      kolom      : no=40, name=250, desc=450, status=120
+
+  • desktop/views/procurement_return_view.py
+      class      : ProcurementReturnView
+      method     : open_view_ret_detail_dialog()  (baris 929)
+      variabel   : tree_dtl
+      total lebar: 860px dari 6 kolom terukur
+      kolom      : no=40, barcode=130, name=300, qty=110, price=130, subtotal=150
+
+  • desktop/views/pos_sales_return_modal.py
+      class      : POSSalesReturnModal
+      method     : _build_content()  (baris 168)
+      variabel   : self.tree
+      total lebar: 856px dari 8 kolom terukur
+      kolom      : no=36, check=55, barcode=125, name=260, qty_orig=75, qty_ret=75, price=110, subtotal=120
+
+  • desktop/views/shift_view.py
+      class      : ShiftView
+      method     : _build_ui()  (baris 214)
+      variabel   : self.tree_history
+      total lebar: 848px dari 8 kolom terukur
+      kolom      : no=38, shift_num=120, station=80, cashier=140, start=130, end=130, total_sales=120, status=90
+
+  • desktop/views/procurement_po_view.py
+      class      : ProcurementPOView
+      method     : open_view_po_detail_dialog()  (baris 1058)
+      variabel   : tree_dtl
+      total lebar: 840px dari 6 kolom terukur
+      kolom      : no=40, barcode=130, name=280, qty=110, price=130, subtotal=150
+
+  • desktop/views/report_sales_return_view.py
+      class      : SalesReturnDetailModal
+      method     : _build_ui()  (baris 137)
+      variabel   : tree
+      total lebar: 790px dari 6 kolom terukur
+      kolom      : name=250, barcode=120, qty=80, unit=70, price=130, subtotal=140
+
+  • desktop/views/master_rack_view.py
+      class      : MasterRackView
+      method     : open_view_products_dialog()  (baris 296)
+      variabel   : prod_tree
+      total lebar: 715px dari 7 kolom terukur
+      kolom      : no=35, barcode=120, name=220, category=110, unit=60, price=95, stock=75
+
+  • desktop/views/backup_restore_dialog.py
+      class      : BackupRestoreDialog
+      method     : _build_backup_tab()  (baris 220)
+      variabel   : self.tree_history
+      total lebar: 700px dari 5 kolom terukur
+      kolom      : filename=250, db_type=90, size=80, created_at=140, checksum=140
+
+  • desktop/views/barcode_print_view.py
+      class      : AddManualBarcodeDialog
+      method     : _build_catalog_tab()  (baris 802)
+      variabel   : self.catalog_tree
+      total lebar: 640px dari 6 kolom terukur
+      kolom      : code=95, barcode=110, name=200, category=95, unit=55, price=85
+
+  • desktop/views/procurement_po_view.py
+      class      : ProcurementPOView
+      method     : open_add_po_dialog()  (baris 619)
+      variabel   : tree_po_items
+      total lebar: 640px dari 5 kolom terukur
+      kolom      : no=35, name=250, qty=95, buy_price=120, subtotal=140
+
+  • desktop/views/pos_view.py
+      class      : POSView
+      method     : _build_ui()  (baris 580)
+      variabel   : self.cart_tree
+      total lebar: 610px dari 8 kolom terukur
+      kolom      : no=28, barcode=95, name=180, qty=40, unit=42, price=75, discount=65, subtotal=85
+
+ℹ️  14 Treeview lebar TAPI SUDAH punya scroll horizontal (tidak perlu ditindak):
+  • desktop/views/barcode_print_view.py :: BarcodePrintView._build_left_pane() var=self.tree (632px, xscrollcommand di baris 218)
+  • desktop/views/inventory_view.py :: KKSOReportDialog._build_ui() var=self.tree (1325px, xscrollcommand di baris 2554)
+  • desktop/views/inventory_view.py :: StockCardDialog._build_ui() var=self.tree (1100px, xscrollcommand di baris 2899)
+  • desktop/views/inventory_view.py :: StockMovementSummaryDialog._build_ui() var=self.tree (1135px, xscrollcommand di baris 3311)
+  • desktop/views/master_product_view.py :: MasterProductView._build_ui() var=self.tree (1165px, xscrollcommand di baris 190)
+  • desktop/views/pos_sales_return_view.py :: POSSalesReturnView._build_ui() var=self.tree (911px, xscrollcommand di baris 239)
+  • desktop/views/pos_view.py :: ProductSearchModal._build_ui() var=self.tree (900px, xscrollcommand di baris 136)
+  • desktop/views/report_kkso_view.py :: ReportKKSOView._build_ui() var=self.tree (1335px, xscrollcommand di baris 175)
+  • desktop/views/report_movement_summary_view.py :: ReportMovementSummaryView._build_ui() var=self.tree (1135px, xscrollcommand di baris 261)
+  • desktop/views/report_purchase_bpb_view.py :: BPBDetailModal._build_ui() var=self.tree (980px, xscrollcommand di baris 184)
+  • desktop/views/report_purchase_bpb_view.py :: ReportPurchaseBPBView._build_ui() var=self.tree (1221px, xscrollcommand di baris 640)
+  • desktop/views/report_purchase_return_view.py :: ReportPurchaseReturnView._build_ui() var=self.tree (1135px, xscrollcommand di baris 417)
+  • desktop/views/report_sales_return_view.py :: ReportSalesReturnView._build_ui() var=self.tree (1225px, xscrollcommand di baris 361)
+  • desktop/views/report_stock_card_view.py :: ReportStockCardView._build_ui() var=self.tree (1155px, xscrollcommand di baris 245)
+
+----------------------------------------------------------------------------------------
+Ringkasan: 59 Treeview dianalisis total | 37 bermasalah | 14 lebar-tapi-aman | 8 sempit
+----------------------------------------------------------------------------------------

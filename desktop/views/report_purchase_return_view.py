@@ -151,8 +151,17 @@ class PurchaseReturnDetailModal(tk.Toplevel):
         tree.column("subtotal", width=125, anchor="e")
         tree.column("reason", width=130, anchor="w")
 
+        tree_box = tk.Frame(p_inner, bg=BG_SURFACE_CARD)
+        tree_box.pack(fill="both", expand=True)
+
+        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=tree.yview)
+        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(tree)
-        tree.pack(fill="both", expand=True)
+
+        scroll_x.pack(side="bottom", fill="x")
+        tree.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
 
         items = self.ret_data.get("items", [])
         for idx, item in enumerate(items, start=1):

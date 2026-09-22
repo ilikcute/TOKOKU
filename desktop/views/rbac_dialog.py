@@ -631,9 +631,11 @@ class RBACDialog(StandardModal):
         self.tree_users.column("status", width=90, anchor="center")
 
         scroll_u_y = ttk.Scrollbar(u_tree_frame, orient="vertical", command=self.tree_users.yview)
-        self.tree_users.configure(yscrollcommand=scroll_u_y.set)
+        scroll_u_x = ttk.Scrollbar(u_tree_frame, orient="horizontal", command=self.tree_users.xview)
+        self.tree_users.configure(yscrollcommand=scroll_u_y.set, xscrollcommand=scroll_u_x.set)
         setup_treeview_zebra_striping(self.tree_users)
 
+        scroll_u_x.pack(side="bottom", fill="x")
         self.tree_users.pack(side="left", fill="both", expand=True)
         scroll_u_y.pack(side="right", fill="y")
         self.tree_users.bind("<Double-1>", lambda e: self._open_edit_user_dialog())
@@ -690,9 +692,11 @@ class RBACDialog(StandardModal):
         self.tree_roles.column("summary", width=420, anchor="w")
 
         scroll_r_y = ttk.Scrollbar(r_tree_frame, orient="vertical", command=self.tree_roles.yview)
-        self.tree_roles.configure(yscrollcommand=scroll_r_y.set)
+        scroll_r_x = ttk.Scrollbar(r_tree_frame, orient="horizontal", command=self.tree_roles.xview)
+        self.tree_roles.configure(yscrollcommand=scroll_r_y.set, xscrollcommand=scroll_r_x.set)
         setup_treeview_zebra_striping(self.tree_roles)
 
+        scroll_r_x.pack(side="bottom", fill="x")
         self.tree_roles.pack(side="left", fill="both", expand=True)
         scroll_r_y.pack(side="right", fill="y")
         self.tree_roles.bind("<Double-1>", lambda e: self._open_edit_role_dialog())

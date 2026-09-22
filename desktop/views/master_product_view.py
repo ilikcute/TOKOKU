@@ -1505,9 +1505,11 @@ class MasterProductView(tk.Frame):
         tree_prev.column("init_stock", width=60, anchor="center")
 
         scroll_prev_y = ttk.Scrollbar(preview_box, orient="vertical", command=tree_prev.yview)
-        tree_prev.configure(yscrollcommand=scroll_prev_y.set)
+        scroll_prev_x = ttk.Scrollbar(preview_box, orient="horizontal", command=tree_prev.xview)
+        tree_prev.configure(yscrollcommand=scroll_prev_y.set, xscrollcommand=scroll_prev_x.set)
         setup_treeview_zebra_striping(tree_prev)
 
+        scroll_prev_x.pack(side="bottom", fill="x")
         tree_prev.pack(side="left", fill="both", expand=True)
         scroll_prev_y.pack(side="right", fill="y")
 

@@ -172,7 +172,8 @@ class ProcurementReturnView(tk.Frame):
         self.tree_ret.column("notes", width=180, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_ret.yview)
-        self.tree_ret.configure(yscrollcommand=sb.set)
+        sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_ret.xview)
+        self.tree_ret.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_ret)
         self.tree_ret.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
@@ -429,8 +430,10 @@ class ProcurementReturnView(tk.Frame):
         tree_ret_items.column("reason", width=170, minwidth=120, anchor="w")
 
         sb_ret_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_ret_items.yview)
-        tree_ret_items.configure(yscrollcommand=sb_ret_y.set)
+        sb_ret_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_ret_items.xview)
+        tree_ret_items.configure(yscrollcommand=sb_ret_y.set, xscrollcommand=sb_ret_x.set)
         setup_treeview_zebra_striping(tree_ret_items)
+        sb_ret_x.pack(side="bottom", fill="x")
         tree_ret_items.pack(side="left", fill="both", expand=True)
         sb_ret_y.pack(side="right", fill="y")
 
@@ -942,8 +945,10 @@ class ProcurementReturnView(tk.Frame):
         tree_dtl.column("subtotal", width=150, minwidth=120, anchor="e")
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
-        tree_dtl.configure(yscrollcommand=sb_dtl_y.set)
+        sb_dtl_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_dtl.xview)
+        tree_dtl.configure(yscrollcommand=sb_dtl_y.set, xscrollcommand=sb_dtl_x.set)
         setup_treeview_zebra_striping(tree_dtl)
+        sb_dtl_x.pack(side="bottom", fill="x")
         tree_dtl.pack(side="left", fill="both", expand=True)
         sb_dtl_y.pack(side="right", fill="y")
 
