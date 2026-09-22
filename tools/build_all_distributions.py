@@ -1,8 +1,11 @@
 """
-TOKOKU POS - MASTER DISTRIBUTION BUILDER (CLIENT & SERVER)
-Membangun 2 paket distribusi mandiri:
-1. dist/TOKOKU_POS_Server_Setup.zip (Paket untuk Komputer Server & Kasir Utama)
-2. dist/TOKOKU_POS_Client_Setup.zip (Paket untuk Komputer Kasir Client / Cabang)
+TOKOKU POS - MASTER DISTRIBUTION & INNO SETUP 7 BUILDER
+Membangun 2 paket installer EXE mandiri resmi:
+1. dist/TOKOKU_POS_Client_Setup.exe (Installer untuk Komputer Kasir Client / Workstation)
+2. dist/TOKOKU_POS_Server_Setup.exe (Installer untuk Komputer Server & Kasir Utama POS-01)
+
+Menggunakan PyInstaller dan Inno Setup 7 Compiler (ISCC.exe),
+serta membersihkan berkas sementara di folder dist/.
 """
 
 import os
@@ -11,140 +14,104 @@ import shutil
 import subprocess
 import time
 
+try:
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 DIST_DIR = os.path.join(PROJECT_ROOT, "dist")
-CLIENT_PKG_DIR = os.path.join(DIST_DIR, "TOKOKU_POS_Client_Distribution")
-SERVER_PKG_DIR = os.path.join(DIST_DIR, "TOKOKU_POS_Server_Distribution")
+BUILD_DIR = os.path.join(PROJECT_ROOT, "build")
 
-README_SERVER = """========================================================================
-     PANDUAN DISTRIBUSI & INSTALASI TOKOKU POS (SERVER & KASIR UTAMA)
-========================================================================
-
-Paket ini dirancang untuk dipasang pada KOMPUTER SERVER TOKO yang bertindak
-sebagai Pusat Database, Server API, dan Kasir Utama (POS-01).
-
-------------------------------------------------------------------------
-SYARAT WAJIB SEBELUM INSTALASI:
-------------------------------------------------------------------------
-Komputer Server HARUS sudah terinstall database MySQL (misal via Laragon,
-XAMPP, atau MySQL Server standalone).
-- Pastikan service MySQL sudah dalam kondisi AKTIF (Running/Hijau).
-- Port default MySQL adalah 3306.
-
-------------------------------------------------------------------------
-LANGKAH INSTALASI OTOMATIS:
-------------------------------------------------------------------------
-1. Salin seluruh isi folder atau ekstrak ZIP ini di komputer Server.
-2. Klik ganda pada berkas:
-      Setup_Server.exe
-3. Pada wizard yang muncul:
-   - Tentukan folder tujuan instalasi (Default: C:\\TOKOKU_SERVER).
-   - Masukkan info koneksi MySQL (Host: localhost, Port: 3306,
-     User: root, Password jika ada, Database: pos_inventory_db).
-   - Klik tombol [Tes Koneksi MySQL] untuk memastikan database siap.
-   - Masukkan Nama Toko Anda (contoh: SURYA MAJU (TOSERBA)).
-   - Pastikan opsi "Buka Port 8000 di Firewall" dan "Buat Shortcut" tercentang.
-   - Klik [Install Server Sekarang].
-4. Selesai!
-   - Shortcut "TOKOKU POS - Kasir Utama" akan muncul di Desktop.
-   - Catat Alamat URL Server (contoh: http://192.168.x.x:8000) yang
-     ditampilkan untuk dimasukkan ke komputer kasir Client lainnya.
-
-------------------------------------------------------------------------
-CARA MENGHUBUNGKAN KASIR CLIENT LAIN:
-------------------------------------------------------------------------
-Di komputer kasir client (POS-02, POS-03, dst):
-1. Buka paket TOKOKU_POS_Client_Setup.zip.
-2. Jalankan Setup_Client.exe.
-3. Masukkan Alamat URL Server di atas.
-4. Klik Tes Koneksi -> Install Sekarang.
-========================================================================
-"""
-
-README_CLIENT = """========================================================================
-     PANDUAN DISTRIBUSI & INSTALASI TOKOKU POS (CLIENT WORKSTATION)
-========================================================================
-
-Paket ini dirancang untuk dipasang pada komputer Kasir / Terminal Client
-yang terhubung ke Server Utama TOKOKU melalui jaringan lokal (LAN / Wi-Fi).
-
-------------------------------------------------------------------------
-CARA INSTALASI OTOMATIS DENGAN SETUP WIZARD (DIREKOMENDASIKAN):
-------------------------------------------------------------------------
-1. Salin seluruh folder atau ekstrak file ZIP ini ke komputer Kasir.
-2. Klik ganda pada berkas:
-      Setup_Client.exe
-3. Pada jendela wizard yang muncul:
-   - Tentukan folder instalasi (Default: C:\\TOKOKU_POS).
-   - Masukkan Alamat URL Server Utama (FastAPI), contoh:
-        http://192.168.25.182:8000
-   - Klik tombol [Tes Koneksi] untuk memastikan jaringan kasir terhubung ke server.
-   - Masukkan ID Terminal Kasir (misal: POS-02, POS-03, dst).
-   - Centang opsi Buat Shortcut di Desktop & Start Menu.
-   - Klik tombol [Install Sekarang].
-4. Selesai! Aplikasi TOKOKU POS siap digunakan melalui icon Desktop.
-========================================================================
-"""
-
-CLIENT_BAT_CONTENT = """@echo off
-title TOKOKU POS - Client Setup Launcher
-cd /d "%~dp0"
-if exist "Setup_Client.exe" (
-    start "" "Setup_Client.exe"
-) else (
-    if exist "TOKOKU_POS\\TOKOKU_POS.exe" (
-        start "" "TOKOKU_POS\\TOKOKU_POS.exe"
-    ) else (
-        pause
-    )
-)
-"""
 
 def log(msg):
     print(f"[*] {msg}", flush=True)
 
+
 def error(msg):
     print(f"[!] ERROR: {msg}", file=sys.stderr, flush=True)
 
-def safe_make_archive(source_dir, zip_base_name):
-    """Membuat arsip zip secara aman tanpa terhambat file lock."""
-    target_zip = os.path.join(DIST_DIR, f"{zip_base_name}.zip")
-    if os.path.exists(target_zip):
-        try:
-            os.remove(target_zip)
-        except Exception:
-            target_zip = os.path.join(DIST_DIR, f"{zip_base_name}_{int(time.time())}.zip")
-            zip_base_name = os.path.splitext(os.path.basename(target_zip))[0]
 
-    log(f"Membuat arsip terkompresi: {target_zip}...")
-    base_name = os.path.join(DIST_DIR, zip_base_name)
-    shutil.make_archive(
-        base_name,
-        "zip",
-        root_dir=DIST_DIR,
-        base_dir=os.path.basename(source_dir)
-    )
-    actual_zip = base_name + ".zip"
-    size_mb = os.path.getsize(actual_zip) / (1024 * 1024)
-    log(f"Arsip siap: {actual_zip} ({size_mb:.2f} MB)")
-    return actual_zip
+def find_iscc():
+    """Mencari lokasi Inno Setup Compiler jika terpasang."""
+    paths = [
+        r"C:\Program Files\Inno Setup 7\ISCC.exe",
+        r"C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+        r"C:\Program Files\Inno Setup 6\ISCC.exe",
+        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    ]
+    for p in paths:
+        if os.path.exists(p):
+            return p
+    try:
+        res = subprocess.run(["where.exe", "ISCC.exe"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip().splitlines()[0]
+    except Exception:
+        pass
+    return None
 
-def build_pos_app(clean=False):
+
+def clean_dist_temporary(keep_final_setups=True):
+    """Membersihkan file dan folder di folder dist/ yang tidak terpakai."""
+    log("Membersihkan file dan folder sementara di direktori dist/...")
+    if not os.path.exists(DIST_DIR):
+        os.makedirs(DIST_DIR, exist_ok=True)
+        return
+
+    # Folder-folder sementara yang harus dihapus
+    temp_dirs = [
+        "TOKOKU_POS_Build",
+        "TOKOKU_POS_Client_Distribution",
+        "TOKOKU_POS_Server_Distribution",
+    ]
+    for d in temp_dirs:
+        p = os.path.join(DIST_DIR, d)
+        if os.path.exists(p):
+            shutil.rmtree(p, ignore_errors=True)
+
+    # File-file yang tidak terpakai (arsip zip, temporary installer, loose files)
+    for f in os.listdir(DIST_DIR):
+        p = os.path.join(DIST_DIR, f)
+        if os.path.isfile(p):
+            # Jika sedang pembersihan akhir, simpan hanya 2 file installer target
+            if keep_final_setups:
+                if f in ("TOKOKU_POS_Client_Setup.exe", "TOKOKU_POS_Server_Setup.exe"):
+                    continue
+            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe"):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+
+def build_pos_app():
     """Meng-compile aplikasi utama TOKOKU POS menggunakan PyInstaller."""
-    log("MEMULAI: Kompilasi TOKOKU POS App (tokoku_pos.spec)...")
+    log("MEMULAI TAHAP 1: Kompilasi TOKOKU POS App (tokoku_pos.spec)...")
     spec_path = os.path.join(PROJECT_ROOT, "tokoku_pos.spec")
-    cmd = [sys.executable, "-m", "PyInstaller", spec_path, "--noconfirm"]
-    if clean:
-        cmd.append("--clean")
+    if not os.path.exists(spec_path):
+        raise FileNotFoundError(f"File spec tidak ditemukan: {spec_path}")
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        spec_path,
+        "--noconfirm",
+        "--clean",
+    ]
     t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
         raise RuntimeError(f"PyInstaller build failed with exit code {res.returncode}")
 
-    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS tanpa rmdir
+    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS
     build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
     target_pos = os.path.join(DIST_DIR, "TOKOKU_POS")
     if os.path.exists(build_src):
@@ -158,162 +125,120 @@ def build_pos_app(clean=False):
                     shutil.copy2(os.path.join(root, f), os.path.join(dest_dir, f))
                 except Exception:
                     pass
-    log(f"Build TOKOKU POS selesai ({time.time() - t0:.1f}s).")
 
-def build_client_wizard():
-    """Meng-compile Setup_Client.exe."""
-    log("MEMULAI: Kompilasi Setup_Client.exe...")
-    src = os.path.join(PROJECT_ROOT, "tools", "installer_wizard.py")
-    icon = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
-    cmd = [
-        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-        "--name=Setup_Client", f"--distpath={DIST_DIR}"
-    ]
-    if os.path.exists(icon):
-        cmd.append(f"--icon={icon}")
-    cmd.append(src)
-    res = subprocess.run(cmd, cwd=PROJECT_ROOT)
-    if res.returncode != 0:
-        raise RuntimeError("Build Setup_Client.exe gagal!")
-    log("Setup_Client.exe selesai.")
+    log(f"Kompilasi TOKOKU POS selesai ({time.time() - t0:.1f}s).")
+    app_exe = os.path.join(target_pos, "TOKOKU_POS.exe")
+    if not os.path.exists(app_exe):
+        raise FileNotFoundError(f"Executable utama tidak ditemukan di: {app_exe}")
+
 
 def build_server_wizard():
-    """Meng-compile Setup_Server.exe."""
-    log("MEMULAI: Kompilasi Setup_Server.exe...")
+    """Meng-compile Setup_Server.exe untuk disertakan ke dalam paket Server."""
+    log("MEMULAI TAHAP 2: Kompilasi Setup_Server.exe (Wizard Database MySQL)...")
     src = os.path.join(PROJECT_ROOT, "tools", "server_installer_wizard.py")
     icon = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
     cmd = [
-        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-        "--name=Setup_Server", f"--distpath={DIST_DIR}"
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--onefile",
+        "--windowed",
+        "--name=Setup_Server",
+        f"--distpath={DIST_DIR}",
     ]
     if os.path.exists(icon):
         cmd.append(f"--icon={icon}")
     cmd.append(src)
+
+    t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
         raise RuntimeError("Build Setup_Server.exe gagal!")
-    log("Setup_Server.exe selesai.")
+    log(f"Setup_Server.exe selesai ({time.time() - t0:.1f}s).")
 
-def package_client_distribution():
-    """Mengemas paket distribusi client."""
-    log("Mengemas TOKOKU_POS_Client_Distribution...")
-    if os.path.exists(CLIENT_PKG_DIR):
-        shutil.rmtree(CLIENT_PKG_DIR, ignore_errors=True)
-    os.makedirs(CLIENT_PKG_DIR, exist_ok=True)
 
-    # Setup_Client.exe
-    setup_exe = os.path.join(DIST_DIR, "Setup_Client.exe")
-    if os.path.exists(setup_exe):
-        shutil.copy2(setup_exe, os.path.join(CLIENT_PKG_DIR, "Setup_Client.exe"))
+def build_inno_setup(iscc_path, iss_file, expected_output_name):
+    """Mengompilasi script .iss menjadi EXE installer mandiri."""
+    log(f"Mengompilasi Inno Setup: {iss_file} -> {expected_output_name}...")
+    t0 = time.time()
+    res = subprocess.run([iscc_path, iss_file], cwd=PROJECT_ROOT)
+    if res.returncode != 0:
+        raise RuntimeError(f"Kompilasi Inno Setup gagal untuk {iss_file} (kode keluar: {res.returncode})")
 
-    # Setup_Client.bat
-    with open(os.path.join(CLIENT_PKG_DIR, "Setup_Client.bat"), "w", encoding="utf-8") as f:
-        f.write(CLIENT_BAT_CONTENT)
+    out_exe = os.path.join(DIST_DIR, expected_output_name)
+    if not os.path.exists(out_exe):
+        raise FileNotFoundError(f"Hasil output installer tidak ditemukan: {out_exe}")
 
-    # README
-    with open(os.path.join(CLIENT_PKG_DIR, "README_PANDUAN_CLIENT.txt"), "w", encoding="utf-8") as f:
-        f.write(README_CLIENT)
+    size_mb = os.path.getsize(out_exe) / (1024 * 1024)
+    log(f"Installer {expected_output_name} berhasil dibuat! Ukuran: {size_mb:.2f} MB ({time.time() - t0:.1f}s)")
+    return out_exe
 
-    # station_config.example.json
-    example_cfg = os.path.join(PROJECT_ROOT, "station_config.example.json")
-    if os.path.exists(example_cfg):
-        shutil.copy2(example_cfg, os.path.join(CLIENT_PKG_DIR, "station_config.example.json"))
-
-    # Copy TOKOKU_POS folder
-    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
-    if not os.path.exists(pos_src):
-        pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
-    pos_dst = os.path.join(CLIENT_PKG_DIR, "TOKOKU_POS")
-    log(f"Menyalin aplikasi ke client package: {pos_dst}...")
-    shutil.copytree(pos_src, pos_dst)
-
-    # Buat ZIP Client
-    safe_make_archive(CLIENT_PKG_DIR, "TOKOKU_POS_Client_Setup")
-
-def package_server_distribution():
-    """Mengemas paket distribusi server."""
-    log("Mengemas TOKOKU_POS_Server_Distribution...")
-    if os.path.exists(SERVER_PKG_DIR):
-        shutil.rmtree(SERVER_PKG_DIR, ignore_errors=True)
-    os.makedirs(SERVER_PKG_DIR, exist_ok=True)
-
-    # Setup_Server.exe
-    setup_exe = os.path.join(DIST_DIR, "Setup_Server.exe")
-    if os.path.exists(setup_exe):
-        shutil.copy2(setup_exe, os.path.join(SERVER_PKG_DIR, "Setup_Server.exe"))
-
-    # START_SERVER.bat
-    start_bat = os.path.join(PROJECT_ROOT, "START_SERVER.bat")
-    if os.path.exists(start_bat):
-        shutil.copy2(start_bat, os.path.join(SERVER_PKG_DIR, "START_SERVER.bat"))
-
-    # INISIALISASI_DATABASE_MYSQL.bat
-    init_bat = os.path.join(PROJECT_ROOT, "tools", "INISIALISASI_DATABASE_MYSQL.bat")
-    if os.path.exists(init_bat):
-        shutil.copy2(init_bat, os.path.join(SERVER_PKG_DIR, "INISIALISASI_DATABASE_MYSQL.bat"))
-
-    # README
-    with open(os.path.join(SERVER_PKG_DIR, "README_PANDUAN_SERVER.txt"), "w", encoding="utf-8") as f:
-        f.write(README_SERVER)
-
-    # SQL Schema
-    sql_path = os.path.join(PROJECT_ROOT, "skema_database_mysql_pos_inventory.sql")
-    if os.path.exists(sql_path):
-        shutil.copy2(sql_path, os.path.join(SERVER_PKG_DIR, "skema_database_mysql_pos_inventory.sql"))
-
-    # station_config.example.json
-    cfg_ex = os.path.join(PROJECT_ROOT, "station_config.example.json")
-    if os.path.exists(cfg_ex):
-        shutil.copy2(cfg_ex, os.path.join(SERVER_PKG_DIR, "station_config.example.json"))
-
-    # Copy TOKOKU_POS folder
-    pos_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
-    if not os.path.exists(pos_src):
-        pos_src = os.path.join(DIST_DIR, "TOKOKU_POS")
-    pos_dst = os.path.join(SERVER_PKG_DIR, "TOKOKU_POS")
-    log(f"Menyalin aplikasi ke server package: {pos_dst}...")
-    shutil.copytree(pos_src, pos_dst)
-
-    # Buat ZIP Server
-    safe_make_archive(SERVER_PKG_DIR, "TOKOKU_POS_Server_Setup")
 
 def main():
-    print("=" * 65)
-    print("  TOKOKU POS - MASTER DUAL DISTRIBUTION BUILDER")
-    print("=" * 65)
-    t0 = time.time()
-    try:
-        build_pos_app(clean=True)
+    print("=" * 70)
+    print("  TOKOKU POS - MASTER REBUILD INSTALLER (INNO SETUP 7)")
+    print("=" * 70)
+    t_start = time.time()
 
-        # Build installers
-        build_client_wizard()
-        build_server_wizard()
+    iscc = find_iscc()
+    if not iscc:
+        raise RuntimeError(
+            "Inno Setup Compiler (ISCC.exe) tidak ditemukan!\n"
+            "Pastikan Inno Setup 7 sudah terpasang di komputer Anda."
+        )
+    log(f"Inno Setup Compiler terdeteksi: {iscc}")
 
-        package_client_distribution()
-        package_server_distribution()
+    # 1. Bersihkan dist dari sisa build lama
+    clean_dist_temporary(keep_final_setups=False)
 
-        # Bersihkan folder build sementara
-        build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
-        if os.path.exists(build_src):
-            shutil.rmtree(build_src, ignore_errors=True)
+    # 2. Compile Core POS App
+    build_pos_app()
 
-        # Bersihkan file installer standalone di root folder dist/ agar rapi
-        for standalone in ["Setup_Client.exe", "Setup_Server.exe"]:
-            p = os.path.join(DIST_DIR, standalone)
-            if os.path.exists(p):
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
+    # 3. Compile Setup_Server.exe
+    build_server_wizard()
 
-        print("=" * 65)
-        print(f"  SEMUA DISTRIBUSI SELESAI DIBANGUN DALAM {time.time() - t0:.1f} DETIK!")
-        print("=" * 65)
-    except Exception as e:
-        error(f"Gagal saat proses build: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    # 4. Inno Setup Build: TOKOKU_POS_Client_Setup.exe
+    log("\n--- KOMPILASI INSTALLER CLIENT ---")
+    client_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_client_installer.iss")
+    client_exe = build_inno_setup(iscc, client_iss, "TOKOKU_POS_Client_Setup.exe")
+
+    # 5. Inno Setup Build: TOKOKU_POS_Server_Setup.exe
+    log("\n--- KOMPILASI INSTALLER SERVER ---")
+    server_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_server_installer.iss")
+    server_exe = build_inno_setup(iscc, server_iss, "TOKOKU_POS_Server_Setup.exe")
+
+    # 6. Pembersihan berkas & direktori tidak terpakai di dist/
+    log("\n--- PEMBERSIHAN AKHIR DIREKTORI DIST ---")
+    clean_dist_temporary(keep_final_setups=True)
+    # Hapus juga folder dist/TOKOKU_POS dan dist/TOKOKU_POS_Build agar dist bersih hanya berisi installer setup EXE
+    for d in ["TOKOKU_POS_Build", "TOKOKU_POS"]:
+        p = os.path.join(DIST_DIR, d)
+        if os.path.exists(p):
+            shutil.rmtree(p, ignore_errors=True)
+
+    # Hapus file spesifikasi PyInstaller sementara jika ada
+    for spec_file in ["Setup_Client.spec", "Setup_Server.spec"]:
+        p = os.path.join(PROJECT_ROOT, spec_file)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+    total_time = time.time() - t_start
+    c_size = os.path.getsize(client_exe) / (1024 * 1024)
+    s_size = os.path.getsize(server_exe) / (1024 * 1024)
+
+    print("\n" + "=" * 70)
+    print("  SELURUH INSTALLER SELESAI DIBANGUN DENGAN SUKSES!")
+    print("=" * 70)
+    print(f"1. Client Installer : {client_exe} ({c_size:.2f} MB)")
+    print(f"2. Server Installer : {server_exe} ({s_size:.2f} MB)")
+    print(f"Total Waktu Proses : {total_time:.1f} detik")
+    print("Folder dist/ telah dibersihkan dari berkas sementara.")
+    print("=" * 70 + "\n")
+
 
 if __name__ == "__main__":
     main()
