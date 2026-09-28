@@ -721,16 +721,18 @@ def print_pricetag_a4_sheet(
                     </div>
                 </div>
                 """
-        cards_html.append(card_code)
+        card_wrapped = f'<div class="grid-cell">{card_code}</div>'
+        cards_html.append(card_wrapped)
 
     if is_6_col:
         css_layout = """
-        @page { size: A4 portrait; margin: 5mm; }
+        @page { size: A4 portrait; margin: 4mm; }
         body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
         .cut-guide-notice { font-size: 7.5pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 1.5mm; margin-bottom: 2mm; font-weight: bold; letter-spacing: 0.5px; }
-        .grid-container { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.5mm 1.5mm; }
-        .card-promo { background: #ffeb3b; border: 1px dashed #555; border-radius: 2px; display: flex; flex-direction: column; justify-content: space-between; height: 29mm; box-sizing: border-box; overflow: hidden; }
-        .card-p-body { padding: 1.5mm 2mm; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .grid-container { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px dashed #777; border-left: 1px dashed #777; }
+        .grid-cell { border-right: 1px dashed #777; border-bottom: 1px dashed #777; padding: 1.2mm; box-sizing: border-box; display: flex; flex-direction: column; }
+        .card-promo { background: #ffeb3b; border: 1px solid #000; border-radius: 1px; display: flex; flex-direction: column; justify-content: space-between; height: 28.5mm; box-sizing: border-box; overflow: hidden; }
+        .card-p-body { padding: 1.2mm 1.5mm; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
         .p-title { font-size: 6.2pt; font-weight: bold; line-height: 1.1; max-height: 7mm; overflow: hidden; color: #000; text-transform: uppercase; }
         .p-row-meta { font-size: 5pt; font-weight: bold; color: #222; margin-top: 0.5mm; }
         .p-strike-row { font-size: 5.5pt; margin-top: 0.5mm; }
@@ -740,7 +742,7 @@ def print_pricetag_a4_sheet(
         .p-period { font-size: 4.8pt; color: #222; font-weight: bold; }
         .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 6pt; font-weight: bold; text-align: center; padding: 1px 0; letter-spacing: 1px; }
 
-        .card-std { background: #fff; border: 1px dashed #555; border-radius: 2px; padding: 2mm 2.5mm; height: 29mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+        .card-std { background: #fff; border: 1px solid #000; border-radius: 1px; padding: 1.5mm 2mm; height: 28.5mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
         .p-title-std { font-size: 6.8pt; font-weight: bold; color: #000; line-height: 1.1; max-height: 8mm; overflow: hidden; text-transform: uppercase; }
         .p-price-huge { font-size: 11.5pt; font-weight: bold; color: #000; margin: 1mm 0; }
         .p-meta-std { font-size: 5.2pt; font-weight: bold; color: #444; display: flex; justify-content: space-between; }
@@ -748,11 +750,12 @@ def print_pricetag_a4_sheet(
         guide_text = "✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 6 Kolom) - - - - - ✂"
     else:
         css_layout = """
-        @page { size: A4 portrait; margin: 8mm; }
+        @page { size: A4 portrait; margin: 6mm; }
         body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
         .cut-guide-notice { font-size: 8pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 2mm; margin-bottom: 3mm; font-weight: bold; }
-        .grid-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 4mm; }
-        .card-promo { background: #ffeb3b; border: 1px dashed #555; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }
+        .grid-container { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px dashed #777; border-left: 1px dashed #777; }
+        .grid-cell { border-right: 1px dashed #777; border-bottom: 1px dashed #777; padding: 2.5mm; box-sizing: border-box; display: flex; flex-direction: column; }
+        .card-promo { background: #ffeb3b; border: 1px solid #000; border-radius: 2px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }
         .card-p-body { padding: 4px 6px; }
         .p-title { font-size: 9pt; font-weight: bold; line-height: 1.1; height: 20px; overflow: hidden; color: #000; }
         .p-row-meta { font-size: 6.5pt; font-weight: bold; color: #333; margin-top: 1px; }
@@ -764,7 +767,7 @@ def print_pricetag_a4_sheet(
         .p-period { font-size: 6pt; color: #222; font-weight: bold; }
         .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 8pt; font-weight: bold; text-align: center; padding: 2px 0; letter-spacing: 2px; }
 
-        .card-std { background: #fff; border: 1px dashed #555; border-radius: 4px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+        .card-std { background: #fff; border: 1px solid #000; border-radius: 2px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
         .p-title-std { font-size: 9.5pt; font-weight: bold; color: #000; }
         .p-price-huge { font-size: 16pt; font-weight: bold; color: #000; }
         .p-meta-std { font-size: 7pt; font-weight: bold; color: #444; }

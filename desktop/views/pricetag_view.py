@@ -37,22 +37,38 @@ from desktop.views.button_helper import (
 from desktop.views.modal_helper import StandardModal
 from desktop.utils.barcode_generator import Code128Generator
 
-class DashedCard(tk.Canvas):
+class DashedGridCell(tk.Canvas):
     """
-    Komponen Kartu Price Tag dengan garis tepi putus-putus (dashed border)
-    sebagai panduan acuan pengguntingan label lembaran (A4 Sheet).
+    Sel Grid Lembar Kertas A4 dengan garis batas putus-putus (dashed grid line)
+    di batas luar sel sebagai acuan pemotongan/pengguntingan antar label.
+    Di dalam sel, Price Tag ditempatkan dengan batas garis lurus hitam solid (1px solid black border)
+    dan memiliki jarak (padding) dari garis potong.
     """
-    def __init__(self, parent, bg="white", width=95, height=88, outline="#555555", dash=(4, 3), **kwargs):
+    def __init__(self, parent, bg="white", card_bg="white", width=95, height=94, cell_pad=2, outline="#777777", dash=(4, 3), **kwargs):
         super().__init__(parent, bg=bg, width=width, height=height, highlightthickness=0, **kwargs)
-        self.rect = self.create_rectangle(0, 0, width - 1, height - 1, dash=dash, outline=outline, width=1)
-        self.body = tk.Frame(self, bg=bg)
-        self.win = self.create_window((2, 2), window=self.body, anchor="nw", width=width - 4, height=height - 4)
+        self.cell_pad = cell_pad
+        self.outline = outline
+        self.dash = dash
+        self.grid_rect = self.create_rectangle(0, 0, width - 1, height - 1, dash=dash, outline=outline, width=1)
+        self.card_frame = tk.Frame(self, bg=card_bg, relief="solid", bd=1)
+        self.win = self.create_window(
+            (cell_pad, cell_pad),
+            window=self.card_frame,
+            anchor="nw",
+            width=max(10, width - (2 * cell_pad)),
+            height=max(10, height - (2 * cell_pad))
+        )
+        self.body = self.card_frame
         self.bind("<Configure>", self._on_configure)
 
     def _on_configure(self, event):
         w, h = max(10, event.width), max(10, event.height)
-        self.coords(self.rect, 0, 0, w - 1, h - 1)
-        self.itemconfigure(self.win, width=max(6, w - 4), height=max(6, h - 4))
+        self.coords(self.grid_rect, 0, 0, w - 1, h - 1)
+        pad = self.cell_pad
+        self.coords(self.win, pad, pad)
+        self.itemconfigure(self.win, width=max(6, w - (2 * pad)), height=max(6, h - (2 * pad)))
+
+DashedCard = DashedGridCell
 
 
 class PriceTagView(tk.Frame):
@@ -663,7 +679,7 @@ class PriceTagView(tk.Frame):
                     self.tags_grid_frame, item, now_date_str,
                     is_compact=True, is_6_col=is_6_col
                 )
-                card.grid(row=1, column=col_idx, padx=2 if is_6_col else 3, pady=2, sticky="nsew")
+                card.grid(row=1, column=col_idx, padx=1, pady=1, sticky="nsew")
 
             # Blank spacer simulating rest of A4 page
             spacer = tk.Frame(self.tags_grid_frame, bg=BG_SURFACE_CARD, height=60)
@@ -806,7 +822,13 @@ class PriceTagView(tk.Frame):
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
             if is_compact:
-                card = DashedCard(parent, bg=PRINT_PAPER_YELLOW, outline="#555555", dash=(4, 3))
+                card = DashedGridCell(
+                    parent, bg="white", card_bg=PRINT_PAPER_YELLOW,
+                    width=95 if is_6_col else 180,
+                    height=94 if is_6_col else 135,
+                    cell_pad=2 if is_6_col else 4,
+                    outline="#777777", dash=(4, 3)
+                )
                 content_parent = card.body
             else:
                 card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
@@ -917,7 +939,13 @@ class PriceTagView(tk.Frame):
             price_str = f"{price_val:,}".replace(",", ".")
 
             if is_compact:
-                card = DashedCard(parent, bg=PRINT_PAPER_WHITE, outline="#555555", dash=(4, 3))
+                card = DashedGridCell(
+                    parent, bg="white", card_bg=PRINT_PAPER_WHITE,
+                    width=95 if is_6_col else 180,
+                    height=94 if is_6_col else 135,
+                    cell_pad=2 if is_6_col else 4,
+                    outline="#777777", dash=(4, 3)
+                )
                 content_parent = card.body
             else:
                 card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
@@ -1376,8 +1404,8 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED
             ).pack(anchor="w")
 
-            grid_frame = tk.Frame(scroll_content, bg=BG_INPUT_MUTED)
-            grid_frame.pack(fill="x")
+            grid_frame = tk.Frame(scroll_content, bg="white", relief="solid", bd=1, padx=4, pady=4)
+            grid_frame.pack(fill="x", pady=4)
             for c in range(num_cols):
                 grid_frame.columnconfigure(c, weight=1, uniform="a4col")
 
@@ -1389,7 +1417,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                         grid_frame, item, store_name, now_date,
                         is_compact=True, is_6_col=is_6_col
                     )
-                    card.grid(row=row_idx, column=col_idx, padx=2 if is_6_col else 4, pady=2 if is_6_col else 4, sticky="nsew")
+                    card.grid(row=row_idx, column=col_idx, padx=1, pady=1, sticky="nsew")
                     col_idx += 1
                     if col_idx >= num_cols:
                         col_idx = 0
@@ -1508,7 +1536,13 @@ class PriceTagPrintPreviewDialog(StandardModal):
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
             if is_compact:
-                card = DashedCard(parent, bg=PRINT_PAPER_YELLOW, outline="#555555", dash=(4, 3))
+                card = DashedGridCell(
+                    parent, bg="white", card_bg=PRINT_PAPER_YELLOW,
+                    width=95 if is_6_col else 180,
+                    height=94 if is_6_col else 135,
+                    cell_pad=2 if is_6_col else 4,
+                    outline="#777777", dash=(4, 3)
+                )
                 content_parent = card.body
             else:
                 card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
@@ -1619,7 +1653,13 @@ class PriceTagPrintPreviewDialog(StandardModal):
             now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
             if is_compact:
-                card = DashedCard(parent, bg=PRINT_PAPER_WHITE, outline="#555555", dash=(4, 3))
+                card = DashedGridCell(
+                    parent, bg="white", card_bg=PRINT_PAPER_WHITE,
+                    width=95 if is_6_col else 180,
+                    height=94 if is_6_col else 135,
+                    cell_pad=2 if is_6_col else 4,
+                    outline="#777777", dash=(4, 3)
+                )
                 content_parent = card.body
             else:
                 card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
