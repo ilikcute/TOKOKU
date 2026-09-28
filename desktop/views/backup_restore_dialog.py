@@ -465,7 +465,7 @@ class BackupRestoreDialog(StandardModal):
     def _prompt_admin_password_modal(self, fpath):
         pwd_win = tk.Toplevel(self)
         pwd_win.title("Konfirmasi Otorisasi Admin")
-        pwd_win.geometry("450x260")
+        pwd_win.geometry("500x260")
         pwd_win.resizable(False, False)
         pwd_win.configure(bg=BG_MODAL_CARD)
         pwd_win.transient(self)
@@ -473,7 +473,7 @@ class BackupRestoreDialog(StandardModal):
 
         try:
             from desktop.styles import center_window
-            center_window(pwd_win, 450, 260)
+            center_window(pwd_win, 500, 260)
         except Exception:
             pass
 
@@ -484,8 +484,9 @@ class BackupRestoreDialog(StandardModal):
 
         tk.Label(
             pwd_win,
-            text="Untuk mencegah kesalahan tidak disengaja, masukkan password\nakun Administrator Anda untuk melanjutkan proses restore:",
-            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center"
+            text="Untuk mencegah kesalahan tidak disengaja, masukkan password akun Administrator Anda untuk melanjutkan proses restore:",
+            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD,
+            justify="center", wraplength=460, padx=16
         ).pack(pady=(SP_0, SP_12))
 
         ent_pwd = ctk.CTkEntry(
