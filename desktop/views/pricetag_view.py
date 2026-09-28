@@ -37,6 +37,24 @@ from desktop.views.button_helper import (
 from desktop.views.modal_helper import StandardModal
 from desktop.utils.barcode_generator import Code128Generator
 
+class DashedCard(tk.Canvas):
+    """
+    Komponen Kartu Price Tag dengan garis tepi putus-putus (dashed border)
+    sebagai panduan acuan pengguntingan label lembaran (A4 Sheet).
+    """
+    def __init__(self, parent, bg="white", width=95, height=88, outline="#555555", dash=(4, 3), **kwargs):
+        super().__init__(parent, bg=bg, width=width, height=height, highlightthickness=0, **kwargs)
+        self.rect = self.create_rectangle(0, 0, width - 1, height - 1, dash=dash, outline=outline, width=1)
+        self.body = tk.Frame(self, bg=bg)
+        self.win = self.create_window((2, 2), window=self.body, anchor="nw", width=width - 4, height=height - 4)
+        self.bind("<Configure>", self._on_configure)
+
+    def _on_configure(self, event):
+        w, h = max(10, event.width), max(10, event.height)
+        self.coords(self.rect, 0, 0, w - 1, h - 1)
+        self.itemconfigure(self.win, width=max(6, w - 4), height=max(6, h - 4))
+
+
 class PriceTagView(tk.Frame):
     """
     Modul Cetak Price Tag (Label Harga Rak Barang Minimarket & Supermarket)
@@ -231,7 +249,8 @@ class PriceTagView(tk.Frame):
         tk.Label(row2, text="Ukuran & Format Layout Kertas:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_paper_format = ttk.Combobox(
             row2, values=[
-                "📄 Kertas Stiker A4 (24 Label / Lembar)",
+                "📄 Kertas A4 (Grid 6 Kolom - Garis Potong)",
+                "📄 Kertas Stiker A4 (Grid 3 Kolom - 24 Label)",
                 "🧾 Struk Kasir Thermal Roll (58/80 mm)",
                 "🏷️ Label Rak Standar (70 x 35 mm)",
                 "🏷️ Label Rak Mini (40 x 30 mm)"
@@ -242,7 +261,7 @@ class PriceTagView(tk.Frame):
         if is_thermal_printer(target_def):
             self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
         else:
-            self.cb_paper_format.set("📄 Kertas Stiker A4 (24 Label / Lembar)")
+            self.cb_paper_format.set("📄 Kertas A4 (Grid 6 Kolom - Garis Potong)")
         self.cb_paper_format.pack(fill="x", pady=(1, 0), ipady=1)
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
@@ -548,10 +567,10 @@ class PriceTagView(tk.Frame):
                 "Sesuaikan Format Kertas",
                 f"Printer '{printer_name}' terdeteksi sebagai printer standar / kantor (bukan thermal roll).\n\n"
                 f"Apakah Anda ingin mengubah format kertas ke:\n"
-                f"'📄 Kertas Stiker A4 (24 Label / Lembar)'?",
+                f"'📄 Kertas A4 (Grid 6 Kolom - Garis Potong)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("📄 Kertas Stiker A4 (24 Label / Lembar)")
+                self.cb_paper_format.set("📄 Kertas A4 (Grid 6 Kolom - Garis Potong)")
                 self._render_paper_preview()
 
         self._update_printer_paper_hint()
@@ -597,40 +616,58 @@ class PriceTagView(tk.Frame):
             self.preview_canvas.yview_moveto(0.0)
 
         if "A4" in fmt:
-            self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
-            self.lbl_paper_summary.configure(text="24 Label/Lembar (3x8)")
+            is_6_col = "3" not in fmt
+            num_cols = 6 if is_6_col else 3
+            if is_6_col:
+                self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (GRID 6 KOLOM - GARIS POTONG)")
+                self.lbl_paper_summary.configure(text="Grid 6 Kolom (±54 Label/Lembar)")
+            else:
+                self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
+                self.lbl_paper_summary.configure(text="24 Label/Lembar (3x8)")
+
             self.tags_grid_frame.configure(bg=BG_SURFACE_CARD)
             if hasattr(self, "preview_canvas"):
                 self.preview_canvas.configure(bg=BG_SURFACE_CARD)
 
-            # Setup 3 columns
-            for c in range(3):
+            # Setup columns
+            for c in range(num_cols):
                 self.tags_grid_frame.columnconfigure(c, weight=1, uniform="a4previewcol")
 
-            # Ensure we show 3 sample tags in the top row like user's sample
+            # Banner / info panduan potong
+            guide_lbl = tk.Label(
+                self.tags_grid_frame,
+                text="✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label - - - - - ✂",
+                font=(FONT_NAME, 6), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            )
+            guide_lbl.grid(row=0, column=0, columnspan=num_cols, pady=(0, 4), sticky="ew")
+
+            # Ensure we show sample tags in the top row like user's sample
             tags_to_show = list(display_items)
-            # Add remaining items from queue if available up to 3
+            # Add remaining items from queue if available up to num_cols
             if self.queues:
                 for q in self.queues:
-                    if len(tags_to_show) >= 3:
+                    if len(tags_to_show) >= num_cols:
                         break
                     if q not in tags_to_show:
                         tags_to_show.append(q)
 
-            # If still less than 3, replicate first item
+            # If still less than num_cols, replicate first item
             if tags_to_show:
-                while len(tags_to_show) < 3:
+                while len(tags_to_show) < num_cols:
                     tags_to_show.append(tags_to_show[0])
             else:
-                tags_to_show = [display_items[0]] * 3
+                tags_to_show = [display_items[0]] * num_cols
 
-            for col_idx, item in enumerate(tags_to_show[:3]):
-                card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=True)
-                card.grid(row=0, column=col_idx, padx=3, pady=4, sticky="nsew")
+            for col_idx, item in enumerate(tags_to_show[:num_cols]):
+                card = self._build_single_price_tag_card(
+                    self.tags_grid_frame, item, now_date_str,
+                    is_compact=True, is_6_col=is_6_col
+                )
+                card.grid(row=1, column=col_idx, padx=2 if is_6_col else 3, pady=2, sticky="nsew")
 
             # Blank spacer simulating rest of A4 page
-            spacer = tk.Frame(self.tags_grid_frame, bg=BG_SURFACE_CARD, height=70)
-            spacer.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=10)
+            spacer = tk.Frame(self.tags_grid_frame, bg=BG_SURFACE_CARD, height=60)
+            spacer.grid(row=2, column=0, columnspan=num_cols, sticky="nsew", pady=6)
 
         elif "Thermal" in fmt:
             self.lbl_sheet_title.configure(text="🧾 ROLL KERTAS THERMAL KASIR (58/80 mm)")
@@ -751,11 +788,12 @@ class PriceTagView(tk.Frame):
             "now_date_str": now_date_str
         }
 
-    def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True):
+    def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True, is_6_col=False):
         """
         Membangun kartu Price Tag ritel:
         - Jika mode PROMOSI KUNING: Tampilan Kuning Merah (Harga Coret, Member vs Non-Member, Periode Promo)
         - Jika mode STANDAR PUTIH: Tampilan Putih Reguler dengan Font Harga Ekstra Besar
+        - Jika mode A4 (is_compact): Menggunakan DashedCard dengan garis batas putus-putus untuk acuan potong gunting
         """
         style = self.cb_tag_style.get() if hasattr(self, "cb_tag_style") else "PROMO"
         is_promo = "PROMOSI" in style.upper() or "KUNING" in style.upper()
@@ -767,69 +805,98 @@ class PriceTagView(tk.Frame):
             mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+            if is_compact:
+                card = DashedCard(parent, bg=PRINT_PAPER_YELLOW, outline="#555555", dash=(4, 3))
+                content_parent = card.body
+            else:
+                card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+                content_parent = card
 
             # Inner Yellow Content
-            body = tk.Frame(card, bg=PRINT_PAPER_YELLOW, padx=4 if is_compact else 6, pady=2 if is_compact else 4)
+            body = tk.Frame(
+                content_parent, bg=PRINT_PAPER_YELLOW,
+                padx=2 if is_6_col else (4 if is_compact else 6),
+                pady=1 if is_6_col else (2 if is_compact else 4)
+            )
             body.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 body, text=info["p_name"],
-                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
-                wraplength=115 if is_compact else 340, justify="left", anchor="w"
+                font=(FONT_NAME, 6 if is_6_col else (7 if is_compact else 8), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
+                wraplength=82 if is_6_col else (115 if is_compact else 340),
+                justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w")
 
             # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
             r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r2.pack(fill="x", pady=(1, 0))
+            r2.pack(fill="x", pady=(1 if not is_6_col else 0, 0))
 
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
             r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            if not is_6_col:
+                tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
             # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
             r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r3.pack(fill="x", pady=(1, 0))
+            r3.pack(fill="x", pady=(0, 0))
 
             lbl_strike = tk.Label(
-                r3, text=f"Rp.  {reg_str}",
-                font=(FONT_NAME, 7 if is_compact else 8, "bold overstrike"), fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
+                r3, text=f"Rp. {reg_str}",
+                font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 8), "bold overstrike"),
+                fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
             )
             lbl_strike.pack(side="left")
 
             tk.Label(
-                r3, text=info["badge_text"],
-                font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+                r3, text="MEMBER" if is_6_col else info["badge_text"],
+                font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
-            # 4. Row 4: Non-Member Price Row
-            r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r4.pack(fill="x", pady=(0, 0))
-            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            tk.Label(r4, text=f"{reg_str}", font=("Arial", 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            # 4. Row 4: Non-Member Price Row (only in wider modes)
+            if not is_6_col:
+                r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+                r4.pack(fill="x", pady=(0, 0))
+                tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+                tk.Label(r4, text=f"{reg_str}", font=("Arial", 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
             r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r5.pack(fill="x", pady=(0, 0))
-            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
-            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            tk.Label(
+                r5, text="Mbr Rp" if is_6_col else "Member           Rp",
+                font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="left", anchor="s")
+            tk.Label(
+                r5, text=f"{mbr_str}",
+                font=("Arial", 9 if is_6_col else (10 if is_compact else 15), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right")
 
             # 6. Row 6: Update Date (left) & Promo Period (right)
             r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r6.pack(fill="x", pady=(0, 1))
-            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            if not is_6_col:
+                tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(
+                r6, text=info["period_str"],
+                font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6), "bold" if is_compact else "normal"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right" if not is_6_col else "left")
 
-            # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
-            banner = tk.Frame(card, bg=PRINT_BANNER_RED, height=16)
+            # 7. BOTTOM BANNER: Solid Red Banner with Yellow PROMOSI Text
+            banner = tk.Frame(content_parent, bg=PRINT_BANNER_RED, height=12 if is_6_col else 16)
             banner.pack(fill="x", side="bottom")
             lbl_promo_txt = tk.Label(
-                banner, text="P R O M O S I",
-                font=(FONT_NAME, 6 if is_compact else 9, "bold"), fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1
+                banner, text="PROMOSI" if is_6_col else "P R O M O S I",
+                font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 9), "bold"),
+                fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1
             )
             lbl_promo_txt.pack(fill="x")
 
@@ -849,45 +916,63 @@ class PriceTagView(tk.Frame):
             price_val = int(price) if price == int(price) else price
             price_str = f"{price_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=4 if is_compact else 6, pady=3 if is_compact else 4)
+            if is_compact:
+                card = DashedCard(parent, bg=PRINT_PAPER_WHITE, outline="#555555", dash=(4, 3))
+                content_parent = card.body
+            else:
+                card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
+                content_parent = card
+
+            inner_frame = tk.Frame(
+                content_parent, bg=PRINT_PAPER_WHITE,
+                padx=2 if is_6_col else (4 if is_compact else 6),
+                pady=2 if is_6_col else (3 if is_compact else 4)
+            )
+            inner_frame.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
-                card, text=p_name,
-                font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
-                wraplength=120 if is_compact else 340, justify="left", anchor="w"
+                inner_frame, text=p_name,
+                font=(FONT_NAME, 6 if is_6_col else (7 if is_compact else 9), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
+                wraplength=82 if is_6_col else (120 if is_compact else 340),
+                justify="left", anchor="w"
             )
-            lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
+            lbl_name.pack(fill="x", anchor="w", pady=(0, 1 if is_6_col else 2))
 
             # 2. Giant Price Row (Rp. + Extra Large Bold Price)
-            p_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
-            p_row.pack(fill="both", expand=True, anchor="w", pady=(2, 3))
+            p_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+            p_row.pack(fill="both", expand=True, anchor="w", pady=(1 if is_6_col else 2, 1 if is_6_col else 3))
 
             lbl_rp = tk.Label(
-                p_row, text="Rp.", font=(FONT_NAME, 8 if is_compact else 11, "bold"),
+                p_row, text="Rp.",
+                font=(FONT_NAME, 6 if is_6_col else (8 if is_compact else 11), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
-            lbl_rp.pack(side="left", anchor="s", pady=(0, 2))
+            lbl_rp.pack(side="left", anchor="s", pady=(0, 1 if is_6_col else 2))
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 14 if is_compact else 22, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                font=("Arial", 10 if is_6_col else (14 if is_compact else 22), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
-            lbl_val.pack(side="left", anchor="w", padx=(2, 0))
+            lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 2, 0))
 
             # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
-            f_row.pack(fill="x", side="bottom", pady=(2, 0))
+            f_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+            f_row.pack(fill="x", side="bottom", pady=(1 if is_6_col else 2, 0))
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                font=("Consolas", 5 if is_6_col else (6 if is_compact else 8), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")
 
             lbl_date = tk.Label(
-                f_row, text=f"Update :  {now_date_str}",
-                font=(FONT_NAME, 5 if is_compact else 7), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
+                font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 7)),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_date.pack(side="right")
 
@@ -1139,6 +1224,7 @@ class PriceTagView(tk.Frame):
                 elif "A4" in format_name:
                     ok, msg = print_pricetag_a4_sheet(
                         selected_items, printer_name=target_p,
+                        layout=format_name,
                         tag_style=self.cb_tag_style.get(),
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers
@@ -1276,27 +1362,36 @@ class PriceTagPrintPreviewDialog(StandardModal):
         now_date = get_now_wib().strftime("%d/%m/%Y")
 
         if is_a4:
+            is_6_col = "3" not in self.format_name
+            num_cols = 6 if is_6_col else 3
             # A4 Grid Simulation Notice
             a4_notice = tk.Frame(scroll_content, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=10, pady=6)
             a4_notice.pack(fill="x", pady=(0, 10))
+            if is_6_col:
+                notice_text = "📄 LEMBAR KERTAS A4 (Grid 6 Kolom dengan Garis Bantu Potong Putus-Putus):"
+            else:
+                notice_text = "📄 LEMBAR KERTAS STIKER A4 (Grid 3 Kolom x 8 Baris = 24 Label per Lembar):"
             tk.Label(
-                a4_notice, text="📄 LEMBAR KERTAS STIKER A4 (Grid 3 Kolom x 8 Baris = 24 Label per Lembar):",
+                a4_notice, text=notice_text,
                 font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED
             ).pack(anchor="w")
 
             grid_frame = tk.Frame(scroll_content, bg=BG_INPUT_MUTED)
             grid_frame.pack(fill="x")
-            for c in range(3):
+            for c in range(num_cols):
                 grid_frame.columnconfigure(c, weight=1, uniform="a4col")
 
             row_idx = 0
             col_idx = 0
             for item in self.items:
                 for cp in range(self.copies):
-                    card = self._create_label_card(grid_frame, item, store_name, now_date, is_compact=True)
-                    card.grid(row=row_idx, column=col_idx, padx=4, pady=4, sticky="nsew")
+                    card = self._create_label_card(
+                        grid_frame, item, store_name, now_date,
+                        is_compact=True, is_6_col=is_6_col
+                    )
+                    card.grid(row=row_idx, column=col_idx, padx=2 if is_6_col else 4, pady=2 if is_6_col else 4, sticky="nsew")
                     col_idx += 1
-                    if col_idx >= 3:
+                    if col_idx >= num_cols:
                         col_idx = 0
                         row_idx += 1
         elif is_thermal:
@@ -1402,7 +1497,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             "now_date_str": now_date_str
         }
 
-    def _create_label_card(self, parent, item, store_name, now_date, is_compact=False):
+    def _create_label_card(self, parent, item, store_name, now_date, is_compact=False, is_6_col=False):
         is_promo = "PROMOSI" in self.tag_style.upper() or "KUNING" in self.tag_style.upper()
 
         if is_promo:
@@ -1412,68 +1507,97 @@ class PriceTagPrintPreviewDialog(StandardModal):
             mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
-            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+            if is_compact:
+                card = DashedCard(parent, bg=PRINT_PAPER_YELLOW, outline="#555555", dash=(4, 3))
+                content_parent = card.body
+            else:
+                card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+                content_parent = card
 
-            body = tk.Frame(card, bg=PRINT_PAPER_YELLOW, padx=6 if is_compact else 10, pady=4 if is_compact else 8)
+            body = tk.Frame(
+                content_parent, bg=PRINT_PAPER_YELLOW,
+                padx=2 if is_6_col else (6 if is_compact else 10),
+                pady=1 if is_6_col else (4 if is_compact else 8)
+            )
             body.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
                 body, text=info["p_name"],
-                font=(FONT_NAME, 8 if is_compact else 11, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
-                wraplength=180 if is_compact else 450, justify="left", anchor="w"
+                font=(FONT_NAME, 6 if is_6_col else (8 if is_compact else 11), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
+                wraplength=82 if is_6_col else (180 if is_compact else 450),
+                justify="left", anchor="w"
             )
             lbl_name.pack(fill="x", anchor="w")
 
             # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
             r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r2.pack(fill="x", pady=(1, 0))
+            r2.pack(fill="x", pady=(1 if not is_6_col else 0, 0))
 
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
             r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 7 if is_compact else 9, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            if not is_6_col:
+                tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
             # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
             r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r3.pack(fill="x", pady=(2, 2))
+            r3.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
 
             lbl_strike = tk.Label(
-                r3, text=f"Rp.  {reg_str}",
-                font=(FONT_NAME, 8 if is_compact else 11, "bold overstrike"), fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
+                r3, text=f"Rp. {reg_str}",
+                font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 11), "bold overstrike"),
+                fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
             )
             lbl_strike.pack(side="left")
 
             tk.Label(
-                r3, text=info["badge_text"],
-                font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+                r3, text="MEMBER" if is_6_col else info["badge_text"],
+                font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
             # 4. Row 4: Non-Member Price Row
-            r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r4.pack(fill="x", pady=(1, 0))
-            tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            if not is_6_col:
+                r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+                r4.pack(fill="x", pady=(1, 0))
+                tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+                tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
             r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r5.pack(fill="x", pady=(1, 2))
-            tk.Label(r5, text="Member           Rp", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
-            tk.Label(r5, text=f"{mbr_str}", font=("Arial", 14 if is_compact else 22, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            r5.pack(fill="x", pady=(0 if is_6_col else 1, 0 if is_6_col else 2))
+            tk.Label(
+                r5, text="Mbr Rp" if is_6_col else "Member           Rp",
+                font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 10), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="left", anchor="s")
+            tk.Label(
+                r5, text=f"{mbr_str}",
+                font=("Arial", 9 if is_6_col else (14 if is_compact else 22), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right")
 
             # 6. Row 6: Update Date (left) & Promo Period (right)
             r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r6.pack(fill="x", pady=(2, 2))
-            tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            tk.Label(r6, text=info["period_str"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            r6.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
+            if not is_6_col:
+                tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(
+                r6, text=info["period_str"],
+                font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8), "bold" if is_compact else "normal"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right" if not is_6_col else "left")
 
             # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
-            banner = tk.Frame(card, bg=PRINT_BANNER_RED, height=22)
+            banner = tk.Frame(content_parent, bg=PRINT_BANNER_RED, height=12 if is_6_col else (16 if is_compact else 22))
             banner.pack(fill="x", side="bottom")
             lbl_promo_txt = tk.Label(
-                banner, text="P R O M O S I",
-                font=(FONT_NAME, 8 if is_compact else 12, "bold"), fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=2
+                banner, text="PROMOSI" if is_6_col else "P R O M O S I",
+                font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 12), "bold"),
+                fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1 if is_6_col else 2
             )
             lbl_promo_txt.pack(fill="x")
 
@@ -1494,45 +1618,63 @@ class PriceTagPrintPreviewDialog(StandardModal):
             price_str = f"{price_val:,}".replace(",", ".")
             now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
-            card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=8, pady=8)
+            if is_compact:
+                card = DashedCard(parent, bg=PRINT_PAPER_WHITE, outline="#555555", dash=(4, 3))
+                content_parent = card.body
+            else:
+                card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
+                content_parent = card
+
+            inner_frame = tk.Frame(
+                content_parent, bg=PRINT_PAPER_WHITE,
+                padx=2 if is_6_col else (4 if is_compact else 8),
+                pady=2 if is_6_col else (4 if is_compact else 8)
+            )
+            inner_frame.pack(fill="both", expand=True)
 
             # 1. Product Name (Top)
             lbl_name = tk.Label(
-                card, text=p_name,
-                font=(FONT_NAME, 9 if is_compact else 11, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
-                wraplength=180 if is_compact else 450, justify="left", anchor="w"
+                inner_frame, text=p_name,
+                font=(FONT_NAME, 6 if is_6_col else (9 if is_compact else 11), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
+                wraplength=82 if is_6_col else (180 if is_compact else 450),
+                justify="left", anchor="w"
             )
-            lbl_name.pack(fill="x", anchor="w", pady=(0, 2))
+            lbl_name.pack(fill="x", anchor="w", pady=(0, 1 if is_6_col else 2))
 
             # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
-            p_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
-            p_row.pack(fill="both", expand=True, anchor="w", pady=(4, 6))
+            p_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+            p_row.pack(fill="both", expand=True, anchor="w", pady=(1 if is_6_col else 2, 1 if is_6_col else 4))
 
             lbl_rp = tk.Label(
-                p_row, text="Rp.", font=(FONT_NAME, 11 if is_compact else 15, "bold"),
+                p_row, text="Rp.",
+                font=(FONT_NAME, 6 if is_6_col else (11 if is_compact else 15), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
-            lbl_rp.pack(side="left", anchor="s", pady=(0, 3))
+            lbl_rp.pack(side="left", anchor="s", pady=(0, 1 if is_6_col else 3))
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 20 if is_compact else 30, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                font=("Arial", 10 if is_6_col else (16 if is_compact else 30), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
-            lbl_val.pack(side="left", anchor="w", padx=(3, 0))
+            lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 3, 0))
 
             # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(card, bg=PRINT_PAPER_WHITE)
-            f_row.pack(fill="x", side="bottom", pady=(4, 0))
+            f_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+            f_row.pack(fill="x", side="bottom", pady=(1 if is_6_col else 2, 0))
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 8 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                font=("Consolas", 5 if is_6_col else (8 if is_compact else 10), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")
 
             lbl_date = tk.Label(
-                f_row, text=f"Update :  {now_date_str}",
-                font=(FONT_NAME, 7 if is_compact else 9), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+                f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
+                font=(FONT_NAME, 4 if is_6_col else (7 if is_compact else 9)),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_date.pack(side="right")
 

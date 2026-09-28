@@ -622,7 +622,7 @@ print_pricetag_tspl = print_pricetag_label_printer
 def print_pricetag_a4_sheet(
     items: List[dict],
     printer_name: Optional[str] = None,
-    layout: str = "Grid 3 Kolom",
+    layout: str = "Grid 6 Kolom",
     tag_style: str = "PROMO",
     copies: int = 1,
     products: Optional[List[dict]] = None,
@@ -630,14 +630,18 @@ def print_pricetag_a4_sheet(
     customers: Optional[List[dict]] = None
 ) -> Tuple[bool, str]:
     """
-    Mencetak lembar Price Tag A4 (Grid 3 Kolom / 24 Label per lembar) ke printer desktop Windows / Laser.
-    Menghasilkan file dokumen cetak HTML responsif dengan layout stiker presisi dan mengirim perintah cetak ke Windows.
+    Mencetak lembar Price Tag A4 (Grid 6 Kolom / ±54 Label per lembar atau Grid 3 Kolom)
+    ke printer desktop Windows / Laser.
+    Menghasilkan file dokumen cetak HTML responsif dengan garis bantu potong putus-putus
+    sebagai acuan pengguntingan rapi sesuai rel rak minimarket/supermarket.
     """
     if not items:
         return False, "Tidak ada item label harga untuk dicetak."
 
     store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
     is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
+    is_6_col = "3" not in str(layout)
+    num_cols = 6 if is_6_col else 3
 
     expanded_items = []
     for it in items:
@@ -655,37 +659,117 @@ def print_pricetag_a4_sheet(
         barcode = info["barcode"]
 
         if is_promo:
-            card_code = f"""
-            <div class="card-promo">
-                <div class="card-p-body">
-                    <div class="p-title">{info['p_name']}</div>
-                    <div class="p-row-meta">
-                        <span>SKU: {info['sku']}</span>
-                        <span style="float:right;">{info['code_display']} | {info['rack_loc']}</span>
+            if is_6_col:
+                card_code = f"""
+                <div class="card-promo">
+                    <div class="card-p-body">
+                        <div class="p-title">{info['p_name']}</div>
+                        <div class="p-row-meta">
+                            <span>SKU: {info['sku']}</span>
+                            <span style="float:right;">{info['code_display']}</span>
+                        </div>
+                        <div class="p-strike-row">
+                            <span class="strike-val">{reg_str}</span>
+                            <span class="badge-mem">MEMBER</span>
+                        </div>
+                        <div class="p-mem-price">Rp <strong>{mbr_str}</strong></div>
+                        <div class="p-period">{info['period_str']}</div>
                     </div>
-                    <div class="p-strike-row">
-                        <span class="strike-val">{reg_str}</span>
-                        <span class="badge-mem">KHUSUS MEMBER</span>
-                    </div>
-                    <div class="p-non-mem">Non-Member: <strong>{reg_str}</strong></div>
-                    <div class="p-mem-price">Member: <strong>{mbr_str}</strong></div>
-                    <div class="p-period">Update: {info['now_date_str']} | Promo: {info['period_str']}</div>
+                    <div class="banner-promo">PROMOSI</div>
                 </div>
-                <div class="banner-promo">P R O M O S I</div>
-            </div>
-            """
+                """
+            else:
+                card_code = f"""
+                <div class="card-promo">
+                    <div class="card-p-body">
+                        <div class="p-title">{info['p_name']}</div>
+                        <div class="p-row-meta">
+                            <span>SKU: {info['sku']}</span>
+                            <span style="float:right;">{info['code_display']} | {info['rack_loc']}</span>
+                        </div>
+                        <div class="p-strike-row">
+                            <span class="strike-val">{reg_str}</span>
+                            <span class="badge-mem">KHUSUS MEMBER</span>
+                        </div>
+                        <div class="p-non-mem">Non-Member: <strong>{reg_str}</strong></div>
+                        <div class="p-mem-price">Member: <strong>{mbr_str}</strong></div>
+                        <div class="p-period">Update: {info['now_date_str']} | Promo: {info['period_str']}</div>
+                    </div>
+                    <div class="banner-promo">P R O M O S I</div>
+                </div>
+                """
         else:
-            card_code = f"""
-            <div class="card-std">
-                <div class="p-title-std">{info['p_name']}</div>
-                <div class="p-price-huge">Rp {reg_str}</div>
-                <div class="p-meta-std">
-                    <span>{info['code_display']}</span>
-                    <span style="float:right;">Upd: {info['now_date_str']}</span>
+            if is_6_col:
+                card_code = f"""
+                <div class="card-std">
+                    <div class="p-title-std">{info['p_name']}</div>
+                    <div class="p-price-huge">Rp {reg_str}</div>
+                    <div class="p-meta-std">
+                        <span>{info['code_display']}</span>
+                        <span style="float:right;">Upd: {info['now_date_str']}</span>
+                    </div>
                 </div>
-            </div>
-            """
+                """
+            else:
+                card_code = f"""
+                <div class="card-std">
+                    <div class="p-title-std">{info['p_name']}</div>
+                    <div class="p-price-huge">Rp {reg_str}</div>
+                    <div class="p-meta-std">
+                        <span>{info['code_display']}</span>
+                        <span style="float:right;">Upd: {info['now_date_str']}</span>
+                    </div>
+                </div>
+                """
         cards_html.append(card_code)
+
+    if is_6_col:
+        css_layout = """
+        @page { size: A4 portrait; margin: 5mm; }
+        body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
+        .cut-guide-notice { font-size: 7.5pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 1.5mm; margin-bottom: 2mm; font-weight: bold; letter-spacing: 0.5px; }
+        .grid-container { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.5mm 1.5mm; }
+        .card-promo { background: #ffeb3b; border: 1px dashed #555; border-radius: 2px; display: flex; flex-direction: column; justify-content: space-between; height: 29mm; box-sizing: border-box; overflow: hidden; }
+        .card-p-body { padding: 1.5mm 2mm; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .p-title { font-size: 6.2pt; font-weight: bold; line-height: 1.1; max-height: 7mm; overflow: hidden; color: #000; text-transform: uppercase; }
+        .p-row-meta { font-size: 5pt; font-weight: bold; color: #222; margin-top: 0.5mm; }
+        .p-strike-row { font-size: 5.5pt; margin-top: 0.5mm; }
+        .strike-val { text-decoration: line-through; color: #444; }
+        .badge-mem { float: right; font-size: 4.8pt; font-weight: bold; background: #000; color: #ffeb3b; padding: 0 2px; border-radius: 1px; }
+        .p-mem-price { font-size: 9.5pt; font-weight: bold; color: #000; }
+        .p-period { font-size: 4.8pt; color: #222; font-weight: bold; }
+        .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 6pt; font-weight: bold; text-align: center; padding: 1px 0; letter-spacing: 1px; }
+
+        .card-std { background: #fff; border: 1px dashed #555; border-radius: 2px; padding: 2mm 2.5mm; height: 29mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+        .p-title-std { font-size: 6.8pt; font-weight: bold; color: #000; line-height: 1.1; max-height: 8mm; overflow: hidden; text-transform: uppercase; }
+        .p-price-huge { font-size: 11.5pt; font-weight: bold; color: #000; margin: 1mm 0; }
+        .p-meta-std { font-size: 5.2pt; font-weight: bold; color: #444; display: flex; justify-content: space-between; }
+        """
+        guide_text = "✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 6 Kolom) - - - - - ✂"
+    else:
+        css_layout = """
+        @page { size: A4 portrait; margin: 8mm; }
+        body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
+        .cut-guide-notice { font-size: 8pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 2mm; margin-bottom: 3mm; font-weight: bold; }
+        .grid-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 4mm; }
+        .card-promo { background: #ffeb3b; border: 1px dashed #555; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }
+        .card-p-body { padding: 4px 6px; }
+        .p-title { font-size: 9pt; font-weight: bold; line-height: 1.1; height: 20px; overflow: hidden; color: #000; }
+        .p-row-meta { font-size: 6.5pt; font-weight: bold; color: #333; margin-top: 1px; }
+        .p-strike-row { font-size: 7.5pt; margin-top: 2px; }
+        .strike-val { text-decoration: line-through; color: #444; font-weight: bold; }
+        .badge-mem { float: right; font-size: 6pt; font-weight: bold; background: #000; color: #ffeb3b; padding: 1px 3px; border-radius: 2px; }
+        .p-non-mem { font-size: 7pt; color: #000; }
+        .p-mem-price { font-size: 11pt; font-weight: bold; color: #000; }
+        .p-period { font-size: 6pt; color: #222; font-weight: bold; }
+        .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 8pt; font-weight: bold; text-align: center; padding: 2px 0; letter-spacing: 2px; }
+
+        .card-std { background: #fff; border: 1px dashed #555; border-radius: 4px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+        .p-title-std { font-size: 9.5pt; font-weight: bold; color: #000; }
+        .p-price-huge { font-size: 16pt; font-weight: bold; color: #000; }
+        .p-meta-std { font-size: 7pt; font-weight: bold; color: #444; }
+        """
+        guide_text = "✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 3 Kolom) - - - - - ✂"
 
     html_content = f"""<!DOCTYPE html>
 <html>
@@ -693,28 +777,11 @@ def print_pricetag_a4_sheet(
 <meta charset="utf-8">
 <title>Price Tag A4 - {store_name}</title>
 <style>
-@page {{ size: A4 portrait; margin: 8mm; }}
-body {{ font-family: Arial, sans-serif; margin: 0; padding: 0; background: #fff; }}
-.grid-container {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm 4mm; }}
-.card-promo {{ background: #ffeb3b; border: 1.5px solid #000; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }}
-.card-p-body {{ padding: 4px 6px; }}
-.p-title {{ font-size: 9pt; font-weight: bold; line-height: 1.1; height: 20px; overflow: hidden; color: #000; }}
-.p-row-meta {{ font-size: 6.5pt; font-weight: bold; color: #333; margin-top: 1px; }}
-.p-strike-row {{ font-size: 7.5pt; margin-top: 2px; }}
-.strike-val {{ text-decoration: line-through; color: #444; font-weight: bold; }}
-.badge-mem {{ float: right; font-size: 6pt; font-weight: bold; background: #000; color: #ffeb3b; padding: 1px 3px; border-radius: 2px; }}
-.p-non-mem {{ font-size: 7pt; color: #000; }}
-.p-mem-price {{ font-size: 11pt; font-weight: bold; color: #000; }}
-.p-period {{ font-size: 6pt; color: #222; font-weight: bold; }}
-.banner-promo {{ background: #dc2626; color: #ffeb3b; font-size: 8pt; font-weight: bold; text-align: center; padding: 2px 0; letter-spacing: 2px; }}
-
-.card-std {{ background: #fff; border: 1.5px solid #000; border-radius: 4px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }}
-.p-title-std {{ font-size: 9.5pt; font-weight: bold; color: #000; }}
-.p-price-huge {{ font-size: 16pt; font-weight: bold; color: #000; }}
-.p-meta-std {{ font-size: 7pt; font-weight: bold; color: #444; }}
+{css_layout}
 </style>
 </head>
 <body>
+<div class="cut-guide-notice">{guide_text}</div>
 <div class="grid-container">
 {''.join(cards_html)}
 </div>
