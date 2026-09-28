@@ -592,6 +592,22 @@ class PriceTagView(tk.Frame):
         self._update_printer_paper_hint()
 
     def _on_paper_format_changed(self, event=None):
+        fmt = self.cb_paper_format.get()
+        is_a4 = "A4" in fmt
+        curr_printer = (self.cb_target_printer.get() or "").strip()
+
+        # Smart switch printer otomatis jika format bertentangan dengan tipe printer
+        if is_a4 and is_thermal_printer(curr_printer):
+            installed = detect_installed_printers() or []
+            office_prt = next((p for p in installed if not is_thermal_printer(p) and p not in ["Default Printer", "Default Windows Printer"]), None)
+            if office_prt:
+                self.cb_target_printer.set(office_prt)
+        elif ("Thermal" in fmt or "Roll" in fmt) and not is_thermal_printer(curr_printer):
+            installed = detect_installed_printers() or []
+            thermal_prt = next((p for p in installed if is_thermal_printer(p)), None)
+            if thermal_prt:
+                self.cb_target_printer.set(thermal_prt)
+
         self._update_printer_paper_hint()
         self._render_paper_preview()
 
@@ -1244,7 +1260,7 @@ class PriceTagView(tk.Frame):
                     raise RuntimeError("Tidak ada printer yang terdeteksi atau dipilih di Windows!")
 
                 # Routing cetak berdasarkan format & printer
-                if "Thermal" in format_name or is_thermal_printer(target_p):
+                if "Thermal" in format_name or ("A4" not in format_name and is_thermal_printer(target_p)):
                     self._print_pricetags_to_thermal(
                         selected_items, target_p, copies=copies,
                         tag_style=self.cb_tag_style.get()

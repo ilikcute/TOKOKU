@@ -14,6 +14,8 @@ from ctypes import wintypes
 from typing import Optional, List, Tuple
 from datetime import datetime
 import re
+import subprocess
+from PIL import Image
 
 from desktop.config import client_config
 
@@ -619,6 +621,146 @@ def print_pricetag_label_printer(
 print_pricetag_tspl = print_pricetag_label_printer
 
 
+def print_image_via_windows_gdi(printer_name: str, img: Image.Image, doc_name: str = "Price Tag A4") -> Tuple[bool, str]:
+    """
+    Mengirim gambar lembar cetak dokumen (A4 / label) langsung ke Windows Print Spooler
+    menggunakan Win32 GDI API (gdi32.dll + winspool.drv).
+    Mendukung semua printer Windows (Canon, Epson L-Series, HP, Brother, PDF, dsb.).
+    """
+    if sys.platform != "win32":
+        return False, "Sistem operasi bukan Windows"
+
+    gdi32 = ctypes.WinDLL("gdi32.dll")
+
+    CreateDCW = gdi32.CreateDCW
+    CreateDCW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_void_p]
+    CreateDCW.restype = wintypes.HDC
+
+    DeleteDC = gdi32.DeleteDC
+    DeleteDC.argtypes = [wintypes.HDC]
+    DeleteDC.restype = wintypes.BOOL
+
+    class DOCINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", ctypes.c_int),
+            ("lpszDocName", wintypes.LPCWSTR),
+            ("lpszOutput", wintypes.LPCWSTR),
+            ("lpszDatatype", wintypes.LPCWSTR),
+            ("fwType", wintypes.DWORD)
+        ]
+
+    StartDocW = gdi32.StartDocW
+    StartDocW.argtypes = [wintypes.HDC, ctypes.POINTER(DOCINFO)]
+    StartDocW.restype = ctypes.c_int
+
+    EndDoc = gdi32.EndDoc
+    EndDoc.argtypes = [wintypes.HDC]
+    EndDoc.restype = ctypes.c_int
+
+    StartPage = gdi32.StartPage
+    StartPage.argtypes = [wintypes.HDC]
+    StartPage.restype = ctypes.c_int
+
+    EndPage = gdi32.EndPage
+    EndPage.argtypes = [wintypes.HDC]
+    EndPage.restype = ctypes.c_int
+
+    GetDeviceCaps = gdi32.GetDeviceCaps
+    GetDeviceCaps.argtypes = [wintypes.HDC, ctypes.c_int]
+    GetDeviceCaps.restype = ctypes.c_int
+
+    SetStretchBltMode = gdi32.SetStretchBltMode
+    SetStretchBltMode.argtypes = [wintypes.HDC, ctypes.c_int]
+    SetStretchBltMode.restype = ctypes.c_int
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wintypes.DWORD),
+            ("biWidth", wintypes.LONG),
+            ("biHeight", wintypes.LONG),
+            ("biPlanes", wintypes.WORD),
+            ("biBitCount", wintypes.WORD),
+            ("biCompression", wintypes.DWORD),
+            ("biSizeImage", wintypes.DWORD),
+            ("biXPelsPerMeter", wintypes.LONG),
+            ("biYPelsPerMeter", wintypes.LONG),
+            ("biClrUsed", wintypes.DWORD),
+            ("biClrImportant", wintypes.DWORD)
+        ]
+
+    StretchDIBits = gdi32.StretchDIBits
+    StretchDIBits.argtypes = [
+        wintypes.HDC,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.UINT, wintypes.DWORD
+    ]
+    StretchDIBits.restype = ctypes.c_int
+
+    hdc = CreateDCW("WINSPOOL", printer_name, None, None)
+    if not hdc:
+        return False, f"Tidak dapat membuka koneksi GDI ke printer '{printer_name}'"
+
+    try:
+        pw = GetDeviceCaps(hdc, 8)   # HORZRES
+        ph = GetDeviceCaps(hdc, 10)  # VERTRES
+
+        # Konversi gambar ke RGB
+        img_rgb = img.convert("RGB")
+        w, h = img_rgb.size
+
+        # Windows DIB mengharapkan scanline bottom-to-top dan urutan kanal BGR
+        raw_bgr = img_rgb.tobytes("raw", "BGR", 0, -1)
+
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = w
+        bmi.biHeight = h
+        bmi.biPlanes = 1
+        bmi.biBitCount = 24
+        bmi.biCompression = 0  # BI_RGB
+        bmi.biSizeImage = len(raw_bgr)
+
+        di = DOCINFO()
+        di.cbSize = ctypes.sizeof(DOCINFO)
+        di.lpszDocName = doc_name
+
+        job_id = StartDocW(hdc, ctypes.byref(di))
+        if job_id <= 0:
+            return False, f"Gagal memulai pekerjaan cetak (StartDoc) di printer '{printer_name}'"
+
+        StartPage(hdc)
+
+        # Mode HALFTONE (4) untuk ketajaman teks & barcode
+        SetStretchBltMode(hdc, 4)
+
+        scale = min(pw / w, ph / h)
+        dest_w = int(w * scale)
+        dest_h = int(h * scale)
+        dest_x = (pw - dest_w) // 2
+        dest_y = (ph - dest_h) // 2
+
+        DIB_RGB_COLORS = 0
+        SRCCOPY = 0x00CC0020
+        res = StretchDIBits(
+            hdc,
+            dest_x, dest_y, dest_w, dest_h,
+            0, 0, w, h,
+            raw_bgr, ctypes.byref(bmi),
+            DIB_RGB_COLORS, SRCCOPY
+        )
+
+        EndPage(hdc)
+        EndDoc(hdc)
+
+        return True, f"Dokumen berhasil dikirim ke printer '{printer_name}'"
+    except Exception as e:
+        return False, f"Error saat mencetak ke '{printer_name}': {e}"
+    finally:
+        DeleteDC(hdc)
+
+
 def print_pricetag_a4_sheet(
     items: List[dict],
     printer_name: Optional[str] = None,
@@ -672,7 +814,7 @@ def print_pricetag_a4_sheet(
                             <span class="strike-val">{reg_str}</span>
                             <span class="badge-mem">MEMBER</span>
                         </div>
-                        <div class="p-mem-price">Rp <strong>{mbr_str}</strong></div>
+                        <div class="p-mem-price"><strong>{mbr_str}</strong></div>
                         <div class="p-period">{info['period_str']}</div>
                     </div>
                     <div class="banner-promo">PROMOSI</div>
@@ -703,7 +845,7 @@ def print_pricetag_a4_sheet(
                 card_code = f"""
                 <div class="card-std">
                     <div class="p-title-std">{info['p_name']}</div>
-                    <div class="p-price-huge">Rp {reg_str}</div>
+                    <div class="p-price-huge">{reg_str}</div>
                     <div class="p-meta-std">
                         <span>{info['code_display']}</span>
                         <span style="float:right;">Upd: {info['now_date_str']}</span>
@@ -714,7 +856,7 @@ def print_pricetag_a4_sheet(
                 card_code = f"""
                 <div class="card-std">
                     <div class="p-title-std">{info['p_name']}</div>
-                    <div class="p-price-huge">Rp {reg_str}</div>
+                    <div class="p-price-huge">{reg_str}</div>
                     <div class="p-meta-std">
                         <span>{info['code_display']}</span>
                         <span style="float:right;">Upd: {info['now_date_str']}</span>
@@ -800,14 +942,47 @@ window.onload = function() {{ window.print(); }};
     with open(file_path, "w", encoding="utf-8") as f:
         f.write(html_content)
 
-    # Coba kirim print via OS default browser / print command
-    try:
-        if sys.platform == "win32":
+    target_p = printer_name or client_config.get("printer_name") or get_default_windows_printer()
+
+    # 1. Cetak fisik langsung ke Windows Spooler via Edge headless render + GDI
+    if sys.platform == "win32" and target_p:
+        edge_paths = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        ]
+        edge_bin = next((p for p in edge_paths if os.path.exists(p)), None)
+
+        if edge_bin:
+            png_path = os.path.abspath(f"receipts/pricetag_a4_{now_str}.png")
+            try:
+                cmd = [
+                    edge_bin,
+                    "--headless",
+                    "--disable-gpu",
+                    "--hide-scrollbars",
+                    "--window-size=2480,3508",
+                    f"--screenshot={png_path}",
+                    file_path
+                ]
+                subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+
+                if os.path.exists(png_path) and os.path.getsize(png_path) > 0:
+                    img = Image.open(png_path)
+                    ok, gdi_msg = print_image_via_windows_gdi(target_p, img, doc_name=f"Price Tag A4 - {store_name}")
+                    if ok:
+                        return True, f"Sebanyak {len(expanded_items)} label harga A4 berhasil dicetak ke printer '{target_p}'."
+                    else:
+                        print(f"[PriceTagA4] Direct GDI print gagal: {gdi_msg}")
+            except Exception as e:
+                print(f"[PriceTagA4] Error direct print via Edge & GDI: {e}")
+
+        # Fallback jika Edge atau GDI tidak merespons: Buka browser untuk print dialog
+        try:
             import webbrowser
             webbrowser.open(f"file:///{file_path}")
             return True, f"Dokumen A4 ({len(expanded_items)} label) siap dicetak. Membuka dialog cetak sistem..."
-    except Exception as e:
-        print(f"[PriceTagA4] Error trigger browser print: {e}")
+        except Exception as e:
+            return False, f"Gagal mencetak ke printer '{target_p}' dan gagal membuka browser: {e}"
 
     return True, f"Dokumen Price Tag A4 berhasil disimpan di '{file_path}'"
 
