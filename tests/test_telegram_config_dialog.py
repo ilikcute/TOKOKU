@@ -14,6 +14,7 @@ from desktop.telegram_notifier import (
     send_sale_notification,
     send_activation_notification,
     send_low_stock_notification,
+    send_restore_notification,
     DEFAULT_RECIPIENTS
 )
 
@@ -29,7 +30,7 @@ def test_telegram_config_dialog_instantiation():
         assert dlg.ent_bot_token.get() != ""
         assert len(dlg.tree.get_children()) >= 1
         
-        # Test 10 variables exist and are booleans
+        # Test 11 variables exist and are booleans
         assert dlg.var_shift_open.get() is True
         assert dlg.var_shift_close.get() is True
         assert dlg.var_sales.get() is True
@@ -40,15 +41,18 @@ def test_telegram_config_dialog_instantiation():
         assert dlg.var_eod.get() is True
         assert dlg.var_eom.get() is True
         assert dlg.var_act.get() is True
+        assert dlg.var_backup_restore.get() is True
 
         # Test selecting/deselecting all
         dlg._set_all_checkboxes(False)
         assert dlg.var_shift_open.get() is False
         assert dlg.var_eom.get() is False
+        assert dlg.var_backup_restore.get() is False
 
         dlg._set_all_checkboxes(True)
         assert dlg.var_shift_open.get() is True
         assert dlg.var_eom.get() is True
+        assert dlg.var_backup_restore.get() is True
 
         # Test selecting recipient
         dlg._reset_to_new_recipient()
@@ -125,3 +129,20 @@ def test_telegram_notification_helpers():
         assert "Pak Joko" in msg
         assert "Salah Beli Varian" in msg
         assert cat == "notify_sales_return"
+
+        # 8. Restore Database Notification
+        send_restore_notification(
+            status="SUCCESS",
+            target_file="tokoku_mysql_20260928_120000.sql",
+            db_type="MYSQL",
+            restored_by="Administrator",
+            tables_count=32,
+            products_count=150,
+            users_count=5,
+            safety_backup_file="backups/pre_restore_safety/safety.sql"
+        )
+        msg, cat = mock_broadcast.call_args[0][0], mock_broadcast.call_args[1]["filter_category"]
+        assert "RESTORE DATABASE BERHASIL LENGKAP" in msg
+        assert "tokoku_mysql_20260928_120000.sql" in msg
+        assert "32" in msg
+        assert cat == "notify_backup_restore"

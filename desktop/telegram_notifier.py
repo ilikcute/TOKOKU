@@ -32,6 +32,7 @@ DEFAULT_RECIPIENTS = [
         "notify_sales_return": True,
         "notify_purchase_return": True,
         "notify_low_stock": True,
+        "notify_backup_restore": True,
         "is_active": True
     }
 ]
@@ -54,6 +55,12 @@ def get_telegram_recipients() -> list:
             recipients.insert(0, DEFAULT_RECIPIENTS[0].copy())
             client_config["telegram_recipients"] = recipients
             save_client_config(client_config)
+
+    # Migrasi kompatibilitas: pastikan semua penerima memiliki key notify_backup_restore
+    for r in recipients:
+        if "notify_backup_restore" not in r:
+            r["notify_backup_restore"] = True
+
     return recipients
 
 def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -> str:
@@ -472,7 +479,7 @@ def send_backup_notification(backup_result: dict):
         f"{extra_warnings}\n\n"
         "🛡️ <i>Sistem TOKOKU menjamin keamanan & integritas data operasional Anda.</i>"
     )
-    send_telegram_broadcast(msg)
+    send_telegram_broadcast(msg, filter_category="notify_backup_restore")
 
 def send_cash_movement_notification(
     store_name: str, shift_number: str, register_no: str, cashier_name: str,
@@ -511,4 +518,51 @@ def send_cash_movement_notification(
         "ℹ️ <i>Saldo target kas di laci kasir telah disesuaikan secara real-time.</i>"
     )
     send_telegram_broadcast(msg, filter_category="notify_sales")
+
+def send_restore_notification(
+    status: str,
+    target_file: str,
+    db_type: str = "MYSQL",
+    restored_by: str = "Administrator",
+    tables_count: any = "-",
+    products_count: any = "-",
+    users_count: any = "-",
+    safety_backup_file: str = None,
+    error_message: str = None
+):
+    """13. Notifikasi penting saat proses Restore Database selesai dieksekusi (Sukses / Gagal)."""
+    time_str = format_datetime_id()
+    is_success = (str(status).upper() == "SUCCESS")
+    icon = "✅" if is_success else "🚨"
+    title = "RESTORE DATABASE BERHASIL LENGKAP" if is_success else "RESTORE DATABASE GAGAL / PERINGATAN"
+    status_str = "100% SUKSES DITERAPKAN" if is_success else f"GAGAL / MASALAH ({status})"
+
+    safety_str = f"<code>{os.path.basename(safety_backup_file)}</code>" if safety_backup_file and safety_backup_file != "-" else "<i>(Dilewati / Tidak Ada)</i>"
+    err_section = f"\n\n🚨 <b>DETAIL MASALAH:</b>\n<i>{error_message}</i>" if error_message else ""
+
+    stat_section = ""
+    if is_success:
+        stat_section = (
+            f"📋 <b>Statistik Hasil Restore:</b>\n"
+            f"• Tabel Terbentuk : <b>{tables_count}</b> tabel\n"
+            f"• Total Produk    : <b>{products_count}</b> SKU\n"
+            f"• Total Akun User : <b>{users_count}</b> akun\n"
+            f"• Safety Net File : {safety_str}\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        )
+
+    msg = (
+        f"{icon} <b>{title}</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 <b>Status Restore</b> : <b>{status_str}</b>\n"
+        f"📁 <b>File Backup</b>    : <code>{os.path.basename(target_file)}</code>\n"
+        f"🐬 <b>Tipe Database</b>  : <b>{str(db_type).upper()}</b>\n"
+        f"👤 <b>Otorisasi Admin</b>: <b>{restored_by}</b>\n"
+        f"⏱️ <b>Waktu Eksekusi</b> : {time_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"{stat_section}"
+        f"🛡️ <i>Sistem otomatis membuat Safety Net sebelum restore untuk proteksi Zero-Data-Loss.</i>"
+        f"{err_section}"
+    )
+    send_telegram_broadcast(msg, filter_category="notify_backup_restore")
 

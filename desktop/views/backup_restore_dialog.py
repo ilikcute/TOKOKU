@@ -569,6 +569,11 @@ class BackupRestoreDialog(StandardModal):
             st = res.get("status") if isinstance(res, dict) else None
             if st == "SUCCESS":
                 self.lbl_backup_status.config(text="✅ Backup berhasil diselesaikan 100%!", fg=COLOR_GREEN)
+                try:
+                    from desktop.telegram_notifier import send_backup_notification
+                    send_backup_notification(res)
+                except Exception as ex:
+                    print(f"[Telegram Notice] Gagal mengirim notifikasi backup manual: {ex}")
                 messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
             else:
                 self.lbl_backup_status.config(text=f"⚠️ Status Backup: {st}", fg=COLOR_YELLOW)
@@ -876,21 +881,44 @@ class BackupRestoreDialog(StandardModal):
                     pass
 
             st = res.get("status") if isinstance(res, dict) else None
+            tbl_cnt = res.get("restored_tables_count", "-") if isinstance(res, dict) else "-"
+            prod_cnt = res.get("products_count", "-") if isinstance(res, dict) else "-"
+            user_cnt = res.get("users_count", "-") if isinstance(res, dict) else "-"
+            safety_f = res.get("safety_backup_file", "-") if isinstance(res, dict) else "-"
+            db_type = res.get("db_type", "mysql") if isinstance(res, dict) else "mysql"
+
+            cur_user = getattr(self.main_app, "current_user", None) or {}
+            admin_name = cur_user.get("username") or cur_user.get("name") or "Administrator"
+
+            # Kirim notifikasi Telegram hasil restore database
+            try:
+                from desktop.telegram_notifier import send_restore_notification
+                send_restore_notification(
+                    status=st or "UNKNOWN",
+                    target_file=fpath,
+                    db_type=db_type,
+                    restored_by=admin_name,
+                    tables_count=tbl_cnt,
+                    products_count=prod_cnt,
+                    users_count=user_cnt,
+                    safety_backup_file=safety_f,
+                    error_message=None if st == "SUCCESS" else str(res)
+                )
+            except Exception as ex:
+                print(f"[Telegram Notice] Gagal mengirim notifikasi restore: {ex}")
+
             if st == "SUCCESS":
                 self.lbl_restore_status.config(text="✅ Restore database berhasil 100%!", fg=COLOR_GREEN)
-                tbl_cnt = res.get("restored_tables_count", "-")
-                prod_cnt = res.get("products_count", "-")
-                user_cnt = res.get("users_count", "-")
-                safety_f = res.get("safety_backup_file", "-")
 
                 msg = (
                     "✅ RESTORE DATABASE BERHASIL LENGKAP!\n\n"
-                    f"• Tipe Database : {res.get('db_type', '').upper()}\n"
+                    f"• Tipe Database : {str(db_type).upper()}\n"
                     f"• Tabel Terbentuk: {tbl_cnt} tabel\n"
                     f"• Total Produk  : {prod_cnt} SKU\n"
                     f"• Total User    : {user_cnt} akun\n"
                     f"• Safety Net    : {safety_f}\n\n"
-                    "Data operasional telah diperbarui sesuai file backup."
+                    "Data operasional telah diperbarui sesuai file backup.\n"
+                    "Notifikasi hasil restore telah dikirim ke Telegram penerima yang berhak."
                 )
                 messagebox.showinfo("Restore Sukses", msg, parent=self)
             else:
@@ -907,6 +935,21 @@ class BackupRestoreDialog(StandardModal):
                 except Exception:
                     pass
             self.lbl_restore_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
+
+            # Kirim notifikasi Telegram kegagalan restore
+            try:
+                from desktop.telegram_notifier import send_restore_notification
+                cur_user = getattr(self.main_app, "current_user", None) or {}
+                admin_name = cur_user.get("username") or cur_user.get("name") or "Administrator"
+                send_restore_notification(
+                    status="FAILED",
+                    target_file=fpath,
+                    restored_by=admin_name,
+                    error_message=str(err)
+                )
+            except Exception as ex:
+                print(f"[Telegram Notice] Gagal mengirim notifikasi restore gagal: {ex}")
+
             messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)

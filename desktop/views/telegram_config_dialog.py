@@ -66,8 +66,8 @@ class TelegramConfigDialog(StandardModal):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
-        width = min(1140, max(920, screen_w - 60))
-        height = min(620, max(480, screen_h - 130))
+        width = min(1200, max(980, screen_w - 40))
+        height = min(660, max(520, screen_h - 100))
 
         super().__init__(
             parent,
@@ -75,7 +75,7 @@ class TelegramConfigDialog(StandardModal):
             width=width,
             height=height,
             icon_symbol="🤖",
-            subtitle="Integrasi Realtime: Buka/Tutup Shift, EOD/EOM, Penjualan, BPB Supplier, Retur, & Alert Stok",
+            subtitle="Integrasi Realtime: Buka/Tutup Shift, EOD/EOM, Penjualan, BPB Supplier, Retur, Alert Stok, & Backup/Restore",
             resizable=True
         )
         self.on_saved = on_saved
@@ -98,12 +98,12 @@ class TelegramConfigDialog(StandardModal):
         )
         btn_save_all.pack(side="right", padx=(SP_0, SP_10))
 
-        # 2. MAIN SPLIT BODY (GRID: 46% LEFT FORM, 54% RIGHT TABLE)
+        # 2. MAIN SPLIT BODY (GRID: 48% LEFT FORM, 52% RIGHT TABLE)
         body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
         body.pack(fill="both", expand=True)
         body.rowconfigure(0, weight=1)
-        body.columnconfigure(0, weight=46, minsize=480)  # Left: Bot + Recipient Form
-        body.columnconfigure(1, weight=54, minsize=540)  # Right: Recipients Table
+        body.columnconfigure(0, weight=48, minsize=520)  # Left: Bot + Recipient Form
+        body.columnconfigure(1, weight=52, minsize=520)  # Right: Recipients Table
 
         # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM (SCROLLABLE CANVAS) ---
         left_outer = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1)
@@ -224,37 +224,50 @@ class TelegramConfigDialog(StandardModal):
         self.ent_username = tk.Entry(form_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
         self.ent_username.grid(row=3, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=3)
 
-        # Row 4: Checkboxes Notifikasi (LENGKAP 10 KATEGORI DALAM 2 KOLOM RAPI)
-        tk.Label(form_box, text="Kategori Notifikasi:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=4, column=0, sticky="nw", pady=(SP_4, SP_0))
+        # Row 4: Status Penerima
+        tk.Label(form_box, text="Status Penerima:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=4, column=0, sticky="w", pady=SP_2)
+        self.cb_status = ttk.Combobox(form_box, state="readonly", font=FONT_CAPTION, values=["Aktif (Menerima Pesan)", "Nonaktif (Senyap)"])
+        self.cb_status.grid(row=4, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
+        self.cb_status.current(0)
 
-        sub_outer = tk.Frame(form_box, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_6, pady=SP_4)
-        sub_outer.grid(row=4, column=1, sticky="nsew", padx=SP_6, pady=(SP_4, SP_4))
+        # Row 5: Header Kategori Notifikasi (Spanning across full width)
+        cat_hdr_box = tk.Frame(form_box, bg=BG_SURFACE_CARD)
+        cat_hdr_box.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(SP_6, SP_2))
+
+        tk.Label(
+            cat_hdr_box, text="🔔 Kategori Notifikasi yang Diterima:",
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        # Row 6: Checkboxes Container (Full width across both columns)
+        sub_outer = tk.Frame(form_box, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_8, pady=SP_6)
+        sub_outer.grid(row=6, column=0, columnspan=2, sticky="nsew", pady=(SP_0, SP_6))
         sub_outer.columnconfigure(0, weight=1)
         sub_outer.columnconfigure(1, weight=1)
 
-        # Variables for 10 Notification Categories
+        # Variables for 11 Notification Categories
         self.var_shift_open = tk.BooleanVar(value=True)
         self.var_shift_close = tk.BooleanVar(value=True)
         self.var_sales = tk.BooleanVar(value=True)
         self.var_sales_ret = tk.BooleanVar(value=True)
-
         self.var_gr = tk.BooleanVar(value=True)
         self.var_purchase_ret = tk.BooleanVar(value=True)
-        self.var_stock = tk.BooleanVar(value=True)
 
+        self.var_stock = tk.BooleanVar(value=True)
         self.var_eod = tk.BooleanVar(value=True)
         self.var_eom = tk.BooleanVar(value=True)
         self.var_act = tk.BooleanVar(value=True)
+        self.var_backup_restore = tk.BooleanVar(value=True)
 
         # Quick Select Toolbar
         quick_bar = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
-        quick_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_4))
-        
+        quick_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
+
         btn_sel_all = create_btn_outline(
             quick_bar, text="✓ Centang Semua", size="sm",
             command=lambda: self._set_all_checkboxes(True)
         )
-        btn_sel_all.pack(side="left", padx=(SP_0, SP_4))
+        btn_sel_all.pack(side="left", padx=(SP_0, SP_8))
 
         btn_desel_all = create_btn_outline(
             quick_bar, text="✗ Hapus Centang", size="sm",
@@ -262,9 +275,9 @@ class TelegramConfigDialog(StandardModal):
         )
         btn_desel_all.pack(side="left")
 
-        # Column 1 (Left): Kasir & Penjualan + BPB
+        # Column 1 (Left): Kasir, Penjualan, Retur, & Pengadaan
         col1_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
-        col1_f.grid(row=1, column=0, sticky="nw", padx=(SP_0, SP_4))
+        col1_f.grid(row=1, column=0, sticky="nsew", padx=(SP_0, SP_6))
 
         self.chk_shift_open = tk.Checkbutton(col1_f, text="⏰ Buka Shift Kasir", variable=self.var_shift_open, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_shift_open.pack(fill="x", pady=SP_2)
@@ -281,12 +294,12 @@ class TelegramConfigDialog(StandardModal):
         self.chk_gr = tk.Checkbutton(col1_f, text="🚚 Terima Barang (BPB)", variable=self.var_gr, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_gr.pack(fill="x", pady=SP_2)
 
-        # Column 2 (Right): Retur Pembelian, Stok, EOD, EOM, Aktivasi
-        col2_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
-        col2_f.grid(row=1, column=1, sticky="nw")
-
-        self.chk_purchase_ret = tk.Checkbutton(col2_f, text="📦 Retur Pembelian", variable=self.var_purchase_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_purchase_ret = tk.Checkbutton(col1_f, text="📦 Retur Pembelian", variable=self.var_purchase_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_purchase_ret.pack(fill="x", pady=SP_2)
+
+        # Column 2 (Right): Stok, EOD, EOM, Lisensi, & Backup/Restore
+        col2_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
+        col2_f.grid(row=1, column=1, sticky="nsew", padx=(SP_2, SP_0))
 
         self.chk_stock = tk.Checkbutton(col2_f, text="⚠️ Peringatan Stok Menipis", variable=self.var_stock, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_stock.pack(fill="x", pady=SP_2)
@@ -300,15 +313,12 @@ class TelegramConfigDialog(StandardModal):
         self.chk_act = tk.Checkbutton(col2_f, text="🔐 Aktivasi Lisensi", variable=self.var_act, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_act.pack(fill="x", pady=SP_2)
 
-        # Row 5: Status
-        tk.Label(form_box, text="Status Penerima:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=5, column=0, sticky="w", pady=SP_2)
-        self.cb_status = ttk.Combobox(form_box, state="readonly", font=FONT_CAPTION, values=["Aktif (Menerima Pesan)", "Nonaktif (Senyap)"])
-        self.cb_status.grid(row=5, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.cb_status.current(0)
+        self.chk_backup_restore = tk.Checkbutton(col2_f, text="🛡️ Restore & Backup Database", variable=self.var_backup_restore, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_backup_restore.pack(fill="x", pady=SP_2)
 
-        # Action Buttons inside Form
+        # Row 7: Action Buttons inside Form
         btn_form_f = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        btn_form_f.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(SP_8, SP_4))
+        btn_form_f.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(SP_8, SP_4))
 
         self.btn_save_rec = create_btn_success(
             btn_form_f, text="💾 Simpan Penerima", size="md", command=self._do_save_recipient
@@ -369,12 +379,12 @@ class TelegramConfigDialog(StandardModal):
         self.tree.heading("role", text="Peran / Hak")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("id", width=30, minwidth=25, anchor="center")
-        self.tree.column("chat_id", width=85, minwidth=70, anchor="center")
-        self.tree.column("name", width=125, minwidth=90, anchor="w")
-        self.tree.column("username", width=95, minwidth=75, anchor="w")
-        self.tree.column("role", width=110, minwidth=85, anchor="w")
-        self.tree.column("status", width=65, minwidth=55, anchor="center")
+        self.tree.column("id", width=35, minwidth=30, anchor="center")
+        self.tree.column("chat_id", width=95, minwidth=80, anchor="center")
+        self.tree.column("name", width=145, minwidth=100, anchor="w")
+        self.tree.column("username", width=105, minwidth=85, anchor="w")
+        self.tree.column("role", width=125, minwidth=90, anchor="w")
+        self.tree.column("status", width=70, minwidth=60, anchor="center")
 
         tree_scroll_y = ttk.Scrollbar(table_container, orient="vertical", command=self.tree.yview)
         tree_scroll_x = ttk.Scrollbar(table_container, orient="horizontal", command=self.tree.xview)
@@ -405,6 +415,7 @@ class TelegramConfigDialog(StandardModal):
         self.var_eod.set(state)
         self.var_eom.set(state)
         self.var_act.set(state)
+        self.var_backup_restore.set(state)
 
     def _toggle_token_visibility(self):
         if self.var_show_token.get():
@@ -499,6 +510,7 @@ class TelegramConfigDialog(StandardModal):
         self.var_eod.set(r.get("notify_eod", True))
         self.var_eom.set(r.get("notify_eom", True))
         self.var_act.set(r.get("notify_activation", True))
+        self.var_backup_restore.set(r.get("notify_backup_restore", True))
 
         self.cb_status.configure(state="normal")
         self.cb_status.set("Aktif (Menerima Pesan)" if r.get("is_active", True) else "Nonaktif (Senyap)")
@@ -624,6 +636,7 @@ class TelegramConfigDialog(StandardModal):
             "notify_eod": self.var_eod.get(),
             "notify_eom": self.var_eom.get(),
             "notify_activation": self.var_act.get(),
+            "notify_backup_restore": self.var_backup_restore.get(),
             "is_active": is_active
         }
 
