@@ -57,3 +57,52 @@ def test_print_pricetag_a4_html_has_solid_tag_and_dashed_grid():
     assert '<div class="grid-cell">' in html_std
     assert "border: 1px solid #000;" in html_std
     assert "border-right: 1px dashed" in html_std
+
+def test_pricetag_no_promo_price_integrity():
+    """Memverifikasi bahwa produk tanpa promosi tetap mempertahankan harga asli (tidak berubah menjadi 17.000 dari 20.000)."""
+    rexona_item = {
+        "id": 1,
+        "product_id": 65,
+        "sku": "000123",
+        "code": "00000065",
+        "barcode": "8999999049461",
+        "product_name": "REXONA RO INVISIBLE DRY +FRSH 45ML",
+        "sell_price": 20000.0,
+        "new_price": 20000.0
+    }
+
+    # 1. Test Thermal Printer Item Extraction (tanpa promo)
+    from desktop.thermal_printer import _extract_pricetag_item_data
+    data = _extract_pricetag_item_data(rexona_item, products=[rexona_item], promotions=[], customers=[])
+    assert data["reg_price"] == 20000.0
+    assert data["member_price"] == 20000.0
+    assert data["period_str"] == "HARGA REGULER"
+
+    # 2. Test A4 Sheet HTML Generation (tidak boleh ada 17.000 atau strike palsu)
+    ok, _ = print_pricetag_a4_sheet([rexona_item], layout="Grid 6 Kolom", tag_style="PROMOSI KUNING", copies=1, promotions=[], customers=[])
+    assert ok is True
+
+    receipts_files = [os.path.join("receipts", f) for f in os.listdir("receipts") if f.startswith("pricetag_a4_") and f.endswith(".html")]
+    latest_file = max(receipts_files, key=os.path.getmtime)
+    with open(latest_file, "r", encoding="utf-8") as f:
+        html_content = f.read()
+
+    assert "17.000" not in html_content, "Tidak boleh ada harga fiktif 17.000"
+    assert "17,000" not in html_content
+    assert "20.000" in html_content, "Harga asli 20.000 harus tercetak"
+    assert "HARGA PAS" in html_content, "Label harus menampilkan HARGA PAS saat tidak ada promosi"
+
+    # 3. Test dengan Promosi Aktif (misal 15% promo resmi di database)
+    promo_db = [{
+        "id": 10,
+        "product_id": 65,
+        "is_active": 1,
+        "discount_percent": 15.0,
+        "start_date": "2026-09-01",
+        "end_date": "2026-09-30"
+    }]
+    data_promo = _extract_pricetag_item_data(rexona_item, products=[rexona_item], promotions=promo_db, customers=[])
+    assert data_promo["reg_price"] == 20000.0
+    assert data_promo["member_price"] == 17000.0
+    assert "09-01" in data_promo["period_str"]
+

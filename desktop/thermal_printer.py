@@ -351,7 +351,7 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
 
     active_promo = next(
         (pr for pr in (promotions or []) if pr.get("is_active") and (
-            pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id")) or pr.get("product_id") is None
+            pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
         )),
         None
     )
@@ -364,15 +364,19 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
         elif disc_pct > 0:
             member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
         else:
-            member_price = max(0.0, reg_price * 0.85)
+            member_price = reg_price
         start_d = active_promo.get("start_date")
         end_d = active_promo.get("end_date")
         period_str = f"{str(start_d)[:10]} s.d {str(end_d)[:10]}" if start_d and end_d else "PROMO TERBATAS"
     else:
         cust_discs = [float(c.get("discount_percent") or 0.0) for c in (customers or []) if c.get("discount_percent")]
-        member_disc_pct = max(cust_discs) if cust_discs else 15.0
-        member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-        period_str = f"BULAN {datetime.now().strftime('%b %Y').upper()}"
+        member_disc_pct = max(cust_discs) if cust_discs else 0.0
+        if member_disc_pct > 0:
+            member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
+            period_str = f"MEMBER {int(member_disc_pct)}%"
+        else:
+            member_price = reg_price
+            period_str = "HARGA REGULER"
 
     now_date_str = datetime.now().strftime("%d-%b-%Y")
 
@@ -800,8 +804,24 @@ def print_pricetag_a4_sheet(
         mbr_str = f"Rp {mbr_val:,}".replace(",", ".")
         barcode = info["barcode"]
 
+        has_discount = mbr_val < reg_val
         if is_promo:
             if is_6_col:
+                if has_discount:
+                    strike_part = f"""
+                        <div class="p-strike-row">
+                            <span class="strike-val">{reg_str}</span>
+                            <span class="badge-mem">MEMBER</span>
+                        </div>
+                        <div class="p-mem-price"><strong>{mbr_str}</strong></div>
+                    """
+                else:
+                    strike_part = f"""
+                        <div class="p-strike-row">
+                            <span style="font-size: 5pt; font-weight: bold; color: #222;">HARGA PAS</span>
+                        </div>
+                        <div class="p-mem-price"><strong>{reg_str}</strong></div>
+                    """
                 card_code = f"""
                 <div class="card-promo">
                     <div class="card-p-body">
@@ -810,17 +830,29 @@ def print_pricetag_a4_sheet(
                             <span>SKU: {info['sku']}</span>
                             <span style="float:right;">{info['code_display']}</span>
                         </div>
-                        <div class="p-strike-row">
-                            <span class="strike-val">{reg_str}</span>
-                            <span class="badge-mem">MEMBER</span>
-                        </div>
-                        <div class="p-mem-price"><strong>{mbr_str}</strong></div>
+                        {strike_part}
                         <div class="p-period">{info['period_str']}</div>
                     </div>
-                    <div class="banner-promo">PROMOSI</div>
+                    <div class="banner-promo">{'PROMOSI' if has_discount else 'HARGA PAS'}</div>
                 </div>
                 """
             else:
+                if has_discount:
+                    strike_part = f"""
+                        <div class="p-strike-row">
+                            <span class="strike-val">{reg_str}</span>
+                            <span class="badge-mem">KHUSUS MEMBER</span>
+                        </div>
+                        <div class="p-non-mem">Non-Member: <strong>{reg_str}</strong></div>
+                        <div class="p-mem-price">Member: <strong>{mbr_str}</strong></div>
+                    """
+                else:
+                    strike_part = f"""
+                        <div class="p-strike-row">
+                            <span style="font-size: 7pt; font-weight: bold; color: #222;">HARGA PAS REGULER</span>
+                        </div>
+                        <div class="p-mem-price">Harga: <strong>{reg_str}</strong></div>
+                    """
                 card_code = f"""
                 <div class="card-promo">
                     <div class="card-p-body">
@@ -829,15 +861,10 @@ def print_pricetag_a4_sheet(
                             <span>SKU: {info['sku']}</span>
                             <span style="float:right;">{info['code_display']} | {info['rack_loc']}</span>
                         </div>
-                        <div class="p-strike-row">
-                            <span class="strike-val">{reg_str}</span>
-                            <span class="badge-mem">KHUSUS MEMBER</span>
-                        </div>
-                        <div class="p-non-mem">Non-Member: <strong>{reg_str}</strong></div>
-                        <div class="p-mem-price">Member: <strong>{mbr_str}</strong></div>
-                        <div class="p-period">Update: {info['now_date_str']} | Promo: {info['period_str']}</div>
+                        {strike_part}
+                        <div class="p-period">Update: {info['now_date_str']} | {info['period_str']}</div>
                     </div>
-                    <div class="banner-promo">P R O M O S I</div>
+                    <div class="banner-promo">{'P R O M O S I' if has_discount else 'HARGA PAS'}</div>
                 </div>
                 """
         else:
