@@ -15,6 +15,7 @@ from desktop.styles import (
     BG_MAIN,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
+    BG_MODAL_HEADER,
     BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -37,6 +38,9 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
+    center_window,
+    scale_dpi,
+    set_window_icon,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -71,6 +75,226 @@ from tools.scheduled_backup_runner import (
 )
 
 
+class OperationLoadingModal(tk.Toplevel):
+    """
+    Modal Dialog Animasi & Proteksi Multi-Klik:
+    Mencegah window freeze / Not Responding di Windows selama operasi I/O database berat.
+    - Mengunci interaksi mouse dan keyboard secara modal (grab_set)
+    - Animasi smooth progressbar indeterminate
+    - Dynamic text dots & ticker waktu elapsed berjalan
+    - Blokir penutupan paksa via 'X' atau shortcut Esc saat proses berlangsung
+    """
+    def __init__(
+        self,
+        parent,
+        title="Sedang Memproses Database...",
+        header_title="🔄 PROSES DATABASE SEDANG BERJALAN",
+        header_subtitle="Sistem sedang memproses data secara aman. Mohon tunggu...",
+        default_headline="Sedang Memulihkan Database...",
+        steps=None,
+        warn_text=None,
+        width=520,
+        height=310
+    ):
+        super().__init__(parent)
+        self._parent = parent
+        self._steps = steps or [
+            "Langkah 1/3: Menyiapkan backup pengaman (Safety Net)...",
+            "Langkah 2/3: Menyiapkan struktur & menyinkronkan data...",
+            "Langkah 3/3: Memvalidasi integritas relasi tabel...",
+        ]
+        self._default_headline = default_headline
+        self._start_time = datetime.now()
+        self._frame_idx = 0
+        self._anim_timer = None
+        self._is_closed = False
+
+        scaled_w = scale_dpi(width)
+        scaled_h = scale_dpi(height)
+
+        self.title(title)
+        self.geometry(f"{scaled_w}x{scaled_h}")
+        self.resizable(False, False)
+        self.configure(bg=BG_MODAL_CARD)
+
+        self.transient(parent)
+
+        # Pusatkan tepat di atas modal parent
+        try:
+            center_window(self, scaled_w, scaled_h, parent)
+        except Exception:
+            pass
+
+        # Proteksi Interaksi: Cegah penutupan via tombol 'X' dan kunci grab modal
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.bind("<Escape>", lambda e: "break")
+
+        try:
+            self.grab_set()
+        except Exception:
+            pass
+
+        # 1. Header Frame
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=scale_dpi(16), pady=scale_dpi(10))
+        header.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            header, text="⚙️", font=("Segoe UI Emoji", 14),
+            bg="#115e59", fg="#ffffff", padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
+        )
+        lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
+
+        header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
+        header_box.pack(side="left", fill="both", expand=True)
+
+        tk.Label(
+            header_box, text=header_title, font=(FONT_NAME, 11, "bold"),
+            fg="#ffffff", bg=BG_MODAL_HEADER, anchor="w"
+        ).pack(anchor="w")
+
+        tk.Label(
+            header_box, text=header_subtitle, font=(FONT_NAME, 8),
+            fg="#ccfbf1", bg=BG_MODAL_HEADER, anchor="w"
+        ).pack(anchor="w", pady=(1, 0))
+
+        # 2. Main Body Container
+        body = tk.Frame(self, bg=BG_MODAL_CARD, padx=scale_dpi(20), pady=scale_dpi(14))
+        body.pack(fill="both", expand=True)
+
+        # Status & Animation Row
+        status_box = tk.Frame(body, bg=BG_MODAL_CARD)
+        status_box.pack(fill="x", pady=(scale_dpi(2), scale_dpi(6)))
+
+        self.lbl_anim_icon = tk.Label(
+            status_box, text="🔄", font=("Segoe UI Emoji", 18),
+            fg=COLOR_BLUE, bg=BG_MODAL_CARD
+        )
+        self.lbl_anim_icon.pack(side="left", padx=(0, scale_dpi(10)))
+
+        text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CARD)
+        text_sub_box.pack(side="left", fill="both", expand=True)
+
+        self.lbl_headline = tk.Label(
+            text_sub_box, text=default_headline, font=(FONT_NAME, 11, "bold"),
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
+        )
+        self.lbl_headline.pack(anchor="w")
+
+        self.lbl_step_detail = tk.Label(
+            text_sub_box, text=self._steps[0], font=(FONT_NAME, 9),
+            fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w"
+        )
+        self.lbl_step_detail.pack(anchor="w", pady=(2, 0))
+
+        # 3. Indeterminate Animated Progress Bar
+        self.prog_bar = ttk.Progressbar(body, mode="indeterminate", length=scale_dpi(450))
+        self.prog_bar.pack(fill="x", pady=(scale_dpi(8), scale_dpi(6)))
+        try:
+            self.prog_bar.start(10)
+        except Exception:
+            pass
+
+        # Timer & Status Counter
+        self.lbl_timer = tk.Label(
+            body, text="⏱️ Waktu berjalan: 00:00 detik (sedang bekerja...)",
+            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        )
+        self.lbl_timer.pack(fill="x", pady=(0, scale_dpi(8)))
+
+        # 4. Multi-Click Protection Warning Box
+        warn_box = tk.Frame(
+            body, bg="#fffbeb", padx=scale_dpi(12), pady=scale_dpi(8),
+            relief="solid", bd=1, highlightbackground=COLOR_YELLOW
+        )
+        warn_box.pack(fill="x", pady=(scale_dpi(2), 0))
+
+        warning_message = warn_text or (
+            "🛡️ PROTEKSI SISTEM AKTIF:\n"
+            "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
+            "Mohon tunggu dan JANGAN menutup aplikasi sampai proses selesai!"
+        )
+        tk.Label(
+            warn_box, text=warning_message, font=FONT_MICRO,
+            fg="#92400e", bg="#fffbeb", justify="left"
+        ).pack(anchor="w")
+
+        # Mulai siklus timer animasi
+        self._tick_animation()
+
+    def _tick_animation(self):
+        if self._is_closed or not self.winfo_exists():
+            return
+
+        elapsed_sec = int((datetime.now() - self._start_time).total_seconds())
+        mins = elapsed_sec // 60
+        secs = elapsed_sec % 60
+        time_str = f"{mins:02d}:{secs:02d}"
+
+        icons = ["🔄", "⏳", "⚙️", "⌛", "📦", "💾"]
+        try:
+            self.lbl_anim_icon.configure(text=icons[self._frame_idx % len(icons)])
+        except Exception:
+            pass
+
+        dots = "." * ((self._frame_idx % 4) + 1)
+        try:
+            self.lbl_timer.configure(text=f"⏱️ Waktu berjalan: {time_str} detik (sedang bekerja{dots})")
+        except Exception:
+            pass
+
+        # Update step detail dynamically based on time
+        if len(self._steps) >= 3:
+            if elapsed_sec < 4:
+                step_txt = self._steps[0]
+            elif elapsed_sec < 10:
+                step_txt = self._steps[1]
+            else:
+                step_txt = self._steps[2]
+            try:
+                self.lbl_step_detail.configure(text=f"{step_txt}")
+            except Exception:
+                pass
+
+        self._frame_idx += 1
+        try:
+            self._anim_timer = self.after(250, self._tick_animation)
+        except Exception:
+            pass
+
+    def stop_and_close(self):
+        """Hentikan animasi dan tutup modal dengan pelepasan grab yang aman."""
+        self._is_closed = True
+        if self._anim_timer:
+            try:
+                self.after_cancel(self._anim_timer)
+            except Exception:
+                pass
+            self._anim_timer = None
+
+        try:
+            self.prog_bar.stop()
+        except Exception:
+            pass
+
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+        # Pulihkan fokus dan grab ke dialog induk
+        if self._parent and self._parent.winfo_exists():
+            try:
+                self._parent.grab_set()
+                self._parent.focus_set()
+            except Exception:
+                pass
+
+
 class BackupRestoreDialog(StandardModal):
     """
     ⚡ MODAL TERPADU TOKOKU:
@@ -90,9 +314,24 @@ class BackupRestoreDialog(StandardModal):
             resizable=True
         )
 
+        # Proteksi penutupan dialog saat proses restore/backup sedang berlangsung
+        self.protocol("WM_DELETE_WINDOW", self.close_modal)
+
         self._build_tabs()
         self._load_history_list()
         self._load_scheduler_ui_status()
+
+    def close_modal(self):
+        """Mencegah penutupan modal saat proses backup/restore sedang berlangsung."""
+        if getattr(self, "is_processing", False):
+            messagebox.showwarning(
+                "Proses Sedang Berjalan",
+                "Operasi database (backup/restore) sedang berlangsung.\n"
+                "Harap tunggu hingga proses selesai demi keamanan integritas data!",
+                parent=self
+            )
+            return "break"
+        super().close_modal()
 
     def _build_tabs(self):
         card = self.card_container
@@ -284,7 +523,30 @@ class BackupRestoreDialog(StandardModal):
 
         self.is_processing = True
         self.btn_run_backup.configure(state="disabled", text="⏳ Sedang Mem-backup...")
+        if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+            try:
+                self.btn_cancel.configure(state="disabled")
+            except Exception:
+                pass
         self.lbl_backup_status.config(text="Menjalankan eksekusi backup dan menghitung SHA-256...", fg=COLOR_BLUE)
+
+        loading_modal = OperationLoadingModal(
+            self,
+            title="Memproses Backup Database...",
+            header_title="📦 PROSES BACKUP DATABASE SEDANG BERJALAN",
+            header_subtitle="Sistem sedang mencadangkan database dan menghitung checksum SHA-256",
+            default_headline="Sedang Mencadangkan Database...",
+            steps=[
+                "Langkah 1/3: Mengekstrak data & skema database...",
+                "Langkah 2/3: Menghitung checksum SHA-256 & verifikasi...",
+                "Langkah 3/3: Menerapkan kebijakan retensi backup...",
+            ],
+            warn_text=(
+                "🛡️ PROTEKSI SISTEM AKTIF:\n"
+                "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
+                "Mohon tunggu dan JANGAN menutup aplikasi sampai proses backup selesai!"
+            )
+        )
 
         def _task():
             return run_full_backup(
@@ -295,8 +557,14 @@ class BackupRestoreDialog(StandardModal):
             )
 
         def _on_done(res):
+            loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_backup.configure(state="normal", text="⚡ Jalankan Backup Sekarang")
+            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+                try:
+                    self.btn_cancel.configure(state="normal")
+                except Exception:
+                    pass
 
             st = res.get("status") if isinstance(res, dict) else None
             if st == "SUCCESS":
@@ -309,8 +577,14 @@ class BackupRestoreDialog(StandardModal):
             self._load_history_list()
 
         def _on_error(err):
+            loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_backup.configure(state="normal", text="⚡ Jalankan Backup Sekarang")
+            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+                try:
+                    self.btn_cancel.configure(state="normal")
+                except Exception:
+                    pass
             self.lbl_backup_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
             messagebox.showerror("Backup Gagal", f"Terjadi kesalahan saat mem-backup:\n{err}", parent=self)
 
@@ -404,6 +678,8 @@ class BackupRestoreDialog(StandardModal):
         self.lbl_restore_status.pack(side="left", padx=(SP_16, SP_0))
 
     def _browse_restore_file(self):
+        if self.is_processing:
+            return
         f = filedialog.askopenfilename(
             title="Pilih File Backup Database",
             filetypes=[("Database Backup", "*.sql;*.db"), ("MySQL Dump", "*.sql"), ("SQLite Database", "*.db"), ("Semua File", "*.*")],
@@ -442,6 +718,8 @@ class BackupRestoreDialog(StandardModal):
     # FASE E: RBAC SECURITY GATE FOR RESTORE
     # =========================================================================
     def _do_restore_with_rbac(self):
+        if self.is_processing:
+            return
         fpath = self.ent_restore_file.get().strip()
         if not fpath or not os.path.exists(fpath):
             messagebox.showerror("File Belum Dipilih", "Pilih file backup .sql atau .db yang valid terlebih dahulu!", parent=self)
@@ -463,6 +741,8 @@ class BackupRestoreDialog(StandardModal):
         self._prompt_admin_password_modal(fpath)
 
     def _prompt_admin_password_modal(self, fpath):
+        if self.is_processing:
+            return
         pwd_win = tk.Toplevel(self)
         pwd_win.title("Konfirmasi Otorisasi Admin")
         pwd_win.geometry("500x260")
@@ -472,7 +752,6 @@ class BackupRestoreDialog(StandardModal):
         pwd_win.grab_set()
 
         try:
-            from desktop.styles import center_window
             center_window(pwd_win, 500, 260)
         except Exception:
             pass
@@ -542,6 +821,9 @@ class BackupRestoreDialog(StandardModal):
         pwd_win.after(80, lambda: ent_pwd.focus_set())
 
     def _execute_restore_confirmed(self, fpath):
+        if self.is_processing:
+            return
+
         fname = os.path.basename(fpath)
         confirm_msg = (
             f"🚨 KONFIRMASI FINAL RESTORE DATABASE 🚨\n\n"
@@ -554,14 +836,44 @@ class BackupRestoreDialog(StandardModal):
 
         self.is_processing = True
         self.btn_run_restore.configure(state="disabled", text="⏳ Sedang Merestore...")
+        if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+            try:
+                self.btn_cancel.configure(state="disabled")
+            except Exception:
+                pass
         self.lbl_restore_status.config(text="Menjalankan safety net & restore database...", fg=COLOR_BLUE)
+
+        # Tampilkan Modal Loading & Proteksi Multi-Klik
+        loading_modal = OperationLoadingModal(
+            self,
+            title="Memproses Restore Database...",
+            header_title="🔄 RESTORE DATABASE SEDANG BERJALAN",
+            header_subtitle="Sistem sedang mengamankan & memulihkan database secara menyeluruh",
+            default_headline="Sedang Memulihkan Database...",
+            steps=[
+                "Langkah 1/3: Membuat Safety Net Backup otomatis...",
+                "Langkah 2/3: Menyiapkan skema & menyinkronkan data...",
+                "Langkah 3/3: Memulihkan tabel & memvalidasi integritas relasi...",
+            ],
+            warn_text=(
+                "🛡️ PROTEKSI SISTEM AKTIF:\n"
+                "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
+                "Mohon tunggu dan JANGAN menutup aplikasi sampai proses pemulihan selesai!"
+            )
+        )
 
         def _task():
             return run_database_restore(fpath)
 
         def _on_done(res):
+            loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_restore.configure(state="normal", text="⚠️ Mulai Restore Database...")
+            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+                try:
+                    self.btn_cancel.configure(state="normal")
+                except Exception:
+                    pass
 
             st = res.get("status") if isinstance(res, dict) else None
             if st == "SUCCESS":
@@ -586,8 +898,14 @@ class BackupRestoreDialog(StandardModal):
                 messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
 
         def _on_error(err):
+            loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_restore.configure(state="normal", text="⚠️ Mulai Restore Database...")
+            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+                try:
+                    self.btn_cancel.configure(state="normal")
+                except Exception:
+                    pass
             self.lbl_restore_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
             messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
 

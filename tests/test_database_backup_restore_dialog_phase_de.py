@@ -74,3 +74,40 @@ def test_restore_file_inspection_logic(tk_root):
                 assert "VALID & COCOK" in dlg.lbl_meta_checksum.cget("text")
 
     dlg.destroy()
+
+def test_operation_loading_modal_lifecycle(tk_root):
+    from desktop.views.backup_restore_dialog import OperationLoadingModal
+
+    modal = OperationLoadingModal(
+        tk_root,
+        title="Testing Loading",
+        header_title="TEST PROSES",
+        header_subtitle="Subtitle test",
+        default_headline="Headline test"
+    )
+    assert modal.winfo_exists()
+    assert modal.prog_bar is not None
+    assert modal.lbl_timer is not None
+
+    # Check ticker animation execution
+    modal._tick_animation()
+    assert modal._frame_idx > 0
+
+    # Stop and close
+    modal.stop_and_close()
+    assert not modal.winfo_exists()
+
+def test_close_modal_protection_during_processing(tk_root):
+    mock_app = MagicMock()
+    dlg = BackupRestoreDialog(tk_root, main_app=mock_app)
+
+    dlg.is_processing = True
+    with patch("desktop.views.backup_restore_dialog.messagebox.showwarning") as mock_warn:
+        res = dlg.close_modal()
+        assert res == "break"
+        assert dlg.winfo_exists()
+        assert mock_warn.called
+
+    dlg.is_processing = False
+    dlg.close_modal()
+    assert not dlg.winfo_exists()
