@@ -81,16 +81,22 @@ def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -
         )
     elif "timed out" in err_lower or "timeout" in err_lower:
         return "Koneksi ke server Telegram timeout (terlalu lambat). Periksa kestabilan jaringan internet Anda."
-    elif "chat not found" in err_lower:
+    elif "chat not found" in err_lower or "not found" in err_lower or "400" in err_str or "404" in err_str:
         return (
-            "Chat ID tidak ditemukan oleh bot.\n\n"
-            "Penyebab: Pemilik Chat ID belum pernah memulai percakapan dengan Bot.\n"
-            "Solusi: Buka aplikasi Telegram, cari bot @TokokuLikin_Bot, lalu klik tombol 'START' (/start)."
+            "Chat ID tidak dapat ditemukan oleh Bot Telegram.\n\n"
+            "Penyebab paling umum:\n"
+            "  1. Pemilik Chat ID BELUM memulai percakapan dengan bot ini.\n"
+            "  2. Chat ID yang dimasukkan salah/tidak valid.\n\n"
+            "✅ Solusi: Buka aplikasi Telegram → cari bot berdasarkan username-nya → klik tombol 'START' atau kirim pesan /start\n"
+            "Setelah itu, coba lagi Tes Kirim Pesan."
         )
     elif "bot was blocked by the user" in err_lower:
-        return "Bot telah diblokir oleh user di Telegram. Silakan Unblock bot @TokokuLikin_Bot untuk menerima notifikasi."
+        return "Bot telah diblokir oleh user di Telegram. Silakan buka chat bot dan klik 'Unblock' untuk menerima notifikasi kembali."
     elif "unauthorized" in err_lower or "401" in err_str:
-        return "Token Bot Telegram tidak valid atau telah dicabut oleh BotFather."
+        return (
+            "Token Bot Telegram tidak valid atau sudah dicabut.\n\n"
+            "Solusi: Buka @BotFather di Telegram → pilih bot → klik 'API Token' → salin token baru ke field di atas."
+        )
 
     return f"{default_msg}:\n{err_str}"
 
@@ -145,7 +151,7 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
 
     def _worker():
         recipients = get_telegram_recipients()
-        bot_token = DEFAULT_BOT_TOKEN
+        bot_token = get_active_bot_token()  # Selalu pakai token yang aktif/tersimpan
         target_chats = []
         for r in recipients:
             if not r.get("is_active", True):
