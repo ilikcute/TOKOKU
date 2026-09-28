@@ -222,6 +222,53 @@ def test_gui_instantiation_and_rendering():
     assert view.tree.item(children[0])["values"][0] == 3
     assert view.tree.item(children[0])["values"][2] == "Andi Pratama"
 
+    # 8. Verifikasi bahwa data pelanggan dengan nilai NULL/None dari DB tidak menimbulkan TypeError
+    null_customers = [
+        {
+            "id": 1,
+            "code": "P0000000",
+            "name": "<NONE>",
+            "phone": None,
+            "city": None,
+            "tier": None,
+            "discount_percent": None,
+            "points_balance": None,
+            "total_spent": None,
+            "total_transactions": None,
+            "last_transaction_date": None,
+            "is_active": None
+        },
+        {
+            "id": 2,
+            "code": "P0000001",
+            "name": "OWNER",
+            "phone": "-",
+            "city": "-",
+            "tier": "REGULAR",
+            "discount_percent": None,
+            "points_balance": None,
+            "total_spent": None,
+            "total_transactions": None,
+            "last_transaction_date": None,
+            "is_active": True
+        }
+    ]
+    mcv.api_client.get_customers = lambda **kwargs: {"items": null_customers, "total_count": len(null_customers)}
+    view.load_data(reset_page=True)
+    children = view.tree.get_children()
+    assert len(children) == 2
+
+    # Verifikasi baris 1 (<NONE>) tidak error dan terformat dengan benar
+    vals1 = view.tree.item(children[0])["values"]
+    assert vals1[1] == "P0000000"
+    assert vals1[2] == "<NONE>"
+    assert vals1[5] == "REGULAR"
+    assert vals1[6] == "-" # Diskon -
+    assert str(vals1[7]) == "0" # Poin 0
+    assert vals1[8] == "Rp 0" # Total belanja Rp 0
+    assert vals1[9] == "0x" # Transaksi 0x
+    assert vals1[11] == "Aktif"
+
     root.destroy()
     print("[SUCCESS] MasterCustomerView GUI rendering & filtering tests passed!")
 

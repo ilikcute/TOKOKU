@@ -6,8 +6,11 @@ from desktop.thermal_printer import print_pricetag_a4_sheet
 
 def test_dashed_grid_cell_structure_and_solid_border():
     """Memverifikasi bahwa DashedGridCell memiliki garis grid putus-putus dan kartu price tag di dalamnya memiliki border solid (garis lurus)."""
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception as e:
+        pytest.skip(f"Tkinter environment not available or closed: {e}")
     try:
         cell = DashedGridCell(root, bg="white", card_bg="yellow", width=100, height=94, cell_pad=2, outline="#777777", dash=(4, 3))
         

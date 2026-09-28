@@ -110,13 +110,16 @@ def format_datetime_id(dt: Optional[Union[datetime.date, datetime.datetime]] = N
     time_str = dt.strftime(time_fmt)
     return f"{weekday_str}, {date_str} {time_str} WIB"
 
-def format_rupiah(amount: Union[int, float, str]) -> str:
+def format_rupiah(amount: Optional[Union[int, float, str]]) -> str:
     """
     Format nominal angka ke format mata uang Rupiah: 'Rp 150.000'
     """
+    if amount is None or str(amount).strip().lower() in ("", "none", "null"):
+        return "Rp 0"
     try:
         val = float(amount)
         formatted = f"{val:,.0f}".replace(",", ".")
         return f"Rp {formatted}"
     except (ValueError, TypeError):
         return f"Rp {amount}"
+

@@ -797,12 +797,12 @@ class CustomerOut(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
-    discount_percent: Optional[float] = 0.0
-    payment_terms_days: Optional[int] = 14
-    points_balance: Optional[int] = 0
-    lifetime_points: Optional[int] = 0
-    total_spent: Optional[float] = 0.0
-    total_transactions: Optional[int] = 0
+    discount_percent: float = 0.0
+    payment_terms_days: int = 14
+    points_balance: int = 0
+    lifetime_points: int = 0
+    total_spent: float = 0.0
+    total_transactions: int = 0
     last_transaction_date: Optional[datetime] = None
     join_date: Optional[date] = None
     notes: Optional[str] = None
@@ -810,6 +810,37 @@ class CustomerOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
+    @field_validator("discount_percent", "total_spent", mode="before")
+    @classmethod
+    def _coerce_float(cls, v):
+        return 0.0 if v is None else float(v)
+
+    @field_validator("points_balance", "lifetime_points", "total_transactions", mode="before")
+    @classmethod
+    def _coerce_int(cls, v):
+        return 0 if v is None else int(v)
+
+    @field_validator("payment_terms_days", mode="before")
+    @classmethod
+    def _coerce_terms(cls, v):
+        return 14 if v is None else int(v)
+
+    @field_validator("tier", mode="before")
+    @classmethod
+    def _coerce_tier(cls, v):
+        if not v:
+            return "REGULAR"
+        if hasattr(v, "value"):
+            return str(v.value)
+        s = str(v)
+        if "." in s:
+            s = s.split(".")[-1]
+        return s
+
+    @field_validator("is_active", mode="before")
+    @classmethod
+    def _coerce_active(cls, v):
+        return True if v is None else bool(v)
 
     class Config:
         from_attributes = True

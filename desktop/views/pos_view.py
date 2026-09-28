@@ -1468,8 +1468,8 @@ class POSView(tk.Frame):
 
         if found:
             self.selected_customer = found
-            tier = found.get("tier", "REGULAR")
-            disc = found.get("discount_percent", 0)
+            tier = found.get("tier", "REGULAR") or "REGULAR"
+            disc = float(found.get("discount_percent") or 0.0)
             self.lbl_cust_badge.configure(
                 text=f"⭐ {found['name']} ({tier} -{disc:.1f}%)",
                 fg=COLOR_CYAN

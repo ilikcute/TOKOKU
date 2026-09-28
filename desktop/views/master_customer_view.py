@@ -306,25 +306,32 @@ class MasterCustomerView(tk.Frame):
             base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
         for idx, c in enumerate(self.customers):
-            tier_str = c.get("tier", "REGULAR")
+            tier_str = c.get("tier", "REGULAR") or "REGULAR"
             tag_name = f"tier_{tier_str.lower()}"
-            if not c.get("is_active", True):
+            is_act = c.get("is_active", True)
+            if is_act is None:
+                is_act = True
+            if not is_act:
                 tag_name = "status_inactive"
 
-            status_str = "Aktif" if c.get("is_active", True) else "Nonaktif"
-            spent_str = format_rupiah(c.get("total_spent", 0))
-            disc_str = f"{c.get('discount_percent', 0):.1f}%" if c.get("discount_percent", 0) > 0 else "-"
-            points_str = f"{c.get('points_balance', 0):,}"
-            trx_str = f"{c.get('total_transactions', 0)}x"
+            status_str = "Aktif" if is_act else "Nonaktif"
+            total_spent = float(c.get("total_spent") or 0.0)
+            spent_str = format_rupiah(total_spent)
+            disc_pct = float(c.get("discount_percent") or 0.0)
+            disc_str = f"{disc_pct:.1f}%" if disc_pct > 0 else "-"
+            pts = int(c.get("points_balance") or 0)
+            points_str = f"{pts:,}"
+            trx_cnt = int(c.get("total_transactions") or 0)
+            trx_str = f"{trx_cnt}x"
 
             last_trx = c.get("last_transaction_date")
             last_trx_str = str(last_trx)[:10] if last_trx else "-"
 
             self.tree.insert("", "end", iid=str(c["id"]), values=(
                 base_num + idx + 1,
-                c.get("code", "-"),
-                c.get("name", "-"),
-                c.get("phone", "-"),
+                c.get("code", "-") or "-",
+                c.get("name", "-") or "-",
+                c.get("phone", "-") or "-",
                 c.get("city", "-") or "-",
                 tier_str,
                 disc_str,
@@ -601,7 +608,7 @@ class MasterCustomerView(tk.Frame):
             width=800,
             height=660,
             icon_symbol="✏️",
-            subtitle=f"Kode: {cust['code']} | Total Belanja: {format_rupiah(cust.get('total_spent',0))} ({cust.get('total_transactions',0)}x)",
+            subtitle=f"Kode: {cust.get('code', '-')} | Total Belanja: {format_rupiah(float(cust.get('total_spent') or 0.0))} ({int(cust.get('total_transactions') or 0)}x)",
             resizable=True
         )
 
@@ -715,13 +722,13 @@ class MasterCustomerView(tk.Frame):
 
         tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_disc = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_disc.insert(0, str(cust.get("discount_percent", 0.0)))
+        ent_disc.insert(0, str(float(cust.get("discount_percent") or 0.0)))
         ent_disc.pack(side="left", padx=(0, 8), ipady=2)
         attach_focus_lifecycle(ent_disc)
 
         tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=6, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_points.insert(0, str(cust.get("points_balance", 0)))
+        ent_points.insert(0, str(int(cust.get("points_balance") or 0)))
         ent_points.pack(side="left", ipady=2)
         attach_focus_lifecycle(ent_points)
 
@@ -827,7 +834,7 @@ class MasterCustomerView(tk.Frame):
             width=540,
             height=380,
             icon_symbol="⭐",
-            subtitle=f"Saldo Poin Saat Ini: {cust.get('points_balance', 0):,} Poin",
+            subtitle=f"Saldo Poin Saat Ini: {int(cust.get('points_balance') or 0):,} Poin",
             resizable=False
         )
 
@@ -885,7 +892,8 @@ class MasterCustomerView(tk.Frame):
 
             def _on_done(res):
                 if not dlg.winfo_exists(): return
-                messagebox.showinfo("Sukses", f"Saldo poin pelanggan '{res['name']}' berhasil diperbarui menjadi {res['points_balance']:,} poin!", parent=dlg)
+                pts_bal = int(res.get("points_balance") or 0)
+                messagebox.showinfo("Sukses", f"Saldo poin pelanggan '{res.get('name', '')}' berhasil diperbarui menjadi {pts_bal:,} poin!", parent=dlg)
                 dlg.close_modal()
                 self.load_data()
 
@@ -1012,12 +1020,12 @@ class MasterCustomerView(tk.Frame):
                         str(c.get("birth_date") or ""),
                         c.get("city", "") or "",
                         c.get("address", "") or "",
-                        c.get("tier", "REGULAR"),
-                        float(c.get("discount_percent", 0.0)),
-                        int(c.get("points_balance", 0)),
-                        int(c.get("lifetime_points", 0)),
-                        float(c.get("total_spent", 0.0)),
-                        int(c.get("total_transactions", 0)),
+                        c.get("tier", "REGULAR") or "REGULAR",
+                        float(c.get("discount_percent") or 0.0),
+                        int(c.get("points_balance") or 0),
+                        int(c.get("lifetime_points") or 0),
+                        float(c.get("total_spent") or 0.0),
+                        int(c.get("total_transactions") or 0),
                         str(c.get("last_transaction_date") or "")[:19],
                         str(c.get("join_date") or ""),
                         "Aktif" if c.get("is_active", True) else "Nonaktif",
@@ -1053,12 +1061,12 @@ class MasterCustomerView(tk.Frame):
                             str(c.get("birth_date") or ""),
                             c.get("city", "") or "",
                             c.get("address", "") or "",
-                            c.get("tier", "REGULAR"),
-                            c.get("discount_percent", 0.0),
-                            c.get("points_balance", 0),
-                            c.get("lifetime_points", 0),
-                            c.get("total_spent", 0.0),
-                            c.get("total_transactions", 0),
+                            c.get("tier", "REGULAR") or "REGULAR",
+                            float(c.get("discount_percent") or 0.0),
+                            int(c.get("points_balance") or 0),
+                            int(c.get("lifetime_points") or 0),
+                            float(c.get("total_spent") or 0.0),
+                            int(c.get("total_transactions") or 0),
                             str(c.get("last_transaction_date") or ""),
                             str(c.get("join_date") or ""),
                             "Aktif" if c.get("is_active", True) else "Nonaktif",
