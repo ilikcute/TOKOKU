@@ -139,9 +139,9 @@ class TelegramConfigDialog(StandardModal):
         scroll_left.pack(side="right", fill="y")
         canvas_left.pack(side="left", fill="both", expand=True)
 
-        # 1. Bot API Token Section (READ-ONLY / HARDCODED)
+        # 1. Bot API Token Section — EDITABLE
         bot_box = tk.LabelFrame(
-            left_panel, text=" 🔑 Kredensial Bot Telegram (Hardcoded & Terkunci) ",
+            left_panel, text=" 🔑 Kredensial Bot Telegram ",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
         bot_box.pack(fill="x", pady=(SP_0, SP_6))
@@ -158,9 +158,11 @@ class TelegramConfigDialog(StandardModal):
             tok_f, font=(FONT_MONO_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=COLOR_BLUE,
             relief="solid", bd=1, show="*"
         )
-        self.ent_bot_token.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=3)
-        self.ent_bot_token.insert(0, get_active_bot_token())
-        self.ent_bot_token.configure(state="readonly")
+        self.ent_bot_token.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=3)
+        current_token = get_active_bot_token()
+        self.ent_bot_token.insert(0, current_token)
+        # Default: bisa diedit langsung
+        self.ent_bot_token.configure(state="normal")
 
         self.var_show_token = tk.BooleanVar(value=False)
         chk_tok = tk.Checkbutton(
@@ -169,13 +171,19 @@ class TelegramConfigDialog(StandardModal):
         )
         chk_tok.grid(row=0, column=1, sticky="e")
 
-        tk.Label(bot_box, text="Username Bot:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
+        # Instruksi singkat di bawah token
+        tk.Label(
+            bot_box, text="💡 Masukkan Bot Token dari @BotFather, lalu klik Simpan Semua Pengaturan Telegram",
+            font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, wraplength=380, justify="left"
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_2))
+
+        tk.Label(bot_box, text="Username Bot:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=SP_2)
 
         bot_sub_f = tk.Frame(bot_box, bg=BG_INPUT_MUTED)
-        bot_sub_f.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2)
+        bot_sub_f.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2)
         bot_sub_f.columnconfigure(0, weight=1)
 
-        self.lbl_bot_name = tk.Label(bot_sub_f, text="@TokokuLikin_Bot (Tokokubot)", font=(FONT_NAME, 8, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED)
+        self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_bot_name.grid(row=0, column=0, sticky="w")
 
         btn_test_bot = tk.Button(
@@ -399,17 +407,26 @@ class TelegramConfigDialog(StandardModal):
         self.var_act.set(state)
 
     def _toggle_token_visibility(self):
-        self.ent_bot_token.configure(state="normal")
         if self.var_show_token.get():
             self.ent_bot_token.configure(show="")
         else:
             self.ent_bot_token.configure(show="*")
-        self.ent_bot_token.configure(state="readonly")
 
     def _test_bot_connection(self):
+        # Ambil token dari field UI (sudah diedit mungkin)
+        token_ui = self.ent_bot_token.get().strip()
+        if not token_ui or token_ui in ("YOUR_TELEGRAM_BOT_TOKEN_HERE", ""):
+            messagebox.showwarning(
+                "Token Belum Diisi",
+                "Masukkan HTTP API Token dari @BotFather terlebih dahulu, "
+                "lalu klik Tes Koneksi Bot.",
+                parent=self
+            )
+            return
+
         def _task():
             from desktop.telegram_notifier import test_telegram_bot_connection
-            return test_telegram_bot_connection(get_active_bot_token())
+            return test_telegram_bot_connection(token_ui)
 
         def _on_done(result):
             if not self.winfo_exists(): return
@@ -698,34 +715,38 @@ class TelegramConfigDialog(StandardModal):
             self._fill_form(self.recipients_list[0])
 
     def _do_save_all(self):
-        token = get_active_bot_token()
-        if not has_encryption_key():
-            messagebox.showerror(
-                "Kunci Keamanan Belum Dikonfigurasi",
-                "Kunci enkripsi keamanan data Telegram belum terpasang pada komputer kasir ini.\n\n"
-                "Untuk menjaga keamanan token Bot, silakan hubungi tim IT / Administrator sistem "
-                "untuk melengkapi konfigurasi kunci keamanan (TELEGRAM_ENCRYPTION_KEY).",
-                parent=self
-            )
-            return
-        try:
-            save_encrypted_token(token)
-        except Exception as e:
-            messagebox.showerror(
-                "Gagal Menyimpan Token",
-                f"Token bot tidak dapat diamankan secara terenkripsi:\n\n{e}\n\n"
-                "Silakan hubungi administrator sistem.",
+        """Simpan token dan semua konfigurasi Telegram.
+        Token disimpan ke client_config (plaintext) dan opsional ke secrets terenkripsi.
+        """
+        token = self.ent_bot_token.get().strip()
+        if not token or token in ("YOUR_TELEGRAM_BOT_TOKEN_HERE", ""):
+            messagebox.showwarning(
+                "Token Kosong",
+                "HTTP API Token Bot belum diisi.\n"
+                "Dapatkan token dari @BotFather di Telegram, lalu masukkan ke field Token.",
                 parent=self
             )
             return
 
+        # 1. Simpan token ke client_config (plaintext, selalu berhasil)
+        client_config["telegram_bot_token"] = token
+
+        # 2. Opsional: enkripsi ke station_secrets.enc jika key tersedia
+        if has_encryption_key():
+            try:
+                save_encrypted_token(token)
+            except Exception as e:
+                # Enkripsi gagal tidak menghentikan penyimpanan
+                print(f"[TelegramConfig] Enkripsi token opsional gagal: {e}")
+
+        # 3. Simpan daftar penerima
         client_config["telegram_recipients"] = self.recipients_list
         save_client_config(client_config)
 
         messagebox.showinfo(
             "Konfigurasi Disimpan",
             "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n"
-            "🔒 Token Bot kini tersimpan terenkripsi (station_secrets.enc).",
+            "Token Bot tersimpan di konfigurasi lokal stasiun kasir ini.",
             parent=self
         )
         if self.on_saved:
