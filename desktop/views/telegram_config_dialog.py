@@ -645,7 +645,17 @@ class TelegramConfigDialog(StandardModal):
     def _send_test_message_to_current(self):
         chat_id = self.ent_chat_id.get().strip()
         name = self.ent_recipient_name.get().strip() or "User"
-        token = get_active_bot_token()
+        # Baca token dari field UI — sama dengan yang digunakan saat Tes Koneksi Bot
+        # Jangan pakai get_active_bot_token() karena user mungkin belum klik Simpan
+        token = self.ent_bot_token.get().strip()
+
+        if not token or token in ("YOUR_TELEGRAM_BOT_TOKEN_HERE", ""):
+            messagebox.showwarning(
+                "Token Belum Diisi",
+                "Masukkan HTTP API Token Bot terlebih dahulu, lalu klik Simpan Semua Pengaturan Telegram.",
+                parent=self
+            )
+            return
 
         if not chat_id:
             messagebox.showwarning("Peringatan", "Masukkan Telegram Chat ID terlebih dahulu!", parent=self)
