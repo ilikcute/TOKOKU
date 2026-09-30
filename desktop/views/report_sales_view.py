@@ -233,11 +233,13 @@ class SalesDetailModal(tk.Toplevel):
                 final_receipt_text = reprint_banner + base_text
 
                 printer_name = client_config.get("printer_name")
+                trx_num = receipt_payload.get("transaction_no") or receipt_payload.get("sale_number")
                 print_receipt_silent(
                     final_receipt_text,
                     printer_name=printer_name,
                     open_drawer=False,  # Jangan membuka laci kasir saat hanya cetak ulang
-                    auto_cut=True
+                    auto_cut=True,
+                    transaction_no=trx_num
                 )
 
                 def _on_success():

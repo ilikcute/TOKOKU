@@ -268,3 +268,54 @@ def test_receipt_preview_matches_formatter_and_real_print():
     root.destroy()
 
 
+def test_thermal_printer_ignores_social_media_footer_asterisks():
+    """
+    Memastikan barcode struk fisik selalu menggunakan nomor transaksi TRX-...,
+    bukan akun sosial media di footer (mis. IG: *tokoku_official*).
+    """
+    receipt_text = (
+        "TOKOKU RETAIL\n"
+        "No. Nota  : TRX-20260928-007\n"
+        "Total     : Rp 50.000\n"
+        "--------------------------------\n"
+        "Terima Kasih Atas Kunjungan Anda\n"
+        "IG: *tokoku_official*\n"
+        "*TRX-20260928-007*\n"
+    )
+
+    with patch("desktop.thermal_printer.send_raw_to_printer") as mock_send, \
+         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 USB Thermal Printer"]), \
+         patch("desktop.thermal_printer.get_default_windows_printer", return_value="POS-58 USB Thermal Printer"):
+
+        mock_send.return_value = (True, "OK")
+
+        # 1. Uji dengan pengiriman eksplisit parameter transaction_no
+        success, _ = print_receipt_silent(
+            receipt_text,
+            printer_name="POS-58 USB Thermal Printer",
+            transaction_no="TRX-20260928-007"
+        )
+        assert success is True
+        raw_bytes = mock_send.call_args[0][1]
+        assert b"*TRX-20260928-007*" in raw_bytes
+        # Baris akhir *TRX-20260928-007* tidak tercetak dobel (dibersihkan dari teks badan sebelum barcode)
+        assert raw_bytes.count(b"*TRX-20260928-007*") == 1
+        # Baris sosmed tetap aman tercetak di teks nota
+        assert b"IG: *tokoku_official*" in raw_bytes
+
+        # 2. Uji fallback tanpa parameter eksplisit (harus mendeteksi TRX-20260928-007, bukan tokoku_official)
+        mock_send.reset_mock()
+        success, _ = print_receipt_silent(
+            receipt_text,
+            printer_name="POS-58 USB Thermal Printer",
+            transaction_no=None
+        )
+        assert success is True
+        raw_bytes_fallback = mock_send.call_args[0][1]
+        assert b"*TRX-20260928-007*" in raw_bytes_fallback
+        assert raw_bytes_fallback.count(b"*TRX-20260928-007*") == 1
+        # Barcode TIDAK BOLEH mengkodekan tokoku_official
+        assert not raw_bytes_fallback.endswith(b"*tokoku_official*\r\n")
+
+
+

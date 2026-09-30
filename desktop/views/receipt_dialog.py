@@ -14,7 +14,7 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary
 
 class ReceiptDialog(StandardModal):
-    def __init__(self, parent, title, text_content, width=None, height=None):
+    def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
@@ -35,6 +35,7 @@ class ReceiptDialog(StandardModal):
 
         self._barcode_photo = None
         self.text_content = text_content
+        self.transaction_no = transaction_no
         self._build_ui(text_content)
 
     def _build_ui(self, text_content):
@@ -93,7 +94,8 @@ class ReceiptDialog(StandardModal):
             self.text_content,
             printer_name=target_p,
             open_drawer=True,
-            auto_cut=True
+            auto_cut=True,
+            transaction_no=self.transaction_no
         )
         if success:
             messagebox.showinfo(

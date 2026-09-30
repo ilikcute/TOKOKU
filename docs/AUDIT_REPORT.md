@@ -13,7 +13,7 @@
 - **5.870 Purchase Order** (`purchase_orders`) & **5.870 Bukti Penerimaan Barang** (`goods_receipts`)
 - **57.089 baris detail penerimaan** (`goods_receipt_details`)
 - **Sistem Akuntansi AP/AR Baru** (`accounts_payable`, `accounts_receivable`, `payable_installments`, `receivable_installments`)
-- **Total Ukuran Database:** **456,12 MB** (41 tabel di MySQL 8.x)
+- **Total Ukuran Database:** **456,12 MB** (41 tabel di MySQL 8.x — terdiri dari 39 tabel domain model inti + 2 tabel utilitas migrasi `_legacy_id_mapping` & `legacy_migration_archive`)
 
 ---
 
@@ -891,7 +891,7 @@ Audit siklus penuh ini dilakukan pada sistem **TOKOKU POS & Retail Inventory** y
 Audit ini dieksekusi langsung pada server database MySQL live (`pos_inventory_db`) dan pohon repositori Git aktif tanpa menggunakan data *dummy/mockup*.
 
 #### A. Metrik Skala Data Aktual (Ground Truth Live Database)
-- **Total Ukuran Database**: **456,12 MB** (41 tabel InnoDB pada MySQL 8.x)
+- **Total Ukuran Database**: **456,12 MB** (41 tabel InnoDB pada MySQL 8.x — mencakup 39 tabel domain model aktif `app/models.py` + 2 tabel arsip & mapping migrasi legacy `_legacy_id_mapping` & `legacy_migration_archive`. Catatan: Instalasi baru / database bersih secara alami dan valid memiliki tepat 39 tabel operasional).
 - **Transaksi Kasir (`transactions`)**: **127.398 transaksi**
 - **Detail Transaksi (`transaction_details`)**: **490.728 baris item**
 - **Mutasi Stok (`stock_movements`)**: **550.782 catatan riwayat pergerakan**
@@ -1131,6 +1131,25 @@ Pemeriksaan mencakup 28 file tampilan UI pada direktori `desktop/views/`:
 3. **Modal Dialog PR Bulk Items (`ProcurementPRView: open_create_modal`)**:
    - **Kondisi Awal**: Treeview `tree_bulk` sebelumnya menggunakan `height=12`, yang memakan ruang vertikal berlebih sehingga kontainer editor di bawahnya (`editor_frame` dengan tombol `"💾 Update Qty"`) terhimpit/tergencet pada monitor laptop standar (tinggi 768 px).
    - **Status Perbaikan**: Telah disesuaikan menjadi `height=6`. Karena container `tbl_frame` menggunakan `pack(fill="both", expand=True)`, tabel tetap dapat melebar secara proporsional saat modal dimaksimalkan (*maximized/zoomed*) tanpa menekan kontrol editor Qty.
+
+##### Evaluasi & Perbaikan Deteksi Barcode Nomor Transaksi Struk Thermal (`desktop/thermal_printer.py`)
+- **Akar Masalah**: Fungsi `print_receipt_silent` sebelumnya menebak nomor transaksi dari teks struk menggunakan `re.search(r'\*([A-Za-z0-9\-_]+)\*', normalized_text)` dari awal dokumen. Jika toko mencantumkan akun media sosial atau catatan berformat bintang di footer (misalnya `IG: *tokoku_official*`), regex salah mengambil `tokoku_official` sebagai nomor transaksi, mencetak barcode yang salah (bukan nomor transaksi riil), dan nomor transaksi asli di ekor struk tidak terhapus sehingga tercetak ganda.
+- **Status Perbaikan**:
+  1. Menambahkan parameter eksplisit `transaction_no: Optional[str] = None` pada `print_receipt_silent`.
+  2. Mengirimkan nilai `transaction_no` secara langsung dari pemanggil: `pos_view.py` (pada checkout dan cetak ulang F10), `report_sales_view.py` (cetak salinan struk), dan `receipt_dialog.py`.
+  3. Memperbaiki fallback otomatis bertingkat: memprioritaskan baris header `No. Nota / No. Trx`, dan hanya memeriksa baris paling akhir struk (`reversed(lines)` dengan regex batas baris `^\*([A-Za-z0-9\-_]+)\*$`) untuk mencegah tertukarnya teks promosi/sosmed di footer.
+  4. Pengujian unit otomatis [`tests/test_thermal_direct_printing.py:test_thermal_printer_ignores_social_media_footer_asterisks`](file:///d:/KANTOR/Python/TOKOKU/tests/test_thermal_direct_printing.py) ditambahkan dan terverifikasi **100% Passed**.
+
+##### Perbaikan Bug Bisnis Harga Member Rak Toko & Eksekusi Asinkron Cetak Label A4 (`pricetag_view.py` & `thermal_printer.py`)
+1. **Pencegahan Distorsi Harga Member Label Rak (`max(cust_discs)` Bug)**:
+   - **Akar Masalah**: Kode sebelumnya di 4 lokasi (`PriceTagView._get_promo_info_for_item`, `PriceTagView._print_pricetags_to_thermal`, `PriceTagPrintPreviewDialog._get_promo_info`, dan `thermal_printer._extract_pricetag_item_data`) menghitung diskon member rak menggunakan `max(cust_discs)`. Jika toko memiliki 200 member Silver (diskon 2%) dan 1 pelanggan VIP berdiskon manual 25%, seluruh label rak toko ikut mencetak diskon 25% untuk dilihat publik (selisih kerugian Rp 3.450 per item pada barang Rp 15.000).
+   - **Status Perbaikan**:
+     - Ditambahkan fungsi terpusat `get_pricetag_member_discount_pct(customers)` dan kamus tier resmi `CUSTOMER_TIER_DISCOUNTS` di [`desktop/config.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/config.py) merujuk ke tier default `CustomerTierEnum` (Silver 2.0%) atau konfigurasi `pricetag_member_discount_percent`.
+     - Logika `max(cust_discs)` di ke-4 lokasi digantikan secara menyeluruh.
+     - Ditambahkan unit test [`tests/test_pricetag_grid_and_border.py:test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip`](file:///d:/KANTOR/Python/TOKOKU/tests/test_pricetag_grid_and_border.py) yang memvalidasi bahwa pelanggan pencilan (outlier) 25% tidak lagi menggelembungkan diskon label rak. Seluruh 4 test lulus **100% Passed**.
+2. **Eliminasi Freeze UI Thread pada Pencetakan Lembar A4 (Headless Edge)**:
+   - **Akar Masalah**: Tombol "Konfirmasi Cetak" di `PriceTagPrintPreviewDialog` sebelumnya memanggil fungsi pencetakan A4 secara langsung di main thread Tkinter. Pencetakan A4 memicu `subprocess.run([edge, "--headless", ...], timeout=15)` yang membekukan antarmuka aplikasi hingga 15 detik.
+   - **Status Perbaikan**: Fungsi `_on_confirm_print` di [`desktop/views/pricetag_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/pricetag_view.py) kini dibungkus dengan `run_in_background`. Proses routing cetak dan pemanggilan API penandaan cetak selesai berjalan di worker thread tanpa memblokir thread Tkinter utama, dengan penanganan dialog sukses/gagal secara thread-safe via antrean UI.
 
 ##### Audit Hardcoded Hexadecimal Colors
 Ditemukan **594 token hex color** (seperti `"#1E293B"`, `"#10B981"`, `"#EF4444"`) yang tersebar di file-file tampilan lama. Seluruh modul UI baru (Fase 1–4 dan AP/AR) telah konsisten mengimpor token sentral dari `desktop.styles` dan `desktop.design_system`. Sisa kode hex langsung pada modul lawas tidak menimbulkan cacat fungsi namun direkomendasikan direfaktor secara bertahap.

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 1.0 |
-| **Tanggal** | 2026-09-02 |
+| **Versi Dokumen** | 2.5 |
+| **Tanggal** | 2026-09-30 |
 | **Basis Dokumen** | Kode **aktual** pada folder `desktop/` (code-as-source-of-truth) |
 | **Platform UI** | **Desktop App** (Tkinter + CustomTkinter + ttkbootstrap) — BUKAN web app |
 | **Backend** | FastAPI lokal (dijalankan otomatis oleh `desktop_app.py`) |
@@ -40,20 +40,23 @@ TOKOKU/
       ├─ modal_helper.py       # StandardModal (Toplevel seragam dengan header teal)
       ├─ pagination_helper.py  # TablePaginator (15/25/50/100/Semua + guard performa)
       ├─ datepicker_modal.py   # Picker tanggal
-      └─ *~50 view file*       # Satu file per layar/domain (mis. pos_view, inventory_view)
+      └─ *55 view file*        # Satu file per layar/domain (mis. pos_view, inventory_view)
       └─ utils/
          └─ barcode_generator.py  # Generate gambar barcode (Code-128)
 ```
 
-### 1.2 Statistik Singkat (2026-09-02)
+### 1.2 Statistik Singkat (2026-09-30)
 
 | Aspek | Nilai |
 |---|---|
 | Instansiasi view di `main_window.py` (`self.views`) | 31 view unik + banyak alias (mis. `master_data`, `accounts_payable`) |
-| File `.py` di `desktop/views/` | 53 |
-| Method `api_client` | 124 |
-| Panggilan HTTP/endpoint ditangani `api_client` | 110+ |
-| Baris kode terbesar | `inventory_view.py` (3549), `pos_view.py` (1665), `main_window.py` (1356) |
+| File `.py` di `desktop/views/` | **55** |
+| Fitur Menu Navigasi (`FEATURE_REGISTRY`) | **62** |
+| Kelas Form & View | **82** |
+| Method `api_client` | **134** |
+| Panggilan HTTP/endpoint ditangani `api_client` | **136** |
+| Model Tabel Database | **39** |
+| Baris kode terbesar | `inventory_view.py` (3549), `pricetag_view.py` (2140), `pos_view.py` (1665), `main_window.py` (1356) |
 
 ---
 
@@ -594,8 +597,9 @@ Semua shortcut (kecuali Escape) **membutuhkan login** — membuka `LoginDialog` 
 | Kunci | Aksi |
 |---|---|
 | `F4` | pilih Tunai |
+| `F7` | pilih Debit / EDC Bank |
 | `F8` | pilih QRIS |
-| `F9` | pilih Debit/EDC |
+| `Alt+K` | pilih Kredit / Tempo (Buku Piutang AR) |
 | `F12` / `Enter` | selesaikan pembayaran |
 | `Escape` | batal/tutup dialog |
 

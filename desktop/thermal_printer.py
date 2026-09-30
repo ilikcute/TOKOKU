@@ -17,7 +17,7 @@ import re
 import subprocess
 from PIL import Image
 
-from desktop.config import client_config
+from desktop.config import client_config, get_pricetag_member_discount_pct
 
 class DOC_INFO_1(ctypes.Structure):
     _fields_ = [
@@ -179,12 +179,14 @@ def print_receipt_silent(
     open_drawer: bool = True,
     auto_cut: bool = True,
     print_barcode: bool = True,
-    dark_mode: Optional[bool] = None
+    dark_mode: Optional[bool] = None,
+    transaction_no: Optional[str] = None
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
     Otomatis memilih printer yang dikonfigurasi atau default printer Windows,
     serta mengaktifkan mode pemanasan High-Density (Emphasized & Double-strike) agar hasil cetak gelap dan berisi.
+    Jika transaction_no diberikan, barcode Code-128 di ekor struk akan menggunakan nilai tersebut secara presisi.
     """
     if not receipt_text:
         return False, "Teks struk kosong"
@@ -223,12 +225,25 @@ def print_receipt_silent(
     normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
 
     # Ekstrak nomor transaksi untuk pencetakan Barcode fisik Code-128 di ekor struk
-    trx_no = None
-    m_trx = re.search(r'\*([A-Za-z0-9\-_]+)\*', normalized_text)
-    if not m_trx:
+    trx_no = transaction_no.strip() if transaction_no else None
+
+    # Fallback 1: Jika tidak dikirim eksplisit, cari dari baris header "No. Nota / No. Trx"
+    if not trx_no:
         m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', normalized_text)
-    if m_trx:
-        trx_no = m_trx.group(1).strip()
+        if m_trx:
+            trx_no = m_trx.group(1).strip()
+
+    # Fallback 2: Jika masih kosong, cari pola *...* yang berdiri sendiri di baris paling akhir (ekor struk)
+    # Ini mencegah kesalahan deteksi jika footer berisi akun sosmed seperti "IG: *tokoku_official*"
+    if not trx_no:
+        for line in reversed(normalized_text.splitlines()):
+            s_line = line.strip()
+            if not s_line:
+                continue
+            m = re.match(r'^\*([A-Za-z0-9\-_]+)\*$', s_line)
+            if m:
+                trx_no = m.group(1).strip()
+                break
 
     # Bersihkan baris teks akhir *TRX-...* agar tidak tercetak dobel dengan barcode
     if trx_no:
@@ -369,8 +384,7 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
         end_d = active_promo.get("end_date")
         period_str = f"{str(start_d)[:10]} s.d {str(end_d)[:10]}" if start_d and end_d else "PROMO TERBATAS"
     else:
-        cust_discs = [float(c.get("discount_percent") or 0.0) for c in (customers or []) if c.get("discount_percent")]
-        member_disc_pct = max(cust_discs) if cust_discs else 0.0
+        member_disc_pct = get_pricetag_member_discount_pct(customers)
         if member_disc_pct > 0:
             member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
             period_str = f"MEMBER {int(member_disc_pct)}%"

@@ -2,7 +2,7 @@
 # TOKOKU — RETAIL POS & INVENTORY MANAGEMENT SYSTEM
 
 **Versi Aplikasi:** 2.5 (Production Accredited)  
-**Terakhir Diperbarui:** 10 September 2026  
+**Terakhir Diperbarui:** 30 September 2026  
 **Platform:** Desktop Client (Windows) & Mobile Opname Scanner (Web LAN)
 
 ---
@@ -203,9 +203,11 @@ Hanya untuk pelanggan langganan yang telah disetujui memiliki akun Piutang (AR):
 ---
 
 ### 2.7 Cetak & Cetak Ulang Struk (Reprint F10)
-- Printer thermal default akan langsung mencetak nota belanja segera setelah kasir menekan `Enter` pada proses pembayaran.
+- Printer thermal default akan langsung mencetak nota belanja segera setelah kasir menekan `Enter` pada proses pembayaran (**Direct Silent Printing** — tanpa memunculkan dialog pop-up yang memperlambat kasir).
 - Jika kertas printer macet, habis kertas, atau pembeli meminta cetak nota ulang:
-  - Tekan tombol **[F10]** untuk mencetak ulang struk transaksi terakhir.
+  - Tekan tombol **[F10]** untuk mencetak ulang struk transaksi terakhir secara instan.
+  - Untuk mencari dan mencetak salinan transaksi lama, kasir atau supervisor dapat membuka menu **Penjualan > Riwayat Transaksi**, pilih nomor nota, dan klik **[🖨️ Cetak Salinan Struk]**.
+- Nomor transaksi pada footer struk dicetak dalam bentuk barcode Code-128 untuk memudahkan pemindaian retur belanja konsumen.
 
 ---
 
@@ -489,9 +491,17 @@ Peran **Admin / Owner** memiliki kendali mutlak atas seluruh data usaha, konfigu
 
 ### 5.5 Cetak Label Barcode & Price Tag Rak Toko
 1. Buka menu **Operasional > Cetak Label Barcode** atau **Cetak Label Harga Rak**.
-2. Pilih ukuran kertas label barcode (label stiker 3-kolom atau 2-kolom).
-3. Pilih produk atau tarik antrean produk yang harganya baru saja dinaikkan/diubah.
-4. Klik **[Cetak Label Barcode]** atau **[Cetak Price Tag Rak]**. Pasang label harga baru tepat di rak display toko.
+2. **Cetak Label Barcode Produk**:
+   - Pilih ukuran kertas label barcode (label stiker 3-kolom Tom & Jerry 108 atau 2-kolom).
+   - Pilih produk yang belum memiliki barcode pabrik atau cetak Buku Handbook Barcode Kasir.
+3. **Cetak Label Harga Rak (Price Tag)**:
+   - Pilih format cetak:
+     - **Lembar A4 (Grid 6 Kolom / Grid 4 Kolom)**: Menggunakan kertas HVS A4 standar dengan garis potong putus-putus (*dashed line*) di luar sel dan batas garis solid hitam di dalam kartu.
+     - **Label Thermal Stiker (TSPL)**: Untuk printer barcode/label industri (Xprinter/TSC/Zebra).
+     - **Roll Kertas Thermal (58/80mm)**: Cetak langsung pada printer thermal kasir.
+   - **Harga Member Resmi**: Sistem secara otomatis mencantumkan diskon tier resmi toko (Silver 2%, Gold 5%, Platinum 10%) sebagai acuan harga member di rak pajang, mencegah distorsi dari diskon khusus pelanggan individu.
+   - **Pencetakan Asinkron (Non-Blocking)**: Pengiriman cetakan lembar A4 diproses di latar belakang (*background worker*) sehingga aplikasi tidak membeku (*freeze*) selama proses konversi dokumen.
+4. Klik **[🖨️ Kirim ke Printer & Tandai Selesai]**. Label rak yang berhasil dicetak otomatis ditandai selesai pada antrean.
 
 ---
 

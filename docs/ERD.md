@@ -5,11 +5,11 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 1.0 |
-| **Tanggal** | 2026-09-02 |
+| **Versi Dokumen** | 2.5 |
+| **Tanggal** | 2026-09-30 |
 | **Basis Skema** | Skema **runtime aktual** — `app/models.py` (SQLAlchemy 2.x), **39 tabel** |
 | **Database** | MySQL 8.0+ / MariaDB 10.4+ (`pos_inventory_db`, InnoDB) — kompatibel SQLite (mirror offline) |
-| **Status** | Final|
+| **Status** | Production Ready (Audited 30 September 2026) |
 
 ---
 

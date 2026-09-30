@@ -22,7 +22,7 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_2, SP_4, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
-from desktop.config import client_config
+from desktop.config import client_config, get_pricetag_member_discount_pct
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.thermal_printer import (
@@ -795,8 +795,7 @@ class PriceTagView(tk.Frame):
             badge_text = "KHUSUS MEMBER" if member_price < reg_price else "REGULER"
         else:
             # 2. Cek diskon dari customer member table
-            cust_discs = [float(c.get("discount_percent") or 0.0) for c in (self.customers or []) if c.get("discount_percent")]
-            member_disc_pct = max(cust_discs) if cust_discs else 0.0
+            member_disc_pct = get_pricetag_member_discount_pct(self.customers)
             if member_disc_pct > 0:
                 member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
                 now_dt = get_now_wib()
@@ -1182,8 +1181,7 @@ class PriceTagView(tk.Frame):
                     end_d = active_promo.get("end_date")
                     period_str = f"{str(start_d)[:10]} s.d {str(end_d)[:10]}" if start_d and end_d else "PROMO TERBATAS"
                 else:
-                    cust_discs = [float(c.get("discount_percent") or 0.0) for c in (self.customers or []) if c.get("discount_percent")]
-                    member_disc_pct = max(cust_discs) if cust_discs else 0.0
+                    member_disc_pct = get_pricetag_member_discount_pct(self.customers)
                     if member_disc_pct > 0:
                         member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
                         period_str = f"BULAN {get_now_wib().strftime('%b %Y').upper()}"
@@ -1311,22 +1309,25 @@ class PriceTagView(tk.Frame):
                 return
 
         def _on_confirm_print():
-            try:
-                target_p = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
-                if not target_p:
-                    raise RuntimeError("Tidak ada printer yang terdeteksi atau dipilih di Windows!")
+            target_p = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
+            if not target_p:
+                messagebox.showerror("Printer Tidak Ditemukan", "Tidak ada printer yang terdeteksi atau dipilih di Windows!", parent=self)
+                return
 
+            tag_style_val = self.cb_tag_style.get()
+
+            def _bg_print_task():
                 # Routing cetak berdasarkan format & printer
                 if "Thermal" in format_name or ("A4" not in format_name and is_thermal_printer(target_p)):
                     self._print_pricetags_to_thermal(
                         selected_items, target_p, copies=copies,
-                        tag_style=self.cb_tag_style.get()
+                        tag_style=tag_style_val
                     )
                 elif "A4" in format_name:
                     ok, msg = print_pricetag_a4_sheet(
                         selected_items, printer_name=target_p,
                         layout=format_name,
-                        tag_style=self.cb_tag_style.get(),
+                        tag_style=tag_style_val,
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers
                     )
@@ -1335,7 +1336,7 @@ class PriceTagView(tk.Frame):
                 else:
                     ok, msg = print_pricetag_tspl(
                         selected_items, printer_name=target_p,
-                        label_size=format_name, tag_style=self.cb_tag_style.get(),
+                        label_size=format_name, tag_style=tag_style_val,
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers
                     )
@@ -1344,15 +1345,25 @@ class PriceTagView(tk.Frame):
 
                 # Tandai selesai HANYA jika fisik berhasil dikirim
                 api_client.mark_price_tags_printed(selected_ids)
+                return target_p
+
+            def _on_print_success(printed_printer):
                 messagebox.showinfo(
                     "Cetak Berhasil",
-                    f"Sebanyak {len(selected_ids)} label harga rak berhasil dikirim ke printer '{target_p}'!\n\n"
+                    f"Sebanyak {len(selected_ids)} label harga rak berhasil dikirim ke printer '{printed_printer}'!\n\n"
                     f"Status antrean telah diperbarui menjadi SELESAI.",
                     parent=self
                 )
                 self.load_data()
-            except Exception as e:
-                messagebox.showerror("Gagal Mencetak", f"Pencetakan tidak berhasil:\n\n{e}\n\nAntrean cetak tetap dipertahankan.", parent=self)
+
+            def _on_print_error(err):
+                messagebox.showerror(
+                    "Gagal Mencetak",
+                    f"Pencetakan tidak berhasil:\n\n{err}\n\nAntrean cetak tetap dipertahankan.",
+                    parent=self
+                )
+
+            run_in_background(_bg_print_task, on_done=_on_print_success, on_error=_on_print_error, root=self)
 
         PriceTagPrintPreviewDialog(
             self,
@@ -1574,8 +1585,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             badge_text = "KHUSUS MEMBER" if member_price < reg_price else "REGULER"
         else:
-            cust_discs = [float(c.get("discount_percent") or 0.0) for c in (self.customers or []) if c.get("discount_percent")]
-            member_disc_pct = max(cust_discs) if cust_discs else 0.0
+            member_disc_pct = get_pricetag_member_discount_pct(self.customers)
             if member_disc_pct > 0:
                 member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
                 now_dt = get_now_wib()

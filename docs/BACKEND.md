@@ -41,7 +41,7 @@ App layer
   ├─ app/models.py                 → 39 tabel ORM (rujuk ERD.md)
   ├─ app/schemas.py                → Pydantic request/response + envelope pagination
   ├─ app/auth.py                   → JWT/bcrypt, get_current_user(+optional), require_role
-  ├─ app/permissions_registry.py   → daftar permission pusat (36 key) untuk RBAC dinamis
+  ├─ app/permissions_registry.py   → daftar permission pusat (41 key) untuk RBAC dinamis
   ├─ app/routers/*.py (14 file)    → endpoint & business logic per modul
   └─ app/services/
        ├─ inventory_ledger_service.py  → ledger stok, snapshot, recalc, stock card

@@ -5,10 +5,10 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 1.0 |
-| **Tanggal** | 2026-09-02 |
+| **Versi Dokumen** | 2.5 |
+| **Tanggal** | 2026-09-30 |
 | **Platform** | Windows 10/11 (64-bit), Desktop Native |
-| **Status** | Final |
+| **Status** | Production Ready (Audited 30 September 2026) |
 
 ---
 
@@ -63,17 +63,19 @@ Nilai jual utama: stabilitas data berskala enterprise, kecepatan layar kasir, ke
 
 ### 3.2 Role & Hak Akses (RBAC)
 
-Sistem RBAC memiliki **4 role inti** dan **~33 kunci permission** dalam 7 kelompok modul:
+Sistem RBAC memiliki **4 role inti** dan **41 kunci permission terdaftar** dalam 9 kelompok modul:
 
 | Kelompok | Kunci Permission (contoh) |
 |---|---|
 | Penjualan (POS) | `pos`, `pos_return`, `pos_history` |
 | Sesi Shift Kasir | `shift_open`, `shift_cash_move`, `shift_close` |
-| Master Data | `master_products`, `master_customers`, `master_suppliers`, `master_units`, `master_categories`, `master_racks`, `master_promos` |
+| Master Data | `master_products`, `master_customers`, `master_suppliers`, `master_units`, `master_categories`, `master_racks`, `master_promos`, `pricetag_manage`, `barcode_print` |
 | Pembelian & Pengadaan | `purchase_request`, `purchase_order`, `purchase_receipt`, `purchase_return` |
-| Inventori & Gudang | `inventory_opname`, `inventory_kkso_report`, `inventory_stock_card`, `inventory_movement_summary`, `pricetag_manage`, `inventory_recalculation` |
-| Laporan & Tutup Periode | `dashboard_analytics`, `report_sales`, `report_inventory`, `eod_z_report`, `eom_closing`, `period_archive` |
-| Pengaturan Sistem | `settings_db`, `settings_rbac`, `settings_profile`, `settings_receipt`, `settings_telegram` |
+| Inventori & Gudang | `inventory_opname`, `inventory_recalculation` |
+| Akuntansi & Keuangan | `accounting_ap`, `accounting_ar` |
+| Laporan-Laporan | `dashboard_analytics`, `report_sales`, `report_sales_return`, `report_purchase_bpb`, `report_purchase_return`, `report_stock_card`, `report_movement_summary`, `inventory_kkso_report` |
+| Tutup Periode & Audit | `eod_z_report`, `eom_closing`, `period_archive` |
+| Pengaturan Sistem | `settings_profile`, `settings_station`, `settings_receipt`, `settings_db`, `settings_rbac`, `settings_telegram`, `settings_database_reset` |
 
 > **Catatan implementasi:** Role `Admin` mendapat seluruh kunci; verifikasi role memakai *exact match* (bukan substring) untuk menutup celah eksploitasi "Sub-Admin".
 
@@ -121,10 +123,10 @@ graph TD
 
 | Lapisan | Teknologi | Detail |
 |---|---|---|
-| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 54 view/modul di `desktop/views/`, desain *Enterprise Dark Slate/Navy*, komponen rounded, mode fullscreen sidebar |
-| Backend API | `fastapi` + `uvicorn` | 15 router REST JSON, Swagger/OpenAPI otomatis |
+| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 55 view/modul di `desktop/views/`, desain *Enterprise Dark Slate/Navy*, komponen rounded, mode fullscreen sidebar |
+| Backend API | `fastapi` + `uvicorn` | 14 router REST JSON (136 endpoint aktif), Swagger/OpenAPI otomatis |
 | ORM / Model | `sqlalchemy` 2.x | Model terpusat di `app/models.py` |
-| Database Utama | MySQL 8.0+ / MariaDB 10.4+ (InnoDB) | DB `pos_inventory_db`, charset `utf8mb4`, ~31 tabel |
+| Database Utama | MySQL 8.0+ / MariaDB 10.4+ (InnoDB) | DB `pos_inventory_db`, charset `utf8mb4`, 39 tabel |
 | Database Offline | SQLite (`tokoku.db`) | Mirror master data untuk operasi offline + antrean transaksi |
 | Auth | JWT HS256 + bcrypt | `SECRET_KEY` dari `.env` (wajib non-default, gagal cepat bila kosong) |
 | Cetak | `winspool` ESC/POS + TSPL | Struk 58/80mm, label harga, barcode Code-128, A4 sheet |
@@ -239,12 +241,12 @@ graph TD
 | ID | Kebutuhan | Status |
 |---|---|---|
 | F-07.1 | Master pelanggan: NIK, telepon (normalisasi `+62`→`0`), gender, kota, alamat | `[DONE]` |
-| F-07.2 | **Tier member**: REGULAR 0%, SILVER 2%, GOLD, PLATINUM dengan diskon member | `[DONE]` |
+| F-07.2 | **Tier member**: REGULAR (0%), SILVER (2%), GOLD (5%), PLATINUM (10%) dengan diskon member terstandarisasi | `[DONE]` |
 | F-07.3 | **Loyalty points**: saldo poin, lifetime points, penyesuaian poin dengan catatan audit | `[DONE]` |
 | F-07.4 | Statistik pelanggan: total belanja, frekuensi transaksi, tanggal terakhir belanja | `[DONE]` |
 | F-07.5 | Pencarian cepat kasir berdasarkan no. HP / kode member / NIK saat membayar | `[DONE]` |
 
-> **Known issue:** persentase diskon tier antara `customer_router` (GOLD 5%, PLATINUM 10%) dan peta diskon saat checkout di `pos_router` (GOLD 3,5%, PLATINUM 5%) **tidak konsisten** — `[PARTIAL]`.
+> **Catatan integrasi:** Persentase diskon tier telah distandarisasi secara seragam: `CustomerTierEnum` dan `CUSTOMER_TIER_DISCOUNTS` (SILVER 2.0%, GOLD 5.0%, PLATINUM 10.0%) konsisten di modul customer, checkout POS, dan penentuan harga member label rak toko (Price Tag).
 
 ### 5.8 Accounting: Buku Hutang (AP) & Buku Piutang (AR) — `F-08`
 
@@ -284,10 +286,10 @@ graph TD
 
 | ID | Kebutuhan | Status |
 |---|---|---|
-| F-11.1 | Struk termal 58mm/80mm via perintah ESC/POS diam-diam (winspool) — barcode Code-128, cash drawer kick, auto-cut | `[DONE]` |
+| F-11.1 | Struk termal 58mm/80mm via perintah ESC/POS diam-diam (winspool direct silent print tanpa dialog pop-up saat checkout & reprint F10) — barcode Code-128, cash drawer kick, auto-cut | `[DONE]` |
 | F-11.2 | Template nota termal user-defined (58mm & 80mm): lebar kolom, header/footer, visibilitas tiap elemen | `[DONE]` |
 | F-11.3 | **Price Tag Queue** — antrean otomatis saat harga berubah/promo, satu-klik cetak, status PENDING/PRINTED | `[DONE]` |
-| F-11.4 | Cetak label harga 3 mode: thermal kontinu (58/80mm), **TSPL label printer** (TSC/Xprinter/Zebra), **A4 sheet** (HTML grid) | `[DONE]` |
+| F-11.4 | Cetak label harga 3 mode: thermal roll (58/80mm), **TSPL label printer** (TSC/Xprinter/Zebra), **A4 sheet** (HTML grid 4 & 6 kolom bergaris potong putus-putus dan border solid) dieksekusi secara asinkron (non-blocking) di background thread | `[DONE]` |
 | F-11.5 | **Cetak barcode produk** + handbook kasir (untuk produk tanpa barcode pabrik) | `[DONE]` |
 | F-11.6 | Arsip struk lokal per bulan di `receipts/` | `[DONE]` |
 
@@ -359,7 +361,7 @@ graph TD
 
 ### 7.1 Ringkasan Skema (MySQL `pos_inventory_db`)
 
-**~31 tabel** terbagi dalam kelompok berikut:
+**39 tabel** terbagi dalam kelompok berikut:
 
 | Kelompok | Tabel Inti |
 |---|---|

@@ -1,8 +1,20 @@
-# Design System Terpusat — Rumusan Baku Form & Antarmuka TOKOKU POS
+# 🎨 DESIGN_SYSTEM.md — Rumusan Baku Form & Antarmuka TOKOKU POS
+
+| | |
+|---|---|
+| **Nama Dokumen** | Design System Terpusat TOKOKU POS & Inventory |
+| **Versi Dokumen** | 2.5 |
+| **Tanggal** | 2026-09-30 |
+| **Basis Kode** | `desktop/design_system.py`, `desktop/spacing.py`, `desktop/styles.py` |
+| **Status** | Terakreditasi Audit 30 September 2026 |
+
+---
+
+## Ringkasan & Filosofi Desain
 
 Dokumen ini adalah **rumusan baku** (single source of truth) untuk konsistensi seluruh
-form, modal, dan view aplikasi. Kode sumber standar ada di `desktop/design_system.py`
-dan `desktop/spacing.py`.
+form, modal, dan view aplikasi. Kode sumber standar ada di `desktop/design_system.py`,
+`desktop/spacing.py`, dan `desktop/styles.py`.
 
 Setiap nilai spacing / font / warna yang ditulis di kode **WAJIB** merujuk token di
 bawah ini — dilarang hardcode angka acak (`padx=7`, `pady=3`, `font=(FONT_NAME, 13)`,
@@ -17,13 +29,14 @@ Basis grid 8px + nilai pragmatis `2/4/6/10`:
 | Token    | Nilai | Penggunaan umum                     |
 |----------|-------|-------------------------------------|
 | `SP_0`   | 0     | tanpa gap                           |
-| `SP_2`   | 2     | tombol berdekatan dlm 1 baris       |
-| `SP_4`   | 4     | micro-gap (cekbox, ikon)            |
+| `SP_2`   | 2     | tombol berdekatan dlm 1 baris (dense) |
+| `SP_4`   | 4     | micro-gap (cekbox, ikon, row gap)   |
 | `SP_6`   | 6     | jarak normal antar kontrol berdekatan |
-| `SP_8`   | 8     | gap antar seksi / paginasi          |
+| `SP_8`   | 8     | gap antar seksi / paginasi / form row |
 | `SP_10`  | 10    | jarak label -> input (FIELD_GAP_X)  |
 | `SP_12`  | 12    | padding dalam kartu                 |
 | `SP_16`  | 16    | padding luar halaman / modal        |
+| `SP_20`  | 20    | padding sedang / header modal gap   |
 | `SP_24`  | 24    | pemisah seksi besar                 |
 | `SP_32`  | 32    | pemisah halaman                      |
 
@@ -37,11 +50,12 @@ Konstanta layout standar:
 | `TREE_VIEW_PADDING`  | `(12, (12,4))` | padding box pohon tabel                        |
 | `BUTTON_GAP_DENSE`   | 2            | antar tombol dalam 1 baris toolbar                |
 | `BUTTON_GAP`         | 6            | jarak normal antar tombol / kontrol              |
+| `ROW_GAP_Y`          | 4            | gap antar baris horizontal                        |
 | `FORM_ROW_PADY`      | 8            | jarak vertikal antar baris pada grid form modal   |
 | `FORM_LABEL_WIDTH`   | 160          | lebar minimal kolom label field                   |
 | `FIELD_GAP_X`        | 10           | jarak label -> input                              |
 
-Helper: `pad(h, v=None)` → `(h,v)`; `hpad(v)`; `vpad(v)`.
+Helper: `pad(h, v=None)` → `(h,v)`; `hpad(v)` → `(v, 0)`; `vpad(v)` → `(0, v)`.
 
 ### Aturan jarak form yang dibuka (form modal StandardModal)
 
@@ -58,19 +72,20 @@ Helper: `pad(h, v=None)` → `(h,v)`; `hpad(v)`; `vpad(v)`.
 
 ## 2. Typography Scale (Skala Font)
 
-| Token                 | Font             | Penggunaan                          |
-|-----------------------|------------------|-------------------------------------|
-| `FONT_PAGE_TITLE`     | `(FONT_NAME,16,bold)` | judul halaman                   |
-| `FONT_SECTION`        | `(FONT_NAME,12,bold)` | judul toolbar / seksi halaman  |
-| `FONT_SUB_SECTION`    | `(FONT_NAME,11,bold)` | sub judul dalam kartu           |
-| `FONT_LABEL`          | `(FONT_NAME,9,bold)`  | label field form                |
-| `FONT_BODY`           | `(FONT_NAME,10)`      | nilai / konten reguler          |
-| `FONT_EMPHASIS`       | `(FONT_NAME,10,bold)` | nilai penting (kode, nominal)   |
-| `FONT_CAPTION`        | `(FONT_NAME,9)`       | meta / keterangan               |
-| `FONT_MICRO`          | `(FONT_NAME,8)`       | paginasi, helper text           |
+| Token                 | Font                   | Penggunaan                                  |
+|-----------------------|------------------------|---------------------------------------------|
+| `FONT_PAGE_TITLE`     | `(FONT_NAME, 16, bold)`| judul halaman utama                         |
+| `FONT_SECTION`        | `(FONT_NAME, 12, bold)`| judul toolbar / seksi halaman               |
+| `FONT_SUB_SECTION`    | `(FONT_NAME, 11, bold)`| sub judul dalam kartu / heading             |
+| `FONT_LABEL`          | `(FONT_NAME, 10, bold)`| label field form                            |
+| `FONT_BODY`           | `(FONT_NAME, 10)`      | nilai / teks konten reguler                 |
+| `FONT_EMPHASIS`       | `(FONT_NAME, 10, bold)`| nilai penting (kode SKU, nominal)           |
+| `FONT_CAPTION`        | `(FONT_NAME, 9)`       | meta / teks bantuan / keterangan            |
+| `FONT_MICRO`          | `(FONT_NAME, 9)`       | paginasi, helper status                     |
+| `FONT_LARGE_TOTAL`    | `(FONT_NAME, 24, bold)`| grand total kasir & dialog kembalian tunai  |
 
 Gunakan `ds_label(parent, text, kind="...")` agar font & warna otomatis sesuai scale.
-`ds_label(kind="caption")` — jangan buat `tk.Label(font=(...))` dengan nilai acak.
+Contoh: `ds_label(kind="caption")` — jangan buat `tk.Label(font=(...))` dengan nilai acak.
 
 ### Anti-Teks-Terpotong (Wajib)
 
@@ -119,17 +134,32 @@ Semua warna dari `desktop/styles.py` (diekspor ulang `design_system.py`):
 
 ---
 
-## 4. Komponen Baku
+## 4. Komponen Baku (Reusable Builders)
 
-- **Modal** → `StandardModal` (header teal + card putih + bottom bar + shortcut `Esc`).
-  Jangan membuat `tk.Toplevel` + header teal sendiri.
-- **Tombol** → factory `create_btn_*` dari `button_helper.py` (ukuran `sm/md/lg/xl`).
-- **Paginasi** → `TablePaginator` (sudah memakai `UIButton` outline `sm` + spacing).
-- **Kartu** → `build_card()` + `card_inner()`.
-- **Toolbar view** → `build_toolbar()` + `toolbar_row()` + `toolbar_title()`.
-- **Tabel** → `build_tree_card()` + `setup_treeview_zebra_striping()`.
-- **Form modal** → `build_modal_form_canvas()` + `build_form_grid()` + `add_form_row()`
-  + `ds_entry()`.
+Modul `desktop/design_system.py` menyediakan fungsi builder baku agar antarmuka terstandarisasi:
+
+- **Halaman View**:
+  - `build_page_container(root_frame)`: Container utama view dengan padding `PAGE_PADDING`.
+- **Kartu Konten**:
+  - `build_card(parent, expand=False, pady=SECTION_GAP_Y)`: Kartu CTkFrame rounded (radius 8, border 1px).
+  - `card_inner(card, padding=CARD_PADDING)`: Frame pembungkus dalam kartu ber-padding seragam.
+- **Toolbar & Filter**:
+  - `build_toolbar(parent)`: Menghasilkan `(card, inner)` toolbar.
+  - `toolbar_row(inner)`: Baris horizontal di dalam toolbar.
+  - `toolbar_title(parent, text, icon_symbol)`: Judul seksi dengan ikon dan label standar.
+- **Tabel & Data Treeview**:
+  - `build_tree_card(parent)`: Menghasilkan `(card, tree_box)` dengan `TREE_VIEW_PADDING`.
+  - `setup_treeview_zebra_striping(tree)`: Menetapkan warna selang-seling baris ganjil/genap (`BG_ROW_ODD`, `BG_ROW_EVEN`).
+  - `TablePaginator`: Kontrol navigasi halaman standar (15/25/50/100/Semua) memakai `UIButton` outline.
+- **Form Modal & Dialog (`StandardModal`)**:
+  - `build_modal_form_canvas(modal)`: Frame putih seragam di dalam kartu dialog modal.
+  - `build_form_grid(parent, label_width=160)`: Konfigurasi grid 2-kolom (label dan input field).
+  - `form_row_label(parent, text, required=False)`: Label dengan indikator bintang merah jika required.
+  - `add_form_row(parent, row, label_text, widget)`: Menempatkan label dan widget form pada baris seragam.
+  - `ds_entry(parent, bold=False, placeholder=None)`: Entry field dengan lifecycle border focus dan font standar.
+  - `add_action_button(modal_or_bar, button)`: Menempatkan tombol aksi di kanan action bar bawah modal.
+- **Cetak Fisik & Grid Khusus**:
+  - `DashedGridCell`: Komponen Canvas dengan garis potong putus-putus (*dashed line*) di luar dan kartu border solid hitam 1px di dalam sel untuk lembar A4 label rak (Price Tag).
 
 ---
 

@@ -1043,7 +1043,11 @@ class POSView(tk.Frame):
             return
         try:
             from desktop.thermal_printer import print_receipt_silent
-            print_receipt_silent(self.last_receipt_text, printer_name=client_config.get("printer_name"))
+            print_receipt_silent(
+                self.last_receipt_text,
+                printer_name=client_config.get("printer_name"),
+                transaction_no=getattr(self, "last_transaction_no", None)
+            )
             if hasattr(self, "lbl_catalog_status"):
                 self.lbl_catalog_status.configure(text="✓ Struk terakhir berhasil dicetak ulang ke printer.")
         except Exception as e:
@@ -2047,6 +2051,8 @@ class POSView(tk.Frame):
                 receipt_data = res.get("receipt", {})
                 receipt_txt = format_receipt_text(receipt_data)
                 self.last_receipt_text = receipt_txt
+                trx_no = receipt_data.get("sale_number") or receipt_data.get("transaction_no") or res.get("transaction_no") or "-"
+                self.last_transaction_no = trx_no if trx_no != "-" else None
 
                 # ⚡ IO-001: Langsung cetak ke Printer Thermal di background thread non-blocking
                 def _async_print():
@@ -2056,14 +2062,14 @@ class POSView(tk.Frame):
                             receipt_txt,
                             printer_name=client_config.get("printer_name"),
                             open_drawer=(payment_method == "CASH"),
-                            auto_cut=True
+                            auto_cut=True,
+                            transaction_no=self.last_transaction_no
                         )
                     except Exception as print_err:
                         print(f"[POSView Direct Print Error]: {print_err}")
 
                 threading.Thread(target=_async_print, daemon=True).start()
 
-                trx_no = receipt_data.get("sale_number", "-")
                 self.lbl_catalog_status.configure(
                     text=f"✓ Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
                 )

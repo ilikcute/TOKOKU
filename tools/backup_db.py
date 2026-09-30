@@ -608,7 +608,8 @@ def restore_mysql_database(
     target_db_name: str = None,
     safety_backup_dir: str = "backups/pre_restore_safety",
     verify_checksum: bool = True,
-    db_config: dict = None
+    db_config: dict = None,
+    clean_target_db: bool = True
 ) -> dict:
     """
     Eksekusi Restore Database MySQL dengan Urutan Perlindungan Berlapis:
@@ -682,6 +683,21 @@ def restore_mysql_database(
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database `{target_db}` sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
     else:
         print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database target `{target_db}` masih kosong / baru, safety backup dilewati.")
+
+    # Clean Recreate: Kosongkan database target setelah Safety Net tersimpan untuk mencegah residu tabel orfan
+    if clean_target_db and target_db_has_tables:
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
+        clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
+        try:
+            with clean_engine.connect() as conn:
+                conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
+                conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
+                conn.commit()
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
+        except Exception as cln_err:
+            print(f"[Warning] Gagal melakukan clean recreate `{target_db}`: {cln_err}, melanjutkan restore di atas skema yang ada.")
+        finally:
+            clean_engine.dispose()
 
     cnf_path = create_temp_mysql_option_file(cfg)
     try:
@@ -818,7 +834,8 @@ def run_database_restore(
     backup_filepath: str,
     target_db: str = None,
     safety_backup_dir: str = "backups/pre_restore_safety",
-    verify_checksum: bool = True
+    verify_checksum: bool = True,
+    clean_target_db: bool = True
 ) -> dict:
     """
     Unified Entrypoint Restore:
@@ -833,7 +850,8 @@ def run_database_restore(
             sql_filepath=backup_filepath,
             target_db_name=target_db,
             safety_backup_dir=safety_backup_dir,
-            verify_checksum=verify_checksum
+            verify_checksum=verify_checksum,
+            clean_target_db=clean_target_db
         )
     elif backup_filepath.lower().endswith(".db"):
         return restore_sqlite_database(

@@ -51,3 +51,37 @@ def save_client_config(config_dict):
         print(f"Error saving station config: {e}")
 
 client_config = load_client_config()
+
+# Diskon default tier member resmi sistem TOKOKU (sesuai CustomerTierEnum di app/models.py)
+CUSTOMER_TIER_DISCOUNTS = {
+    "REGULAR": 0.0,
+    "SILVER": 2.0,     # Member dasar ritel (2%)
+    "GOLD": 5.0,       # Member Gold (5%)
+    "PLATINUM": 10.0,  # Member Platinum (10%)
+}
+
+def get_pricetag_member_discount_pct(customers=None) -> float:
+    """
+    Mengambil persentase diskon member untuk label harga rak (shelf price tag).
+    Alih-alih mengambil nilai maksimum (max) dari seluruh data pelanggan (yang rentan
+    terdistorsi oleh 1 pelanggan VIP atau kesalahan input), sistem merujuk ke diskon tier
+    resmi CustomerTierEnum (default: Silver 2.0%) atau konfigurasi aktif toko.
+    Jika tidak ada data pelanggan sama sekali (customers kosong []), diskon adalah 0.0.
+    """
+    if customers is not None and len(customers) == 0:
+        return 0.0
+
+    # 1. Cek konfigurasi eksplisit jika toko mengatur persentase khusus label rak
+    cfg_disc = client_config.get("pricetag_member_discount_percent")
+    if cfg_disc is None:
+        cfg_disc = client_config.get("member_discount_percent")
+    if cfg_disc is not None:
+        try:
+            return float(cfg_disc)
+        except (ValueError, TypeError):
+            pass
+
+    # 2. Cek tier standar yang dipilih untuk label rak (default: SILVER = 2.0%)
+    target_tier = str(client_config.get("pricetag_member_tier", "SILVER")).strip().upper()
+    return CUSTOMER_TIER_DISCOUNTS.get(target_tier, 2.0)
+

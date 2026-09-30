@@ -660,6 +660,15 @@ class BackupRestoreDialog(StandardModal):
         )
         btn_browse_file.pack(side="left")
 
+        # Checkbox Clean Recreate (Zero Residual Tables)
+        self.var_clean_restore = tk.BooleanVar(value=True)
+        cb_clean = ttk.Checkbutton(
+            form_frame,
+            text="Pembersihan Total Residu (Clean Recreate DB target setelah Safety Net selesai)",
+            variable=self.var_clean_restore
+        )
+        cb_clean.grid(row=2, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_4))
+
         # Metadata Preview Box
         self.meta_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         self.meta_card.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12))
@@ -672,6 +681,11 @@ class BackupRestoreDialog(StandardModal):
 
         self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_checksum.pack(anchor="w")
+
+        self.lbl_meta_warning = tk.Label(
+            self.meta_card, text="", font=(FONT_NAME, 8, "bold"),
+            fg="#d97706", bg=BG_INPUT_MUTED, wraplength=480, justify="left"
+        )
 
         # Restore Action Bar
         act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
@@ -725,6 +739,16 @@ class BackupRestoreDialog(StandardModal):
         self.lbl_meta_type.config(text=f"Tipe Database : {db_type_str}")
         self.lbl_meta_size.config(text=f"Ukuran File   : {sz_str}")
         self.lbl_meta_checksum.config(text=f"Status SHA-256: {chk_str}", fg=chk_color)
+
+        # Size Disparity Guard: Deteksi file dump kecil yang berpotensi menimpa DB produksi
+        if is_sql and sz < 2048:
+            self.lbl_meta_warning.config(
+                text="⚠️ PERINGATAN UKURAN: File backup ini berukuran kecil (< 2 MB / Data Minimal/Seed).\n"
+                     "Pastikan Anda tidak sedang menimpa data transaksi operasional produksi aktif secara tidak sengaja!"
+            )
+            self.lbl_meta_warning.pack(anchor="w", pady=(SP_6, SP_0))
+        else:
+            self.lbl_meta_warning.pack_forget()
 
     # =========================================================================
     # FASE E: RBAC SECURITY GATE FOR RESTORE
@@ -837,6 +861,23 @@ class BackupRestoreDialog(StandardModal):
             return
 
         fname = os.path.basename(fpath)
+        sz = os.path.getsize(fpath) / 1024.0
+        sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz/1024):.2f} MB"
+        is_sql = fpath.lower().endswith(".sql")
+
+        # Size Disparity Guard: Konfirmasi ekstra jika file backup kecil (< 2 MB)
+        if is_sql and sz < 2048:
+            disparity_warn = (
+                f"⚠️ PERINGATAN DISPARITAS UKURAN BACKUP ⚠️\n\n"
+                f"File Target: {fname}\n"
+                f"Ukuran file tergolong sangat kecil: {sz_str} (< 2 MB).\n\n"
+                f"File ini kemungkinan besar berisi data seed / minimal / pengujian.\n"
+                f"Menimpa database aktif dengan file ini akan MENGGANTIKAN seluruh transaksi operasional yang ada saat ini.\n\n"
+                f"Apakah Anda benar-benar yakin ingin melanjutkan?"
+            )
+            if not messagebox.askyesno("Peringatan Risiko Tinggi", disparity_warn, parent=self, icon="warning"):
+                return
+
         confirm_msg = (
             f"🚨 KONFIRMASI FINAL RESTORE DATABASE 🚨\n\n"
             f"File Target: {fname}\n"
@@ -874,8 +915,10 @@ class BackupRestoreDialog(StandardModal):
             )
         )
 
+        clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
+
         def _task():
-            return run_database_restore(fpath)
+            return run_database_restore(fpath, clean_target_db=clean_target)
 
         def _on_done(res):
             loading_modal.stop_and_close()
@@ -925,9 +968,23 @@ class BackupRestoreDialog(StandardModal):
                     f"• Total User    : {user_cnt} akun\n"
                     f"• Safety Net    : {safety_f}\n\n"
                     "Data operasional telah diperbarui sesuai file backup.\n"
-                    "Notifikasi hasil restore telah dikirim ke Telegram penerima yang berhak."
+                    "Notifikasi hasil restore telah dikirim ke Telegram penerima yang berhak.\n\n"
+                    "🔄 REKOMENDASI KONSISTENSI:\n"
+                    "Sistem perlu menyinkronkan database lokal (SQLite tokoku.db) dan memuat ulang sesi aplikasi agar data di layar dan sesi 100% konsisten.\n\n"
+                    "Apakah Anda ingin menyinkronkan data lokal dan logout sekarang agar sesi langsung diperbarui?"
                 )
-                messagebox.showinfo("Restore Sukses", msg, parent=self)
+                do_sync_and_logout = messagebox.askyesno("Restore Sukses - Sinkronisasi & Refresh", msg, parent=self)
+                if do_sync_and_logout:
+                    try:
+                        api_client.trigger_offline_mirror()
+                    except Exception as sync_ex:
+                        print(f"[Sync Notice] Trigger offline mirror: {sync_ex}")
+                    try:
+                        self.destroy()
+                    except Exception:
+                        pass
+                    if self.main_app and hasattr(self.main_app, "_do_logout"):
+                        self.main_app._do_logout()
             else:
                 self.lbl_restore_status.config(text=f"⚠️ Status Restore: {st}", fg=COLOR_YELLOW)
                 messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)

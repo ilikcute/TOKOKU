@@ -97,3 +97,37 @@ def test_restore_rejects_invalid_file_format():
                 backup_db_filepath=fake_file,
                 verify_checksum=False
             )
+
+
+def test_run_database_restore_clean_target_db_parameter(monkeypatch):
+    """Memastikan parameter clean_target_db diteruskan dengan benar ke restore handler."""
+    calls = []
+    def mock_restore_mysql(sql_filepath, target_db_name=None, safety_backup_dir=None, verify_checksum=True, clean_target_db=True):
+        calls.append({
+            "sql_filepath": sql_filepath,
+            "target_db_name": target_db_name,
+            "clean_target_db": clean_target_db
+        })
+        return {"status": "SUCCESS", "db_type": "mysql"}
+
+    with tempfile.NamedTemporaryFile(suffix=".sql", delete=False) as f:
+        f.write(b"-- MySQL dump\n")
+        dummy_sql = f.name
+
+    try:
+        from tools import backup_db
+        monkeypatch.setattr(backup_db, "restore_mysql_database", mock_restore_mysql)
+
+        # Call with clean_target_db=True
+        run_database_restore(dummy_sql, target_db="test_db", clean_target_db=True)
+        assert len(calls) == 1
+        assert calls[0]["clean_target_db"] is True
+
+        # Call with clean_target_db=False
+        run_database_restore(dummy_sql, target_db="test_db", clean_target_db=False)
+        assert len(calls) == 2
+        assert calls[1]["clean_target_db"] is False
+    finally:
+        if os.path.exists(dummy_sql):
+            os.remove(dummy_sql)
+

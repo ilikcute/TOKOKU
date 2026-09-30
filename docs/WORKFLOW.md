@@ -66,7 +66,7 @@ TOKOKU/
 │  ├─ models.py                # 39 tabel ORM (rujuk ERD.md)
 │  ├─ schemas.py               # Pydantic request/response (Create/Update/Out; envelope pagination AP/AR)
 │  ├─ auth.py                  # bcrypt hash/verify, JWT create/decode, get_current_user, get_current_user_optional, require_role
-│  ├─ permissions_registry.py  # 36 key permission terpusat (RBAC dinamis, /api/auth/permissions/list)
+│  ├─ permissions_registry.py  # 41 key permission terpusat (RBAC dinamis, /api/auth/permissions/list)
 │  ├─ seed_data.py             # Seed awal (role, user, store, kategori, dsb.)
 │  ├─ routers/                 # 14 router API (auth, store, terminal, product, customer, inventory, procurement, shift, pos, eod, dashboard, sync, settings, accounting)
 │  ├─ services/
@@ -78,7 +78,7 @@ TOKOKU/
 │  └─ __init__.py
 │
 ├─ desktop/                    # FRONTEND (Desktop App Tkinter/CustomTkinter)
-│  ├─ api_client.py            # APIClient (requests/urllib fallback), 124 method, error mapping 401/403/409/503/504
+│  ├─ api_client.py            # APIClient (requests/urllib fallback), 134 method, error mapping 401/403/409/503/504
 │  ├─ config.py                # client_config: server_url (default http://localhost:8000)
 │  ├─ styles.py                # Design tokens (FONT_*, BG_*, TEXT_*, COLOR_*, BORDER_*) + helper styling
 │  ├─ locale_id.py             # Label/format Indonesia
@@ -88,7 +88,7 @@ TOKOKU/
 │  ├─ telegram_notifier.py     # Notifikasi Telegram
 │  ├─ thermal_printer.py / receipt_formatter.py  # Cetak struk (thermal/direk)
 │  ├─ utils/barcode_generator.py
-│  └─ views/                   # ±50 view/dialog (termasuk helper & dialog modals; lihat FRONTEND.md)
+│  └─ views/                   # 55 view/dialog file (termasuk helper & dialog modals; lihat FRONTEND.md)
 │
 ├─ migrations/
 │  ├─ 001_add_performance_indexes.sql

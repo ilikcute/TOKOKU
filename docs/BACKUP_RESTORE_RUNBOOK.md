@@ -13,7 +13,7 @@ Fitur Backup & Restore TOKOKU dibangun dengan prinsip **Zero-Data-Loss**, perlin
 | **Mysqldump Kredensial Terisolasi** | Menggunakan temporary `.cnf` file yang langsung dihapus dari disk pasca-eksekusi. | Kredensial database (username/password) **tidak pernah** terlihat di command line / Process Manager OS. |
 | **Pencadangan Ganda (Dual-Engine)** | Backup simultan MySQL (`pos_inventory_db`) ke `.sql` dan SQLite mirror (`tokoku.db`) ke `.db`. | Menjamin ketersediaan data di server utama sekaligus cache/fallback lokal offline. |
 | **Integritas SHA-256 Sidecar** | Setiap file backup dilengkapi sidecar file `.sha256` dengan pola `tokoku_(mysql|sqlite)_YYYYMMDD_HHMMSS.(sql|db).sha256`. | Deteksi otomatis file rusak / *tampered* sebelum proses restore diizinkan jalan. |
-| **Uji Restore Terisolasi Otomatis** | Melakukan auto-restore ke database uji coba (*disposable DB*) dan memvalidasi keutuhan 33 tabel. | Backup hanya dinyatakan sah (`SUCCESS`) jika dump SQL benar-benar terbukti bisa direstore. |
+| **Uji Restore Terisolasi Otomatis** | Melakukan auto-restore ke database uji coba (*disposable DB*) dan memvalidasi keutuhan 39 tabel (termasuk modul AP/AR). | Backup hanya dinyatakan sah (`SUCCESS`) jika dump SQL benar-benar terbukti bisa direstore. |
 | **Safety Net Pre-Restore** | Sebelum restore menimpa database aktif, sistem otomatis mem-backup database eksisting ke `backups/pre_restore_safety/`. | Mencegah kehilangan data bila pengguna salah memilih file backup atau proses restore terinterupsi. |
 | **RBAC & Otorisasi Khusus Admin** | Menu Restore hanya dapat dibuka oleh role `ADMIN`/`SUPERADMIN` dan mewajibkan input ulang password. | Mencegah kasir atau operator biasa melakukan overwrite database. |
 
