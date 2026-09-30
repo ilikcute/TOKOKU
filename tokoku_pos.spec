@@ -10,6 +10,8 @@ ICON_PATH = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
 datas = []
 # CustomTkinter themes and assets
 datas += collect_data_files('customtkinter')
+# ttkbootstrap themes and assets
+datas += collect_data_files('ttkbootstrap')
 # Desktop assets (icons, images)
 datas += [('desktop/assets', 'desktop/assets')]
 # App templates if any
@@ -68,14 +70,16 @@ hiddenimports = [
     'tkinter.colorchooser',
     'winreg',
     'multiprocessing',
+    'requests',
+    'dotenv',
+    'cryptography',
+    'sqlite3',
     'main',
 ]
 
-# Dynamically add all views, routers, services, and models
-hiddenimports += collect_submodules('desktop.views')
-hiddenimports += collect_submodules('app.routers')
-hiddenimports += collect_submodules('app.services')
-hiddenimports += collect_submodules('app.models')
+# Dynamically add all desktop and app submodules
+hiddenimports += collect_submodules('desktop')
+hiddenimports += collect_submodules('app')
 
 a = Analysis(
     ['desktop_app.py'],
@@ -121,5 +125,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='TOKOKU_POS_Build',
+    name='TOKOKU_POS',
 )

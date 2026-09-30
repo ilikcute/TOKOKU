@@ -2,7 +2,7 @@
 ; TOKOKU POS & Retail Inventory Client Installer
 
 #define MyAppName "TOKOKU POS"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "2.5.0"
 #define MyAppPublisher "TOKOKU POS"
 #define MyAppURL "https://github.com/ilikcute/TOKOKU"
 #define MyAppExeName "TOKOKU_POS.exe"
@@ -28,13 +28,15 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 
 [Languages]
-Name: "indonesian"; MessagesFile: "compiler:Default.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "dist\TOKOKU_POS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "desktop\assets\app_icon.ico"; DestDir: "{app}\desktop\assets"; Flags: ignoreversion
+Source: "station_config.example.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\desktop\assets\app_icon.ico"
