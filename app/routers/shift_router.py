@@ -227,7 +227,7 @@ def open_shift(
     }
 
 @router.get("/cash-movements/categories")
-def get_cash_movement_categories():
+def get_cash_movement_categories(current_user: User = Depends(get_current_user)):
     """Mengembalikan daftar kategori standar untuk pengeluaran beban kas dan penerimaan kas lain-lain."""
     return {
         "expense_categories": [

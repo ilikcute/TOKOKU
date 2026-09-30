@@ -123,3 +123,87 @@ def format_rupiah(amount: Optional[Union[int, float, str]]) -> str:
     except (ValueError, TypeError):
         return f"Rp {amount}"
 
+
+def parse_rupiah_input(raw: Optional[Union[int, float, str]]) -> float:
+    """
+    Urai input nominal uang dari user menjadi float RUPIAH tanpa risiko inflasi 100x.
+
+    Berbeda dengan `str.replace(",", "").replace(".", "")` yang menghapus titik DAN
+    koma secara buta (sehingga "15000.50" menjadi 1500050), fungsi ini membedakan
+    pemisah ribuan dari pemisah desimal:
+
+    - "15000"          -> 15000.0
+    - "15.000"         -> 15000.0   (titik = pemisah ribuan gaya Indonesia)
+    - "15,000"         -> 15000.0   (koma = pemisah ribuan gaya Inggris)
+    - "1.500.000"      -> 1500000.0
+    - "1,500,000"      -> 1500000.0
+    - "15000.50"       -> 15000.5   (2 digit di belakang = desimal, bukan ribuan)
+    - "15000,50"       -> 15000.5
+    - "1.500.000,50"   -> 1500000.5 (pemisah desimal = tanda baca TERAKHIR)
+    - "1,500,000.50"   -> 1500000.5
+
+    Aturan disambiguasi ketika hanya ada satu jenis tanda baca:
+    - muncul lebih dari sekali  -> pasti pemisah ribuan (hapus semua)
+    - tepat 1 des digit di belakang -> desimal
+    - tepat 3 digit di belakang   -> pemisah ribuan (konvensi Indonesia "15.000")
+    - 4+ digit di belakang        -> pemisah ribuan
+
+    Mengembalikan float yang sudah dibulatkan 2 desimal.
+    Melempar ValueError bila input bukan angka valid.
+    """
+    if raw is None:
+        raise ValueError("Nominal tidak boleh kosong.")
+
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return round(float(raw), 2)
+
+    text = str(raw).strip()
+    if not text:
+        raise ValueError("Nominal tidak boleh kosong.")
+
+    # Buang mata uang & spasi; izinkan tanda plus/minus di depan
+    text = text.replace("Rp", "").replace("rp", "").replace(" ", "").replace("_", "")
+    if text.startswith("+"):
+        text = text[1:]
+    negative = text.startswith("-")
+    if negative:
+        text = text[1:]
+
+    if not text:
+        raise ValueError("Nominal tidak boleh kosong.")
+
+    has_dot = "." in text
+    has_comma = "," in text
+
+    def _strip_thousands(candidate: str, sep: str) -> str:
+        """Buang pemisah ribuan, tapi hanya bila pengelompokannya valid (1-3 digit utuh)."""
+        groups = candidate.split(sep)
+        if not (1 <= len(groups[0]) <= 3 and all(len(g) == 3 for g in groups[1:])):
+            raise ValueError(f"Nominal tidak valid: '{raw}'")
+        return "".join(groups)
+
+    if has_dot and has_comma:
+        # Pemisah desimal = tanda baca paling kanan; yang lain = pemisah ribuan
+        dec_sep = "," if text.rfind(",") > text.rfind(".") else "."
+        thou_sep = "." if dec_sep == "," else ","
+        head, _, tail_digits = text.rpartition(dec_sep)
+        text = _strip_thousands(head, thou_sep) + "." + tail_digits
+    elif has_dot or has_comma:
+        sep = "." if has_dot else ","
+        occurrences = text.count(sep)
+        tail = len(text) - text.rfind(sep) - 1
+        if occurrences == 1 and tail in (1, 2):
+            # 1-2 digit di belakang pemisah -> desimal, normalkan ke "."
+            text = text.replace(sep, ".")
+        else:
+            # >= 3 digit, atau muncul berkali-kali -> pemisah ribuan
+            text = _strip_thousands(text, sep)
+
+    int_part, dot, frac_part = text.partition(".")
+    if not (int_part + frac_part) or not int_part.isdigit() or (dot and not frac_part.isdigit()):
+        raise ValueError(f"Nominal tidak valid: '{raw}'")
+
+    value = round(float(text), 2)
+    return -value if negative else value
+
+

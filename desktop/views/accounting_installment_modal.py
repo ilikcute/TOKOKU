@@ -37,6 +37,7 @@ from desktop.styles import (
     TEXT_SECONDARY,
     center_window,
     format_rupiah,
+    parse_rupiah_input,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
@@ -222,9 +223,9 @@ class InstallmentPaymentModal(tk.Toplevel):
 
     def _submit_installment(self):
         try:
-            amt = float(self.ent_amount.get().strip().replace(",", "").replace(".", ""))
-        except ValueError:
-            messagebox.showerror("Validasi", "Nominal pembayaran harus berupa angka valid!", parent=self)
+            amt = parse_rupiah_input(self.ent_amount.get())
+        except ValueError as e:
+            messagebox.showerror("Validasi", f"Nominal pembayaran tidak valid!\n\n{e}", parent=self)
             self.ent_amount.focus_set()
             return
 
@@ -233,7 +234,7 @@ class InstallmentPaymentModal(tk.Toplevel):
             return
 
         try:
-            disc = float(self.ent_discount.get().strip().replace(",", "").replace(".", ""))
+            disc = parse_rupiah_input(self.ent_discount.get() or "0")
         except ValueError:
             disc = 0.0
 

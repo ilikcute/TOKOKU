@@ -219,10 +219,12 @@ class ProcurementPRView(tk.Frame):
     def _update_pr_action_buttons(self):
         sel = self.tree_pr.selection()
         has_sel = bool(sel)
-        if hasattr(self, "btn_view"):
+        if hasattr(self, "btn_view") and self.btn_view.winfo_exists():
             self.btn_view.configure(state="normal" if has_sel else "disabled")
 
         if not hasattr(self, "btn_appr") or not hasattr(self, "btn_rej"):
+            return
+        if not self.btn_appr.winfo_exists() or not self.btn_rej.winfo_exists():
             return
 
         if not has_sel:
@@ -248,7 +250,6 @@ class ProcurementPRView(tk.Frame):
         else:
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
-            self.btn_rej.configure(state="normal")
 
     def load_data(self, reset_page=True):
         """Memuat halaman PR dari backend (server-side pagination) + data pendukung dialog"""
@@ -600,7 +601,7 @@ class ProcurementPRView(tk.Frame):
         tbl_frame.pack(fill="both", expand=True, pady=(SP_2, SP_4))
 
         cols = ("check", "no", "name", "ads", "soh", "buffer", "fraction", "qty", "unit")
-        tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=12)
+        tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
         tree_bulk.heading("check", text="☑")
         tree_bulk.heading("no", text="No.")
         tree_bulk.heading("name", text="Nama Produk")

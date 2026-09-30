@@ -12,7 +12,7 @@ except ImportError:
     Image = None
     ImageTk = None
 
-from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah, get_now_wib, get_today_wib, setup_indonesian_locale
+from desktop.locale_id import format_date_id, format_datetime_id, format_rupiah, get_now_wib, get_today_wib, parse_rupiah_input, setup_indonesian_locale
 
 # Inisialisasi default locale sistem ke id_ID
 setup_indonesian_locale()

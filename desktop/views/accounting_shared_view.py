@@ -141,20 +141,24 @@ class AccountingLedgerDetailModal(tk.Toplevel):
                                 border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
 
+        tree_box = tk.Frame(tbl_card, bg=BG_SURFACE_CARD)
+        tree_box.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+
         cols = tuple(k for k, *_ in cfg["hist_columns"])
-        self.tree_inst = ttk.Treeview(tbl_card, columns=cols, show="headings", height=8)
+        self.tree_inst = ttk.Treeview(tree_box, columns=cols, show="headings", height=8)
         for key, heading, *_ in cfg["hist_columns"]:
             self.tree_inst.heading(key, text=heading)
         for key, _, width, anchor in cfg["hist_columns"]:
             self.tree_inst.column(key, width=width, anchor=anchor)
 
-        sb = ttk.Scrollbar(tbl_card, orient="vertical", command=self.tree_inst.yview)
-        sb_x = ttk.Scrollbar(tbl_card, orient="horizontal", command=self.tree_inst.xview)
+        sb = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree_inst.yview)
+        sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree_inst.xview)
         self.tree_inst.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_inst)
 
-        self.tree_inst.pack(fill="both", expand=True, side="left", padx=(SP_8, SP_0), pady=SP_8)
-        sb.pack(fill="y", side="right", padx=(SP_0, SP_8), pady=SP_8)
+        sb_x.pack(fill="x", side="bottom")
+        self.tree_inst.pack(fill="both", expand=True, side="left")
+        sb.pack(fill="y", side="right")
 
         self._render_installments()
 
@@ -266,42 +270,44 @@ class AccountingLedgerView(tk.Frame):
         create_btn_primary(r2, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
         create_btn_secondary(r2, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")
 
-        # Bottom Action Bar & Pagination (Dipack pertama di bottom agar tidak terdorong)
+        # Bottom Action Bar (Dipack pertama di bottom agar tidak terdorong)
         bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
         bottom_frame.pack(fill="x", side="bottom", pady=(SP_0, SP_6))
 
-        btn_box = tk.Frame(bottom_frame, bg=BG_MAIN)
-        btn_box.pack(side="left")
-        self.btn_pay = create_btn_success(btn_box, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm")
+        self.btn_pay = create_btn_success(bottom_frame, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm")
         self.btn_pay.pack(side="left", padx=(SP_0, SP_8))
-        self.btn_detail = create_btn_primary(btn_box, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
+        self.btn_detail = create_btn_primary(bottom_frame, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
         self.btn_detail.pack(side="left", padx=(SP_0, SP_8))
-        self.btn_export = create_btn_outline(btn_box, text="📊 Export Excel", command=self._export_to_excel, size="sm")
+        self.btn_export = create_btn_outline(bottom_frame, text="📊 Export Excel", command=self._export_to_excel, size="sm")
         self.btn_export.pack(side="left")
-
-        self.paginator = TablePaginator(bottom_frame, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_MAIN, fg=TEXT_PRIMARY)
-        self.paginator.pack(side="right")
 
         # Table Card (Mengisi sisa area)
         tbl_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
+        # Pagination Bar (Dipack pertama di bottom tbl_card agar tidak terdorong dan punya ruang penuh)
+        self.paginator = TablePaginator(tbl_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(SP_0, SP_6))
+
+        tree_box = tk.Frame(tbl_card, bg=BG_SURFACE_CARD)
+        tree_box.pack(fill="both", expand=True, padx=SP_10, pady=(SP_8, SP_2))
+
         cols = tuple(k for k, *_ in cfg["tree_columns"])
-        self.tree = ttk.Treeview(tbl_card, columns=cols, show="headings", height=15)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", height=15)
         for key, heading, *_ in cfg["tree_columns"]:
             self.tree.heading(key, text=heading)
         for key, _, width, anchor in cfg["tree_columns"]:
             self.tree.column(key, width=width, anchor=anchor)
 
-        sb = ttk.Scrollbar(tbl_card, orient="vertical", command=self.tree.yview)
+        sb = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
-        sb_x = ttk.Scrollbar(tbl_card, orient="horizontal", command=self.tree.xview)
+        sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(fill="both", expand=True, side="left", padx=(SP_10, SP_0), pady=(SP_10, SP_6))
-        sb.pack(fill="y", side="right", padx=(SP_0, SP_10), pady=(SP_10, SP_6))
-        sb_x.pack(fill="x", side="bottom", padx=(SP_10, SP_10))
+        sb_x.pack(fill="x", side="bottom")
+        self.tree.pack(fill="both", expand=True, side="left")
+        sb.pack(fill="y", side="right")
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
 
@@ -436,12 +442,35 @@ class AccountingLedgerView(tk.Frame):
 
         InstallmentPaymentModal(self, rec, mode=cfg["mode"], on_success_callback=lambda res: self.load_data())
 
+    EXPORT_CHUNK_SIZE = 500
+
+    @staticmethod
+    def _fetch_all_for_export(cfg, filters):
+        """Tarik seluruh data yang cocok filter aktif, bertahap 500 baris per permintaan.
+
+        Backend membatasi `limit` maksimal 500 (app/routers/accounting_router.py),
+        jadi data yang lebih besar harus diambil bertahap, bukan sekaligus.
+        `filters` sudah dibaca di UI thread sebelum masuk ke background worker.
+        """
+        all_records = []
+        page = 1
+        while True:
+            data = cfg["fetch_list"](**filters, page=page, limit=AccountingLedgerView.EXPORT_CHUNK_SIZE)
+            if isinstance(data, dict) and "items" in data:
+                chunk = data.get("items") or []
+                total_count = data.get("total_count") or 0
+            else:
+                chunk = data if isinstance(data, list) else []
+                total_count = len(chunk)
+
+            all_records.extend(chunk)
+            if not chunk or len(all_records) >= total_count:
+                break
+            page += 1
+        return all_records
+
     def _export_to_excel(self):
         cfg = self.CONFIG
-        records = getattr(self, cfg["list_attr"])
-        if not records:
-            messagebox.showwarning("Peringatan", cfg["export_warn_msg"], parent=self)
-            return
 
         file_path = filedialog.asksaveasfilename(
             defaultextension=".xlsx" if HAS_OPENPYXL else ".csv",
@@ -451,7 +480,19 @@ class AccountingLedgerView(tk.Frame):
         if not file_path:
             return
 
-        try:
+        # Baca filter di UI thread - widget Tkinter tidak aman diakses dari worker thread
+        filters = {
+            "store_id": client_config.get("store_id", 1),
+            "start_date": self.ent_start_date.get().strip() or None,
+            "end_date": self.ent_end_date.get().strip() or None,
+            "q": self.ent_search.get().strip() or None,
+        }
+
+        def _task():
+            records = self._fetch_all_for_export(cfg, filters)
+            if not records:
+                return 0
+
             if file_path.endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
@@ -466,7 +507,22 @@ class AccountingLedgerView(tk.Frame):
                     writer.writerow(["No"] + cfg["export_headers"][1:])
                     for idx, rec in enumerate(records):
                         writer.writerow(cfg["excel_row"](rec, idx))
+            return len(records)
 
-            messagebox.showinfo("Sukses", f"Data berhasil diekspor ke:\n{file_path}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengekspor data: {e}", parent=self)
+        def _on_done(total_rows):
+            if not self.winfo_exists():
+                return
+            if not total_rows:
+                messagebox.showwarning("Peringatan", cfg["export_warn_msg"], parent=self)
+                return
+            messagebox.showinfo(
+                "Sukses",
+                f"Data berhasil diekspor ({total_rows:,} baris) ke:\n{file_path}",
+                parent=self
+            )
+
+        def _on_err(err):
+            if self.winfo_exists():
+                messagebox.showerror("Error", f"Gagal mengekspor data: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

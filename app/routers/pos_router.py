@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, func, desc
+from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date, timedelta
@@ -1219,14 +1219,95 @@ def get_sales_by_items_summary(
             )
         )
 
-    all_grouped_rows = query.all()
-    total_count = len(all_grouped_rows)
-    grand_sales_float = sum(float(r.total_sales or 0.0) for r in all_grouped_rows)
-    grand_discount_float = sum(float(r.total_discount or 0.0) for r in all_grouped_rows)
+    # TAHAP 3: Pengurutan & paginasi dipindahkan ke SQL. Kolom total memakai window
+    # function MySQL 8 (SUM() OVER ()) sehingga total & baris halaman aktif diperoleh
+    # dari SATU kali agregasi - tidak perlu `query.all()` menarik seluruh grup item ke
+    # RAM Python, dan tidak perlu query kedua hanya untuk menjumlahkan total.
+    is_desc = (sort_dir.lower() != "asc") if sort_dir else True
+    s_col = (sort_by or "qty").lower()
+    c_qty = func.coalesce(item_sales.c.total_qty, 0)
+    c_sales = func.coalesce(item_sales.c.total_sales, 0.0)
+    c_cogs = item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)
+    c_margin = c_sales - c_cogs
+    c_margin_pct = case((c_sales > 0, (c_margin / c_sales) * 100.0), else_=0.0)
+
+    def _dir(expr):
+        return desc(expr) if is_desc else expr.asc()
+
+    if s_col in ("sales", "omset", "revenue"):
+        order_exprs = [_dir(c_sales), _dir(c_qty)]
+    elif s_col in ("margin", "margin_sales", "margin_amount"):
+        order_exprs = [_dir(c_margin), _dir(c_sales)]
+    elif s_col in ("margin_pct", "margin_percent"):
+        order_exprs = [_dir(c_margin_pct), _dir(c_margin)]
+    elif s_col in ("trxs", "struk"):
+        order_exprs = [_dir(item_sales.c.total_trxs), _dir(c_qty)]
+    elif s_col == "std":
+        # std = total_trxs / period_days; period_days konstan positif sehingga
+        # urutan identik dengan total_trxs (menghindari pembagian di SQL).
+        order_exprs = [_dir(item_sales.c.total_trxs), _dir(item_sales.c.total_trxs)]
+    elif s_col == "spd":
+        # spd = total_sales / period_days -> urutan identik dengan total_sales
+        order_exprs = [_dir(c_sales), _dir(c_sales)]
+    else:  # Default "qty"
+        order_exprs = [_dir(c_qty), _dir(c_sales)]
+
+    # product_id sebagai penentu urutan terakhir agar hasil paginasi deterministik
+    order_exprs.append(item_sales.c.product_id.asc())
+
+    if page is not None:
+        eff_limit = limit or 50
+        page_offset = (page - 1) * eff_limit
+    elif limit is not None and limit > 0:
+        eff_limit = limit
+        page_offset = 0
+    else:
+        eff_limit = None
+        page_offset = 0
+
+    page_query = query.add_columns(
+        func.count().over().label("w_rows"),
+        func.sum(item_sales.c.total_sales).over().label("w_sales"),
+        func.sum(item_sales.c.total_discount).over().label("w_discount"),
+        func.sum(item_sales.c.total_qty).over().label("w_qty"),
+        func.sum(item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)).over().label("w_cogs"),
+    ).order_by(*order_exprs)
+
+    if eff_limit is not None:
+        page_query = page_query.offset(page_offset).limit(eff_limit)
+    page_rows = page_query.all()
+
+    # Total diambil dari kolom window pada baris pertama (nilai window identik untuk
+    # semua baris, jadi cukup dibaca satu kali). Halaman yang kosong karena OFFSET
+    # melewati data terakhir tidak punya baris untuk dibaca, sehingga total diambil
+    # dari satu query aggregate terpisah pada kasus langka itu saja.
+    if page_rows:
+        _w = page_rows[0]
+        total_count = int(_w.w_rows or 0)
+        grand_sales_float = float(_w.w_sales or 0.0)
+        grand_discount_float = float(_w.w_discount or 0.0)
+        grand_cogs_float = float(_w.w_cogs or 0.0)
+        grand_qty_int = int(_w.w_qty or 0)
+    else:
+        totals_row = query.with_entities(
+            func.count().label("t_rows"),
+            func.coalesce(func.sum(item_sales.c.total_sales), 0.0).label("t_sales"),
+            func.coalesce(func.sum(item_sales.c.total_discount), 0.0).label("t_discount"),
+            func.coalesce(func.sum(item_sales.c.total_qty), 0).label("t_qty"),
+            func.coalesce(
+                func.sum(item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)), 0.0
+            ).label("t_cogs"),
+        ).one()
+        total_count = int(totals_row.t_rows or 0)
+        grand_sales_float = float(totals_row.t_sales or 0.0)
+        grand_discount_float = float(totals_row.t_discount or 0.0)
+        grand_cogs_float = float(totals_row.t_cogs or 0.0)
+        grand_qty_int = int(totals_row.t_qty or 0)
     grand_gross_sales_float = round(grand_sales_float + grand_discount_float, 2)
 
+
     results_all = []
-    for r in all_grouped_rows:
+    for r in page_rows:
         t_qty = int(r.total_qty or 0)
         t_sales = float(r.total_sales or 0.0)
         t_disc = float(r.total_discount or 0.0)
@@ -1263,27 +1344,7 @@ def get_sales_by_items_summary(
             "contribution_pct": contrib_pct
         })
 
-    # Pengurutan data (Sorting)
-    is_desc = (sort_dir.lower() != "asc") if sort_dir else True
-    s_col = (sort_by or "qty").lower()
-    if s_col in ("sales", "omset", "revenue"):
-        results_all.sort(key=lambda x: (x["total_sales"], x["total_qty"]), reverse=is_desc)
-    elif s_col in ("margin", "margin_sales", "margin_amount"):
-        results_all.sort(key=lambda x: (x["margin_amount"], x["total_sales"]), reverse=is_desc)
-    elif s_col in ("margin_pct", "margin_percent"):
-        results_all.sort(key=lambda x: (x["margin_percent"], x["margin_amount"]), reverse=is_desc)
-    elif s_col in ("trxs", "struk"):
-        results_all.sort(key=lambda x: (x["total_trxs"], x["total_qty"]), reverse=is_desc)
-    elif s_col == "std":
-        results_all.sort(key=lambda x: (x["std"], x["total_trxs"]), reverse=is_desc)
-    elif s_col == "spd":
-        results_all.sort(key=lambda x: (x["spd"], x["total_sales"]), reverse=is_desc)
-    else:  # Default "qty"
-        results_all.sort(key=lambda x: (x["total_qty"], x["total_sales"]), reverse=is_desc)
-
-    grand_cogs_float = sum(x["total_cogs"] for x in results_all)
     grand_margin_float = round(grand_sales_float - grand_cogs_float, 2)
-    grand_qty_int = sum(x["total_qty"] for x in results_all)
 
     # Hitung total struk & pelanggan unik yang relevan dengan filter
     tx_base = db.query(Transaction).outerjoin(
@@ -1356,9 +1417,6 @@ def get_sales_by_items_summary(
     period_std = round(distinct_trxs_int / period_days, 2)
 
     if page is not None:
-        eff_limit = limit or 50
-        start_idx = (page - 1) * eff_limit
-        rows = results_all[start_idx:start_idx + eff_limit]
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
             "total_count": total_count,
@@ -1385,10 +1443,8 @@ def get_sales_by_items_summary(
             "period_days": period_days,
             "period_spd": period_spd,
             "period_std": period_std,
-            "items": rows
+            "items": results_all
         }
-    elif limit is not None and limit > 0:
-        return results_all[:limit]
     return results_all
 
 

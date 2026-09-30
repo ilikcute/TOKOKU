@@ -375,6 +375,90 @@ def test_api_transactions_items_summary_endpoint(client_with_token):
         assert "total_revenue" in first
 
 
+def test_api_items_summary_totals_are_global_across_pages(client_with_token):
+    """
+    Menjamin total pada respons bersifat GLOBAL (seluruh hasil terfilter), bukan
+    hanya total baris di halaman aktif. Ini kontrak inti paginasi server-side:
+    KPI header harus tetap sama saat user berpindah halaman, dan penjumlahan
+    seluruh halaman harus sama dengan total yang ditampilkan.
+    """
+    client, headers = client_with_token
+    base = "/api/pos/transactions/items-summary"
+    params = "store_id=1&start_date=2026-08-01&end_date=2026-08-31&limit=5"
+
+    first = client.get(f"{base}?{params}&page=1", headers=headers)
+    assert first.status_code == 200
+    d1 = first.json()
+    if not d1.get("items"):
+        pytest.skip(" tidak ada data transaksi pada periode uji")
+
+    total_keys = [
+        "total_count", "total_pages", "gross_sales", "total_discount",
+        "total_sales", "total_cogs", "total_margin", "total_qty",
+    ]
+    baseline = {k: d1[k] for k in total_keys}
+
+    # Total harus identik pada halaman berikutnya (scope global, bukan per halaman)
+    d2 = client.get(f"{base}?{params}&page=2", headers=headers).json()
+    for k in total_keys:
+        if k in ("total_pages",):
+            continue
+        assert d2[k] == baseline[k], f"total {k} berubah antar halaman: {baseline[k]} -> {d2[k]}"
+
+    # Kumpulkan seluruh halaman: tidak boleh ada product_id duplikat antar halaman
+    seen = {}
+    pages = min(d1["total_pages"], 12)
+    for pg in range(1, pages + 1):
+        data = client.get(f"{base}?{params}&page={pg}", headers=headers).json()
+        assert len(data["items"]) <= 5, "server tidak membatasi baris per halaman"
+        for it in data["items"]:
+            assert it["product_id"] not in seen, (
+                f"product_id {it['product_id']} muncul di halaman {pg} dan "
+                f"{seen.get(it['product_id'])} -> paginasi tidak deterministik"
+            )
+            seen[it["product_id"]] = pg
+
+    # Jumlah seluruh baris harus <= total_count dan tidak melebihi kapasitas
+    assert 0 < len(seen) <= d1["total_count"]
+
+    # Penjumlahan manual seluruh halaman harus cocok dengan total SQL (window fn)
+    if len(seen) == d1["total_count"]:
+        sum_qty = sum(v for v in (
+            client.get(f"{base}?{params}&page={pg}", headers=headers).json()["items"]
+            for pg in range(1, pages + 1)
+        ) for v in [sum(i["total_qty"] for i in v)])
+        assert abs(sum_qty - d1["total_qty"]) <= 0.01, (
+            f"sum total_qty seluruh halaman {sum_qty} != total_qty {d1['total_qty']}"
+        )
+
+
+def test_api_items_summary_sort_applied_in_sql(client_with_token):
+    """ORDER BY harus dieksekusi database, bukan pengurutan Python post-query."""
+    client, headers = client_with_token
+    base = "/api/pos/transactions/items-summary?store_id=1&start_date=2026-08-01&end_date=2026-08-31&limit=20"
+
+    for sort_by, key, desc in [
+        ("qty", "total_qty", True),
+        ("sales", "total_sales", True),
+        ("trxs", "total_trxs", True),
+        ("margin", "margin_amount", True),
+    ]:
+        data = client.get(f"{base}&page=1&sort_by={sort_by}&sort_dir=desc", headers=headers).json()
+        vals = [i[key] for i in data["items"]]
+        if len(vals) < 2:
+            continue
+        if desc:
+            assert vals == sorted(vals, reverse=True), f"sort_by={sort_by} tidak menurun: {vals}"
+        else:
+            assert vals == sorted(vals), f"sort_by={sort_by} tidak menaik: {vals}"
+
+    # arah asc harus benar-benar dibalik
+    asc = client.get(f"{base}&page=1&sort_by=qty&sort_dir=asc", headers=headers).json()
+    vals = [i["total_qty"] for i in asc["items"]]
+    if len(vals) >= 2:
+        assert vals == sorted(vals), f"sort_dir=asc tidak menaik: {vals}"
+
+
 def test_report_sales_gui_modes_switching(root):
     # Mock view instantiation inside patch to avoid unauthenticated network calls
     with patch("desktop.views.report_sales_view.api_client.get_pos_transactions_summary", return_value={}), \

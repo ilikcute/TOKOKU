@@ -10,14 +10,14 @@ from app.models import (
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
     PaymentMethodEnum
 )
-from app.auth import get_current_user
+from app.auth import require_role
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 
 @router.get("/summary")
 def get_dashboard_summary(
     store_id: Optional[int] = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
     today = date.today()
