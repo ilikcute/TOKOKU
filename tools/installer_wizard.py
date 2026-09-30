@@ -277,18 +277,31 @@ class InstallerWizard(tk.Tk):
             os.makedirs(target_dir, exist_ok=True)
             self.after(0, lambda: self.var_status.set(f"Menyalin berkas aplikasi ke {target_dir}..."))
 
-            # 2. Copy file dari source_dir ke target_dir
-            # Hindari self-copy jika dijalankan di target_dir
-            if os.path.abspath(self.source_dir) != target_dir:
-                for item in os.listdir(self.source_dir):
-                    s = os.path.join(self.source_dir, item)
+            # 2. Copy file dari source_dir ke target_dir (jika belum terpasang)
+            src_abs = os.path.abspath(self.source_dir) if self.source_dir else None
+            is_same_dir = False
+            if src_abs and os.path.exists(target_dir):
+                try:
+                    is_same_dir = os.path.samefile(src_abs, target_dir)
+                except Exception:
+                    is_same_dir = (os.path.normcase(os.path.abspath(src_abs)) == os.path.normcase(os.path.abspath(target_dir)))
+
+            has_app_already = (
+                os.path.exists(os.path.join(target_dir, "TOKOKU_POS.exe")) and
+                os.path.exists(os.path.join(target_dir, "_internal"))
+            )
+
+            if src_abs and not is_same_dir and not has_app_already:
+                for item in os.listdir(src_abs):
+                    s = os.path.join(src_abs, item)
                     d = os.path.join(target_dir, item)
-                    if os.path.isdir(s):
-                        if os.path.exists(d):
-                            shutil.rmtree(d, ignore_errors=True)
-                        shutil.copytree(s, d)
-                    else:
-                        shutil.copy2(s, d)
+                    try:
+                        if os.path.isdir(s):
+                            shutil.copytree(s, d, dirs_exist_ok=True)
+                        else:
+                            shutil.copy2(s, d)
+                    except OSError:
+                        pass
 
             # 3. Tulis / Update station_config.json
             self.after(0, lambda: self.var_status.set("Mengkonfigurasi station_config.json..."))

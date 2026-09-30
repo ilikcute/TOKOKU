@@ -171,7 +171,12 @@ class ServerInstallerWizard(tk.Tk):
         self._build_ui()
 
     def _init_variables(self):
-        self.var_install_dir = tk.StringVar(value=DEFAULT_INSTALL_DIR)
+        base_dir = get_base_dir()
+        if os.path.exists(os.path.join(base_dir, "TOKOKU_POS.exe")):
+            initial_dir = base_dir
+        else:
+            initial_dir = DEFAULT_INSTALL_DIR
+        self.var_install_dir = tk.StringVar(value=initial_dir)
         self.var_db_host = tk.StringVar(value=DEFAULT_DB_HOST)
         self.var_db_port = tk.StringVar(value=DEFAULT_DB_PORT)
         self.var_db_user = tk.StringVar(value=DEFAULT_DB_USER)
@@ -432,25 +437,33 @@ class ServerInstallerWizard(tk.Tk):
             # 1. Buat folder target
             os.makedirs(target_dir, exist_ok=True)
 
-            # 2. Salin seluruh isi source_dir ke target_dir
-            # CATATAN: Jika source_dir == target_dir (Setup_Server.exe berjalan dari dalam
-            # folder yang sudah terpasang oleh Inno Setup), lewati langkah salin —
-            # file sudah ada di tempat yang benar dan tidak perlu disalin ulang.
+            # 2. Salin seluruh isi source_dir ke target_dir (hanya jika target berbeda dari source)
+            # CATATAN: Jika Setup_Server.exe berjalan dari dalam folder yang sudah terpasang
+            # oleh Inno Setup, file sudah ada dan tidak boleh dihapus/ditimpa secara destruktif!
             src_abs = os.path.abspath(self.source_dir) if self.source_dir else None
-            if src_abs and src_abs != target_dir:
+            is_same_dir = False
+            if src_abs and os.path.exists(target_dir):
+                try:
+                    is_same_dir = os.path.samefile(src_abs, target_dir)
+                except Exception:
+                    is_same_dir = (os.path.normcase(os.path.abspath(src_abs)) == os.path.normcase(os.path.abspath(target_dir)))
+
+            has_app_already = (
+                os.path.exists(os.path.join(target_dir, "TOKOKU_POS.exe")) and
+                os.path.exists(os.path.join(target_dir, "_internal"))
+            )
+
+            if src_abs and not is_same_dir and not has_app_already:
                 self.after(0, lambda: self.var_status.set(f"Menyalin berkas aplikasi ke {target_dir}..."))
                 for item in os.listdir(src_abs):
                     s = os.path.join(src_abs, item)
                     d = os.path.join(target_dir, item)
                     try:
                         if os.path.isdir(s):
-                            if os.path.exists(d):
-                                shutil.rmtree(d, ignore_errors=True)
-                            shutil.copytree(s, d)
+                            shutil.copytree(s, d, dirs_exist_ok=True)
                         else:
                             shutil.copy2(s, d)
                     except OSError:
-                        # Abaikan file yang terkunci (misal Setup_Server.exe itu sendiri)
                         pass
             else:
                 self.after(0, lambda: self.var_status.set(
