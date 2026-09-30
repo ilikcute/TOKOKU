@@ -49,32 +49,35 @@ class MasterRackView(tk.Frame):
         u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
         u_inner.pack(fill="x")
 
-        # Row 1: Title & Action CRUD Buttons
+        # Row 1: Title & Action CRUD Buttons (PACK BUTTONS FIRST on right to prevent clipping on 1366x768)
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, 6))
+
+        act_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
+        act_box.pack(side="right")
+
+        btn_refresh = create_btn_secondary(act_box, text="🔄 Segarkan", size="sm", command=self.load_data)
+        btn_refresh.pack(side="right", padx=(2, 0))
+
+        self.btn_del = create_btn_danger(act_box, text="🗑️ Hapus Rak", size="sm", command=self._delete_selected_rack)
+        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.configure(state="disabled")
+
+        self.btn_print = create_btn_warning(act_box, text="🖨️ Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
+        self.btn_print.pack(side="right", padx=2)
+        self.btn_print.configure(state="disabled")
+
+        self.btn_view_prods = create_btn_primary(act_box, text="📦 Lihat Produk", size="sm", command=self.open_view_products_dialog)
+        self.btn_view_prods.pack(side="right", padx=2)
+        self.btn_view_prods.configure(state="disabled")
+
+        btn_add = create_btn_success(act_box, text="+ Tambah Rak", size="sm", command=self.open_add_rack_dialog)
+        btn_add.pack(side="right", padx=2)
 
         tk.Label(
             r1, text="🏬 MASTER DATA RAK DISPLAY & GUDANG (PLANOGRAM)",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
-
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
-
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus Rak", command=self._delete_selected_rack)
-        self.btn_del.pack(side="right", padx=2)
-        self.btn_del.configure(state="disabled")
-
-        self.btn_print = create_btn_warning(r1, text="🖨️ Cetak Lembar Planogram", command=self.open_print_planogram_dialog)
-        self.btn_print.pack(side="right", padx=2)
-        self.btn_print.configure(state="disabled")
-
-        self.btn_view_prods = create_btn_primary(r1, text="📦 Lihat Produk di Rak", command=self.open_view_products_dialog)
-        self.btn_view_prods.pack(side="right", padx=2)
-        self.btn_view_prods.configure(state="disabled")
-
-        btn_add = create_btn_success(r1, text="+ Tambah Rak", command=self.open_add_rack_dialog)
-        btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, Filter, Reset, and Live Count Info
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -109,7 +112,6 @@ class MasterRackView(tk.Frame):
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tree_card.pack(fill="both", expand=True)
 
-        tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 

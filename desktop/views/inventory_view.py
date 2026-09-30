@@ -98,17 +98,7 @@ class InventoryView(tk.Frame):
         header = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         header.pack(fill="x", pady=(0, 12))
 
-        tk.Label(
-            header, text="📦 DAFTAR PRODUK & POSISI STOK",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=SP_16, pady=12)
-
-        tk.Label(
-            header, text="Ringkasan Stok Gudang/Display, Nilai Aset Persediaan & Status Reorder",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(0, 0), pady=12)
-
-        # Actions on right
+        # Actions on right (PACK FIRST to guarantee space on 1366x768)
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
         act_frame.pack(side="right", padx=SP_16, pady=8)
 
@@ -121,6 +111,36 @@ class InventoryView(tk.Frame):
         self.ent_search.pack(side="left", padx=(4, 10))
         self.ent_search.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
+
+        btn_kkso_start = create_btn_primary(
+            act_frame, text="📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
+        )
+        btn_kkso_start.pack(side="left", padx=4)
+
+        self.btn_so_single = create_btn_warning(
+            act_frame, text="📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+        )
+        self.btn_so_single.pack(side="left", padx=4)
+        self.btn_so_single.configure(state="disabled")
+
+        btn_ref = create_btn_secondary(
+            act_frame, text="🔄 Segarkan Data", size="sm", command=self.load_data
+        )
+        btn_ref.pack(side="left", padx=2)
+
+        # Title & Subtitle on left
+        title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
+        title_box.pack(side="left", padx=SP_16, pady=8)
+
+        tk.Label(
+            title_box, text="📦 DAFTAR PRODUK & POSISI STOK",
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(anchor="w")
+
+        tk.Label(
+            title_box, text="Ringkasan Stok Gudang/Display, Nilai Aset Persediaan & Status Reorder",
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(anchor="w")
 
         # 3b. Filter Bar (Kategori & Rak)
         filter_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
@@ -148,22 +168,6 @@ class InventoryView(tk.Frame):
             command=self._reset_filters
         )
         btn_reset_filter.pack(side="left", padx=(0, 4))
-
-        btn_kkso_start = create_btn_primary(
-            act_frame, text="📋 Kertas Kerja SO (KKSO)", command=self.handle_kkso_button
-        )
-        btn_kkso_start.pack(side="left", padx=4)
-
-        self.btn_so_single = create_btn_warning(
-            act_frame, text="📝 Koreksi Stok Satuan", command=self.open_stock_opname_dialog
-        )
-        self.btn_so_single.pack(side="left", padx=4)
-        self.btn_so_single.configure(state="disabled")
-
-        btn_ref = create_btn_secondary(
-            act_frame, text="🔄 Segarkan Data", command=self.load_data
-        )
-        btn_ref.pack(side="left", padx=2)
 
         # 4. Inventory Table
         table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)

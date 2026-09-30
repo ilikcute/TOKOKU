@@ -71,9 +71,32 @@ class BarcodePrintView(tk.Frame):
         h_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=12, pady=8)
         h_inner.pack(fill="x")
 
-        # Row 1: Title & Main Action Buttons
+        # Row 1: Title & Main Action Buttons (PACK BUTTONS FIRST on right to prevent squeezing on 1366x768)
         r1 = tk.Frame(h_inner, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, 6))
+
+        act_frame = tk.Frame(r1, bg=BG_SURFACE_CARD)
+        act_frame.pack(side="right")
+
+        btn_print_preview = create_btn_primary(
+            act_frame, text="🖨️ Cetak / Print Dialog", size="sm", command=self._open_print_dialog
+        )
+        btn_print_preview.pack(side="right", padx=(4, 0))
+
+        btn_add_manual = create_btn_success(
+            act_frame, text="➕ Tambah Produk Manual", size="sm", command=self._open_add_manual_dialog
+        )
+        btn_add_manual.pack(side="right", padx=SP_4)
+
+        btn_delete_sel = create_btn_danger(
+            act_frame, text="🗑️ Hapus dari Antrean", size="sm", command=self._delete_selected_from_queue
+        )
+        btn_delete_sel.pack(side="right", padx=SP_4)
+
+        btn_clear = create_btn_outline(
+            act_frame, text="🧹 Kosongkan Antrean", size="sm", command=self._clear_all_selections
+        )
+        btn_clear.pack(side="right", padx=SP_4)
 
         title_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
         title_box.pack(side="left")
@@ -88,35 +111,12 @@ class BarcodePrintView(tk.Frame):
             font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        act_frame = tk.Frame(r1, bg=BG_SURFACE_CARD)
-        act_frame.pack(side="right")
-
-        btn_print_preview = create_btn_primary(
-            act_frame, text="🖨️ Cetak / Print Dialog", command=self._open_print_dialog
-        )
-        btn_print_preview.pack(side="right", padx=(4, 0))
-
-        btn_add_manual = create_btn_success(
-            act_frame, text="➕ Tambah Produk Manual", command=self._open_add_manual_dialog
-        )
-        btn_add_manual.pack(side="right", padx=SP_4)
-
-        btn_delete_sel = create_btn_danger(
-            act_frame, text="🗑️ Hapus dari Antrean", command=self._delete_selected_from_queue
-        )
-        btn_delete_sel.pack(side="right", padx=SP_4)
-
-        btn_clear = create_btn_outline(
-            act_frame, text="🧹 Kosongkan Antrean", command=self._clear_all_selections
-        )
-        btn_clear.pack(side="right", padx=SP_4)
-
-        # 2. MAIN SPLIT CONTENT (LEFT: TABLE & SELECTOR, RIGHT: LIVE PAPER MOCKUP — preview lebih lebar)
+        # 2. MAIN SPLIT CONTENT (LEFT: TABLE & SELECTOR, RIGHT: LIVE PAPER MOCKUP)
         body_split = tk.Frame(container, bg=BG_MAIN)
         body_split.pack(fill="both", expand=True)
         body_split.rowconfigure(0, weight=1)
-        body_split.columnconfigure(0, weight=1, minsize=400)
-        body_split.columnconfigure(1, weight=3, minsize=660)
+        body_split.columnconfigure(0, weight=1, minsize=480)
+        body_split.columnconfigure(1, weight=1, minsize=420)
 
         # LEFT PANE: QUEUE TABLE & BATCH CONTROLS
         left_pane = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -156,35 +156,48 @@ class BarcodePrintView(tk.Frame):
         )
         lbl_hint.pack(side="left", padx=4)
 
-        # Batch Selection Bar
+        # Batch Selection Bar (split in 2 rows to prevent horizontal squeeze)
         b_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         b_bar.pack(fill="x", pady=(0, 6))
 
+        b_row1 = tk.Frame(b_bar, bg=BG_INPUT_MUTED)
+        b_row1.pack(fill="x")
+
+        self.lbl_selected_summary = tk.Label(
+            b_row1, text="Antrean: 0 produk (0 label)",
+            font=(FONT_NAME, 8, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_INPUT_MUTED
+        )
+        self.lbl_selected_summary.pack(side="right")
+
         btn_sel_all = create_btn_primary(
-            b_bar, text="✓ Pilih Semua", size="sm", command=self._select_all_visible
+            b_row1, text="✓ Pilih Semua", size="sm", command=self._select_all_visible
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
         btn_desel_all = create_btn_secondary(
-            b_bar, text="✗ Batal Pilih", size="sm", command=self._deselect_all_visible
+            b_row1, text="✗ Batal Pilih", size="sm", command=self._deselect_all_visible
         )
-        btn_desel_all.pack(side="left", padx=(0, 8))
+        btn_desel_all.pack(side="left")
 
-        tk.Label(b_bar, text="Set Qty Terpilih:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 2))
-        self.ent_batch_qty = tk.Entry(b_bar, font=(FONT_NAME, 8, "bold"), width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        b_row2 = tk.Frame(b_bar, bg=BG_INPUT_MUTED)
+        b_row2.pack(fill="x", pady=(4, 0))
+
+        tk.Label(b_row2, text="Set Qty Terpilih:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.ent_batch_qty = tk.Entry(b_row2, font=(FONT_NAME, 8, "bold"), width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_batch_qty.insert(0, "1")
-        self.ent_batch_qty.pack(side="left", padx=(0, 4), ipady=1)
+        self.ent_batch_qty.pack(side="left", padx=(0, 6), ipady=1)
 
         btn_apply_qty = create_btn_success(
-            b_bar, text="Terapkan", size="sm", command=self._apply_batch_qty
+            b_row2, text="Terapkan", size="sm", command=self._apply_batch_qty
         )
         btn_apply_qty.pack(side="left")
 
-        self.lbl_selected_summary = tk.Label(
-            b_bar, text="Antrean: 0 produk (0 label)",
-            font=(FONT_NAME, 8, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_INPUT_MUTED
-        )
-        self.lbl_selected_summary.pack(side="right")
+        # Bottom Pagination (PACK SIDE="BOTTOM" FIRST to guarantee space on 1366x768, compact=True)
+        p_frame = tk.Frame(inner, bg=BG_SURFACE_CARD)
+        p_frame.pack(fill="x", side="bottom", pady=(4, 0))
+
+        self.paginator = TablePaginator(p_frame, self._render_table_page, page_size=20, bg=BG_SURFACE_CARD, compact=True)
+        self.paginator.frame.pack(fill="x", expand=True)
 
         # Treeview Table
         tree_frame = tk.Frame(inner, bg=BG_SURFACE_CARD)
@@ -217,21 +230,14 @@ class BarcodePrintView(tk.Frame):
         sb_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
 
+        sb_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
-        sb_x.pack(side="bottom", fill="x")
 
         setup_treeview_zebra_striping(self.tree)
 
         self.tree.bind("<ButtonRelease-1>", self._on_tree_click)
         self.tree.bind("<Double-1>", self._on_tree_double_click)
-
-        # Bottom Pagination
-        p_frame = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        p_frame.pack(fill="x", pady=(4, 0))
-
-        self.paginator = TablePaginator(p_frame, self._render_table_page, page_size=20, bg=BG_SURFACE_CARD)
-        self.paginator.frame.pack(fill="x", expand=True)
 
     def _build_right_pane(self, parent):
         inner = tk.Frame(parent, bg=BG_SURFACE_CARD, padx=10, pady=8)

@@ -13,8 +13,9 @@ class TablePaginator:
     PAGE_SIZE_OPTIONS = ["15", "25", "50", "100", "Semua"]
     MAX_UNCONFIRMED_ALL_ITEMS = 500
 
-    def __init__(self, parent_frame, on_page_changed_callback, page_size=25, bg="#ffffff", fg="#0f172a"):
+    def __init__(self, parent_frame, on_page_changed_callback, page_size=25, bg="#ffffff", fg="#0f172a", compact=False):
         self.on_page_changed = on_page_changed_callback
+        self.compact = compact
         
         # Inisialisasi ukuran halaman
         if str(page_size) in self.PAGE_SIZE_OPTIONS:
@@ -35,50 +36,49 @@ class TablePaginator:
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Left: Total Records Info
-        self.lbl_info = tk.Label(
-            self.frame, text="Menampilkan 0 data", font=(FONT_NAME, 9, "bold"),
-            fg=self.fg, bg=self.bg
-        )
-        self.lbl_info.pack(side="left", padx=SP_8)
-
-        # 2. Right: Pagination Buttons & Page Indicator (UIButton seragam)
+        # 1. Right: Pagination Buttons & Page Indicator (PACK FIRST on right to guarantee visibility)
         btn_box = tk.Frame(self.frame, bg=self.bg)
-        btn_box.pack(side="right", padx=SP_8)
+        btn_box.pack(side="right", padx=SP_4 if self.compact else SP_8)
+
+        first_txt = "⏮️" if self.compact else "⏮️ Awal"
+        prev_txt = "◀️" if self.compact else "◀️ Prev"
+        next_txt = "▶️" if self.compact else "Next ▶️"
+        last_txt = "⏭️" if self.compact else "Akhir ⏭️"
 
         self.btn_first = UIButton(
-            btn_box, text="⏮️ Awal", variant="outline", size="sm",
+            btn_box, text=first_txt, variant="outline", size="sm",
             command=self.go_first
         )
         self.btn_first.pack(side="left", padx=SP_2)
 
         self.btn_prev = UIButton(
-            btn_box, text="◀️ Prev", variant="outline", size="sm",
+            btn_box, text=prev_txt, variant="outline", size="sm",
             command=self.go_prev
         )
         self.btn_prev.pack(side="left", padx=SP_2)
 
         self.lbl_page = tk.Label(
-            btn_box, text="Hal 1 / 1", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_PRIMARY, bg=self.bg, padx=SP_8
+            btn_box, text="1 / 1" if self.compact else "Hal 1 / 1", font=(FONT_NAME, 9, "bold"),
+            fg=COLOR_PRIMARY, bg=self.bg, padx=SP_4 if self.compact else SP_8
         )
         self.lbl_page.pack(side="left")
 
         self.btn_next = UIButton(
-            btn_box, text="Next ▶️", variant="outline", size="sm",
+            btn_box, text=next_txt, variant="outline", size="sm",
             command=self.go_next
         )
         self.btn_next.pack(side="left", padx=SP_2)
 
         self.btn_last = UIButton(
-            btn_box, text="Akhir ⏭️", variant="outline", size="sm",
+            btn_box, text=last_txt, variant="outline", size="sm",
             command=self.go_last
         )
         self.btn_last.pack(side="left", padx=SP_2)
 
-        # 3. Middle-Right: Page Size Selector Dropdown (15 / 25 / 50 / 100 / Semua)
+        # 2. Middle-Right: Page Size Selector Dropdown (15 / 25 / 50 / 100 / Semua)
         size_box = tk.Frame(self.frame, bg=self.bg)
-        size_box.pack(side="right", padx=(0, SP_16))
+        if not self.compact:
+            size_box.pack(side="right", padx=(0, SP_16))
 
         tk.Label(
             size_box, text="Baris / Hal:", font=(FONT_NAME, 9),
@@ -92,6 +92,13 @@ class TablePaginator:
         self.cb_page_size.set(self.current_page_size_str)
         self.cb_page_size.pack(side="left")
         self.cb_page_size.bind("<<ComboboxSelected>>", self._on_page_size_changed)
+
+        # 3. Left: Total Records Info (Fills remaining space on left)
+        self.lbl_info = tk.Label(
+            self.frame, text="0 data" if self.compact else "Menampilkan 0 data", font=(FONT_NAME, 9, "bold"),
+            fg=self.fg, bg=self.bg
+        )
+        self.lbl_info.pack(side="left", padx=SP_4 if self.compact else SP_8)
 
     def pack(self, **kwargs):
         self.frame.pack(**kwargs)
@@ -144,7 +151,10 @@ class TablePaginator:
             self.current_page = 1
             start_idx = 1 if total_items > 0 else 0
             end_idx = total_items
-            self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items:,} data (Semua)")
+            if self.compact:
+                self.lbl_info.configure(text=f"{total_items:,} data")
+            else:
+                self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items:,} data (Semua)")
         else:
             effective_page_size = max(1, self.page_size)
             self.total_pages = max(1, (total_items + effective_page_size - 1) // effective_page_size)
@@ -155,9 +165,13 @@ class TablePaginator:
 
             start_idx = (self.current_page - 1) * effective_page_size + 1 if total_items > 0 else 0
             end_idx = min(self.current_page * effective_page_size, total_items)
-            self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items:,} data ({self.page_size} baris/hal)")
+            if self.compact:
+                self.lbl_info.configure(text=f"{start_idx}-{end_idx} / {total_items:,}")
+            else:
+                self.lbl_info.configure(text=f"Menampilkan {start_idx}-{end_idx} dari {total_items:,} data ({self.page_size} baris/hal)")
 
-        self.lbl_page.configure(text=f"Hal {self.current_page} / {self.total_pages}")
+        page_str = f"{self.current_page} / {self.total_pages}" if self.compact else f"Hal {self.current_page} / {self.total_pages}"
+        self.lbl_page.configure(text=page_str)
 
         # Update button states
         can_prev = (self.current_page > 1 and not is_all)
