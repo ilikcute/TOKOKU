@@ -75,7 +75,7 @@ class MasterRackView(tk.Frame):
         btn_add.pack(side="right", padx=2)
 
         tk.Label(
-            r1, text="🏬 MASTER DATA RAK DISPLAY & GUDANG (PLANOGRAM)",
+            r1, text="🏬 MASTER RAK & PLANOGRAM",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 

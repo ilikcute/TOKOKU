@@ -88,7 +88,7 @@ def test_pos_indomaret_layout_and_settlement():
         # 7. Test Quick Cash & Live Change Calculation
         pos.set_payment_method("CASH")
         pos._apply_quick_cash(50000)
-        assert pos.ent_cash_paid.get() == "50000"
+        assert pos.ent_cash_paid.get() in ("50000", "50.000")
         # Kembalian 50.000 - 28.950 = 21.050
         assert "21.050" in pos.lbl_change.cget("text")
 

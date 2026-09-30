@@ -201,23 +201,23 @@ class AccountingLedgerView(tk.Frame):
 
     def _create_kpi_card(self, parent, title: str, default_val: str, color: str):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=6,
-                            border_width=1, border_color=BORDER_DEFAULT, width=170, height=52)
+                            border_width=1, border_color=BORDER_DEFAULT, width=140, height=48)
         card.pack(side="left", padx=SP_4)
         card.pack_propagate(False)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_8, pady=(SP_4, SP_0))
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_6, pady=(SP_2, SP_0))
         lbl_v = tk.Label(card, text=default_val, font=FONT_EMPHASIS, fg=color, bg=BG_SURFACE_CARD)
-        lbl_v.pack(anchor="w", padx=SP_8, pady=(SP_0, SP_4))
+        lbl_v.pack(anchor="w", padx=SP_6, pady=(SP_0, SP_2))
         return lbl_v
 
     def _build_ui(self):
         cfg = self.CONFIG
 
-        top_container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_6)
-        top_container.pack(fill="x", side="top", pady=(SP_4, SP_2))
+        top_container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
+        top_container.pack(fill="x", side="top", pady=(SP_2, SP_2))
 
         title_box = tk.Frame(top_container, bg=BG_MAIN)
         title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=cfg["title"], font=(FONT_NAME, 14, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN).pack(anchor="w")
+        tk.Label(title_box, text=cfg["title"], font=(FONT_NAME, 12, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN).pack(anchor="w")
         tk.Label(title_box, text=cfg["subtitle"], font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MAIN).pack(anchor="w")
 
         cards_frame = tk.Frame(top_container, bg=BG_MAIN)
@@ -293,7 +293,7 @@ class AccountingLedgerView(tk.Frame):
         tree_box.pack(fill="both", expand=True, padx=SP_10, pady=(SP_8, SP_2))
 
         cols = tuple(k for k, *_ in cfg["tree_columns"])
-        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", height=15)
+        self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", height=10)
         for key, heading, *_ in cfg["tree_columns"]:
             self.tree.heading(key, text=heading)
         for key, _, width, anchor in cfg["tree_columns"]:

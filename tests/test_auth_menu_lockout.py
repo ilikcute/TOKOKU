@@ -122,10 +122,12 @@ def test_granular_cashier_rbac_menu_lockout(tk_root):
 
     # 6. Cascade Tutup Periode (index 7): Shift AKTIF, Tutup Hari (Z-Report) / EOM / Arsip DISABLED
     assert app.menubar.entrycget(7, "state") == "normal"
-    assert app.menu_period.entrycget(0, "state") == "normal", "Sesi Shift harus normal untuk Kasir"
-    assert app.menu_period.entrycget(1, "state") == "disabled", "Tutup Hari Z-Report harus disabled untuk Kasir"
-    assert app.menu_period.entrycget(2, "state") == "disabled", "Tutup Bulan EOM harus disabled untuk Kasir"
-    assert app.menu_period.entrycget(4, "state") == "disabled", "Arsip Penutupan harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(0, "state") == "normal", "Buka Shift harus normal untuk Kasir"
+    assert app.menu_period.entrycget(1, "state") == "normal", "Tutup Sesi Shift harus normal untuk Kasir"
+    assert app.menu_period.entrycget(2, "state") == "normal", "Sesi Shift harus normal untuk Kasir"
+    assert app.menu_period.entrycget(3, "state") == "disabled", "Tutup Hari Z-Report harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(4, "state") == "disabled", "Tutup Bulan EOM harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(6, "state") == "disabled", "Arsip Penutupan harus disabled untuk Kasir"
 
     # 7. Cascade Transaksi Lain-lain (index 8): Kas Masuk / Kas Keluar Laci AKTIF
     assert app.menubar.entrycget(8, "state") == "normal"

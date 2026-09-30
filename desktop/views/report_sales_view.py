@@ -326,17 +326,17 @@ REPORT_MODES = {
         "description": "Laporan Rekapitulasi Struk Penjualan Kasir (1 Baris per Nota)",
         "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "grand_total", "payment_method", "status"),
         "headers": {
-            "no": ("#", 36, "center"),
-            "transaction_no": ("No. Struk Transaksi", 140, "w"),
-            "created_at": ("Tanggal & Jam", 135, "center"),
-            "cashier_name": ("Kasir", 120, "w"),
-            "shift_number": ("Shift", 80, "center"),
-            "customer_name": ("Pelanggan", 120, "w"),
-            "item_count": ("Total SKU", 70, "center"),
-            "total_qty": ("Total Qty", 70, "center"),
-            "grand_total": ("Total Rupiah (Rp)", 130, "e"),
-            "payment_method": ("Metode Bayar", 95, "center"),
-            "status": ("Status", 85, "center"),
+            "no": ("#", 30, "center"),
+            "transaction_no": ("No. Struk Transaksi", 125, "w"),
+            "created_at": ("Tanggal & Jam", 115, "center"),
+            "cashier_name": ("Kasir", 100, "w"),
+            "shift_number": ("Shift", 65, "center"),
+            "customer_name": ("Pelanggan", 100, "w"),
+            "item_count": ("Total SKU", 65, "center"),
+            "total_qty": ("Total Qty", 65, "center"),
+            "grand_total": ("Total Rupiah (Rp)", 115, "e"),
+            "payment_method": ("Metode Bayar", 85, "center"),
+            "status": ("Status", 75, "center"),
         }
     },
     "details": {
@@ -441,7 +441,7 @@ class ReportSalesView(ctk.CTkFrame):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Audit Detail Struk Transaksi, Analisis Omzet per Kasir & Shift, dan Rincian Penjualan Barang",
+            title_box, text="Audit Detail Struk Transaksi, Omzet per Kasir & Shift",
             font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -639,7 +639,7 @@ class ReportSalesView(ctk.CTkFrame):
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_6))
 
-        self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES["summary"]["cols"], show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES["summary"]["cols"], show="headings", selectmode="browse", height=10)
         self._configure_tree_columns()
         self._update_mode_buttons()
 
@@ -715,7 +715,7 @@ class ReportSalesView(ctk.CTkFrame):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_6, pady=SP_6)
         inner.pack(fill="both", expand=True)
 
         lbl_title = tk.Label(
@@ -724,7 +724,7 @@ class ReportSalesView(ctk.CTkFrame):
         lbl_title.pack(anchor="w")
 
         lbl_val = tk.Label(
-            inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=fg_color, bg=BG_SURFACE_CARD
+            inner, text=default_val, font=(FONT_NAME, 11, "bold"), fg=fg_color, bg=BG_SURFACE_CARD
         )
         lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
         lbl_val.title_label = lbl_title

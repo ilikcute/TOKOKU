@@ -112,17 +112,6 @@ class InventoryView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
-        btn_kkso_start = create_btn_primary(
-            act_frame, text="📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
-        )
-        btn_kkso_start.pack(side="left", padx=4)
-
-        self.btn_so_single = create_btn_warning(
-            act_frame, text="📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
-        )
-        self.btn_so_single.pack(side="left", padx=4)
-        self.btn_so_single.configure(state="disabled")
-
         btn_ref = create_btn_secondary(
             act_frame, text="🔄 Segarkan Data", size="sm", command=self.load_data
         )
@@ -142,12 +131,24 @@ class InventoryView(tk.Frame):
             font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        # 3b. Filter Bar (Kategori & Rak)
+        # 3b. Filter Bar (Kategori & Rak) + SO Action Buttons
         filter_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", pady=(0, 10))
 
         filt_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=8)
         filt_inner.pack(fill="x")
+
+        # Right side actions on filter bar: KKSO & Koreksi Stok Satuan
+        btn_kkso_start = create_btn_primary(
+            filt_inner, text="📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
+        )
+        btn_kkso_start.pack(side="right", padx=(4, 0))
+
+        self.btn_so_single = create_btn_warning(
+            filt_inner, text="📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+        )
+        self.btn_so_single.pack(side="right", padx=4)
+        self.btn_so_single.configure(state="disabled")
 
         tk.Label(filt_inner, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
 
@@ -180,7 +181,7 @@ class InventoryView(tk.Frame):
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(15, 4))
 
         cols = ("no", "barcode", "name", "category", "supplier", "buy_price", "sell_price", "stock_warehouse", "stock_display", "total_stock", "min_stock", "asset_value", "status")
-        self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=13)
+        self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=10)
         self.tree.heading("no", text="No.")
         self.tree.heading("barcode", text="Barcode / SKU")
         self.tree.heading("name", text="Nama Produk")

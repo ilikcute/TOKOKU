@@ -79,17 +79,17 @@ class BarcodePrintView(tk.Frame):
         act_frame.pack(side="right")
 
         btn_print_preview = create_btn_primary(
-            act_frame, text="🖨️ Cetak / Print Dialog", size="sm", command=self._open_print_dialog
+            act_frame, text="🖨️ Cetak Barcode", size="sm", command=self._open_print_dialog
         )
         btn_print_preview.pack(side="right", padx=(4, 0))
 
         btn_add_manual = create_btn_success(
-            act_frame, text="➕ Tambah Produk Manual", size="sm", command=self._open_add_manual_dialog
+            act_frame, text="➕ Tambah Manual", size="sm", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="right", padx=SP_4)
 
         btn_delete_sel = create_btn_danger(
-            act_frame, text="🗑️ Hapus dari Antrean", size="sm", command=self._delete_selected_from_queue
+            act_frame, text="🗑️ Hapus Item", size="sm", command=self._delete_selected_from_queue
         )
         btn_delete_sel.pack(side="right", padx=SP_4)
 
@@ -107,7 +107,7 @@ class BarcodePrintView(tk.Frame):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Pencetakan Barcode 1D (Code 128) untuk Barang Curah / Tanpa Barcode Pabrikan & Buku Saku POS",
+            title_box, text="Barcode 1D (Code 128) & Buku Saku POS Kasir",
             font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
