@@ -85,6 +85,7 @@ def clean_dist_temporary(keep_final_setups=True):
                 if f in (
                     "TOKOKU_POS_Client_Setup.exe",
                     "TOKOKU_POS_Server_Setup.exe",
+                    "TOKOKU_POS_Update_Setup.exe",
                     "TOKOKU_POS_Update.zip",
                 ):
                     continue
@@ -253,11 +254,16 @@ def main():
     server_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_server_installer.iss")
     server_exe = build_inno_setup(iscc, server_iss, "TOKOKU_POS_Server_Setup.exe")
 
-    # 6. Buat paket update TOKOKU_POS_Update.zip
+    # 6. Inno Setup Build: TOKOKU_POS_Update_Setup.exe
+    log("\n--- KOMPILASI INSTALLER UPDATE ---")
+    update_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_update_installer.iss")
+    update_exe = build_inno_setup(iscc, update_iss, "TOKOKU_POS_Update_Setup.exe")
+
+    # 7. Buat paket update TOKOKU_POS_Update.zip
     log("\n--- MEMBUAT PAKET UPDATE ZIP ---")
     update_zip = build_update_zip()
 
-    # 7. Pembersihan berkas & direktori tidak terpakai di dist/
+    # 8. Pembersihan berkas & direktori tidak terpakai di dist/
     log("\n--- PEMBERSIHAN AKHIR DIREKTORI DIST ---")
     clean_dist_temporary(keep_final_setups=True)
     # Hapus juga folder dist/TOKOKU_POS dan dist/TOKOKU_POS_Build agar dist bersih hanya berisi installer setup EXE
@@ -278,16 +284,17 @@ def main():
     total_time = time.time() - t_start
     c_size = os.path.getsize(client_exe) / (1024 * 1024)
     s_size = os.path.getsize(server_exe) / (1024 * 1024)
+    up_exe_size = os.path.getsize(update_exe) / (1024 * 1024)
     u_size = os.path.getsize(update_zip) / (1024 * 1024)
 
     print("\n" + "=" * 70)
     print("  SELURUH DISTRIBUSI SELESAI DIBANGUN DENGAN SUKSES!")
     print("=" * 70)
-    print(f"1. Client Installer  : {client_exe} ({c_size:.2f} MB)")
-    print(f"2. Server Installer  : {server_exe} ({s_size:.2f} MB)")
-    print(f"3. Paket Update ZIP  : {update_zip} ({u_size:.2f} MB)")
-    print(f"   -> Cara update    : Extract TOKOKU_POS_Update.zip, timpa folder instalasi")
-    print(f"Total Waktu Proses  : {total_time:.1f} detik")
+    print(f"1. Server + Client   : {server_exe} ({s_size:.2f} MB)")
+    print(f"2. Client Workstation: {client_exe} ({c_size:.2f} MB)")
+    print(f"3. Installer Update  : {update_exe} ({up_exe_size:.2f} MB)")
+    print(f"4. Portable ZIP      : {update_zip} ({u_size:.2f} MB)")
+    print(f"Total Waktu Proses   : {total_time:.1f} detik")
     print("Folder dist/ telah dibersihkan dari berkas sementara.")
     print("=" * 70 + "\n")
 

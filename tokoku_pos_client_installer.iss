@@ -2,7 +2,7 @@
 ; TOKOKU POS Client Workstation Installer
 
 #define MyAppName "TOKOKU POS Client"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "2.5.0"
 #define MyAppPublisher "TOKOKU POS"
 #define MyAppURL "https://github.com/ilikcute/TOKOKU"
 #define MyAppExeName "TOKOKU_POS.exe"
@@ -35,6 +35,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "dist\TOKOKU_POS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "desktop\assets\app_icon.ico"; DestDir: "{app}\desktop\assets"; Flags: ignoreversion
 Source: "station_config.example.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
