@@ -1172,8 +1172,8 @@ INSERT IGNORE INTO racks_shelves (id, warehouse_store_id, code, name, is_display
 (5, 1, 'RAK-GDG-BACK', 'Rak Gudang Belakang Toko', 0, 'Stok Cadangan Belakang Kasir');
 
 -- 7. POS TERMINAL (KASIR UTAMA)
-INSERT IGNORE INTO pos_terminals (id, store_id, terminal_code, terminal_name, status, is_active, created_at) VALUES
-(1, 1, 'POS-01', 'Kasir Utama 01', 'ONLINE', 1, NOW());
+INSERT IGNORE INTO pos_terminals (id, store_id, code, name, type, is_active, created_at) VALUES
+(1, 1, 'POS-01', 'Kasir Utama 01', 'KASIR_STANDALONE', 1, NOW());
 
 SET FOREIGN_KEY_CHECKS = 1;
 

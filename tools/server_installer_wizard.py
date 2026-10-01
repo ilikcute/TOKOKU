@@ -208,9 +208,13 @@ def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_pa
         conn.close()
 
     if failed_statements or tables_created == 0 or (tables_expected and tables_created < tables_expected):
+        if tables_created == 0 or (tables_expected and tables_created < tables_expected):
+            status_desc = f"Jumlah tabel belum lengkap ({tables_created}/{tables_expected} tabel)"
+        else:
+            status_desc = f"{tables_created} tabel terdeteksi (target {tables_expected} tabel)"
         msg = (
-            f"Skema database tidak lengkap: {tables_created}/{tables_expected} tabel berhasil dibuat, "
-            f"{len(failed_statements)} statement SQL gagal dieksekusi."
+            f"Inisialisasi database mengalami kendala: {status_desc}, "
+            f"namun {len(failed_statements)} statement SQL gagal dieksekusi."
         )
         raise DatabaseInitError(
             msg,
@@ -689,17 +693,16 @@ class ServerInstallerWizard(tk.Tk):
                         break
 
             sql_target = os.path.join(target_dir, "skema_database_mysql_pos_inventory.sql")
-            if not os.path.exists(sql_target):
-                for cand in [
-                    os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"),
-                    os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql"),
-                ]:
-                    if os.path.exists(cand) and os.path.abspath(cand) != sql_target:
-                        try:
-                            shutil.copy2(cand, sql_target)
-                        except OSError:
-                            pass
-                        break
+            for cand in [
+                os.path.join(base_dir, "skema_database_mysql_pos_inventory.sql"),
+                os.path.join(base_dir, "..", "skema_database_mysql_pos_inventory.sql"),
+            ]:
+                if os.path.exists(cand) and os.path.abspath(cand) != os.path.abspath(sql_target):
+                    try:
+                        shutil.copy2(cand, sql_target)
+                    except OSError:
+                        pass
+                    break
 
             # 4. Inisialisasi Database MySQL jika dipilih
             self.generated_credentials = {}
