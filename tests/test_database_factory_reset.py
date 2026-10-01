@@ -35,6 +35,7 @@ def setup_teardown_test_db():
     yield
     Base.metadata.drop_all(bind=test_engine)
     app.dependency_overrides.pop(get_db, None)
+    test_engine.dispose()
     if os.path.exists(TEST_DB_PATH):
         try:
             os.remove(TEST_DB_PATH)

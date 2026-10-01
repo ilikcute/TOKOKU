@@ -33,7 +33,7 @@ from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
     auto_wrap_label
 )
-from desktop.spacing import SP_4, SP_16, SP_24
+from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import get_today_wib, get_now_wib
@@ -45,9 +45,10 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 
 class InventoryView(tk.Frame):
-    def __init__(self, parent, main_app):
+    def __init__(self, parent, main_app, compact: bool = True):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
+        self.compact = compact
         self.products = []
         self.categories = []
         self.page_items = []
@@ -96,30 +97,33 @@ class InventoryView(tk.Frame):
 
         # 3. Header Bar Card
         header = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 12))
+        header.pack(fill="x", pady=(0, SP_12))
 
-        # Actions on right (PACK FIRST to guarantee space on 1366x768)
+        # Actions on right (PACK FIRST to guarantee space on 1366x768 & 1024x768)
         act_frame = ctk.CTkFrame(header, fg_color="transparent")
-        act_frame.pack(side="right", padx=SP_16, pady=8)
+        act_frame.pack(side="right", padx=SP_16, pady=SP_8)
 
-        tk.Label(act_frame, text="Cari:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        # Rightmost action: Segarkan Data (PACK FIRST on right inside act_frame)
+        self.btn_ref = create_btn_secondary(
+            act_frame, text="🔄 Segarkan" if self.compact else "🔄 Segarkan Data", size="sm", command=self.load_data
+        )
+        self.btn_ref.pack(side="right", padx=(SP_4, 0))
+
+        # Search Entry next to Segarkan
         self.ent_search = ctk.CTkEntry(
             act_frame, placeholder_text="Filter nama/barcode...", font=FONT_BODY,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=170
         )
-        self.ent_search.pack(side="left", padx=(4, 10))
+        self.ent_search.pack(side="right", padx=(SP_4, SP_4))
         self.ent_search.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
-        btn_ref = create_btn_secondary(
-            act_frame, text="🔄 Segarkan Data", size="sm", command=self.load_data
-        )
-        btn_ref.pack(side="left", padx=2)
+        tk.Label(act_frame, text="Cari:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, SP_2))
 
         # Title & Subtitle on left
         title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
-        title_box.pack(side="left", padx=SP_16, pady=8)
+        title_box.pack(side="left", padx=SP_16, pady=SP_8)
 
         tk.Label(
             title_box, text="📦 DAFTAR PRODUK & POSISI STOK",
@@ -133,52 +137,53 @@ class InventoryView(tk.Frame):
 
         # 3b. Filter Bar (Kategori & Rak) + SO Action Buttons
         filter_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", pady=(0, 10))
+        filter_card.pack(fill="x", pady=(0, SP_10))
 
-        filt_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=8)
+        filt_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
-        # Right side actions on filter bar: KKSO & Koreksi Stok Satuan
-        btn_kkso_start = create_btn_primary(
-            filt_inner, text="📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
+        # Right side actions on filter bar: KKSO & Koreksi Stok Satuan (PACK FIRST on right to guarantee space)
+        self.btn_kkso_start = create_btn_primary(
+            filt_inner, text="📋 KKSO" if self.compact else "📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
         )
-        btn_kkso_start.pack(side="right", padx=(4, 0))
+        self.btn_kkso_start.pack(side="right", padx=(SP_4, 0))
 
         self.btn_so_single = create_btn_warning(
-            filt_inner, text="📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+            filt_inner, text="📝 Koreksi Stok" if self.compact else "📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
         )
-        self.btn_so_single.pack(side="right", padx=4)
+        self.btn_so_single.pack(side="right", padx=(SP_4, SP_4))
         self.btn_so_single.configure(state="disabled")
 
-        tk.Label(filt_inner, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        # Left side filters
+        tk.Label(filt_inner, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
 
-        tk.Label(filt_inner, text="Kategori:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.cb_category = ttk.Combobox(filt_inner, values=["Semua Kategori"], state="readonly", width=16, font=FONT_CAPTION)
+        tk.Label(filt_inner, text="Kategori:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.cb_category = ttk.Combobox(filt_inner, values=["Semua Kategori"], state="readonly", width=15, font=FONT_CAPTION)
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_category.pack(side="left", padx=(0, SP_8), ipady=2)
         self.cb_category.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(filt_inner, text="Rak:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.cb_rack = ttk.Combobox(filt_inner, values=["Semua Rak"], state="readonly", width=16, font=FONT_CAPTION)
+        tk.Label(filt_inner, text="Rak:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.cb_rack = ttk.Combobox(filt_inner, values=["Semua Rak"], state="readonly", width=15, font=FONT_CAPTION)
         self.cb_rack.current(0)
-        self.cb_rack.pack(side="left", padx=(0, 12), ipady=2)
+        self.cb_rack.pack(side="left", padx=(0, SP_8), ipady=2)
         self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        btn_reset_filter = create_btn_outline(
-            filt_inner, text="🔄 Reset Filter", size="sm",
+        self.btn_reset_filter = create_btn_outline(
+            filt_inner, text="🔄 Reset" if self.compact else "🔄 Reset Filter", size="sm",
             command=self._reset_filters
         )
-        btn_reset_filter.pack(side="left", padx=(0, 4))
+        self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
 
         # 4. Inventory Table
         table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, 8))
+        self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, compact=self.compact)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, SP_8))
 
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(15, 4))
+        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_16, SP_4))
 
         cols = ("no", "barcode", "name", "category", "supplier", "buy_price", "sell_price", "stock_warehouse", "stock_display", "total_stock", "min_stock", "asset_value", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -215,11 +220,26 @@ class InventoryView(tk.Frame):
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
+        # Scrollbars must be packed BEFORE tree to ensure proper allocation
+        scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def set_compact_mode(self, compact: bool):
+        """Mengatur mode ringkas (compact) untuk tombol toolbar dan paginator."""
+        self.compact = compact
+        if hasattr(self, "btn_ref"):
+            self.btn_ref.configure(text="🔄 Segarkan" if compact else "🔄 Segarkan Data")
+        if hasattr(self, "btn_so_single"):
+            self.btn_so_single.configure(text="📝 Koreksi Stok" if compact else "📝 Koreksi Stok Satuan")
+        if hasattr(self, "btn_kkso_start"):
+            self.btn_kkso_start.configure(text="📋 KKSO" if compact else "📋 Kertas Kerja SO (KKSO)")
+        if hasattr(self, "btn_reset_filter"):
+            self.btn_reset_filter.configure(text="🔄 Reset" if compact else "🔄 Reset Filter")
+        if hasattr(self, "paginator") and hasattr(self.paginator, "compact"):
+            self.paginator.compact = compact
 
     def _on_tree_selection_changed(self, event=None):
         st = "normal" if self.tree.selection() else "disabled"

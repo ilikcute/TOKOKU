@@ -68,5 +68,8 @@ def isolated_test_database():
         admin_user = db.query(User).filter(User.username == "admin").first()
         if admin_user:
             admin_user.password_hash = get_password_hash("admin123")
-        db.commit()
     yield
+    try:
+        database.engine.dispose()
+    except Exception:
+        pass
