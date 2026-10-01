@@ -378,7 +378,11 @@ def list_promotions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(Promotion)
+    query = db.query(Promotion).options(
+        joinedload(Promotion.product),
+        joinedload(Promotion.category),
+        joinedload(Promotion.reward_product)
+    )
     if is_active is True:
         query = query.filter(Promotion.is_active == True)
     elif is_active is False:
@@ -421,6 +425,9 @@ def list_promotions(
             "category_name": pr.category.name if pr.category else None,
             "reward_product_id": pr.reward_product_id,
             "reward_product_name": pr.reward_product.name if pr.reward_product else None,
+            "reward_product_barcode": pr.reward_product.barcode if pr.reward_product else "-",
+            "reward_product_sell_price": float(pr.reward_product.sell_price) if pr.reward_product else (float(pr.product.sell_price) if pr.product else 0.0),
+            "reward_product_unit": pr.reward_product.unit if pr.reward_product else (pr.product.unit if pr.product else "PCS"),
             "reward_qty": pr.reward_qty or 1,
             "discount_percent": pr.discount_percent or 0.0,
             "discount_amount": float(pr.discount_amount or 0),

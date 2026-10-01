@@ -524,6 +524,8 @@ class CartItemSchema(BaseModel):
     qty: int = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0)")
     sell_price: float = Field(..., ge=0, description="Harga jual satuan (wajib >= 0)")
     discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")
+    is_reward: Optional[bool] = Field(False, description="Penanda barang hadiah/bonus promosi (100% gratis)")
+    reward_promo_id: Optional[int] = Field(None, description="ID promo yang memberikan hadiah ini")
 
 class POSCartPreviewSchema(BaseModel):
     store_id: int

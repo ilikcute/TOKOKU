@@ -813,10 +813,14 @@ class MainWindow(tk.Tk):
         self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
         self.lbl_current_view_title.configure(text=get_tab_title(tab_name))
 
-        # Tombol kembali hanya ditampilkan di sub-menu (bukan di Menu Penjualan POS atau dashboard)
-        if tab_name in ("pos", "dashboard"):
+        # Tombol kembali diatur sesuai tab aktif
+        if tab_name in ("dashboard",):
             self.btn_back_home.pack_forget()
+        elif tab_name == "pos":
+            self.btn_back_home.configure(text="⬅️ Menu Utama", command=self.close_pos_view)
+            self.btn_back_home.pack(side="left", padx=12, pady=5)
         else:
+            self.btn_back_home.configure(text="⬅️ Menu Penjualan (POS)", command=self.close_active_view)
             self.btn_back_home.pack(side="left", padx=12, pady=5)
 
         # Trigger async data loader on-demand
@@ -827,6 +831,8 @@ class MainWindow(tk.Tk):
                 self.toggle_sidebar()
             if hasattr(view, "load_catalog"):
                 view.load_catalog()
+            if hasattr(view, "load_active_promotions"):
+                view.load_active_promotions()
             if hasattr(view, "focus_scanner"):
                 view.focus_scanner()
         elif tab_name == "shift":
@@ -857,8 +863,31 @@ class MainWindow(tk.Tk):
         if shift_view and hasattr(shift_view, "open_cash_movement_dialog"):
             shift_view.open_cash_movement_dialog()
 
+    def close_pos_view(self):
+        """Menutup layar kasir POS dan kembali ke Dashboard / Menu Utama tanpa perlu logout."""
+        logger.info("Menutup POSView dan kembali ke Menu Utama / Dashboard.")
+        if getattr(self, "is_kiosk", False):
+            self.exit_kiosk_mode()
+        if getattr(self, "is_sidebar_collapsed", False):
+            self.toggle_sidebar()
+
+        # Prioritas navigasi kembali berdasarkan role permission
+        if self.has_permission(["dashboard_analytics"]):
+            self.switch_to_tab("dashboard")
+        elif self.has_permission(["shift_view", "shift_open", "shift_close"]):
+            self.switch_to_tab("shift")
+        elif self.has_permission(["master_products"]):
+            self.switch_to_tab("master_data")
+        elif self.has_permission(["master_promos"]):
+            self.switch_to_tab("master_promo")
+        else:
+            self.active_view_key = None
+            self.home_canvas.tkraise()
+            self.content_topbar.pack_forget()
+
     def close_active_view(self):
-        if self.active_view_key == "pos":
+        if self.active_view_key == "pos" and self.current_user:
+            self.close_pos_view()
             return
         if self.current_user:
             self.switch_to_tab("pos")
@@ -1276,7 +1305,7 @@ class MainWindow(tk.Tk):
 
     def check_pending_eod_notification(self):
         """Memeriksa apakah ada hari operasional lampau yang belum Tutup Hari (EOD) dan menampilkan notifikasi."""
-        if not self.current_user:
+        if not self.current_user or not getattr(api_client, "token", None):
             return
         store_id = client_config.get("store_id", 1)
         today_str = datetime.now().strftime("%Y-%m-%d")

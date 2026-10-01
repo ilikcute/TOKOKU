@@ -92,6 +92,7 @@ def test_granular_cashier_rbac_menu_lockout(tk_root):
         "role": "Cashier"
     }
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app, "check_pending_eod_notification"), \
          patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
         app._on_login_success(cashier_user)
 
@@ -139,6 +140,7 @@ def test_logout_relocks_menus_and_sidebar(tk_root):
     # 1. Log in as Admin
     fake_user = {"id": 1, "username": "admin", "full_name": "Admin", "role": "Admin"}
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app, "check_pending_eod_notification"), \
          patch.object(app.views["dashboard"], "load_data"):
         app._on_login_success(fake_user)
     assert app.current_user is not None
@@ -181,18 +183,20 @@ def test_login_automatically_opens_dashboard_for_admin_and_pos_for_cashier(tk_ro
     # Test Admin login opens Dashboard
     admin_user = {"id": 1, "username": "admin", "full_name": "Admin Toko", "role": "Admin"}
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app, "check_pending_eod_notification"), \
          patch.object(app.views["dashboard"], "load_data"):
         app._on_login_success(admin_user)
 
     assert app.active_view_key == "dashboard"
-    assert bool(app.attributes("-fullscreen")) is True
 
     # Test Cashier login opens POS
     cashier_user = {"id": 2, "username": "kasir1", "full_name": "Kasir Satu", "role": "Cashier"}
     with patch.object(app, "_load_stores"), patch.object(app, "refresh_active_shift"), \
+         patch.object(app, "check_pending_eod_notification"), \
          patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
         app._on_login_success(cashier_user)
 
     assert app.active_view_key == "pos"
     assert getattr(app, "is_sidebar_collapsed", False) is True
+    assert bool(app.attributes("-fullscreen")) is True
 

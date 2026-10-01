@@ -329,6 +329,10 @@ class MasterPromoView(tk.Frame):
                 api_client.delete_promotion(promo_id)
                 messagebox.showinfo("Sukses", f"Promosi '{promo_name}' berhasil dinonaktifkan.", parent=self)
                 self.load_data()
+                # Sinkronkan update promosi ke POSView jika sedang berjalan
+                pos_v = getattr(self.main_app, "views", {}).get("pos") if hasattr(self.main_app, "views") else None
+                if pos_v and hasattr(pos_v, "load_active_promotions"):
+                    pos_v.load_active_promotions()
             except Exception as e:
                 messagebox.showerror("Gagal", str(e), parent=self)
 
@@ -459,7 +463,8 @@ class MasterPromoView(tk.Frame):
                     cb_category.current(idx + 1)
                     break
 
-        tk.Label(card1, text="Item Hadiah (Gratis)", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=SP_4)
+        lbl_rew_prod = tk.Label(card1, text="Item Hadiah (Gratis)", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        lbl_rew_prod.grid(row=3, column=2, sticky="w", pady=SP_4)
         cb_reward_prod = ttk.Combobox(card1, values=prod_items, state="readonly", font=(FONT_NAME, 8))
         cb_reward_prod.grid(row=3, column=3, sticky="ew", pady=SP_4, ipady=3)
         cb_reward_prod.current(0)
@@ -621,23 +626,50 @@ class MasterPromoView(tk.Frame):
         lbl_sim_warning = tk.Label(card4, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED)
         lbl_sim_warning.pack(anchor="w", pady=(4, 0))
 
+        # --- Helper Ekstraksi ID Combobox & Dynamic Filter ---
+        def _get_combo_id(combobox):
+            """Mengekstrak ID numerik bersih dari pilihan combobox berformat 'id | ...'"""
+            val = combobox.get().strip()
+            if val and "|" in val and not val.startswith("--"):
+                try:
+                    return int(val.split("|")[0].strip())
+                except Exception:
+                    return None
+            return None
+
+        def _filter_reward_products(selected_cat_id=None, preserve_product_id=None):
+            """
+            Memfilter item hadiah di cb_reward_prod berdasarkan category_id yang dipilih.
+            Jika selected_cat_id None, tampilkan seluruh produk.
+            """
+            current_chosen = preserve_product_id or _get_combo_id(cb_reward_prod)
+
+            if selected_cat_id is not None:
+                candidates = [p for p in self.products if p.get("category_id") == selected_cat_id]
+            else:
+                candidates = list(self.products)
+
+            val_list = ["-- Pilih Produk Hadiah --"] + [
+                f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                for p in candidates
+            ]
+            cb_reward_prod.configure(values=val_list)
+
+            # Pertahankan produk yang dipilih sebelumnya jika ada di list kandidat
+            sel_idx = 0
+            if current_chosen:
+                for idx, p in enumerate(candidates):
+                    if p["id"] == current_chosen:
+                        sel_idx = idx + 1
+                        break
+            cb_reward_prod.current(sel_idx)
+
         # Simulation runner function
         def _run_live_simulation():
             try:
-                prod_idx = cb_product.current()
-                sel_pid = None
-                if prod_idx > 0 and len(self.products) >= prod_idx:
-                    sel_pid = self.products[prod_idx - 1]["id"]
-
-                cat_idx = cb_category.current()
-                sel_cid = None
-                if cat_idx > 0 and len(self.categories) >= cat_idx:
-                    sel_cid = self.categories[cat_idx - 1]["id"]
-
-                rew_idx = cb_reward_prod.current()
-                sel_rid = None
-                if rew_idx > 0 and len(self.products) >= rew_idx:
-                    sel_rid = self.products[rew_idx - 1]["id"]
+                sel_pid = _get_combo_id(cb_product)
+                sel_cid = _get_combo_id(cb_category)
+                sel_rid = _get_combo_id(cb_reward_prod)
 
                 ptype_str = cb_type.get()
                 if "BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str:
@@ -709,18 +741,231 @@ class MasterPromoView(tk.Frame):
 
         btn_simulate.configure(command=_run_live_simulation)
 
+        # --- ORKESTRASI REAKTIF: DEPENDENT DROPDOWNS & SMART AUTO-FILL ---
+        def _sync_form_state(trigger=None, is_initial=False):
+            """
+            Menyinkronkan status dropdown dan field otomatis berdasarkan pilihan Tipe Promo,
+            Target Promo, Produk Target, dan Kategori/Hadiah.
+            """
+            ptype_str = cb_type.get()
+            is_buy_x = ("BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str)
+            is_min_spend = ("MIN_PURCHASE" in ptype_str or "Belanja" in ptype_str)
+            is_direct = (not is_buy_x and not is_min_spend)
+
+            scope_str = cb_target_scope.get()
+
+            # -------------------------------------------------------------
+            # Skenario 1: Beli X Gratis Y (Buy X Get Y)
+            # -------------------------------------------------------------
+            if is_buy_x:
+                lbl_cat_rew.configure(text="Kategori / Filter Hadiah:")
+
+                # Promo BOGO selalu menargetkan SKU produk spesifik
+                if trigger == "type" and "Produk Spesifik" not in scope_str:
+                    cb_target_scope.set("Produk Spesifik (Pilih SKU)")
+
+                cb_product.configure(state="readonly")
+                cb_category.configure(state="readonly")
+                cb_reward_prod.configure(state="readonly")
+
+                # Saat Produk Target dipilih
+                if trigger == "product":
+                    prod_id = _get_combo_id(cb_product)
+                    if prod_id:
+                        sel_p = next((p for p in self.products if p["id"] == prod_id), None)
+                        if sel_p:
+                            # Auto-suggest Nama Promosi
+                            curr_n = ent_name.get().strip()
+                            if not curr_n or curr_n.startswith("BELI") or curr_n.startswith("PRM-") or curr_n.startswith("DISKON"):
+                                ent_name.delete(0, "end")
+                                ent_name.insert(0, f"BELI 1 GRATIS 1 {sel_p['name']}")
+
+                            # Auto-pilih kategori produk target jika belum ada kategori hadiah terpilih
+                            p_cat_id = sel_p.get("category_id")
+                            if _get_combo_id(cb_category) is None and p_cat_id:
+                                for c_idx, c in enumerate(self.categories):
+                                    if c["id"] == p_cat_id:
+                                        cb_category.current(c_idx + 1)
+                                        break
+                                _filter_reward_products(selected_cat_id=p_cat_id, preserve_product_id=prod_id)
+
+                            # Default hadiah ke produk yang sama jika belum dipilih
+                            if _get_combo_id(cb_reward_prod) is None:
+                                _filter_reward_products(selected_cat_id=_get_combo_id(cb_category), preserve_product_id=prod_id)
+
+                # Saat Kategori Hadiah dipilih -> filter daftar produk hadiah
+                if trigger == "category":
+                    cat_id = _get_combo_id(cb_category)
+                    _filter_reward_products(selected_cat_id=cat_id)
+
+                # Bagian 2 (Nilai Diskon & Syarat Belanja):
+                # BOGO tidak memakai Diskon Persen / Rupiah / Min Belanja
+                if not is_initial or not is_edit:
+                    set_entry_state(ent_disc_pct, "disabled")
+                    ent_disc_pct.delete(0, "end")
+                    ent_disc_pct.insert(0, "0")
+
+                    set_entry_state(ent_disc_amt, "disabled")
+                    ent_disc_amt.delete(0, "end")
+                    ent_disc_amt.insert(0, "0")
+
+                    set_entry_state(ent_min_qty, "normal")
+                    if not ent_min_qty.get().strip() or ent_min_qty.get().strip() == "0":
+                        ent_min_qty.delete(0, "end")
+                        ent_min_qty.insert(0, "1")
+
+                    set_entry_state(ent_min_spend, "disabled")
+                    ent_min_spend.delete(0, "end")
+                    ent_min_spend.insert(0, "0")
+
+                # Bagian 3 (Kebijakan Stacking, Tier Member & Jagaan Margin)
+                if (trigger in ("type", "product") or not is_initial) and not is_edit:
+                    var_stackable.set(False)      # BOGO tidak boleh ditumpuk diskon member
+                    var_floor.set(True)          # Proteksi Floor Price HPP wajib aktif
+                    var_auto_pt.set(True)        # Otomatis antrean cetak price tag
+                    cb_tier.set("ALL")
+                    cb_sim_tier.set("PLATINUM (5%)")
+
+            # -------------------------------------------------------------
+            # Skenario 2: Potongan Langsung (Direct Discount)
+            # -------------------------------------------------------------
+            elif is_direct:
+                lbl_cat_rew.configure(text="Kategori Produk:")
+
+                if "Produk Spesifik" in scope_str:
+                    cb_product.configure(state="readonly")
+                    cb_category.configure(state="disabled")
+                    cb_category.current(0)
+                    if trigger == "product":
+                        prod_id = _get_combo_id(cb_product)
+                        if prod_id:
+                            sel_p = next((p for p in self.products if p["id"] == prod_id), None)
+                            if sel_p:
+                                curr_n = ent_name.get().strip()
+                                if not curr_n or curr_n.startswith("BELI") or curr_n.startswith("PRM-") or curr_n.startswith("DISKON"):
+                                    ent_name.delete(0, "end")
+                                    ent_name.insert(0, f"DISKON {sel_p['name']}")
+                elif "Per Kategori" in scope_str:
+                    cb_product.configure(state="disabled")
+                    cb_product.current(0)
+                    cb_category.configure(state="readonly")
+                    if trigger == "category":
+                        cat_id = _get_combo_id(cb_category)
+                        if cat_id:
+                            sel_c = next((c for c in self.categories if c["id"] == cat_id), None)
+                            if sel_c:
+                                curr_n = ent_name.get().strip()
+                                if not curr_n or curr_n.startswith("BELI") or curr_n.startswith("PRM-") or curr_n.startswith("DISKON"):
+                                    ent_name.delete(0, "end")
+                                    ent_name.insert(0, f"DISKON KATEGORI {sel_c['name']}")
+                else:  # Seluruh Produk Toko
+                    cb_product.configure(state="disabled")
+                    cb_product.current(0)
+                    cb_category.configure(state="disabled")
+                    cb_category.current(0)
+
+                # Hadiah dinonaktifkan untuk potongan langsung
+                cb_reward_prod.configure(state="disabled")
+                cb_reward_prod.current(0)
+
+                # Bagian 2
+                if not is_initial or not is_edit:
+                    set_entry_state(ent_disc_pct, "normal")
+                    set_entry_state(ent_disc_amt, "normal")
+                    set_entry_state(ent_min_qty, "normal")
+                    if not ent_min_qty.get().strip() or ent_min_qty.get().strip() == "0":
+                        ent_min_qty.delete(0, "end")
+                        ent_min_qty.insert(0, "1")
+
+                    set_entry_state(ent_min_spend, "disabled")
+                    ent_min_spend.delete(0, "end")
+                    ent_min_spend.insert(0, "0")
+
+                # Bagian 3
+                if (trigger in ("type", "target") or not is_initial) and not is_edit:
+                    var_stackable.set(False)
+                    var_floor.set(True)
+                    var_auto_pt.set(True)
+                    cb_tier.set("ALL")
+                    cb_sim_tier.set("PLATINUM (5%)")
+
+            # -------------------------------------------------------------
+            # Skenario 3: Minimal Belanja (Min Spending)
+            # -------------------------------------------------------------
+            else:
+                lbl_cat_rew.configure(text="Kategori Produk:")
+
+                if trigger == "type" and "Produk Spesifik" in scope_str:
+                    cb_target_scope.set("Seluruh Produk Toko")
+                    scope_str = "Seluruh Produk Toko"
+
+                if "Per Kategori" in scope_str:
+                    cb_product.configure(state="disabled")
+                    cb_product.current(0)
+                    cb_category.configure(state="readonly")
+                else:
+                    cb_product.configure(state="disabled")
+                    cb_product.current(0)
+                    cb_category.configure(state="disabled")
+                    cb_category.current(0)
+
+                cb_reward_prod.configure(state="disabled")
+                cb_reward_prod.current(0)
+
+                # Bagian 2
+                if not is_initial or not is_edit:
+                    set_entry_state(ent_min_spend, "normal")
+                    curr_spend = ent_min_spend.get().strip()
+                    if not curr_spend or curr_spend == "0":
+                        ent_min_spend.delete(0, "end")
+                        ent_min_spend.insert(0, "100000")
+
+                    set_entry_state(ent_min_qty, "normal")
+                    if not ent_min_qty.get().strip() or ent_min_qty.get().strip() == "0":
+                        ent_min_qty.delete(0, "end")
+                        ent_min_qty.insert(0, "1")
+
+                    set_entry_state(ent_disc_pct, "normal")
+                    set_entry_state(ent_disc_amt, "normal")
+
+                # Bagian 3
+                if (trigger in ("type", "target") or not is_initial) and not is_edit:
+                    var_stackable.set(False)
+                    var_floor.set(True)
+                    var_auto_pt.set(False)
+                    cb_tier.set("ALL")
+                    cb_sim_tier.set("PLATINUM (5%)")
+
+            # Update kalkulasi margin realtime di live simulator
+            _run_live_simulation()
+
+        # Inisialisasi filter hadiah dan state awal
+        init_cat_id = promo.get("category_id") if is_edit else None
+        init_rew_id = promo.get("reward_product_id") if is_edit else None
+        if init_cat_id:
+            _filter_reward_products(selected_cat_id=init_cat_id, preserve_product_id=init_rew_id)
+
+        _sync_form_state(trigger=None, is_initial=True)
+
         # Bind live change events
-        ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
-        ent_disc_amt.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
-        ent_min_qty.bind("<KeyRelease>", lambda e: dlg.after(400, _run_live_simulation))
-        cb_product.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
-        cb_category.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
-        cb_type.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
+        ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
+        ent_disc_amt.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
+        ent_min_qty.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
+        ent_min_spend.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
+
+        cb_type.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("type"))
+        cb_target_scope.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("target"))
+        cb_product.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("product"))
+        cb_category.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("category"))
+        cb_reward_prod.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("reward"))
+
+        cb_tier.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
         cb_sim_tier.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
         chk_stackable.configure(command=_run_live_simulation)
+        chk_floor.configure(command=_run_live_simulation)
 
         # Trigger initial simulation
-        dlg.after(300, _run_live_simulation)
+        dlg.after(350, _run_live_simulation)
 
         # Submit Action
         def _submit_promo():
@@ -738,28 +983,44 @@ class MasterPromoView(tk.Frame):
                 else:
                     clean_type = "DIRECT_DISCOUNT"
 
-                prod_idx = cb_product.current()
-                sel_pid = None
-                if prod_idx > 0 and len(self.products) >= prod_idx:
-                    sel_pid = self.products[prod_idx - 1]["id"]
+                sel_pid = _get_combo_id(cb_product)
+                sel_cid = _get_combo_id(cb_category)
+                sel_rid = _get_combo_id(cb_reward_prod)
+                scope_str = cb_target_scope.get()
 
-                cat_idx = cb_category.current()
-                sel_cid = None
-                if cat_idx > 0 and len(self.categories) >= cat_idx:
-                    sel_cid = self.categories[cat_idx - 1]["id"]
-
-                rew_idx = cb_reward_prod.current()
-                sel_rid = None
-                if rew_idx > 0 and len(self.products) >= rew_idx:
-                    sel_rid = self.products[rew_idx - 1]["id"]
+                # Validasi target & hadiah sesuai tipe promo
+                if clean_type == "BUY_X_GET_Y":
+                    if not sel_pid:
+                        raise Exception("Pilih Produk Target yang harus dibeli untuk promosi Beli X Gratis Y!")
+                    if not sel_rid:
+                        raise Exception("Pilih Item Hadiah (Gratis) untuk promosi Beli X Gratis Y!")
+                    final_pid = sel_pid
+                    final_cid = None  # Pada BOGO, produk target yang diikat, kategori tadi hanya filter hadiah
+                    final_rid = sel_rid
+                elif "Per Kategori" in scope_str:
+                    if not sel_cid:
+                        raise Exception("Pilih Kategori Produk target untuk promosi ini!")
+                    final_pid = None
+                    final_cid = sel_cid
+                    final_rid = None
+                elif "Produk Spesifik" in scope_str:
+                    if not sel_pid:
+                        raise Exception("Pilih Produk Target untuk promosi ini!")
+                    final_pid = sel_pid
+                    final_cid = None
+                    final_rid = None
+                else:  # Seluruh Produk Toko
+                    final_pid = None
+                    final_cid = None
+                    final_rid = None
 
                 payload = {
                     "code": code,
                     "name": name,
                     "promo_type": clean_type,
-                    "product_id": sel_pid,
-                    "category_id": sel_cid,
-                    "reward_product_id": sel_rid,
+                    "product_id": final_pid,
+                    "category_id": final_cid,
+                    "reward_product_id": final_rid,
                     "discount_percent": float(ent_disc_pct.get().strip() or "0"),
                     "discount_amount": float(ent_disc_amt.get().strip() or "0"),
                     "min_purchase_qty": int(ent_min_qty.get().strip() or "1"),
@@ -791,6 +1052,10 @@ class MasterPromoView(tk.Frame):
                 messagebox.showinfo("Sukses", msg, parent=dlg)
                 dlg.close_modal()
                 self.load_data()
+                # Sinkronkan update promosi ke POSView jika sedang berjalan
+                pos_v = getattr(self.main_app, "views", {}).get("pos") if hasattr(self.main_app, "views") else None
+                if pos_v and hasattr(pos_v, "load_active_promotions"):
+                    pos_v.load_active_promotions()
 
             def _on_err(err):
                 if not dlg.winfo_exists():

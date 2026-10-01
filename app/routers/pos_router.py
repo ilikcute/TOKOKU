@@ -48,6 +48,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
     snapshot = []
     for p in promos:
         reward_price = to_decimal(p.reward_product.sell_price) if p.reward_product else None
+        p_type_val = p.promo_type.value if hasattr(p.promo_type, "value") else str(p.promo_type)
         snapshot.append({
             "id": p.id,
             "name": p.name,
@@ -57,7 +58,8 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
             "min_purchase_qty": p.min_purchase_qty or 1,
             "discount_amount": to_decimal(p.discount_amount or 0.0),
             "discount_percent": to_decimal(p.discount_percent or 0.0),
-            "promo_type": p.promo_type,
+            "promo_type": p_type_val,
+            "reward_product_id": p.reward_product_id,
             "reward_qty": p.reward_qty or 1,
             "reward_product_sell_price": reward_price,
             "is_stackable": bool(p.is_stackable),
@@ -197,61 +199,90 @@ def calculate_cart_pricing_and_stock(
         buy_price = to_decimal(prod.buy_price or 0.0)
         line_gross = quantize_money(qty_dec * canonical_price)
 
-        # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
-        applicable_promos = []
+        is_reward_item = bool(getattr(item, "is_reward", False))
+        reward_prm_id = getattr(item, "reward_promo_id", None)
 
-        for prm in active_promos:
-            # Cek kecocokan target tier (ALL atau sama dengan tier customer)
-            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
-                continue
+        if is_reward_item:
+            # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
+            line_discount = line_gross
+            matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
+            prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
+            promo_tag = f"🎁 Gratis ({prm_title})"
+        else:
+            # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
+            applicable_promos = []
 
-            matches_product = (prm["product_id"] == prod.id)
-            matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
+            for prm in active_promos:
+                # Cek kecocokan target tier (ALL atau sama dengan tier customer)
+                if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
+                    continue
 
-            if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
-                p_disc = ZERO_MONEY
-                p_disc_amount = to_decimal(prm["discount_amount"])
-                p_disc_pct = to_decimal(prm["discount_percent"])
+                matches_product = (prm["product_id"] == prod.id)
+                matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
 
-                if p_disc_amount > ZERO_MONEY:
-                    p_disc = quantize_money(p_disc_amount * qty_dec)
-                elif p_disc_pct > ZERO_MONEY:
-                    p_disc = quantize_money((p_disc_pct / Decimal("100.0")) * line_gross)
-                elif prm["promo_type"] == "BUY_X_GET_Y":
-                    reward_qty = Decimal(prm["reward_qty"])
-                    min_qty = Decimal(prm["min_purchase_qty"])
-                    multiplier = Decimal(item.qty // prm["min_purchase_qty"])
-                    reward_p = to_decimal(prm["reward_product_sell_price"]) if prm["reward_product_sell_price"] is not None else canonical_price
-                    p_disc = quantize_money(multiplier * (reward_qty * reward_p))
+                if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
+                    p_disc = ZERO_MONEY
+                    p_disc_amount = to_decimal(prm["discount_amount"])
+                    p_disc_pct = to_decimal(prm["discount_percent"])
 
-                applicable_promos.append((prm, p_disc))
+                    if p_disc_amount > ZERO_MONEY:
+                        p_disc = quantize_money(p_disc_amount * qty_dec)
+                    elif p_disc_pct > ZERO_MONEY:
+                        p_disc = quantize_money((p_disc_pct / Decimal("100.0")) * line_gross)
+                    elif prm["promo_type"] == "BUY_X_GET_Y":
+                        # Cek apakah hadiah BOGO sudah dimasukkan sebagai baris reward tersendiri di keranjang
+                        has_reward_line = any(
+                            bool(getattr(it, "is_reward", False)) and getattr(it, "reward_promo_id", None) == prm["id"]
+                            for it in items
+                        )
+                        if has_reward_line:
+                            # Hadiah sudah didiskon 100% pada baris hadiah; jangan kurangi harga barang utama lagi
+                            p_disc = ZERO_MONEY
+                        else:
+                            reward_qty = Decimal(prm["reward_qty"])
+                            min_qty = Decimal(prm["min_purchase_qty"])
+                            multiplier = Decimal(item.qty // prm["min_purchase_qty"])
+                            reward_p = to_decimal(prm["reward_product_sell_price"]) if prm["reward_product_sell_price"] is not None else canonical_price
+                            p_disc = quantize_money(multiplier * (reward_qty * reward_p))
 
-        # Evaluasi Stacking Policy & Diskon Member Tier
-        member_discount = quantize_money((member_disc_pct / Decimal("100.0")) * line_gross) if member_disc_pct > ZERO_MONEY else ZERO_MONEY
-        line_discount = ZERO_MONEY
-        promo_tag = ""
+                    applicable_promos.append((prm, p_disc))
 
-        if applicable_promos:
-            top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
-            prm_name = top_prm.get("name") or "Promo"
-            if top_prm["is_stackable"]:
-                line_discount = quantize_money(top_p_disc + member_discount)
-                promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
-            else:
-                if top_p_disc >= member_discount:
-                    line_discount = top_p_disc
-                    promo_tag = f"🏷️ {prm_name}"
+            # Evaluasi Stacking Policy & Diskon Member Tier
+            member_discount = quantize_money((member_disc_pct / Decimal("100.0")) * line_gross) if member_disc_pct > ZERO_MONEY else ZERO_MONEY
+            line_discount = ZERO_MONEY
+            promo_tag = ""
+
+            if applicable_promos:
+                top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
+                prm_name = top_prm.get("name") or "Promo"
+                has_bogo_reward = any(
+                    bool(getattr(it, "is_reward", False)) and getattr(it, "reward_promo_id", None) == top_prm["id"]
+                    for it in items
+                )
+                if top_prm["is_stackable"]:
+                    line_discount = quantize_money(top_p_disc + member_discount)
+                    promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
                 else:
-                    line_discount = member_discount
-                    promo_tag = f"⭐ Member ({customer_tier})"
+                    if top_p_disc >= member_discount and top_p_disc > ZERO_MONEY:
+                        line_discount = top_p_disc
+                        promo_tag = f"🏷️ {prm_name}"
+                    elif has_bogo_reward:
+                        line_discount = member_discount
+                        promo_tag = f"🏷️ {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
+                    elif member_discount > ZERO_MONEY:
+                        line_discount = member_discount
+                        promo_tag = f"⭐ Member ({customer_tier})"
+                    else:
+                        line_discount = ZERO_MONEY
+                        promo_tag = f"🏷️ {prm_name}"
 
-            if top_prm["floor_price_protection"]:
-                min_floor_total = quantize_money(qty_dec * buy_price)
-                max_allowable_discount = max(ZERO_MONEY, line_gross - min_floor_total)
-                line_discount = min(line_discount, max_allowable_discount)
-        elif member_discount > ZERO_MONEY:
-            line_discount = member_discount
-            promo_tag = f"⭐ Member ({customer_tier})"
+                if top_prm["floor_price_protection"] and line_discount > ZERO_MONEY:
+                    min_floor_total = quantize_money(qty_dec * buy_price)
+                    max_allowable_discount = max(ZERO_MONEY, line_gross - min_floor_total)
+                    line_discount = min(line_discount, max_allowable_discount)
+            elif member_discount > ZERO_MONEY:
+                line_discount = member_discount
+                promo_tag = f"⭐ Member ({customer_tier})"
 
         line_discount = min(line_discount, line_gross)
         canonical_subtotal += line_gross
@@ -286,7 +317,9 @@ def calculate_cart_pricing_and_stock(
             "subtotal": line_gross - line_discount,
             "promo_tag": promo_tag,
             "available_stock": current_avail,
-            "is_stock_sufficient": is_sufficient
+            "is_stock_sufficient": is_sufficient,
+            "is_reward": is_reward_item,
+            "reward_promo_id": reward_prm_id
         })
 
     # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
@@ -358,7 +391,9 @@ def pos_checkout_preview(
             "subtotal": float(item["subtotal"]),
             "promo_tag": item.get("promo_tag", ""),
             "available_stock": item.get("available_stock", 0),
-            "is_stock_sufficient": item.get("is_stock_sufficient", True)
+            "is_stock_sufficient": item.get("is_stock_sufficient", True),
+            "is_reward": bool(item.get("is_reward", False)),
+            "reward_promo_id": item.get("reward_promo_id")
         })
 
     return {
@@ -514,10 +549,10 @@ def pos_checkout(
             db.flush()
 
             # ⚡ DETERMINISTIC MULTI-RESOURCE LOCK ORDERING
-            # Sort items canonically by (store_id, product_id, rack_shelf_id or 0)
+            # Sort items canonically by (store_id, product_id, rack_shelf_id or 0, is_reward)
             sorted_items = sorted(
                 validated_items,
-                key=lambda x: (payload.store_id, x["product_id"], x["rack_shelf_id"] or 0)
+                key=lambda x: (payload.store_id, x["product_id"], x["rack_shelf_id"] or 0, bool(x.get("is_reward", False)))
             )
 
             detail_records = []
@@ -575,11 +610,14 @@ def pos_checkout(
                     created_by=current_user.id
                 ))
 
+                item_name = f"🎁 [HADIAH] {prod.name}" if item.get("is_reward") else prod.name
                 detail_records.append({
-                    "name": prod.name,
+                    "name": item_name,
+                    "barcode": prod.barcode,
                     "qty": item["qty"],
                     "sell_price": float(item["sell_price"]),
                     "discount": float(item["discount_amount"]),
+                    "discount_amount": float(item["discount_amount"]),
                     "subtotal": float(item["subtotal"])
                 })
 

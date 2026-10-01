@@ -420,6 +420,245 @@ class ChangeReturnModal(tk.Toplevel):
                 pass
 
 
+class PromoDetailModal(tk.Toplevel):
+    """
+    Modal Dialog Detail & Mekanisme Promosi:
+    Memberikan rincian mekanisme promosi aktif secara lengkap:
+    - Beli X Gratis Y: Barang target pembelian, barang hadiah gratis, kelipatan bonus, cara input kasir.
+    - Potongan Langsung: Persentase/nominal diskon, min qty pembelian, target produk/kategori.
+    - Minimal Belanja: Syarat minimum total nota belanja, besaran potongan harga.
+    - Dilengkapi tombol cepat untuk langsung memasukkan produk target & hadiah ke keranjang kasir.
+    """
+    def __init__(self, parent_pos, promo_data):
+        super().__init__(parent_pos)
+        self.parent_pos = parent_pos
+        self.promo = promo_data
+        self.title(f"🎁 Detail Mekanisme Promo: {promo_data.get('name', 'Promo')}")
+        modal_w = scale_dpi(680)
+        modal_h = scale_dpi(580)
+        self.geometry(f"{modal_w}x{modal_h}")
+        self.minsize(scale_dpi(580), scale_dpi(480))
+        self.configure(bg=BG_MAIN)
+        self.transient(parent_pos)
+        self.grab_set()
+
+        center_window(self, modal_w, modal_h, parent=parent_pos)
+        self._build_ui()
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def _build_ui(self):
+        p = self.promo
+        ptype = p.get("promo_type", "DIRECT_DISCOUNT")
+        pname = p.get("name", "Promo")
+        pcode = p.get("code", "-")
+
+        # 1. Header Card
+        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header.pack(fill="x", padx=SP_16, pady=(12, 8))
+
+        top_h = tk.Frame(header, bg=BG_SURFACE_CARD)
+        top_h.pack(fill="x", padx=12, pady=(10, 4))
+        tk.Label(top_h, text="🎁 MEKANISME & KETENTUAN PROMO", font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        status_lbl = tk.Label(top_h, text="🟢 AKTIF BERJALAN", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg="#ecfdf5", padx=6, pady=2, relief="solid", bd=1)
+        status_lbl.pack(side="right")
+
+        title_row = tk.Frame(header, bg=BG_SURFACE_CARD)
+        title_row.pack(fill="x", padx=12, pady=(2, 6))
+        tk.Label(title_row, text=pname, font=(FONT_NAME, 13, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w")
+
+        info_row = tk.Frame(header, bg=BG_SURFACE_CARD)
+        info_row.pack(fill="x", padx=12, pady=(0, 10))
+        start_d = p.get("start_date") or "-"
+        end_d = p.get("end_date") or "-"
+        tk.Label(info_row, text=f"Kode: {pcode}   |   📅 Periode: {start_d} s/d {end_d}", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+
+        # 2. Body Container (Scrollable)
+        body_scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        body_scroll.pack(fill="both", expand=True, padx=SP_16, pady=(0, 8))
+
+        # Card A: Rincian Target & Skema Promo
+        card_scheme = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_scheme.pack(fill="x", pady=(0, 8))
+
+        tk.Label(card_scheme, text="📋 RINCIAN SKEMA PROMOSI", font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(10, 6))
+
+        grid_f = tk.Frame(card_scheme, bg=BG_SURFACE_CARD)
+        grid_f.pack(fill="x", padx=12, pady=(0, 10))
+        grid_f.columnconfigure(1, weight=1)
+
+        def _add_row(r_idx, label, val_text, val_fg=TEXT_PRIMARY, val_bold=False):
+            tk.Label(grid_f, text=label, font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=r_idx, column=0, sticky="nw", pady=3)
+            fnt = (FONT_NAME, 9, "bold") if val_bold else (FONT_NAME, 9)
+            tk.Label(grid_f, text=val_text, font=fnt, fg=val_fg, bg=BG_SURFACE_CARD, wraplength=scale_dpi(450), justify="left").grid(row=r_idx, column=1, sticky="w", padx=(10, 0), pady=3)
+
+        row_c = 0
+        if ptype == "BUY_X_GET_Y":
+            type_label = "Beli X Gratis Y (Buy X Get Y / BOGO)"
+            _add_row(row_c, "Tipe Promosi:", type_label, val_fg=COLOR_CYAN, val_bold=True)
+            row_c += 1
+
+            prod_n = p.get("product_name") or "Produk Target"
+            prod_bc = p.get("product_barcode") or "-"
+            min_q = p.get("min_purchase_qty", 1) or 1
+            _add_row(row_c, "Produk Target Beli:", f"{prod_n} (Barcode: {prod_bc})", val_bold=True)
+            row_c += 1
+            _add_row(row_c, "Syarat Minimal Beli:", f"{min_q} pcs per transaksi", val_fg=COLOR_PRIMARY, val_bold=True)
+            row_c += 1
+
+            rew_n = p.get("reward_product_name") or prod_n
+            rew_bc = p.get("reward_product_barcode") or "-"
+            rew_q = p.get("reward_qty", 1) or 1
+            _add_row(row_c, "Item Hadiah (Gratis):", f"🎉 {rew_n} (Barcode: {rew_bc})", val_fg=COLOR_GREEN, val_bold=True)
+            row_c += 1
+            _add_row(row_c, "Jumlah Hadiah Bonus:", f"{rew_q} pcs GRATIS (Potongan 100% senilai harga barang hadiah)", val_fg=COLOR_GREEN, val_bold=True)
+            row_c += 1
+        elif ptype == "MIN_PURCHASE":
+            _add_row(row_c, "Tipe Promosi:", "Minimal Belanja Nota (Min Purchase)", val_fg=COLOR_CYAN, val_bold=True)
+            row_c += 1
+            min_s = float(p.get("min_purchase_amount") or 0)
+            _add_row(row_c, "Syarat Min Belanja:", format_rupiah(min_s), val_fg=COLOR_PRIMARY, val_bold=True)
+            row_c += 1
+
+            disc_p = p.get("discount_percent")
+            disc_a = p.get("discount_amount")
+            disc_val = f"{disc_p:.0f}%" if disc_p and float(disc_p) > 0 else (format_rupiah(disc_a) if disc_a and float(disc_a) > 0 else "0")
+            _add_row(row_c, "Nilai Potongan Diskon:", f"-{disc_val}", val_fg=COLOR_RED, val_bold=True)
+            row_c += 1
+        else:
+            _add_row(row_c, "Tipe Promosi:", "Potongan Langsung (Direct Discount)", val_fg=COLOR_CYAN, val_bold=True)
+            row_c += 1
+            target_str = p.get("product_name") or (f"Kategori: {p.get('category_name')}" if p.get("category_name") else "Seluruh Produk")
+            _add_row(row_c, "Target Produk / Item:", target_str, val_bold=True)
+            row_c += 1
+            min_q = p.get("min_purchase_qty", 1) or 1
+            _add_row(row_c, "Syarat Minimal Beli:", f"{min_q} pcs", val_bold=True)
+            row_c += 1
+
+            disc_p = p.get("discount_percent")
+            disc_a = p.get("discount_amount")
+            disc_val = f"{disc_p:.0f}%" if disc_p and float(disc_p) > 0 else (format_rupiah(disc_a) if disc_a and float(disc_a) > 0 else "0")
+            _add_row(row_c, "Besaran Potongan:", f"-{disc_val}", val_fg=COLOR_RED, val_bold=True)
+            row_c += 1
+
+        # Card B: Panduan Mekanisme Bagi Kasir
+        card_guide = ctk.CTkFrame(body_scroll, fg_color="#f0fdf4", corner_radius=8, border_width=1, border_color="#86efac")
+        card_guide.pack(fill="x", pady=(0, 8))
+
+        tk.Label(card_guide, text="💡 PANDUAN CARA KERJA & MEKANISME KASIR", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4").pack(anchor="w", padx=12, pady=(10, 4))
+
+        if ptype == "BUY_X_GET_Y":
+            prod_n = p.get("product_name") or "Produk Target"
+            rew_n = p.get("reward_product_name") or prod_n
+            min_q = p.get("min_purchase_qty", 1) or 1
+            rew_q = p.get("reward_qty", 1) or 1
+            is_same = (p.get("product_id") == p.get("reward_product_id") or not p.get("reward_product_id"))
+
+            if is_same:
+                guide_txt = (
+                    f"1. Pelanggan membawa total {min_q + rew_q} pcs '{prod_n}'.\n"
+                    f"2. Kasir men-scan sebanyak {min_q + rew_q} pcs pada transaksi penjualan.\n"
+                    f"3. Sistem POS secara otomatis memberikan potongan senilai 1 pcs barang ({rew_q}x gratis Rp 0) pada subtotal nota.\n"
+                    f"4. Pelanggan hanya membayar harga {min_q} pcs barang."
+                )
+            else:
+                guide_txt = (
+                    f"1. Pelanggan membeli {min_q} pcs '{prod_n}'.\n"
+                    f"2. Kasir juga men-scan {rew_q} pcs produk hadiah '{rew_n}' ke dalam keranjang transaksi.\n"
+                    f"3. Sistem POS secara otomatis memotong 100% harga produk hadiah senilai 1 barang gratis (Rp 0).\n"
+                    f"4. Jika stok hadiah habis, segera konfirmasi ke supervisor toko."
+                )
+        elif ptype == "MIN_PURCHASE":
+            min_s = float(p.get("min_purchase_amount") or 0)
+            guide_txt = (
+                f"1. Kasir melayani transaksi belanja seperti biasa.\n"
+                f"2. Begitu subtotal transaksi mencapai minimal {format_rupiah(min_s)}, sistem POS langsung menerapkan diskon promosi secara otomatis.\n"
+                f"3. Diskon tertera jelas pada kalkulasi total tagihan dan struk belanja."
+            )
+        else:
+            min_q = p.get("min_purchase_qty", 1) or 1
+            guide_txt = (
+                f"1. Masukkan produk target ke dalam keranjang transaksi.\n"
+                f"2. Diskon otomatis aktif ketika jumlah barang mencapai minimal {min_q} pcs.\n"
+                f"3. Potongan langsung terlihat di kolom Diskon pada daftar transaksi kasir."
+            )
+
+        tk.Label(card_guide, text=guide_txt, font=(FONT_NAME, 9), fg="#15803d", bg="#f0fdf4", justify="left", padx=12).pack(anchor="w", pady=(0, 10))
+
+        # Card C: Kebijakan Stacking & Floor Price
+        card_policy = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_policy.pack(fill="x", pady=(0, 6))
+
+        tk.Label(card_policy, text="🛡️ KEBIJAKAN STACKING & JAGAAN MARGIN", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
+        pol_grid = tk.Frame(card_policy, bg=BG_SURFACE_CARD)
+        pol_grid.pack(fill="x", padx=12, pady=(0, 10))
+
+        stack_txt = "✅ Boleh Digabung dengan Diskon Member" if p.get("is_stackable") else "❌ Tidak Boleh Ditumpuk Diskon Member (Berdiri Sendiri)"
+        floor_txt = "🛡️ Aktif (Harga Akhir Tidak Boleh Lebih Rendah dari HPP Modal)" if p.get("floor_price_protection", True) else "⚠️ Nonaktif"
+        tier_txt = f"Target Member: {p.get('target_tier', 'ALL')}"
+
+        tk.Label(pol_grid, text=f"• Stacking Member: {stack_txt}", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
+        tk.Label(pol_grid, text=f"• Proteksi Margin HPP: {floor_txt}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
+        tk.Label(pol_grid, text=f"• Hak Member Tier: {tier_txt}", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
+
+        # 3. Action Buttons Frame
+        act_box = tk.Frame(self, bg=BG_MAIN)
+        act_box.pack(fill="x", padx=SP_16, pady=(6, 12))
+
+        btn_close = create_btn_outline(act_box, text="✕ Tutup [Esc]", command=self.destroy, size="md")
+        btn_close.pack(side="right", padx=(6, 0))
+
+        if p.get("product_id"):
+            if ptype == "BUY_X_GET_Y":
+                btn_pkg = create_btn_success(act_box, text="🎁 Masukkan Paket Promo ke Keranjang", command=self._add_bundle_to_cart, size="md")
+                btn_pkg.pack(side="right", padx=(6, 0))
+            else:
+                btn_single = create_btn_primary(act_box, text="➕ Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="md")
+                btn_single.pack(side="right", padx=(6, 0))
+
+    def _add_target_to_cart(self):
+        pid = self.promo.get("product_id")
+        if not pid:
+            messagebox.showinfo("Informasi", "Promosi ini mencakup kategori produk. Silakan scan barcode produk bersangkutan.", parent=self)
+            return
+        p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
+        if not p:
+            messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
+            return
+        qty = self.promo.get("min_purchase_qty", 1) or 1
+        success = self.parent_pos.add_to_cart(p, qty=qty)
+        if success:
+            self.parent_pos.show_scan_alert(f"✅ {qty}x '{p.get('name')}' berhasil dimasukkan ke keranjang!", is_error=False)
+            self.destroy()
+
+    def _add_bundle_to_cart(self):
+        pid = self.promo.get("product_id")
+        if not pid:
+            return
+        target_p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
+        if not target_p:
+            messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
+            return
+
+        rew_id = self.promo.get("reward_product_id") or pid
+        rew_p = next((x for x in self.parent_pos.products if x["id"] == rew_id), None)
+        min_q = self.promo.get("min_purchase_qty", 1) or 1
+        rew_q = self.promo.get("reward_qty", 1) or 1
+
+        if rew_id == pid:
+            total_q = min_q + rew_q
+            success = self.parent_pos.add_to_cart(target_p, qty=total_q)
+            if success:
+                self.parent_pos.show_scan_alert(f"✅ Paket Promo: {total_q}x '{target_p.get('name')}' (termasuk {rew_q}x gratis) dimasukkan!", is_error=False)
+                self.destroy()
+        else:
+            s1 = self.parent_pos.add_to_cart(target_p, qty=min_q)
+            if rew_p:
+                self.parent_pos.add_to_cart(rew_p, qty=rew_q)
+            if s1:
+                self.parent_pos.show_scan_alert(f"✅ Paket BOGO: {min_q}x '{target_p.get('name')}' + {rew_q}x Hadiah '{rew_p.get('name') if rew_p else ''}' dimasukkan!", is_error=False)
+                self.destroy()
+
+
 class POSView(tk.Frame):
     """
     Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret):
@@ -444,6 +683,9 @@ class POSView(tk.Frame):
         self._preview_sync_timer = None
         self.stock_warnings = []
         self.is_checking_out = False
+        self._promo_poll_timer = None
+        self.promo_list_items = []
+        self.dismissed_reward_promo_ids = set()
 
         self._build_ui()
         is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
@@ -453,6 +695,7 @@ class POSView(tk.Frame):
             self._load_pending()
         self._bind_pos_shortcuts()
         self._update_clock()
+        self._start_promo_polling()
 
     # --- M4: Disk Persistence Helpers ---
 
@@ -499,8 +742,13 @@ class POSView(tk.Frame):
         self.after(1000, self._update_clock)
 
     def load_active_promotions(self):
+        if not getattr(api_client, "token", None):
+            return
+
         def _fetch():
-            promos = api_client.get_promotions() or []
+            promos = api_client.get_promotions(is_active=True) or []
+            if isinstance(promos, dict):
+                promos = promos.get("items") or []
             custs = api_client.get_customers(is_active=True) if hasattr(api_client, "get_customers") else []
             return promos, custs
 
@@ -509,18 +757,94 @@ class POSView(tk.Frame):
                 return
             self.active_promotions, self.customers = res
             self._populate_promo_panel()
+            self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
 
         run_in_background(_fetch, on_done=_done, root=self)
 
+    def _start_promo_polling(self):
+        """Auto-polling promosi aktif di background setiap 45 detik."""
+        if not is_widget_alive(self):
+            return
+        if not getattr(self, "is_checking_out", False) and getattr(api_client, "token", None):
+            self.load_active_promotions()
+        if is_widget_alive(self):
+            self._promo_poll_timer = self.after(45000, self._start_promo_polling)
+
+    def destroy(self):
+        if getattr(self, "_promo_poll_timer", None):
+            try:
+                self.after_cancel(self._promo_poll_timer)
+            except Exception:
+                pass
+            self._promo_poll_timer = None
+        if getattr(self, "_preview_sync_timer", None):
+            try:
+                self.after_cancel(self._preview_sync_timer)
+            except Exception:
+                pass
+            self._preview_sync_timer = None
+        if getattr(self, "_search_timer", None):
+            try:
+                self.after_cancel(self._search_timer)
+            except Exception:
+                pass
+            self._search_timer = None
+        super().destroy()
+
+    def close_pos(self):
+        """Menutup layar kasir POS dan kembali ke Dashboard / Menu Utama tanpa perlu logout."""
+        if self.cart:
+            if not messagebox.askyesno(
+                "Konfirmasi Tutup Layar Kasir",
+                "Keranjang belanja saat ini masih berisi item transaksi!\n\n"
+                "Apakah Anda yakin ingin menutup layar kasir dan kembali ke Menu Utama?",
+                parent=self
+            ):
+                return
+        if hasattr(self.main_app, "close_pos_view"):
+            self.main_app.close_pos_view()
+        elif hasattr(self.main_app, "switch_to_tab"):
+            if hasattr(self.main_app, "exit_kiosk_mode"):
+                self.main_app.exit_kiosk_mode()
+            if getattr(self.main_app, "is_sidebar_collapsed", False) and hasattr(self.main_app, "toggle_sidebar"):
+                self.main_app.toggle_sidebar()
+            dest = "dashboard" if self.main_app.has_permission(["dashboard_analytics"]) else "shift"
+            self.main_app.switch_to_tab(dest)
+
+    def _on_promo_listbox_click(self, event=None):
+        sel = self.promo_listbox.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        if hasattr(self, "promo_list_items") and idx < len(self.promo_list_items):
+            p = self.promo_list_items[idx]
+            if p:
+                self.open_promo_detail_modal(p)
+
+    def open_promo_detail_modal(self, promo=None):
+        if not promo:
+            sel = self.promo_listbox.curselection() if hasattr(self, "promo_listbox") else None
+            if sel and hasattr(self, "promo_list_items") and sel[0] < len(self.promo_list_items):
+                promo = self.promo_list_items[sel[0]]
+            if not promo and self.active_promotions:
+                promo = self.active_promotions[0]
+        if not promo:
+            messagebox.showinfo("Promosi", "Tidak ada promosi aktif yang dipilih.", parent=self)
+            return
+        PromoDetailModal(self, promo)
+
     def _populate_promo_panel(self):
         if not hasattr(self, "promo_listbox"):
             return
         self.promo_listbox.delete(0, "end")
+        self.promo_list_items = []
         if not self.active_promotions:
             self.promo_listbox.insert("end", " • Tidak ada promo aktif")
+            self.promo_list_items.append(None)
             self.promo_listbox.insert("end", " • Diskon Member tetap berlaku")
+            self.promo_list_items.append(None)
             return
 
         for p in self.active_promotions:
@@ -532,17 +856,54 @@ class POSView(tk.Frame):
             disc_a = p.get("discount_amount")
 
             if ptype == "BUY_X_GET_Y":
+                min_q = p.get("min_purchase_qty", 1) or 1
+                rew_q = p.get("reward_qty", 1) or 1
+                prod_n = p.get("product_name") or "Produk Spesifik"
+                rew_n = p.get("reward_product_name") or prod_n
+
                 self.promo_listbox.insert("end", f"🎁 {name}")
-                self.promo_listbox.insert("end", f"   Beli {p.get('min_purchase_qty', 1)} Gratis {p.get('reward_qty', 1)}")
-            elif disc_p and float(disc_p) > 0:
-                self.promo_listbox.insert("end", f"🏷️ {name} (-{disc_p:.0f}%)")
-            elif disc_a and float(disc_a) > 0:
-                self.promo_listbox.insert("end", f"🏷️ {name} (-{format_rupiah(disc_a)})")
-            else:
-                self.promo_listbox.insert("end", f"⭐ {name}")
-        self.promo_listbox.insert("end", "━━━━━━━━━━━━━━━━━━━━━━")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", f"   🛒 Beli {min_q}x: {prod_n}")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", f"   🎉 Gratis {rew_q}x: {rew_n}")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "   ℹ️ [Klik 2x / Enter Detail]")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "──────────────────────")
+                self.promo_list_items.append(None)
+            elif ptype == "MIN_PURCHASE":
+                min_s = float(p.get("min_purchase_amount") or 0)
+                disc_str = f"-{disc_p:.0f}%" if disc_p and float(disc_p) > 0 else (f"-{format_rupiah(disc_a)}" if disc_a and float(disc_a) > 0 else "Diskon")
+                self.promo_listbox.insert("end", f"💳 {name}")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", f"   💰 Min Blj: {format_rupiah(min_s)}")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", f"   🏷️ Potongan: {disc_str}")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "   ℹ️ [Klik 2x / Enter Detail]")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "──────────────────────")
+                self.promo_list_items.append(None)
+            else: # DIRECT_DISCOUNT
+                target_desc = p.get("product_name") or (f"Kategori: {p.get('category_name')}" if p.get('category_name') else "Semua Produk")
+                disc_str = f"-{disc_p:.0f}%" if disc_p and float(disc_p) > 0 else (f"-{format_rupiah(disc_a)}" if disc_a and float(disc_a) > 0 else "Diskon")
+                min_q = p.get("min_purchase_qty", 1) or 1
+                self.promo_listbox.insert("end", f"🏷️ {name} ({disc_str})")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", f"   🎯 Target: {target_desc}")
+                self.promo_list_items.append(p)
+                if min_q > 1:
+                    self.promo_listbox.insert("end", f"   📦 Min: {min_q} pcs")
+                    self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "   ℹ️ [Klik 2x / Enter Detail]")
+                self.promo_list_items.append(p)
+                self.promo_listbox.insert("end", "──────────────────────")
+                self.promo_list_items.append(None)
+
         self.promo_listbox.insert("end", "⭐ Silver -2% | Gold -3.5%")
+        self.promo_list_items.append(None)
         self.promo_listbox.insert("end", "⭐ Platinum -5.0%")
+        self.promo_list_items.append(None)
 
     def _build_ui(self):
         # 1. TOP HEADER BANNER: INFORMASI KASIR & DIGITAL CLOCK (SLIM)
@@ -565,6 +926,15 @@ class POSView(tk.Frame):
 
         self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=(FONT_NAME, 8), fg=info_color, bg=BG_SURFACE_CARD)
         self.lbl_shift_info.pack(anchor="w")
+
+        # Tombol Tutup Kasir / Menu Utama di Header Kanan
+        self.btn_close_pos = ctk.CTkButton(
+            header_frame, text="🚪 Tutup Kasir / Menu Utama",
+            font=(FONT_NAME, 9, "bold"), fg_color="#dc2626", hover_color="#b91c1c",
+            text_color="#ffffff", height=scale_dpi(32), corner_radius=6,
+            command=self.close_pos
+        )
+        self.btn_close_pos.pack(side="right", padx=(6, 10), pady=4)
 
         h_right = tk.Frame(header_frame, bg=BG_SURFACE_CARD)
         h_right.pack(side="right", padx=10, pady=3)
@@ -592,11 +962,26 @@ class POSView(tk.Frame):
 
         # A. PANEL PROMOSI (Kompak agar hemat ruang horizontal)
         self.frame_promo = tk.Frame(cart_promo_paned, bg=BG_INPUT_FIELD, bd=1, relief="solid")
-        cart_promo_paned.add(self.frame_promo, minsize=scale_dpi(160), width=scale_dpi(175), stretch="never")
+        cart_promo_paned.add(self.frame_promo, minsize=scale_dpi(180), width=scale_dpi(220), stretch="never")
 
         p_header = tk.Frame(self.frame_promo, bg=BG_SURFACE)
         p_header.pack(fill="x")
-        tk.Label(p_header, text="🎁 MEKANISME PROMO", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left", padx=8, pady=4)
+        tk.Label(p_header, text="🎁 MEKANISME PROMO", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE).pack(side="left", padx=6, pady=4)
+
+        btn_refresh_p = tk.Button(
+            p_header, text="🔄 Refresh", font=(FONT_NAME, 8, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, activebackground=BG_SURFACE,
+            relief="flat", bd=0, cursor="hand2", command=self.load_active_promotions
+        )
+        btn_refresh_p.pack(side="right", padx=4, pady=2)
+
+        btn_promo_detail = tk.Button(
+            self.frame_promo, text="🔍 Detail & Mekanisme [Klik]",
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE,
+            activebackground=BG_INPUT_MUTED, relief="flat", bd=0, cursor="hand2",
+            command=lambda: self.open_promo_detail_modal()
+        )
+        btn_promo_detail.pack(side="bottom", fill="x", padx=2, pady=2)
 
         self.promo_listbox = tk.Listbox(
             self.frame_promo, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
@@ -604,8 +989,11 @@ class POSView(tk.Frame):
         )
         promo_scroll = ttk.Scrollbar(self.frame_promo, orient="vertical", command=self.promo_listbox.yview)
         self.promo_listbox.configure(yscrollcommand=promo_scroll.set)
-        self.promo_listbox.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
-        promo_scroll.pack(side="right", fill="y", pady=4)
+        self.promo_listbox.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=(2, 2))
+        promo_scroll.pack(side="right", fill="y", pady=(2, 2))
+
+        self.promo_listbox.bind("<Double-Button-1>", self._on_promo_listbox_click)
+        self.promo_listbox.bind("<Return>", self._on_promo_listbox_click)
 
         # B. PANEL DAFTAR TRANSAKSI (HERO KERANJANG BELANJAAN)
         frame_cart_main = tk.Frame(cart_promo_paned, bg=BG_SURFACE_CARD)
@@ -643,6 +1031,7 @@ class POSView(tk.Frame):
         scroll_cart_x = ttk.Scrollbar(cart_box, orient="horizontal", command=self.cart_tree.xview)
         self.cart_tree.configure(yscrollcommand=scroll_cart.set, xscrollcommand=scroll_cart_x.set)
         setup_treeview_zebra_striping(self.cart_tree)
+        self.cart_tree.tag_configure("reward_row", background="#f0fdf4", foreground="#15803d")
         scroll_cart_x.pack(side="bottom", fill="x")
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
@@ -978,7 +1367,15 @@ class POSView(tk.Frame):
         self.bind("<Alt-K>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Control-z>", _wrap(lambda e: self._undo_remove_cart()))
         self.bind("<Control-Z>", _wrap(lambda e: self._undo_remove_cart()))
-        self.bind("<Escape>", _wrap(lambda e: self._clear_cart()))
+        self.bind("<Escape>", _wrap(lambda e: self._on_escape_pressed()))
+        self.bind("<Control-p>", _wrap(lambda e: self.open_promo_detail_modal()))
+        self.bind("<Control-P>", _wrap(lambda e: self.open_promo_detail_modal()))
+
+    def _on_escape_pressed(self):
+        if self.cart:
+            self._clear_cart()
+        else:
+            self.close_pos()
 
     def show_scan_alert(self, message, is_error=True):
         """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
@@ -1022,6 +1419,7 @@ class POSView(tk.Frame):
             self.cart.insert(insert_pos, item)
             self.last_removed_cart_item = None
             self._hide_undo_banner()
+            self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
             self.lbl_catalog_status.configure(text=f"✓ Dibatalkan: '{item.get('name', '')}' dipulihkan ke keranjang.")
@@ -1235,7 +1633,7 @@ class POSView(tk.Frame):
                 except (ValueError, TypeError):
                     pass
 
-        existing = next((i for i in self.cart if i["product_id"] == product["id"]), None)
+        existing = next((i for i in self.cart if i["product_id"] == product["id"] and not i.get("is_reward")), None)
 
         if available_stock is not None:
             if available_stock <= 0:
@@ -1275,11 +1673,18 @@ class POSView(tk.Frame):
                 "unit": unit_str,
                 "sell_price": float(product["sell_price"]),
                 "rack_shelf_id": product.get("rack_shelf_id"),
+                "category_id": product.get("category_id"),
                 "qty": add_q,
                 "available_stock": available_stock,
-                "discount_amount": 0.0
+                "discount_amount": 0.0,
+                "is_reward": False
             })
 
+        for prm in getattr(self, "active_promotions", []):
+            if prm.get("product_id") == product["id"] or prm.get("category_id") == product.get("category_id"):
+                self.dismissed_reward_promo_ids.discard(prm.get("id"))
+
+        self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
         return True
@@ -1291,6 +1696,9 @@ class POSView(tk.Frame):
         idx = int(self.cart_tree.item(selected[0])["values"][0]) - 1
         if 0 <= idx < len(self.cart):
             current_item = self.cart[idx]
+            if current_item.get("is_reward"):
+                self.show_scan_alert("ℹ️ Kuantitas item hadiah diatur otomatis berdasarkan jumlah produk belanja utama.", is_error=False)
+                return
             if delta > 0:
                 avail = current_item.get("available_stock")
                 if avail is not None and (current_item["qty"] + delta) > avail:
@@ -1302,6 +1710,7 @@ class POSView(tk.Frame):
             current_item["qty"] += delta
             if current_item["qty"] <= 0:
                 self.cart.pop(idx)
+            self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
 
@@ -1313,16 +1722,25 @@ class POSView(tk.Frame):
         if 0 <= idx < len(self.cart):
             # ⚡ UI-003: Proteksi & Fitur Undo Penghapusan Keranjang
             removed_item = self.cart.pop(idx)
-            self.last_removed_cart_item = (idx, removed_item)
+            if removed_item.get("is_reward"):
+                promo_id = removed_item.get("reward_promo_id")
+                if promo_id:
+                    self.dismissed_reward_promo_ids.add(promo_id)
+            else:
+                self.last_removed_cart_item = (idx, removed_item)
+                item_name = removed_item.get("name", "Barang")
+                self.show_undo_cart_banner(item_name)
+            self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
-            item_name = removed_item.get("name", "Barang")
-            self.show_undo_cart_banner(item_name)
 
     def _clear_cart(self):
+        if hasattr(self, "dismissed_reward_promo_ids"):
+            self.dismissed_reward_promo_ids.clear()
         if self.cart:
             if messagebox.askyesno("Kosongkan Keranjang", "Hapus seluruh barang dari keranjang belanja?", parent=self):
                 self.cart.clear()
+                self._sync_bogo_rewards()
                 self._recalculate_promos()
                 self.render_cart()
                 self.ent_cash_paid.delete(0, "end")
@@ -1382,6 +1800,7 @@ class POSView(tk.Frame):
         self.cart = stashed["cart"]
         self.ent_customer.delete(0, "end")
         self.ent_customer.insert(0, stashed.get("customer", "Umum"))
+        self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
         count = len(self.pending_sales)
@@ -1460,6 +1879,7 @@ class POSView(tk.Frame):
         if not query or query.lower() in ("umum", "-", ""):
             self.selected_customer = None
             self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
+            self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
             return
@@ -1482,6 +1902,7 @@ class POSView(tk.Frame):
             self.selected_customer = None
             self.lbl_cust_badge.configure(text=f"Pelanggan: {query}", fg=TEXT_SECONDARY)
 
+        self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
 
@@ -1665,6 +2086,147 @@ class POSView(tk.Frame):
     def _get_grand_total(self):
         return sum((i["qty"] * i["sell_price"]) - i["discount_amount"] for i in self.cart)
 
+    def _sync_bogo_rewards(self):
+        """
+        Sinkronisasi otomatis item hadiah promosi (BUY_X_GET_Y / Beli X Gratis Y).
+        Jika produk utama yang memenuhi syarat ada di keranjang:
+        - Masukkan item hadiah secara otomatis dengan diskon 100% (Rp 0).
+        - Sesuaikan kuantitas hadiah secara proporsional sesuai kelipatan beli.
+        - Hapus item hadiah jika produk utama dihapus atau kuantitasnya kurang dari batas minimal.
+        """
+        if not hasattr(self, "dismissed_reward_promo_ids"):
+            self.dismissed_reward_promo_ids = set()
+
+        if not getattr(self, "active_promotions", None):
+            self.cart = [it for it in self.cart if not it.get("is_reward")]
+            return
+
+        cust_rec = getattr(self, "selected_customer", None)
+        cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
+        today_val = get_today_wib()
+        today_str = str(today_val)[:10] if today_val else ""
+
+        # Dapatkan semua promo BUY_X_GET_Y yang valid saat ini
+        bogo_promos = []
+        for prm in self.active_promotions:
+            if not prm.get("is_active", True):
+                continue
+            ptype = prm.get("promo_type", "")
+            if hasattr(ptype, "value"):
+                ptype = ptype.value
+            if str(ptype).upper() != "BUY_X_GET_Y":
+                continue
+
+            target_t = prm.get("target_tier", "ALL")
+            if target_t and target_t != "ALL" and target_t.upper() != cust_tier:
+                continue
+
+            s_date = prm.get("start_date")
+            if s_date and s_date != "-" and today_str < str(s_date)[:10]:
+                continue
+            e_date = prm.get("end_date")
+            if e_date and e_date != "-" and today_str > str(e_date)[:10]:
+                continue
+
+            bogo_promos.append(prm)
+
+        active_bogo_promo_ids = {p["id"] for p in bogo_promos}
+
+        # 1. Bersihkan item hadiah di keranjang jika promonya sudah tidak aktif
+        to_remove_indices = []
+        for idx, it in enumerate(self.cart):
+            if it.get("is_reward") and it.get("reward_promo_id") not in active_bogo_promo_ids:
+                to_remove_indices.append(idx)
+        for idx in reversed(to_remove_indices):
+            self.cart.pop(idx)
+
+        # 2. Evaluasi setiap promo BOGO
+        for prm in bogo_promos:
+            promo_id = prm["id"]
+            if promo_id in self.dismissed_reward_promo_ids:
+                continue
+
+            min_q = prm.get("min_purchase_qty", 1) or 1
+            reward_q_per_min = prm.get("reward_qty", 1) or 1
+            pid = prm.get("product_id")
+            cat_id = prm.get("category_id")
+
+            # Hitung total kuantitas produk utama (bukan hadiah) yang memenuhi kriteria
+            qualifying_items = [
+                it for it in self.cart
+                if not it.get("is_reward") and (
+                    (pid is not None and it.get("product_id") == pid) or
+                    (cat_id is not None and it.get("category_id") == cat_id)
+                )
+            ]
+
+            total_purchased_qty = sum(it.get("qty", 0) for it in qualifying_items)
+            multiplier = total_purchased_qty // min_q
+            expected_reward_qty = multiplier * reward_q_per_min
+
+            reward_item = next(
+                (it for it in self.cart if it.get("is_reward") and it.get("reward_promo_id") == promo_id),
+                None
+            )
+
+            if expected_reward_qty > 0:
+                if reward_item:
+                    reward_item["qty"] = expected_reward_qty
+                    reward_item["discount_amount"] = expected_reward_qty * reward_item["sell_price"]
+                else:
+                    rew_pid = prm.get("reward_product_id") or pid
+                    rew_name = prm.get("reward_product_name")
+                    rew_barcode = prm.get("reward_product_barcode")
+                    rew_price = prm.get("reward_product_sell_price")
+                    rew_unit = prm.get("reward_product_unit")
+                    rew_shelf_id = None
+                    rew_stock = None
+
+                    # Cek di qualifying_items (misal Beli Asam Jawa Gratis Asam Jawa)
+                    source_item = next((it for it in qualifying_items if it["product_id"] == rew_pid), None)
+                    if source_item:
+                        rew_name = rew_name or source_item["name"]
+                        rew_barcode = rew_barcode or source_item.get("barcode")
+                        rew_price = source_item["sell_price"] if rew_price is None else rew_price
+                        rew_unit = rew_unit or source_item.get("unit", "PCS")
+                        rew_shelf_id = source_item.get("rack_shelf_id")
+                        rew_stock = source_item.get("available_stock")
+
+                    # Jika belum lengkap, cari di self.products
+                    if not rew_name or rew_price is None:
+                        prod_match = next((p for p in getattr(self, "products", []) if p.get("id") == rew_pid), None)
+                        if prod_match:
+                            rew_name = rew_name or prod_match.get("name")
+                            rew_barcode = rew_barcode or prod_match.get("barcode") or prod_match.get("sku") or prod_match.get("code")
+                            rew_price = float(prod_match.get("sell_price", 0.0)) if rew_price is None else rew_price
+                            rew_unit = rew_unit or prod_match.get("unit", "PCS")
+                            rew_stock = prod_match.get("total_stock")
+
+                    rew_price = float(rew_price or 0.0)
+                    rew_name = rew_name or "Produk Hadiah"
+                    clean_name = rew_name.replace("🎁 [HADIAH] ", "")
+                    full_name = f"🎁 [HADIAH] {clean_name}"
+
+                    new_reward = {
+                        "product_id": rew_pid,
+                        "barcode": rew_barcode or "-",
+                        "name": full_name,
+                        "unit": rew_unit or "PCS",
+                        "sell_price": rew_price,
+                        "rack_shelf_id": rew_shelf_id,
+                        "qty": expected_reward_qty,
+                        "available_stock": rew_stock,
+                        "discount_amount": expected_reward_qty * rew_price,
+                        "is_reward": True,
+                        "reward_promo_id": promo_id,
+                        "reward_source_product_id": pid or (qualifying_items[0]["product_id"] if qualifying_items else None),
+                        "promo_tag": f"🎁 Gratis ({prm.get('name', 'BOGO')})"
+                    }
+                    self.cart.append(new_reward)
+            else:
+                if reward_item:
+                    self.cart.remove(reward_item)
+
     def _recalculate_promos(self):
         cust_query = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
         cust_rec = self.selected_customer
@@ -1678,6 +2240,15 @@ class POSView(tk.Frame):
             qty = item["qty"]
             price = item["sell_price"]
             gross = qty * price
+
+            if item.get("is_reward"):
+                # Item hadiah selalu 100% gratis
+                item["discount_amount"] = gross
+                prm_id = item.get("reward_promo_id")
+                matching_prm = next((p for p in getattr(self, "active_promotions", []) if p.get("id") == prm_id), None)
+                prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
+                item["promo_tag"] = f"🎁 Gratis ({prm_title})"
+                continue
 
             applicable_promos = []
             for prm in self.active_promotions:
@@ -1694,14 +2265,26 @@ class POSView(tk.Frame):
                 if (is_prod_match or is_cat_match) and qty >= min_q:
                     p_disc = 0.0
                     ptype = prm.get("promo_type", "DIRECT_DISCOUNT")
+                    if hasattr(ptype, "value"):
+                        ptype = ptype.value
+                    ptype = str(ptype).upper()
+
                     if prm.get("discount_amount") and float(prm["discount_amount"]) > 0:
                         p_disc = float(prm["discount_amount"]) * qty
                     elif prm.get("discount_percent") and float(prm["discount_percent"]) > 0:
                         p_disc = (float(prm["discount_percent"]) / 100.0) * gross
                     elif ptype == "BUY_X_GET_Y":
-                        rew_q = prm.get("reward_qty", 1) or 1
-                        mult = qty // min_q
-                        p_disc = mult * (rew_q * price)
+                        # Cek apakah hadiah BOGO sudah masuk sebagai baris terpisah di keranjang
+                        has_reward_in_cart = any(
+                            it.get("is_reward") and it.get("reward_promo_id") == prm.get("id")
+                            for it in self.cart
+                        )
+                        if has_reward_in_cart:
+                            p_disc = 0.0
+                        else:
+                            rew_q = prm.get("reward_qty", 1) or 1
+                            mult = qty // min_q
+                            p_disc = mult * (rew_q * price)
 
                     applicable_promos.append((prm, p_disc))
 
@@ -1711,16 +2294,27 @@ class POSView(tk.Frame):
 
             if applicable_promos:
                 top_prm, top_disc = max(applicable_promos, key=lambda x: x[1])
+                prm_name = top_prm.get("name", "Promo")
+                has_bogo_reward = any(
+                    it.get("is_reward") and it.get("reward_promo_id") == top_prm.get("id")
+                    for it in self.cart
+                )
                 if top_prm.get("is_stackable"):
                     line_disc = top_disc + member_disc
-                    promo_tag = f"🏷️ {top_prm.get('name', 'Promo')} + Member"
+                    promo_tag = f"🏷️ {prm_name} + Member" if member_disc > 0 else f"🏷️ {prm_name}"
                 else:
-                    if top_disc >= member_disc:
+                    if top_disc >= member_disc and top_disc > 0:
                         line_disc = top_disc
-                        promo_tag = f"🏷️ {top_prm.get('name', 'Promo')}"
-                    else:
+                        promo_tag = f"🏷️ {prm_name}"
+                    elif has_bogo_reward:
+                        line_disc = member_disc
+                        promo_tag = f"🏷️ {prm_name} + Member ({cust_tier})" if member_disc > 0 else f"🏷️ {prm_name}"
+                    elif member_disc > 0:
                         line_disc = member_disc
                         promo_tag = f"⭐ Member ({cust_tier})"
+                    else:
+                        line_disc = 0.0
+                        promo_tag = f"🏷️ {prm_name}"
             elif member_disc > 0:
                 line_disc = member_disc
                 promo_tag = f"⭐ Member ({cust_tier})"
@@ -1756,10 +2350,12 @@ class POSView(tk.Frame):
             "rack_shelf_id": i.get("rack_shelf_id"),
             "qty": i["qty"],
             "sell_price": i["sell_price"],
-            "discount_amount": i.get("discount_amount", 0.0)
+            "discount_amount": i.get("discount_amount", 0.0),
+            "is_reward": bool(i.get("is_reward", False)),
+            "reward_promo_id": i.get("reward_promo_id")
         } for i in self.cart]
 
-        cart_sig = [(i["product_id"], i["qty"]) for i in self.cart]
+        cart_sig = [(i["product_id"], i["qty"], bool(i.get("is_reward", False))) for i in self.cart]
 
         def _fetch():
             return api_client.preview_checkout(
@@ -1773,26 +2369,39 @@ class POSView(tk.Frame):
             if not is_widget_alive(self) or not res:
                 return
 
-            current_sig = [(i["product_id"], i["qty"]) for i in self.cart]
+            current_sig = [(i["product_id"], i["qty"], bool(i.get("is_reward", False))) for i in self.cart]
             if current_sig != cart_sig:
                 return
 
             server_items = res.get("items", [])
-            server_item_map = {it["product_id"]: it for it in server_items}
-
             has_change = False
-            for item in self.cart:
-                s_item = server_item_map.get(item["product_id"])
-                if s_item:
-                    if "available_stock" in s_item:
-                        item["available_stock"] = s_item["available_stock"]
 
-                    s_disc = float(s_item.get("discount_amount", 0.0))
-                    s_tag = s_item.get("promo_tag", "")
-                    if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
-                        item["discount_amount"] = s_disc
-                        item["promo_tag"] = s_tag
-                        has_change = True
+            if len(server_items) == len(self.cart):
+                for idx, item in enumerate(self.cart):
+                    s_item = server_items[idx]
+                    if s_item.get("product_id") == item["product_id"]:
+                        if "available_stock" in s_item:
+                            item["available_stock"] = s_item["available_stock"]
+                        s_disc = float(s_item.get("discount_amount", 0.0))
+                        s_tag = s_item.get("promo_tag", "")
+                        if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
+                            item["discount_amount"] = s_disc
+                            item["promo_tag"] = s_tag
+                            has_change = True
+            else:
+                server_item_map = {(it["product_id"], bool(it.get("is_reward", False))): it for it in server_items}
+                for item in self.cart:
+                    key = (item["product_id"], bool(item.get("is_reward", False)))
+                    s_item = server_item_map.get(key)
+                    if s_item:
+                        if "available_stock" in s_item:
+                            item["available_stock"] = s_item["available_stock"]
+                        s_disc = float(s_item.get("discount_amount", 0.0))
+                        s_tag = s_item.get("promo_tag", "")
+                        if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
+                            item["discount_amount"] = s_disc
+                            item["promo_tag"] = s_tag
+                            has_change = True
 
             warnings = res.get("stock_warnings", [])
             self.stock_warnings = warnings
@@ -1825,6 +2434,7 @@ class POSView(tk.Frame):
             if item.get("available_stock") is not None and item["qty"] > item["available_stock"]:
                 display_name = f"⚠️ {display_name} (Stok: {int(item['available_stock'])})"
 
+            row_tags = ("reward_row",) if item.get("is_reward") else (get_zebra_tag(i - 1),)
             self.cart_tree.insert("", "end", values=(
                 i,
                 item.get("barcode") or item.get("code") or "-",
@@ -1834,7 +2444,7 @@ class POSView(tk.Frame):
                 f"{item['sell_price']:,.0f}".replace(",", "."),
                 f"{item['discount_amount']:,.0f}".replace(",", "."),
                 f"{item_subtotal:,.0f}".replace(",", ".")
-            ), tags=(get_zebra_tag(i - 1),))
+            ), tags=row_tags)
 
         grand_total = max(0.0, subtotal - total_discount)
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
@@ -2011,7 +2621,9 @@ class POSView(tk.Frame):
             "rack_shelf_id": i.get("rack_shelf_id"),
             "qty": i["qty"],
             "sell_price": i["sell_price"],
-            "discount_amount": i["discount_amount"]
+            "discount_amount": i["discount_amount"],
+            "is_reward": bool(i.get("is_reward", False)),
+            "reward_promo_id": i.get("reward_promo_id")
         } for i in self.cart]
 
         # APP-005: Client-side UUID Idempotency Key
