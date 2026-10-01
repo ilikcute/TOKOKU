@@ -2,9 +2,9 @@ r"""
 TOKOKU POS - SERVER & DATABASE INSTALLER WIZARD
 Aplikasi Setup Wizard Grafis untuk Instalasi & Konfigurasi Komputer Server.
 Menyiapkan:
-- Folder instalasi C:\TOKOKU_SERVER
+- Folder instalasi D:\TOKOKU_SERVER
 - Inisialisasi otomatis Database MySQL pos_inventory_db & 39 tabel retail
-- Akun default: admin (admin123) & kasir (kasir123)
+- Akun default: admin & kasir (password acak dibuat otomatis per instalasi)
 - Konfigurasi koneksi MySQL Database (.env)
 - Konfigurasi Kasir Utama / POS-01 (station_config.json)
 - Buka Port 8000 Windows Firewall otomatis
@@ -21,8 +21,9 @@ import subprocess
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
+from urllib.parse import quote_plus
 
-DEFAULT_INSTALL_DIR = r"C:\TOKOKU_SERVER"
+DEFAULT_INSTALL_DIR = r"D:\TOKOKU_SERVER"
 DEFAULT_DB_HOST = "localhost"
 DEFAULT_DB_PORT = "3306"
 DEFAULT_DB_USER = "root"
@@ -74,14 +75,31 @@ def create_windows_shortcut(target_path, shortcut_path, icon_path=None, descript
         return False
 
 def open_firewall_port_8000():
-    """Membuka port 8000 TCP di Windows Firewall."""
+    """
+    Membuka port 8000 pada Windows Firewall untuk profil Private & Domain
+    (LAN toko) dan subnet lokal saja - bukan untuk semua profil (termasuk Public)
+    dan semua alamat asal seperti sebelumnya. Aturan lama dengan nama yang sama
+    dihapus dulu supaya menjalankan installer berulang kali tidak menumpuk
+    beberapa rule duplikat untuk port yang sama.
+    """
+    rule_name = "TOKOKU POS Server Port 8000"
     try:
+        # Hapus rule lama bernama sama (idempotent, aman kalau belum ada / gagal dihapus)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             f"netsh advfirewall firewall delete rule name=\"{rule_name}\""],
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False
+        )
         cmd = [
             "powershell",
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "netsh advfirewall firewall add rule name=\"TOKOKU POS Server Port 8000\" dir=in action=allow protocol=TCP localport=8000"
+            (
+                f"netsh advfirewall firewall add rule name=\"{rule_name}\" "
+                "dir=in action=allow protocol=TCP localport=8000 "
+                "profile=private,domain remoteip=localsubnet"
+            )
         ]
         subprocess.run(cmd, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=True)
         return True
@@ -89,11 +107,33 @@ def open_firewall_port_8000():
         print(f"Firewall rule error: {e}")
         return False
 
+class DatabaseInitError(Exception):
+    """Dilempar saat inisialisasi skema MySQL gagal sebagian atau seluruhnya."""
+    def __init__(self, message, failed_statements=None, tables_created=0, tables_expected=0):
+        super().__init__(message)
+        self.failed_statements = failed_statements or []
+        self.tables_created = tables_created
+        self.tables_expected = tables_expected
+
+
 def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_path=None, store_name=None):
     """
-    Menghubungkan ke MySQL, membuat database pos_inventory_db,
+    Menghubungkan ke MySQL, membuat database db_name,
     dan mengeksekusi seluruh struktur tabel & seed data dari file SQL.
+
+    Setiap statement yang gagal dicatat (bukan ditelan diam-diam), dan di akhir
+    proses jumlah tabel yang benar-benar ada di database diverifikasi lewat
+    `SHOW TABLES` lalu dibandingkan dengan jumlah statement `CREATE TABLE` pada
+    file sumber. Kalau ada kegagalan atau selisih jumlah tabel, `DatabaseInitError`
+    dilempar supaya wizard tidak melaporkan "instalasi sukses" padahal skemanya
+    tidak lengkap.
     """
+    if not sql_file_path or not os.path.exists(sql_file_path):
+        raise DatabaseInitError(
+            f"File skema database SQL tidak ditemukan di: '{sql_file_path}'. "
+            "Pastikan file 'skema_database_mysql_pos_inventory.sql' berada di folder yang sesuai."
+        )
+
     import pymysql
     conn = pymysql.connect(
         host=db_host,
@@ -103,46 +143,142 @@ def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_pa
         autocommit=True,
         charset='utf8mb4'
     )
+    failed_statements = []
+    tables_expected = 0
+    tables_created = 0
     try:
         with conn.cursor() as cur:
             # 1. Buat database jika belum ada
             cur.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
             cur.execute(f"USE `{db_name}`;")
-            
-            # 2. Eksekusi file SQL skema & seed jika tersedia
-            if sql_file_path and os.path.exists(sql_file_path):
-                with open(sql_file_path, "r", encoding="utf-8") as f:
-                    content = f.read()
 
-                cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
-                statements = []
-                current_stmt = []
-                for line in content.splitlines():
-                    stripped = line.strip()
-                    if not stripped or stripped.startswith("--") or stripped.startswith("/*"):
+            # 2. Eksekusi file SQL skema & seed
+            with open(sql_file_path, "r", encoding="utf-8") as f:
+                content = f.read()
+
+            cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+            statements = []
+            current_stmt = []
+            for line in content.splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("--") or stripped.startswith("/*"):
+                    continue
+                current_stmt.append(line)
+                if stripped.endswith(";"):
+                    full_stmt = "\n".join(current_stmt).strip()
+                    if full_stmt:
+                        statements.append(full_stmt)
+                    current_stmt = []
+
+            tables_expected = sum(
+                1 for s in statements if s.strip().upper().startswith("CREATE TABLE")
+            )
+
+            for stmt in statements:
+                stripped_upper = stmt.strip().upper()
+                # Hindari hardcoded CREATE DATABASE / USE dari file SQL agar database pilihan pengguna tidak tertimpa
+                if stripped_upper.startswith("CREATE DATABASE") or stripped_upper.startswith("USE "):
+                    continue
+                try:
+                    cur.execute(stmt)
+                except Exception as stmt_err:
+                    errno = getattr(stmt_err, "args", [None])[0]
+                    # Errno 1050 = ER_TABLE_EXISTS_ERROR: tabel sudah ada dari run sebelumnya
+                    # Errno 1061 = ER_DUP_KEYNAME: index sudah ada dari run sebelumnya
+                    if errno in (1050, 1061):
                         continue
-                    current_stmt.append(line)
-                    if stripped.endswith(";"):
-                        full_stmt = "\n".join(current_stmt).strip()
-                        if full_stmt:
-                            statements.append(full_stmt)
-                        current_stmt = []
-
-                for stmt in statements:
-                    try:
-                        cur.execute(stmt)
-                    except Exception:
-                        pass
-                cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+                    # Catat kegagalan dengan potongan statement supaya mudah dilacak,
+                    # tapi tetap lanjutkan statement berikutnya (mis. index/FK yang
+                    # saling bergantung urutan tidak boleh menghentikan seluruh proses).
+                    preview = " ".join(stmt.split())[:120]
+                    failed_statements.append(f"{preview}...  ->  {stmt_err}")
+            cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
 
             # 3. Sesuaikan nama toko jika diisi pengguna
             if store_name:
                 try:
                     cur.execute("UPDATE warehouses_stores SET name = %s WHERE id = 1;", (store_name,))
-                except Exception:
-                    pass
+                except Exception as e:
+                    failed_statements.append(f"UPDATE warehouses_stores (set nama toko) -> {e}")
+
+            # 4. Verifikasi akhir: hitung tabel yang benar-benar terbentuk
+            cur.execute("SHOW TABLES;")
+            tables_created = len(cur.fetchall())
     finally:
         conn.close()
+
+    if failed_statements or tables_created == 0 or (tables_expected and tables_created < tables_expected):
+        msg = (
+            f"Skema database tidak lengkap: {tables_created}/{tables_expected} tabel berhasil dibuat, "
+            f"{len(failed_statements)} statement SQL gagal dieksekusi."
+        )
+        raise DatabaseInitError(
+            msg,
+            failed_statements=failed_statements,
+            tables_created=tables_created,
+            tables_expected=tables_expected,
+        )
+
+    return tables_created
+
+
+def generate_strong_password(length=12):
+    """Password acak kuat: campuran huruf besar/kecil & angka, tanpa karakter ambigu (0/O/1/l/I)."""
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+    while True:
+        pw = "".join(secrets.choice(alphabet) for _ in range(length))
+        if (any(c.islower() for c in pw) and any(c.isupper() for c in pw)
+                and any(c.isdigit() for c in pw)):
+            return pw
+
+
+def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name, usernames=("admin", "kasir")):
+    """
+    Mengganti password akun bawaan hasil seed SQL (admin/kasir, default admin123/kasir123)
+    dengan password acak kuat sebelum server pernah online.
+
+    Kredensial `admin123`/`kasir123` tertulis di file SQL seed yang ikut didistribusikan
+    bersama installer - artinya siapa pun yang punya salinan installer tahu kredensial itu.
+    Fungsi ini memastikan password tersebut TIDAK PERNAH aktif di instalasi produksi: begitu
+    skema selesai dibuat, hash password akun bawaan langsung ditimpa dengan nilai acak baru
+    (format bcrypt yang sama dengan `app.auth.get_password_hash`, sehingga kompatibel penuh
+    dengan proses login server). Password baru dikembalikan ke pemanggil HANYA untuk
+    ditampilkan sekali ke operator instalasi di layar - tidak pernah ditulis ke file log,
+    .env, maupun station_config.json.
+    """
+    import pymysql
+    import bcrypt
+
+    generated = {}
+    conn = pymysql.connect(
+        host=db_host, port=int(db_port), user=db_user, password=db_pass,
+        autocommit=True, charset='utf8mb4', database=db_name
+    )
+    try:
+        with conn.cursor() as cur:
+            # Introspeksi kolom tabel users: di skema awal (fresh install), kolom
+            # failed_login_attempts & locked_until belum ada (baru ditambahkan oleh
+            # migrasi FastAPI saat server pertama kali start).
+            cur.execute("SHOW COLUMNS FROM users;")
+            existing_cols = {row[0] for row in cur.fetchall()}
+
+            set_clauses = ["password_hash = %s"]
+            if "failed_login_attempts" in existing_cols:
+                set_clauses.append("failed_login_attempts = 0")
+            if "locked_until" in existing_cols:
+                set_clauses.append("locked_until = NULL")
+            update_sql = f"UPDATE users SET {', '.join(set_clauses)} WHERE username = %s;"
+
+            for uname in usernames:
+                new_pw = generate_strong_password()
+                pw_bytes = new_pw.encode("utf-8")[:72]
+                pw_hash = bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
+                cur.execute(update_sql, (pw_hash, uname))
+                if cur.rowcount > 0:
+                    generated[uname] = new_pw
+    finally:
+        conn.close()
+    return generated
 
 class ServerInstallerWizard(tk.Tk):
     def __init__(self):
@@ -184,6 +320,10 @@ class ServerInstallerWizard(tk.Tk):
         self.var_db_name = tk.StringVar(value=DEFAULT_DB_NAME)
         self.var_store_name = tk.StringVar(value=DEFAULT_STORE_NAME)
         self.var_init_db = tk.BooleanVar(value=True)
+        self.generated_credentials = {}
+        self.tables_created = 0
+        self.use_existing_database = False
+        self.existing_tables_count = 0
         self.var_open_firewall = tk.BooleanVar(value=True)
         self.var_create_desktop = tk.BooleanVar(value=True)
         self.var_db_test_status = tk.StringVar(value="Belum diuji (Pastikan MySQL di Laragon/XAMPP sudah aktif)")
@@ -319,7 +459,7 @@ class ServerInstallerWizard(tk.Tk):
 
         lbl_init_hint = tk.Label(
             chk_box,
-            text="    ✓ Termasuk akun login default: admin (admin123) & kasir (kasir123)",
+            text="    ✓ Termasuk akun login admin & kasir (password acak dibuat otomatis per instalasi)",
             font=("Segoe UI", 8),
             fg="#059669"
         )
@@ -415,8 +555,71 @@ class ServerInstallerWizard(tk.Tk):
     def _start_installation(self):
         target_dir = self.var_install_dir.get().strip()
         if not target_dir:
-            messagebox.showwarning("Perhatian", "Pilih folder instalasi.")
+            messagebox.showwarning("Perhatian", "Pilih folder instalasi.", parent=self)
             return
+
+        self.use_existing_database = False
+        self.existing_tables_count = 0
+
+        # Pre-flight Existing Database Guard: Lindungi data jika database sudah ada dan berisi tabel
+        if self.var_init_db.get():
+            db_host = self.var_db_host.get().strip() or "localhost"
+            db_port = self.var_db_port.get().strip() or "3306"
+            db_user = self.var_db_user.get().strip() or "root"
+            db_pass = self.var_db_pass.get()
+            db_name = self.var_db_name.get().strip() or DEFAULT_DB_NAME
+
+            try:
+                import pymysql
+                conn = pymysql.connect(
+                    host=db_host,
+                    port=int(db_port),
+                    user=db_user,
+                    password=db_pass,
+                    connect_timeout=3
+                )
+                with conn.cursor() as cur:
+                    cur.execute(f"SHOW DATABASES LIKE '{db_name}';")
+                    if cur.fetchone():
+                        cur.execute(f"USE `{db_name}`;")
+                        cur.execute("SHOW TABLES;")
+                        self.existing_tables_count = len(cur.fetchall())
+                conn.close()
+            except Exception:
+                self.existing_tables_count = 0
+
+            if self.existing_tables_count > 0:
+                guard_msg = (
+                    f"⚠️ DATABASE SUDAH TERSEDIA & BERISI DATA ⚠️\n\n"
+                    f"Database target '{db_name}' sudah ada di MySQL dan saat ini berisi {self.existing_tables_count} tabel.\n\n"
+                    f"PILIHAN TINDAKAN:\n"
+                    f"• Klik [YES / YA] : GUNAKAN DATABASE YANG ADA (Direkomendasikan)\n"
+                    f"  Melewati pembuatan ulang tabel. Seluruh data transaksi, produk, dan password\n"
+                    f"  akun yang sudah berjalan akan TETAP AMAN dan tidak ditimpa.\n\n"
+                    f"• Klik [NO / TIDAK] : INISIALISASI ULANG DARI NOL (Destruktif)\n"
+                    f"  Membangun ulang seluruh tabel dan mereset password akun bawaan.\n"
+                    f"  PERINGATAN: Semua data lama akan ditimpa/dihapus!\n\n"
+                    f"• Klik [BATAL] : Hentikan proses instalasi untuk memeriksa kembali.\n\n"
+                    f"Apakah Anda ingin MENGGUNAKAN DATABASE YANG ADA?"
+                )
+                choice = messagebox.askyesnocancel("Database Terdeteksi", guard_msg, parent=self, icon="warning")
+                if choice is None:
+                    # User klik Batal (Cancel)
+                    return
+                elif choice is True:
+                    # User memilih Gunakan Database yang Ada
+                    self.use_existing_database = True
+                else:
+                    # User memilih Tidak (ingin inisialisasi ulang dari nol) -> Minta konfirmasi mutlak
+                    confirm_overwrite = (
+                        f"🚨 KONFIRMASI MUTLAK PENIMPAAN DATA 🚨\n\n"
+                        f"Anda memilih untuk MENGINISIALISASI ULANG database '{db_name}'.\n"
+                        f"Tindakan ini akan MENGHAPUS SEMUA DATA transaksi & master yang ada di {self.existing_tables_count} tabel!\n\n"
+                        f"Apakah Anda benar-benar yakin 100% ingin menghapus dan menimpa database ini?"
+                    )
+                    if not messagebox.askyesno("Konfirmasi Mutlak", confirm_overwrite, parent=self, icon="warning"):
+                        return
+                    self.use_existing_database = False
 
         self.btn_install.config(state=tk.DISABLED)
         self.progress_bar.start(10)
@@ -499,25 +702,54 @@ class ServerInstallerWizard(tk.Tk):
                         break
 
             # 4. Inisialisasi Database MySQL jika dipilih
+            self.generated_credentials = {}
+            self.tables_created = 0
             if self.var_init_db.get():
-                self.after(0, lambda: self.var_status.set("Membuat database MySQL & merestore 39 tabel retail..."))
-                try:
-                    init_mysql_database(
-                        db_host=db_host,
-                        db_port=db_port,
-                        db_user=db_user,
-                        db_pass=db_pass,
-                        db_name=db_name,
-                        sql_file_path=sql_target if os.path.exists(sql_target) else None,
-                        store_name=store_name
-                    )
-                except Exception as db_err:
-                    print(f"Warning saat init DB: {db_err}")
+                if getattr(self, "use_existing_database", False):
+                    self.tables_created = getattr(self, "existing_tables_count", 0)
+                    self.after(0, lambda: self.var_status.set(f"Menggunakan database MySQL eksisting ({self.tables_created} tabel)..."))
+                    print(f"[DB] Mempertahankan database eksisting: {self.tables_created} tabel.")
+                else:
+                    self.after(0, lambda: self.var_status.set("Membuat database MySQL & merestore tabel retail..."))
+                    try:
+                        self.tables_created = init_mysql_database(
+                            db_host=db_host,
+                            db_port=db_port,
+                            db_user=db_user,
+                            db_pass=db_pass,
+                            db_name=db_name,
+                            sql_file_path=sql_target,
+                            store_name=store_name
+                        )
+                        print(f"[DB] Skema berhasil diverifikasi: {self.tables_created} tabel.")
+                    except DatabaseInitError as db_err:
+                        # Jangan lanjutkan instalasi dengan skema yang rusak/tidak lengkap -
+                        # ini akan membuat "instalasi sukses" palsu yang baru ketahuan di kasir.
+                        detail = "\n".join(db_err.failed_statements[:10])
+                        raise RuntimeError(
+                            f"{db_err}\n\nContoh statement yang gagal:\n{detail}\n\n"
+                            f"Periksa versi MySQL dan hak akses user '{db_user}', lalu coba instalasi ulang."
+                        )
+
+                    # 4b. Ganti password akun bawaan (admin/kasir) HANYA jika database dibuat baru -
+                    # mencegah kredensial publik admin123/kasir123 aktif di instalasi produksi,
+                    # namun tidak mereset password akun produksi jika memakai database eksisting.
+                    self.after(0, lambda: self.var_status.set("Mengamankan akun login bawaan (admin/kasir)..."))
+                    try:
+                        self.generated_credentials = randomize_default_user_passwords(
+                            db_host=db_host, db_port=db_port, db_user=db_user,
+                            db_pass=db_pass, db_name=db_name
+                        )
+                    except Exception as cred_err:
+                        print(f"Warning: gagal mengacak password akun bawaan: {cred_err}")
 
             # 5. Buat file .env server
             self.after(0, lambda: self.var_status.set("Membuat file konfigurasi server .env..."))
             secret_key = secrets.token_urlsafe(64)
-            db_auth = f"{db_user}:{db_pass}" if db_pass else db_user
+            # URL-encode user & password: karakter seperti @ : / # ? pada password MySQL
+            # akan merusak parsing DATABASE_URL kalau ditulis apa adanya.
+            db_user_enc = quote_plus(db_user)
+            db_auth = f"{db_user_enc}:{quote_plus(db_pass)}" if db_pass else db_user_enc
             db_url = f"mysql+pymysql://{db_auth}@{db_host}:{db_port}/{db_name}"
 
             env_content = (
@@ -548,16 +780,20 @@ class ServerInstallerWizard(tk.Tk):
                 except Exception:
                     pass
 
+            # Bersihkan field kredensial DB yang mungkin terbawa dari template konfigurasi lama
+            for db_key in ("db_host", "db_port", "db_user", "db_password", "db_name"):
+                config_data.pop(db_key, None)
+
+            # CATATAN KEAMANAN: kredensial MySQL (host/port/user/password) SENGAJA tidak
+            # ditulis ke station_config.json. Tidak ada kode desktop yang membacanya dari
+            # sana (client selalu bicara ke server lewat HTTP API, bukan konek MySQL
+            # langsung) - jadi menyimpannya di sini hanya menambah permukaan bocor data
+            # tanpa manfaat fungsional. Kredensial DB yang sah hanya ada di `.env` server.
             config_data.update({
                 "server_url": "http://localhost:8000",
                 "station_id": "POS-01",
                 "station_name": "Kasir Utama 01",
                 "store_name": store_name,
-                "db_host": db_host,
-                "db_port": int(db_port),
-                "db_user": db_user,
-                "db_password": db_pass,
-                "db_name": db_name,
                 "auto_print_receipt": True
             })
 
@@ -610,16 +846,60 @@ class ServerInstallerWizard(tk.Tk):
         local_ip = get_local_ip()
         target_exe = os.path.join(self.var_install_dir.get().strip(), "TOKOKU_POS.exe")
 
+        is_existing_db = getattr(self, "use_existing_database", False)
+        creds = getattr(self, "generated_credentials", {}) or {}
+
+        if is_existing_db:
+            cred_block = (
+                "AKUN LOGIN:\n"
+                "• Menggunakan akun & password yang SUDAH ADA di database eksisting.\n"
+                "  (Password tidak diubah untuk menjaga akses operator yang sudah berjalan)."
+            )
+        elif creds:
+            cred_lines = "\n".join(
+                f"• {'Administrator' if u == 'admin' else 'Kasir Utama':<14}: username: {u:<6} | password: {p}"
+                for u, p in creds.items()
+            )
+            # Salin otomatis ke clipboard sistem agar pengguna tidak kehilangan password acak
+            try:
+                clip_text = (
+                    f"KREDENSIAL TOKOKU POS SERVER ({self.var_store_name.get().strip()}):\n"
+                    f"URL Server: http://{local_ip}:8000\n"
+                    f"{cred_lines}\n"
+                )
+                self.clipboard_clear()
+                self.clipboard_append(clip_text)
+                self.update()
+            except Exception:
+                pass
+
+            cred_block = (
+                "AKUN LOGIN (PASSWORD ACAK DIBUAT KHUSUS UNTUK INSTALASI INI):\n"
+                f"{cred_lines}\n\n"
+                "📋 Kredensial di atas sudah otomatis disalin ke clipboard Anda!\n"
+                "⚠️ CATAT & SIMPAN password ini sekarang - tidak akan ditampilkan lagi setelah\n"
+                "jendela ini ditutup. Segera ganti lewat menu Hak Akses & Pengguna setelah login pertama."
+            )
+        else:
+            cred_block = (
+                "⚠️ Password akun bawaan TIDAK berhasil diacak otomatis (lihat log instalasi).\n"
+                "Login sementara memakai kredensial seed default SQL - segera ganti manual\n"
+                "lewat menu Hak Akses & Pengguna begitu bisa login."
+            )
+
+        db_name = self.var_db_name.get().strip() or DEFAULT_DB_NAME
+        tbl_count = getattr(self, "tables_created", 0)
+        suffix = " [Database Eksisting]" if is_existing_db else ""
+        tbl_status = f" ({tbl_count} Tabel Siap{suffix})" if tbl_count > 0 else ""
+
         msg = (
             "TOKOKU POS Server & Database Berhasil Dipasang!\n\n"
             f"• Folder Instalasi : {self.var_install_dir.get().strip()}\n"
-            f"• Database MySQL   : pos_inventory_db (39 Tabel Siap)\n"
+            f"• Database MySQL   : {db_name}{tbl_status}\n"
             f"• Alamat IP Server : {local_ip}\n"
             f"• URL untuk Client  : http://{local_ip}:8000\n\n"
             "--------------------------------------------------\n"
-            "AKUN LOGIN DEFAULT SISTEM:\n"
-            "• Administrator : username: admin  | password: admin123\n"
-            "• Kasir Utama   : username: kasir  | password: kasir123\n"
+            f"{cred_block}\n"
             "--------------------------------------------------\n\n"
             "Apakah Anda ingin membuka aplikasi Kasir Utama sekarang?"
         )
