@@ -150,6 +150,8 @@ def build_server_wizard():
         "--onefile",
         "--windowed",
         "--name=Setup_Server",
+        "--hidden-import=pymysql",
+        "--hidden-import=bcrypt",
         f"--distpath={DIST_DIR}",
     ]
     if os.path.exists(icon):
