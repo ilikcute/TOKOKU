@@ -633,6 +633,19 @@ class ServerInstallerWizard(tk.Tk):
 
     def _run_install_thread(self):
         try:
+            # 0. Hentikan instance TOKOKU_POS.exe yang sedang berjalan agar file & koneksi database tidak terkunci
+            self.var_status.set("Memeriksa dan menutup instance TOKOKU POS yang sedang aktif...")
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", "TOKOKU_POS.exe"],
+                    capture_output=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+                )
+                import time
+                time.sleep(1.0)
+            except Exception:
+                pass
+
             target_dir = os.path.abspath(self.var_install_dir.get().strip())
             db_host = self.var_db_host.get().strip() or "localhost"
             db_port = self.var_db_port.get().strip() or "3306"

@@ -148,12 +148,12 @@ def main():
             t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
 
-            # Tunggu server siap hingga selesai proses inisialisasi & sinkronisasi data
-            for attempt in range(50):
-                time.sleep(0.3)
+            # Tunggu server siap hingga selesai proses inisialisasi & sinkronisasi data (maksimal 25 detik)
+            for attempt in range(100):
+                time.sleep(0.25)
                 if is_server_online(server_url):
-                    logger.info(f"Backend Server Siap ({attempt * 0.3:.1f}s).")
-                    print(f"[✓] Backend Server Siap ({attempt * 0.3:.1f}s).")
+                    logger.info(f"Backend Server Siap ({attempt * 0.25:.1f}s).")
+                    print(f"[✓] Backend Server Siap ({attempt * 0.25:.1f}s).")
                     break
             else:
                 logger.warning("Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")

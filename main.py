@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError
 
 from app.config import settings, _INSECURE_SECRET_KEYS
 from app.database import engine, Base, SessionLocal, ensure_schema_migrations
@@ -198,6 +198,36 @@ async def integrity_exception_handler(request: Request, exc: IntegrityError):
             "error": {
                 "code": "DATABASE_INTEGRITY_CONFLICT",
                 "message": "Konflik integritas database (duplikasi data atau pelanggaran referensi).",
+                "details": None,
+                "request_id": req_id
+            }
+        }
+    )
+
+@app.exception_handler(OperationalError)
+async def operational_exception_handler(request: Request, exc: OperationalError):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    err_str = str(exc)
+    if "1205" in err_str or "Lock wait timeout" in err_str:
+        logger.warning(f"[{req_id}] Database Lock Conflict: {exc}")
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "DATABASE_LOCK_TIMEOUT",
+                    "message": "Database sedang sibuk atau terkunci oleh transaksi/proses lain (Tutup Hari atau Pembukaan Shift lain sedang berlangsung). Silakan coba beberapa saat lagi.",
+                    "details": None,
+                    "request_id": req_id
+                }
+            }
+        )
+    logger.error(f"[{req_id}] Database OperationalError: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "DATABASE_OPERATIONAL_ERROR",
+                "message": "Terjadi gangguan operasional pada database. Silakan periksa koneksi server database MySQL.",
                 "details": None,
                 "request_id": req_id
             }

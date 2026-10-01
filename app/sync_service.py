@@ -184,7 +184,6 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             (PriceTagQueue, "price_tag_queues"),
         ]
 
-
         for model_cls, table_name in master_models:
             # Ambil semua data dari MySQL
             src_rows = mysql_db.query(model_cls).all()
@@ -192,7 +191,6 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             # Bersihkan tabel SQLite lama untuk master data agar 100% konsisten
             sqlite_db.query(model_cls).delete(synchronize_session=False)
 
-            
             bulk_dicts = []
             for row in src_rows:
                 # Salin attribute dict bersih (kecuali relationship instance)
@@ -208,13 +206,6 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             synced_counts[table_name] = len(src_rows)
             logger.info(f"Synced {len(src_rows)} records into SQLite `{table_name}`.")
 
-
-        # Tutup sesi
-        if should_close_mysql:
-            mysql_db.close()
-        sqlite_db.close()
-
-
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         total_records = sum(synced_counts.values())
 
@@ -227,7 +218,6 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         save_last_sync_info(metadata)
         logger.info(f"Mirror sync selesai: {total_records} record master data berhasil disalin ke SQLite lokal '{SQLITE_DB_PATH}'.")
 
-
         return {
             "success": True,
             "message": f"Berhasil menyinkronkan {total_records} data master dari MySQL ke SQLite lokal.",
@@ -239,6 +229,16 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         logger.error(f"Error during MySQL to SQLite sync: {e}")
         return {"success": False, "message": f"Terjadi kesalahan saat sinkronisasi: {e}"}
     finally:
+        if should_close_mysql and mysql_db:
+            try:
+                mysql_db.close()
+            except Exception:
+                pass
+        if sqlite_db:
+            try:
+                sqlite_db.close()
+            except Exception:
+                pass
         from app.database import engine
         if mysql_engine and mysql_engine is not engine:
             mysql_engine.dispose()
@@ -341,10 +341,6 @@ def sync_offline_trxs_to_mysql():
         mysql_db.commit()
         sqlite_db.commit()
 
-        # Tutup sesi
-        mysql_db.close()
-        sqlite_db.close()
-
         return {
             "success": True,
             "message": f"Berhasil mengunggah {synced_trxs} transaksi dan {synced_customers} pelanggan offline ke MySQL Server.",
@@ -356,5 +352,17 @@ def sync_offline_trxs_to_mysql():
         logger.error(f"Error syncing offline transactions to MySQL: {e}")
         return {"success": False, "message": f"Gagal mengunggah transaksi offline: {e}"}
     finally:
-        mysql_engine.dispose()
-        sqlite_engine.dispose()
+        if mysql_db:
+            try:
+                mysql_db.close()
+            except Exception:
+                pass
+        if sqlite_db:
+            try:
+                sqlite_db.close()
+            except Exception:
+                pass
+        if mysql_engine:
+            mysql_engine.dispose()
+        if sqlite_engine:
+            sqlite_engine.dispose()
