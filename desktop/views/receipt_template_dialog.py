@@ -54,6 +54,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "store_name": "TOKOKU MINIMARKET",
         "header_address": "Griya Beringin Asri E/12, Semarang",
         "header_phone": "Telp/WA: 0822-4331-1441",
+        "header_npwp": "",
         "show_trx_no": True,
         "show_datetime": True,
         "show_cashier": True,
@@ -74,6 +75,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "store_name": "EMS SOFT",
         "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
         "header_phone": "Customer Care / WA: 0822-4331-1441",
+        "header_npwp": "",
         "show_trx_no": True,
         "show_datetime": True,
         "show_cashier": True,
@@ -268,8 +270,13 @@ class ReceiptTemplateDialog(StandardModal):
         self.var_cashier = tk.BooleanVar(value=True)
         self.var_customer = tk.BooleanVar(value=True)
 
+        tk.Label(grp_header, text="NPWP Toko (opsional):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
+        self.ent_npwp = tk.Entry(grp_header, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
+        self.ent_npwp.grid(row=3, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
+        self.ent_npwp.bind("<KeyRelease>", lambda e: self._update_preview())
+
         chk_f = tk.Frame(grp_header, bg=BG_SURFACE_CARD)
-        chk_f.grid(row=3, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
+        chk_f.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 
         tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
         tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
@@ -377,6 +384,9 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_address.insert(0, t.get("header_address", client_config.get("store_address", "Jl. Pemuda No. 88, Semarang")))
         self.ent_phone.delete(0, "end")
         self.ent_phone.insert(0, t.get("header_phone", client_config.get("store_phone", "0822-4331-1441")))
+        # ⚡ PPN-001 (FASE 3): NPWP toko untuk struk (syarat PKP / PPN keluaran)
+        self.ent_npwp.delete(0, "end")
+        self.ent_npwp.insert(0, t.get("header_npwp", client_config.get("store_npwp", "")) or "")
         
         self.var_trx_no.set(t.get("show_trx_no", True))
         self.var_datetime.set(t.get("show_datetime", True))
@@ -413,6 +423,7 @@ class ReceiptTemplateDialog(StandardModal):
             "store_name": form_data.get("store_name"),
             "store_address": form_data.get("header_address"),
             "store_phone": form_data.get("header_phone"),
+            "store_npwp": form_data.get("header_npwp"),
             "sale_number": "TRX-TEST-001",
             "created_at": get_now_wib().strftime("%d/%m/%Y %H:%M WIB"),
             "cashier_name": "Kasir",
@@ -497,6 +508,7 @@ class ReceiptTemplateDialog(StandardModal):
             "store_name": self.ent_store_name.get().strip(),
             "header_address": self.ent_address.get().strip(),
             "header_phone": self.ent_phone.get().strip(),
+            "header_npwp": self.ent_npwp.get().strip(),
             "show_trx_no": self.var_trx_no.get(),
             "show_datetime": self.var_datetime.get(),
             "show_cashier": self.var_cashier.get(),

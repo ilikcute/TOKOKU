@@ -6,6 +6,7 @@ from sqlalchemy import text
 from typing import Optional
 
 from app.database import get_db, engine
+from app.config import settings
 from app.models import (
     User, Role, WarehouseStore, RackShelf, Category, Unit, Product,
     Promotion, Customer, ProductStock, StockMovement,
@@ -31,6 +32,33 @@ class FactoryResetRequest(BaseModel):
     admin_password: str = Field(..., description="Password akun admin aktif untuk otorisasi tindakan kritis")
     include_sample_products: bool = Field(True, description="Jika True, mengembalikan 25 katalog produk sampel retail")
     reset_store_profile: bool = Field(True, description="Jika True, mengembalikan profil toko ke default EMS SOFT")
+
+
+class PPNConfigOut(BaseModel):
+    """⚡ PPN-001 (FASE 3): konfigurasi PPN efektif yang dibaca klien desktop."""
+    ppn_rate: float = Field(..., description="Tarif PPN aktif dalam persen (0 = PPN nonaktif)")
+    ppn_active: bool = Field(..., description="True bila tarif > 0 dan pajak dihitung")
+    price_includes_tax: bool = Field(
+        False, description="Selalu False: harga jual produk EKSKLUSIF PPN"
+    )
+
+
+@router.get("/ppn", response_model=PPNConfigOut)
+def get_ppn_config(current_user: User = Depends(get_current_user)):
+    """
+    ⚡ PPN-001 (FASE 3): Sumber TUNGGAL tarif PPN bagi klien desktop.
+
+    Dipakai oleh layar kasir (menghitung total tagihan) dan modul cetak label rak
+    (menampilkan harga yang benar-benar dibayar konsumen). Tarif tidak pernah
+    diambil dari konfigurasi station agar seluruh station memakai tarif server
+    yang sama.
+    """
+    rate = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+    return {
+        "ppn_rate": rate,
+        "ppn_active": rate > 0.0,
+        "price_includes_tax": False,
+    }
 
 
 @router.post("/factory-reset")

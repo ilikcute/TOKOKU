@@ -1,6 +1,8 @@
 import os
 import sys
 import gc
+import tempfile
+from pathlib import Path
 import pytest
 
 TEST_DATABASE_URL = os.getenv(
@@ -8,6 +10,48 @@ TEST_DATABASE_URL = os.getenv(
     "mysql+pymysql://root@localhost:3306/pos_inventory_test",
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+# ⚡ PPN-001: Seluruh uji lama ditulis untuk perilaku TANPA pajak. Kunci tarif PPN
+# ke 0 agar hasilnya tetap deterministik walau .env mesin pengembang sudah
+# menyalakan PPN_RATE (mis. 11). Uji khusus PPN menyalakannya sendiri lewat
+# monkeypatch(app.config.settings, "PPN_RATE", 11.0).
+os.environ.setdefault("PPN_RATE", "0.0")
+
+# ---------------------------------------------------------------------------
+# ⚡ WIN-TMP-ACL: Kompatibilitas direktori temp pytest di Windows.
+#
+# pytest membuat seluruh direktori temp-nya dengan `mkdir(mode=0o700)`
+# (lihat Lib/site-packages/_pytest/tmpdir.py baris 133, 135, 152, 162, 166, 191).
+# Pada Windows, mode itu diterjemahkan menjadi security descriptor yang MENOLAK
+# proses pembuatnya sendiri, sehingga `os.scandir()` atas direktori tersebut
+# gagal dengan PermissionError [WinError 5]. Akibatnya setiap uji yang memakai
+# fixture `tmp_path` gagal pada tahap setup, dan direktori sisanya tidak dapat
+# dihapus lagi.
+#
+# Terbukti lewat percobaan langsung (scratch/probe_dir_mode.py):
+#   os.mkdir(p, 0o700) -> os.listdir(p) PermissionError
+#   os.mkdir(p)        -> os.listdir(p) normal
+#
+# Mode direktori tidak bermakna di Windows (hanya bit read-only yang berlaku),
+# jadi mode dipaksa ke default. Pada POSIX shim ini tidak aktif sama sekali.
+# ---------------------------------------------------------------------------
+if sys.platform == "win32":
+    _os_mkdir_original = os.mkdir
+
+    def _os_mkdir_windows_safe(path, mode=0o777, *args, **kwargs):
+        return _os_mkdir_original(path, 0o777, *args, **kwargs)
+
+    os.mkdir = _os_mkdir_windows_safe
+
+# Arahkan temp pytest ke direktori bersih DI DALAM proyek. Direktori temp sesi
+# dapat berisi sisa `pytest-of-*` yang sudah tidak bisa dienumerasi, dan pytest
+# akan gagal saat membersihkannya. Direktori ini diabaikan oleh git.
+_TMP_ROOT = Path(__file__).resolve().parent.parent / ".pytest_basetemp"
+try:
+    _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = str(_TMP_ROOT)
+except Exception:  # pragma: no cover - jangan gagalkan koleksi uji karena ini
+    pass
 
 try:
     import tkinter as tk
@@ -41,6 +85,24 @@ def clean_memory_and_gc():
         pass
     yield
     gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def _stabilize_ppn_rate_for_gui():
+    """
+    ⚡ PPN-001 (FASE 3): layar kasir & modul label rak mengambil tarif PPN dari
+    server saat dibuat (api_client.get_ppn_config). Di lingkungan uji, panggilan
+    itu dibuat deterministik dengan tarif 0 supaya uji UI lama yang ditulis untuk
+    perilaku TANPA pajak tidak bergantung pada ada/tidaknya server pengembang di
+    localhost:8000. Uji khusus PPN menyetel sendiri nilai `view.ppn_rate`.
+    """
+    from unittest.mock import patch
+
+    with patch(
+        "desktop.api_client.APIClient.get_ppn_config",
+        return_value={"ppn_rate": 0.0, "ppn_active": False, "price_includes_tax": False},
+    ):
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

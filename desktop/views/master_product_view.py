@@ -56,6 +56,7 @@ class MasterProductView(tk.Frame):
             "buy_price": "Harga Beli",
             "sell_price": "Harga Jual",
             "margin": "Margin (Profit)",
+            "ppn": "PPN",
             "min_stock": "Batas Min. Stok",
             "max_stock": "Batas Maks. Stok"
         }
@@ -161,7 +162,7 @@ class MasterProductView(tk.Frame):
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
-        cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "min_stock", "max_stock")
+        cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "ppn", "min_stock", "max_stock")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         self._update_tree_headings()
@@ -177,6 +178,7 @@ class MasterProductView(tk.Frame):
         self.tree.column("buy_price", width=80, anchor="e")
         self.tree.column("sell_price", width=80, anchor="e")
         self.tree.column("margin", width=115, anchor="center")
+        self.tree.column("ppn", width=60, anchor="center")
         self.tree.column("min_stock", width=70, anchor="center")
         self.tree.column("max_stock", width=70, anchor="center")
 
@@ -431,6 +433,8 @@ class MasterProductView(tk.Frame):
                 return str(item.get("barcode", "")).lower()
             elif self.sort_col == "unit":
                 return str(item.get("unit", "")).lower()
+            elif self.sort_col == "ppn":
+                return bool(item.get("is_taxable", True))
             return str(item.get(self.sort_col, "")).lower()
 
         filtered.sort(key=_sort_key, reverse=self.sort_reverse)
@@ -469,6 +473,8 @@ class MasterProductView(tk.Frame):
                 margin_str = f"+{margin_pct:.1f}% ({format_rupiah(margin_amt)})"
                 tag = "margin_plus"
 
+            ppn_str = "✔ Ya" if p.get("is_taxable", True) else "— Tidak"
+
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
                 p_code_display,
@@ -481,6 +487,7 @@ class MasterProductView(tk.Frame):
                 format_rupiah(buy_p),
                 format_rupiah(sell_p),
                 margin_str,
+                ppn_str,
                 f"{min_stk} {p.get('unit', 'PCS')}",
                 f"{max_stk} {p.get('unit', 'PCS')}"
             ), tags=(get_zebra_tag(idx), tag))
@@ -525,6 +532,23 @@ class MasterProductView(tk.Frame):
 
     def open_add_product_dialog(self):
         self._ensure_metadata(self._open_add_product_dialog_ui)
+
+    def _default_taxable_for_category(self, cb_cat) -> bool:
+        """
+        ⚡ PPN-001: Ambil default_is_taxable dari kategori yang sedang terpilih
+        pada combobox, agar form produk baru langsung mewarisi kebijakan PPN
+        kategorinya (dan tetap bisa ditimpa manual oleh operator).
+        """
+        try:
+            sel = cb_cat.get()
+            if sel:
+                cid = int(str(sel).split()[0])
+                for c in self.categories:
+                    if isinstance(c, dict) and c.get("id") == cid:
+                        return bool(c.get("default_is_taxable", True))
+        except Exception:
+            pass
+        return True
 
     def _open_add_product_dialog_ui(self):
         if not self.winfo_exists():
@@ -742,6 +766,23 @@ class MasterProductView(tk.Frame):
         if rack_vals: cb_init_rack.current(0)
         cb_init_rack.grid(row=0, column=3, sticky="ew", pady=SP_4, ipady=3)
 
+        # Baris 2 Sub-Card: ⚡ Status PPN (FASE 1 - data master saja; belum mengubah
+        # perhitungan transaksi apa pun). Default mengikuti kategori terpilih.
+        tk.Label(sub_card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_4)
+        var_is_taxable = tk.BooleanVar(value=self._default_taxable_for_category(cb_cat))
+        chk_taxable = tk.Checkbutton(
+            sub_card, text="Barang Kena PPN (harga jual belum termasuk PPN)",
+            variable=var_is_taxable, font=(FONT_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            activebackground=BG_INPUT_MUTED, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
+        )
+        chk_taxable.grid(row=1, column=1, columnspan=3, sticky="ew", pady=SP_4)
+
+        def _sync_taxable_to_category(event=None):
+            var_is_taxable.set(self._default_taxable_for_category(cb_cat))
+
+        cb_cat.bind("<<ComboboxSelected>>", _sync_taxable_to_category)
+
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
@@ -802,6 +843,7 @@ class MasterProductView(tk.Frame):
                     "unit": unit_code,
                     "buy_price": buy_p,
                     "sell_price": sell_p,
+                    "is_taxable": bool(var_is_taxable.get()),
                     "min_display_stock": min_stk,
                     "min_warehouse_stock": min_stk,
                     "max_display_stock": max_stk // 2,
@@ -1115,8 +1157,19 @@ class MasterProductView(tk.Frame):
         ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
 
+        # Row 9: ⚡ Status PPN (FASE 1 - data master saja; belum mengubah transaksi)
+        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
+        var_edit_taxable = tk.BooleanVar(value=bool(prod.get("is_taxable", True)))
+        chk_taxable = tk.Checkbutton(
+            card, text="Barang Kena PPN (harga jual belum termasuk PPN)",
+            variable=var_edit_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
+        )
+        chk_taxable.grid(row=9, column=1, columnspan=3, sticky="ew", pady=4)
+
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(4, 0))
 
         def _submit_edit_prod():
             try:
@@ -1188,6 +1241,7 @@ class MasterProductView(tk.Frame):
                     "rack_id": rack_id,
                     "buy_price": buy_p,
                     "sell_price": sell_p,
+                    "is_taxable": bool(var_edit_taxable.get()),
                     "min_display_stock": min_val,
                     "min_warehouse_stock": min_val,
                     "max_display_stock": max_val // 2,
@@ -1342,6 +1396,8 @@ class MasterProductView(tk.Frame):
                     return str(item.get("barcode", "")).lower()
                 elif sort_col == "unit":
                     return str(item.get("unit", "")).lower()
+                elif sort_col == "ppn":
+                    return bool(item.get("is_taxable", True))
                 return str(item.get(sort_col, "")).lower()
 
             items.sort(key=_sort_key, reverse=sort_reverse)

@@ -318,6 +318,12 @@ class ReceiptFormatter:
             for chunk in textwrap.wrap(phone, width=width):
                 lines.append(chunk.center(width))
 
+        # ⚡ PPN-001 (FASE 3): NPWP toko — syarat struk untuk Pengusaha Kena Pajak.
+        npwp = template.get("header_npwp") or receipt_data.get("store_npwp")
+        if npwp:
+            for chunk in textwrap.wrap(f"NPWP: {npwp}", width=width):
+                lines.append(chunk.center(width))
+
         lines.append(sep_line)
 
         # 2. Metadata Transaksi
@@ -379,6 +385,11 @@ class ReceiptFormatter:
         subtotal_val = Decimal(str(receipt_data.get("subtotal") or 0))
         total_discount = Decimal(str(receipt_data.get("discount_promo") or receipt_data.get("total_discount") or 0))
         tax_val = Decimal(str(receipt_data.get("tax") or 0))
+        # ⚡ PPN-001 (FASE 3): DPP = dasar pengenaan pajak, dan porsi PPN yang
+        # berasal dari barang hadiah (pemberian cuma-cuma) ditampilkan terpisah
+        # agar pembeli paham mengapa ada pajak atas barang yang "gratis".
+        dpp_val = Decimal(str(receipt_data.get("dpp") or 0))
+        tax_reward_val = Decimal(str(receipt_data.get("tax_on_rewards") or 0))
         grand_total = Decimal(str(receipt_data.get("grand_total") or receipt_data.get("final_amount") or 0))
         pay_amount = Decimal(str(receipt_data.get("pay_amount") or grand_total))
         change_amount = Decimal(str(receipt_data.get("change_amount") or 0))
@@ -393,7 +404,11 @@ class ReceiptFormatter:
         if total_discount > 0:
             lines.append(_format_row("Total Diskon", total_discount, is_minus=True))
         if tax_val > 0:
+            if dpp_val > 0:
+                lines.append(_format_row("DPP (Sebelum PPN)", dpp_val))
             lines.append(_format_row("PPN / Pajak", tax_val))
+            if tax_reward_val > 0:
+                lines.append(_format_row("  termasuk PPN hadiah", tax_reward_val))
         lines.append(sep_line)
         lines.append(_format_row("TOTAL AKHIR", grand_total))
         lines.append(sep_line)
@@ -487,6 +502,12 @@ class ReceiptFormatter:
         lines.append(align_line(" + QRIS Standar", format_rupiah_decimal(qris_sales), width))
         lines.append(align_line(" + Kartu Debit EDC", format_rupiah_decimal(debit_sales), width))
         lines.append(align_line(" + Piutang / Kredit", format_rupiah_decimal(credit_sales), width))
+        # ⚡ PPN-001 (FASE 4): pemisahan pajak — hanya tampil bila PPN aktif
+        x_dpp = Decimal(str(x_data.get("total_dpp", 0)))
+        x_tax = Decimal(str(x_data.get("total_tax", 0)))
+        if x_tax > 0:
+            lines.append(align_line(" - DPP (Dasar Pajak)", format_rupiah_decimal(x_dpp), width))
+            lines.append(align_line(" - PPN Keluaran", format_rupiah_decimal(x_tax), width))
         lines.append(div_single)
 
         lines.append("ARUS KAS LACI KASIR:")
@@ -626,6 +647,16 @@ class ReceiptFormatter:
         lines.append(align_line(" - QRIS Standar", format_rupiah_decimal(total_qris), width))
         lines.append(align_line(" - Kartu Debit", format_rupiah_decimal(total_debit), width))
         lines.append(align_line(" - Kartu Kredit", format_rupiah_decimal(total_credit), width))
+        # ⚡ PPN-001 (FASE 4): pemisahan pajak — hanya tampil bila PPN aktif
+        z_dpp = Decimal(str(eod_data.get("total_dpp", 0)))
+        z_tax = Decimal(str(eod_data.get("total_tax", 0)))
+        z_net_kena = Decimal(str(eod_data.get("total_taxable_net_sales", 0)))
+        z_net_bebas = Decimal(str(eod_data.get("total_non_taxable_sales", 0)))
+        if z_tax > 0:
+            lines.append(align_line(" - Penjualan Kena PPN", format_rupiah_decimal(z_net_kena), width))
+            lines.append(align_line(" - Penjualan Bebas PPN", format_rupiah_decimal(z_net_bebas), width))
+            lines.append(align_line(" - DPP (Dasar Pajak)", format_rupiah_decimal(z_dpp), width))
+            lines.append(align_line(" - PPN Keluaran", format_rupiah_decimal(z_tax), width))
         lines.append(div_single)
 
         lines.append("RINGKASAN ARUS KAS HARIAN:")

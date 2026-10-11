@@ -879,6 +879,12 @@ def create_goods_receipt(
             if prod: b_price = float(prod.buy_price)
         total_amt += itm.received_qty * b_price
 
+    # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
+    # Default 0.00 => seluruh perilaku (nilai BPB maupun AP) sama seperti sebelumnya.
+    gr_tax_percent = float(payload.tax_percent or 0.0)
+    gr_tax_amount = round(total_amt * gr_tax_percent / 100.0, 2)
+    gr_grand_total = round(total_amt + gr_tax_amount, 2)
+
     new_gr = GoodsReceipt(
         receipt_no=receipt_no,
         idempotency_key=payload.idempotency_key,
@@ -889,6 +895,8 @@ def create_goods_receipt(
         delivery_note_no=payload.delivery_note_no,
         receipt_date=rec_date,
         total_amount=total_amt,
+        tax_percent=gr_tax_percent,
+        tax_amount=gr_tax_amount,
         notes=payload.notes
     )
     db.add(new_gr)
@@ -1007,12 +1015,19 @@ def create_goods_receipt(
             goods_receipt_id=new_gr.id,
             invoice_date=rec_date,
             due_date=due_dt,
-            total_amount=total_amt,
+            # ⚡ PPN-001 (FASE 5): utang ke supplier = nilai barang + PPN masukan.
+            # Bila tax_percent = 0 (tanpa faktur pajak), nilainya tetap seperti
+            # sebelumnya sehingga tidak ada perubahan perilaku.
+            total_amount=gr_grand_total,
             paid_amount=0.00,
             discount_amount=0.00,
-            remaining_amount=total_amt,
+            remaining_amount=gr_grand_total,
             status=DebtStatusEnum.UNPAID,
-            notes=f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po.po_no})",
+            notes=(
+                f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po.po_no})"
+                + (f" termasuk PPN masukan {gr_tax_percent:g}% = Rp {gr_tax_amount:,.2f}".replace(",", ".")
+                   if gr_tax_amount > 0 else "")
+            ),
             created_by=current_user.id
         )
         db.add(ap_record)
@@ -1032,7 +1047,15 @@ def create_goods_receipt(
                 }
         raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
 
-    return {"message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.", "id": new_gr.id, "receipt_no": receipt_no}
+    return {
+        "message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.",
+        "id": new_gr.id,
+        "receipt_no": receipt_no,
+        # ⚡ PPN-001 (FASE 5): PPN masukan yang tercatat pada BPB ini
+        "tax_percent": gr_tax_percent,
+        "tax_amount": gr_tax_amount,
+        "grand_total": gr_grand_total,
+    }
 
 
 # =============================================================================

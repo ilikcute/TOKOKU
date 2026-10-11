@@ -22,7 +22,11 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_2, SP_4, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
-from desktop.config import client_config, get_pricetag_member_discount_pct
+from desktop.config import (
+    client_config, get_pricetag_member_discount_pct,
+    hitung_harga_bayar as _hitung_harga_bayar,
+    produk_kena_ppn as _produk_kena_ppn,
+)
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.thermal_printer import (
@@ -36,6 +40,24 @@ from desktop.views.button_helper import (
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.utils.barcode_generator import Code128Generator
+
+# =============================================================================
+# ⚡ PPN-001 (FASE 3): HARGA BAYAR KONSUMEN UNTUK LABEL HARGA RAK
+# =============================================================================
+# products.sell_price di database adalah harga EKSLUSIF PPN (belum termasuk PPN).
+# Karena itu label harga rak WAJIB menampilkan harga yang benar-benar dibayar
+# konsumen di kasir: harga jual + PPN, dan hanya untuk produk yang bertanda
+# products.is_taxable = True.
+# Helper ini TIDAK PERNAH mengubah data tersimpan — products.sell_price serta
+# new_price/old_price pada antrean tetap EKSKLUSIF PPN; hanya angka yang
+# ditampilkan/dicetak yang dikonversi.
+#
+# Aturan tersebut kini menjadi SUMBER TUNGGAL di desktop/config.py (diimpor di
+# atas sebagai _produk_kena_ppn / _hitung_harga_bayar) dan dipakai bersama oleh
+# layar kasir, struk, preview label, serta SEMUA jalur cetak label (thermal
+# ESC/POS di berkas ini, TSPL, dan lembar A4 di desktop/thermal_printer.py),
+# supaya tidak ada dua perhitungan harga yang saling menyimpang.
+
 
 class DashedGridCell(tk.Canvas):
     """
@@ -84,8 +106,13 @@ class PriceTagView(tk.Frame):
         self.promotions = []
         self.customers = []
         self.selected_item = None
+        # ⚡ PPN-001 (FASE 3): tarif PPN efektif dari server untuk label rak.
+        # Default 0.0 = PPN tidak aktif -> seluruh tampilan tidak berubah sama sekali.
+        self.ppn_rate = 0.0
 
         self._build_ui()
+        # Ambil tarif PPN sekali secara asinkron (harga jual produk eksklusif PPN)
+        self._load_ppn_config()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
@@ -733,6 +760,59 @@ class PriceTagView(tk.Frame):
             card = self._build_single_price_tag_card(self.tags_grid_frame, item, now_date_str, is_compact=False)
             card.pack(fill="both", expand=True, pady=4)
 
+    def _load_ppn_config(self):
+        """
+        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server (sumber tunggal)
+        SEKALI saat view dibuat. Harga jual produk tersimpan EKSKLUSIF PPN, jadi
+        label rak memerlukan tarif ini agar menampilkan harga yang benar-benar
+        dibayar konsumen.
+        Bila gagal / PPN nonaktif, tarif tetap 0.0 sehingga label rak tampil
+        persis seperti sebelum PPN diaktifkan.
+        """
+        def _fetch():
+            return api_client.get_ppn_config()
+
+        def _on_done(res):
+            try:
+                if not self.winfo_exists():
+                    return
+            except Exception:
+                return
+            try:
+                self.ppn_rate = float((res or {}).get("ppn_rate") or 0.0)
+            except (TypeError, ValueError):
+                self.ppn_rate = 0.0
+            # Render ulang preview label rak dengan tarif yang baru diketahui
+            try:
+                self._render_paper_preview()
+            except Exception:
+                pass
+
+        def _on_error(err):
+            self.ppn_rate = 0.0
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+
+    def _harga_bayar(self, price, product=None):
+        """
+        Harga yang benar-benar dibayar konsumen (angka yang tampil/dicetak pada
+        label rak) dari harga jual eksklusif PPN. Lihat _hitung_harga_bayar():
+        PPN ditambahkan SETELAH diskon member dan hanya untuk produk kena PPN.
+        """
+        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+
+    def _cari_produk_item(self, item):
+        """Cari data produk (termasuk penanda is_taxable) untuk sebuah item antrean."""
+        barcode = str(item.get("barcode") or "").strip()
+        prod_id = item.get("product_id")
+        return next(
+            (p for p in (self.products or []) if (
+                (barcode and p.get("barcode") == barcode) or
+                (prod_id is not None and p.get("id") == prod_id)
+            )),
+            None
+        )
+
     def _get_promo_info_for_item(self, item):
         """
         Mengkalkulasi detail promosi & harga member dari database (promotions & customers):
@@ -814,6 +894,9 @@ class PriceTagView(tk.Frame):
             "code_display": code_display,
             "rack_loc": rack_loc,
             "barcode": barcode,
+            # ⚡ PPN-001 (FASE 3): produk yang dipakai menghitung harga di atas,
+            # sehingga penanda is_taxable-nya pasti konsisten dengan harganya.
+            "product": prod,
             "reg_price": reg_price,
             "member_price": member_price,
             "has_discount": member_price < reg_price,
@@ -834,9 +917,14 @@ class PriceTagView(tk.Frame):
 
         if is_promo:
             info = self._get_promo_info_for_item(item)
-            reg_val = int(info["reg_price"]) if info["reg_price"] == int(info["reg_price"]) else info["reg_price"]
+            # ⚡ PPN-001 (FASE 3): harga di info masih EKSKLUSIF PPN. Konversi ke harga
+            # yang benar-benar dibayar konsumen TEPAT sebelum ditampilkan/dicetak.
+            # Diskon member tetap dihitung dari harga eksklusif, PPN ditambahkan setelahnya.
+            reg_bayar = self._harga_bayar(info["reg_price"], info.get("product"))
+            mbr_bayar = self._harga_bayar(info["member_price"], info.get("product"))
+            reg_val = int(reg_bayar) if reg_bayar == int(reg_bayar) else reg_bayar
             reg_str = f"{reg_val:,}".replace(",", ".")
-            mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
+            mbr_val = int(mbr_bayar) if mbr_bayar == int(mbr_bayar) else mbr_bayar
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
             if is_compact:
@@ -996,6 +1084,9 @@ class PriceTagView(tk.Frame):
             p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
             barcode = str(item.get("barcode", "0000000")).strip()
             price = item.get("new_price", 0)
+            # ⚡ PPN-001 (FASE 3): new_price pada antrean EKSKLUSIF PPN -> tampilkan
+            # harga yang benar-benar dibayar konsumen (produk tak dikenal = kena PPN).
+            price = self._harga_bayar(price, self._cari_produk_item(item))
             prod_id = item.get("product_id") or item.get("id") or 1
             try:
                 code_display = f"{int(prod_id):07d}"
@@ -1189,6 +1280,12 @@ class PriceTagView(tk.Frame):
                         member_price = reg_price
                         period_str = "HARGA REGULER"
 
+                # ⚡ PPN-001 (FASE 3): reg_price/member_price masih EKSKLUSIF PPN.
+                # Konversi keduanya ke harga bayar konsumen TEPAT sebelum dicetak
+                # (diskon member dihitung dari harga eksklusif, PPN menyusul).
+                # Nilai new_price/old_price pada antrean TIDAK diubah.
+                reg_price = self._harga_bayar(reg_price, prod)
+                member_price = self._harga_bayar(member_price, prod)
                 has_discount = member_price < reg_price
                 for _ in range(copies):
                     payload.extend(b"\x1b\x61\x01")  # Center
@@ -1329,7 +1426,9 @@ class PriceTagView(tk.Frame):
                         layout=format_name,
                         tag_style=tag_style_val,
                         copies=copies, products=self.products,
-                        promotions=self.promotions, customers=self.customers
+                        promotions=self.promotions, customers=self.customers,
+                        # ⚡ PPN-001 (FASE 3): lembar A4 juga harus memakai harga bayar
+                        ppn_rate=getattr(self, "ppn_rate", 0.0)
                     )
                     if not ok:
                         raise RuntimeError(msg)
@@ -1338,7 +1437,9 @@ class PriceTagView(tk.Frame):
                         selected_items, printer_name=target_p,
                         label_size=format_name, tag_style=tag_style_val,
                         copies=copies, products=self.products,
-                        promotions=self.promotions, customers=self.customers
+                        promotions=self.promotions, customers=self.customers,
+                        # ⚡ PPN-001 (FASE 3): stiker TSPL juga harus memakai harga bayar
+                        ppn_rate=getattr(self, "ppn_rate", 0.0)
                     )
                     if not ok:
                         raise RuntimeError(msg)
@@ -1396,6 +1497,15 @@ class PriceTagPrintPreviewDialog(StandardModal):
         self.customers = customers or []
         self.on_print = on_print
         self._barcode_photos = []
+        # ⚡ PPN-001 (FASE 3): tarif PPN untuk harga rak pada preview cetak.
+        # Diutamakan dari atribut view induk (PriceTagView sudah mengambilnya
+        # sekali dari server); bila induk tidak menyediakannya, dialog mengambil
+        # sendiri lewat api_client.get_ppn_config() (lihat _load_ppn_config).
+        # Default 0.0 = PPN tidak aktif -> preview tidak berubah sama sekali.
+        try:
+            self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            self.ppn_rate = 0.0
 
         is_thermal_p = is_thermal_printer(printer_name)
         prt_type_badge = "Thermal Roll 58/80mm" if is_thermal_p else "Standar/A4"
@@ -1411,6 +1521,62 @@ class PriceTagPrintPreviewDialog(StandardModal):
         )
 
         self._build_ui()
+        # Fallback: hanya bila tarif belum tersedia dari view induk (mis. dialog
+        # dibuka dari konteks lain) supaya tidak ada tambahan panggilan server.
+        if self.ppn_rate <= 0.0:
+            self._load_ppn_config()
+
+    def _load_ppn_config(self):
+        """
+        ⚡ PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog preview.
+        Diambil sekali secara asinkron; preview dirender ulang setelah tarif tiba.
+        Bila gagal -> tetap 0.0 sehingga label tampil seperti sebelum PPN aktif.
+        """
+        def _fetch():
+            return api_client.get_ppn_config()
+
+        def _on_done(res):
+            try:
+                if not self.winfo_exists():
+                    return
+            except Exception:
+                return
+            try:
+                rate = float((res or {}).get("ppn_rate") or 0.0)
+            except (TypeError, ValueError):
+                rate = 0.0
+            if rate <= 0.0 or rate == self.ppn_rate:
+                return
+            self.ppn_rate = rate
+            # Render ulang isi simulasi kertas dengan harga rak yang benar
+            try:
+                self._render_paper_content()
+            except Exception:
+                pass
+
+        def _on_error(err):
+            self.ppn_rate = 0.0
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+
+    def _harga_bayar(self, price, product=None):
+        """
+        Harga yang benar-benar dibayar konsumen untuk preview label rak.
+        Lihat _hitung_harga_bayar(): PPN ditambahkan setelah diskon member.
+        """
+        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+
+    def _cari_produk_item(self, item):
+        """Cari data produk (termasuk penanda is_taxable) untuk sebuah item antrean."""
+        barcode = str(item.get("barcode") or "").strip()
+        prod_id = item.get("product_id")
+        return next(
+            (p for p in (self.products or []) if (
+                (barcode and p.get("barcode") == barcode) or
+                (prod_id is not None and p.get("id") == prod_id)
+            )),
+            None
+        )
 
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
@@ -1467,6 +1633,20 @@ class PriceTagPrintPreviewDialog(StandardModal):
         scrollbar.pack(side="right", fill="y")
 
         # Render labels on simulated paper
+        self._scroll_content = scroll_content
+        self._render_paper_content()
+
+    def _render_paper_content(self):
+        """
+        Render isi simulasi kertas (A4 / thermal roll / stiker). Dipisah dari
+        _build_ui agar bisa dipanggil ulang saat tarif PPN baru tiba dari server.
+        """
+        scroll_content = getattr(self, "_scroll_content", None)
+        if scroll_content is None:
+            return
+        for widget in scroll_content.winfo_children():
+            widget.destroy()
+
         is_a4 = "A4" in self.format_name
         is_thermal = "Thermal" in self.format_name
 
@@ -1604,6 +1784,9 @@ class PriceTagPrintPreviewDialog(StandardModal):
             "code_display": code_display,
             "rack_loc": rack_loc,
             "barcode": barcode,
+            # ⚡ PPN-001 (FASE 3): produk yang dipakai menghitung harga di atas,
+            # sehingga penanda is_taxable-nya pasti konsisten dengan harganya.
+            "product": prod,
             "reg_price": reg_price,
             "member_price": member_price,
             "has_discount": member_price < reg_price,
@@ -1617,9 +1800,14 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
         if is_promo:
             info = self._get_promo_info(item)
-            reg_val = int(info["reg_price"]) if info["reg_price"] == int(info["reg_price"]) else info["reg_price"]
+            # ⚡ PPN-001 (FASE 3): harga di info masih EKSKLUSIF PPN -> konversi ke
+            # harga bayar konsumen tepat sebelum digambar pada preview kertas.
+            # Diskon member dihitung dari harga eksklusif, PPN ditambahkan setelahnya.
+            reg_bayar = self._harga_bayar(info["reg_price"], info.get("product"))
+            mbr_bayar = self._harga_bayar(info["member_price"], info.get("product"))
+            reg_val = int(reg_bayar) if reg_bayar == int(reg_bayar) else reg_bayar
             reg_str = f"{reg_val:,}".replace(",", ".")
-            mbr_val = int(info["member_price"]) if info["member_price"] == int(info["member_price"]) else info["member_price"]
+            mbr_val = int(mbr_bayar) if mbr_bayar == int(mbr_bayar) else mbr_bayar
             mbr_str = f"{mbr_val:,}".replace(",", ".")
 
             if is_compact:
@@ -1775,6 +1963,8 @@ class PriceTagPrintPreviewDialog(StandardModal):
             p_name = str(item.get("product_name", "PRODUK")).upper()
             barcode = str(item.get("barcode", "0000000000000")).strip()
             price = item.get("new_price", 0)
+            # ⚡ PPN-001 (FASE 3): new_price eksklusif PPN -> gambar harga bayar konsumen
+            price = self._harga_bayar(price, self._cari_produk_item(item))
             prod_id = item.get("product_id") or item.get("id") or 1
             try:
                 code_display = f"{int(prod_id):07d}"
@@ -1893,6 +2083,12 @@ class AddPriceTagQueueDialog(StandardModal):
         self._search_job = None
         self._last_results = []
         self._selected_prod = None
+        # ⚡ PPN-001 (FASE 3): tarif PPN untuk pratinjau harga rak di bawah entry harga.
+        # Diutamakan dari view induk (PriceTagView) yang sudah mengambilnya dari server.
+        try:
+            self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            self.ppn_rate = 0.0
 
         super().__init__(
             parent,
@@ -1905,6 +2101,74 @@ class AddPriceTagQueueDialog(StandardModal):
         )
 
         self._build_ui()
+        # Fallback: hanya bila tarif belum tersedia dari view induk
+        if self.ppn_rate <= 0.0:
+            self._load_ppn_config()
+
+    def _load_ppn_config(self):
+        """
+        ⚡ PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog ini
+        (mis. saat dialog dibuka dari konteks yang bukan PriceTagView).
+        Bila gagal -> tetap 0.0 sehingga label harga rak tidak berubah.
+        """
+        def _fetch():
+            return api_client.get_ppn_config()
+
+        def _on_done(res):
+            try:
+                if not self.winfo_exists():
+                    return
+            except Exception:
+                return
+            try:
+                self.ppn_rate = float((res or {}).get("ppn_rate") or 0.0)
+            except (TypeError, ValueError):
+                self.ppn_rate = 0.0
+            self._update_ppn_info_label()
+
+        def _on_error(err):
+            self.ppn_rate = 0.0
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+
+    def _harga_bayar(self, price, product=None):
+        """
+        Harga rak yang akan tercetak = harga yang benar-benar dibayar konsumen
+        (harga eksklusif + PPN bila produk kena PPN). Lihat _hitung_harga_bayar().
+        """
+        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+
+    def _update_ppn_info_label(self):
+        """
+        ⚡ PPN-001 (FASE 3): tampilkan harga rak yang AKAN tercetak dari entry
+        harga di atasnya (entry tetap EKSKLUSIF PPN — data antrean tidak diubah).
+        Saat PPN nonaktif (tarif <= 0) atau entry belum berisi angka, label
+        disembunyikan sehingga tampilan identik dengan sebelum PPN aktif.
+        """
+        if not hasattr(self, "lbl_ppn_info"):
+            return
+        rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
+        if rate <= 0.0:
+            self.lbl_ppn_info.configure(text="")
+            self.lbl_ppn_info.pack_forget()
+            return
+        raw = self.ent_price.get().strip()
+        try:
+            harga = float(raw)
+        except (TypeError, ValueError):
+            self.lbl_ppn_info.configure(text="")
+            self.lbl_ppn_info.pack_forget()
+            return
+        # Produk belum/tidak dapat diresolusi -> konservatif: anggap kena PPN
+        # supaya label tidak pernah menampilkan harga lebih rendah dari tagihan kasir.
+        bayar = self._harga_bayar(harga, self._selected_prod)
+        self.lbl_ppn_info.configure(text=f"Harga rak termasuk PPN: {format_rupiah(bayar)}")
+        # winfo_manager() kosong = label sedang di-pack_forget (mis. saat PPN mati)
+        if not self.lbl_ppn_info.winfo_manager():
+            self.lbl_ppn_info.pack(anchor="w", pady=(0, 8), after=self.ent_price)
+
+    def _on_price_changed(self, event=None):
+        self._update_ppn_info_label()
 
     def _value_text(self, p):
         barcode = str(p.get("barcode") or "-")
@@ -1969,6 +2233,17 @@ class AddPriceTagQueueDialog(StandardModal):
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
         self.ent_price.pack(fill="x", pady=(0, 8), ipady=4)
+        self.ent_price.bind("<KeyRelease>", self._on_price_changed)
+
+        # ⚡ PPN-001 (FASE 3): informasi harga rak yang AKAN tercetak. Entry di atas
+        # tetap EKSKLUSIF PPN (new_price pada antrean tidak diubah); label ini hanya
+        # memberi tahu harga yang dibayar konsumen. Disembunyikan saat PPN nonaktif.
+        self.lbl_ppn_info = tk.Label(
+            card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_MODAL_CARD,
+            justify="left", anchor="w", wraplength=556
+        )
+        self.lbl_ppn_info.pack(anchor="w", pady=(0, 8), after=self.ent_price)
+        self._update_ppn_info_label()
 
         self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_MODAL_CARD)
         self.lbl_loading.pack(anchor="w", pady=(0, 4))
@@ -2101,7 +2376,10 @@ class AddPriceTagQueueDialog(StandardModal):
         self.ent_prod.delete(0, "end")
         self.ent_prod.insert(0, self._value_text(p))
         self.ent_price.delete(0, "end")
+        # Entry harga tetap diisi harga EKSKLUSIF PPN (data antrean tidak diubah)
         self.ent_price.insert(0, str(int(p.get("sell_price", 0))))
+        # ⚡ PPN-001 (FASE 3): perbarui info harga rak termasuk PPN untuk produk ini
+        self._update_ppn_info_label()
         self.ent_price.focus_set()
 
     def _on_product_selected(self, event=None):

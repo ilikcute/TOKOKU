@@ -125,6 +125,8 @@ def _get_active_template():
             "store_name": client_config.get("store_name", "TOKOKU RETAIL"),
             "header_address": client_config.get("store_address", "Semarang"),
             "header_phone": client_config.get("store_phone", "0822-4331-1441"),
+            # ⚡ PPN-001 (FASE 3): NPWP toko dicetak di bawah header sebagai syarat PKP
+            "header_npwp": client_config.get("store_npwp", ""),
             "show_trx_no": True,
             "show_datetime": True,
             "show_cashier": True,

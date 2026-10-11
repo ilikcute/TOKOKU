@@ -686,6 +686,12 @@ class POSView(tk.Frame):
         self._promo_poll_timer = None
         self.promo_list_items = []
         self.dismissed_reward_promo_ids = set()
+        # ⚡ PPN-001 (FASE 3): tarif PPN dari server + total OTORITATIF hasil preview.
+        # server_pricing_valid menjadi False setiap keranjang berubah, dan baru True
+        # lagi setelah preview untuk keranjang itu tiba (lihat _schedule_.../._on_done).
+        self.ppn_rate = 0.0
+        self.server_pricing = None
+        self.server_pricing_valid = False
 
         self._build_ui()
         is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
@@ -693,6 +699,7 @@ class POSView(tk.Frame):
             self.load_catalog()
             self.load_active_promotions()
             self._load_pending()
+            self._load_ppn_config()
         self._bind_pos_shortcuts()
         self._update_clock()
         self._start_promo_polling()
@@ -1234,7 +1241,22 @@ class POSView(tk.Frame):
         self.lbl_discount = tk.Label(r_disc, text="-Rp 0", font=FONT_LABEL, fg=COLOR_RED, bg=BG_INPUT_FIELD)
         self.lbl_discount.pack(side="right")
 
+        # ⚡ PPN-001 (FASE 3): baris DPP & PPN. Sengaja TIDAK di-pack di sini —
+        # hanya dimunculkan saat tarif PPN aktif, sehingga tampilan toko non-PPN
+        # tetap persis seperti sebelumnya.
+        self.row_dpp = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        tk.Label(self.row_dpp, text="DPP (Dasar Pengenaan Pajak):", font=(FONT_NAME, 10), fg=TEXT_SECONDARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_dpp = tk.Label(self.row_dpp, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD)
+        self.lbl_dpp.pack(side="right")
+
+        self.row_ppn = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        self.lbl_ppn_title = tk.Label(self.row_ppn, text="PPN:", font=(FONT_NAME, 10), fg=TEXT_SECONDARY, bg=BG_INPUT_FIELD)
+        self.lbl_ppn_title.pack(side="left")
+        self.lbl_ppn = tk.Label(self.row_ppn, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD)
+        self.lbl_ppn.pack(side="right")
+
         sep = tk.Frame(card_totals, height=1, bg=BORDER_DEFAULT)
+        self.sep_totals = sep
         sep.pack(fill="x", padx=10, pady=2)
 
         # Banner TOTAL TAGIHAN: teal bg + Consolas 22pt bold — kontras 6.5:1 di atas #0f766e
@@ -1677,7 +1699,10 @@ class POSView(tk.Frame):
                 "qty": add_q,
                 "available_stock": available_stock,
                 "discount_amount": 0.0,
-                "is_reward": False
+                "is_reward": False,
+                # ⚡ PPN-001 (FASE 3): penanda kena PPN dibawa sejak masuk keranjang
+                # agar total tagihan tetap benar sebelum preview server tiba.
+                "is_taxable": bool(product.get("is_taxable", True))
             })
 
         for prm in getattr(self, "active_promotions", []):
@@ -2084,7 +2109,83 @@ class POSView(tk.Frame):
 
 
     def _get_grand_total(self):
-        return sum((i["qty"] * i["sell_price"]) - i["discount_amount"] for i in self.cart)
+        """
+        Total tagihan yang ditagih ke pembeli.
+
+        ⚡ PPN-001 (FASE 3): nilai OTORITATIF diambil dari hasil preview server
+        (satu sumber kebenaran untuk diskon & PPN) selama masih segar untuk
+        keranjang saat ini. Bila belum tersedia, dihitung lokal sebagai perkiraan
+        yang sengaja dibuat TIDAK lebih rendah dari angka server, sehingga kasir
+        tidak pernah menagih kurang; server tetap penentu akhir saat checkout.
+        """
+        if self.server_pricing_valid and self.server_pricing:
+            try:
+                return float(self.server_pricing.get("grand_total") or 0.0)
+            except (TypeError, ValueError):
+                pass
+        return self._estimate_grand_total_local()
+
+    def _estimate_tax_local(self):
+        """Perkiraan (dpp, tax) lokal dari keranjang; (0, 0) bila tarif belum diketahui."""
+        rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
+        if rate <= 0.0:
+            return 0.0, 0.0
+        dpp = 0.0
+        for i in self.cart:
+            if not i.get("is_taxable", True):
+                continue
+            gross = float(i["qty"]) * float(i["sell_price"])
+            disc = float(i.get("discount_amount", 0.0) or 0.0)
+            # Barang hadiah = pemberian cuma-cuma: dasar pajak memakai nilai pasar
+            base = gross if i.get("is_reward") else max(0.0, gross - disc)
+            dpp += base
+        return round(dpp, 2), round(dpp * rate / 100.0, 2)
+
+    def _estimate_grand_total_local(self):
+        subtotal = sum(float(i["qty"]) * float(i["sell_price"]) for i in self.cart)
+        total_discount = sum(float(i.get("discount_amount", 0.0) or 0.0) for i in self.cart)
+        _, tax = self._estimate_tax_local()
+        return max(0.0, subtotal - total_discount) + tax
+
+    def _render_tax_rows(self, dpp_val, tax_val):
+        """Munculkan baris DPP & PPN hanya saat tarif PPN aktif."""
+        rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
+        if not hasattr(self, "row_dpp"):
+            return
+        if rate <= 0.0:
+            self.row_dpp.pack_forget()
+            self.row_ppn.pack_forget()
+            return
+        if not self.row_ppn.winfo_ismapped():
+            self.row_ppn.pack(fill="x", padx=10, pady=1, before=self.sep_totals)
+        if not self.row_dpp.winfo_ismapped():
+            self.row_dpp.pack(fill="x", padx=10, pady=1, before=self.row_ppn)
+        self.lbl_ppn_title.configure(text=f"PPN ({rate:g}%):")
+        self.lbl_dpp.configure(text=format_rupiah(dpp_val))
+        self.lbl_ppn.configure(text=format_rupiah(tax_val))
+
+    def _load_ppn_config(self):
+        """
+        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server (sumber tunggal).
+        Bila gagal, tarif tetap 0 sehingga kasir berperilaku seperti sebelum PPN,
+        dan server tetap menjadi penentu akhir saat checkout.
+        """
+        def _fetch():
+            return api_client.get_ppn_config()
+
+        def _on_done(res):
+            if not is_widget_alive(self) or not res:
+                return
+            try:
+                self.ppn_rate = float(res.get("ppn_rate") or 0.0)
+            except (TypeError, ValueError):
+                self.ppn_rate = 0.0
+            self.render_cart()
+
+        def _on_err(err):
+            self.ppn_rate = 0.0
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _sync_bogo_rewards(self):
         """
@@ -2326,6 +2427,9 @@ class POSView(tk.Frame):
         self._schedule_server_preview_sync()
 
     def _schedule_server_preview_sync(self):
+        # ⚡ PPN-001 (FASE 3): begitu keranjang berubah, total server dianggap
+        # tidak segar lagi sampai preview untuk keranjang baru tiba kembali.
+        self.server_pricing_valid = False
         if getattr(self, "_preview_sync_timer", None):
             try:
                 self.after_cancel(self._preview_sync_timer)
@@ -2373,8 +2477,27 @@ class POSView(tk.Frame):
             if current_sig != cart_sig:
                 return
 
+            # ⚡ PPN-001 (FASE 3): simpan total OTORITATIF server untuk keranjang ini
+            # (diskon + DPP + PPN + total akhir). Angka inilah yang ditampilkan dan
+            # divalidasi saat pembayaran, sehingga kasir & struk tidak pernah beda.
+            try:
+                self.ppn_rate = float(res.get("tax_rate") or 0.0)
+            except (TypeError, ValueError):
+                pass
+
+            new_pricing = {
+                "subtotal": float(res.get("subtotal") or 0.0),
+                "total_discount": float(res.get("total_discount") or 0.0),
+                "dpp": float(res.get("dpp") or 0.0),
+                "tax": float(res.get("tax") or 0.0),
+                "grand_total": float(res.get("grand_total") or 0.0),
+            }
+            pricing_changed = self.server_pricing != new_pricing
+            self.server_pricing = new_pricing
+            self.server_pricing_valid = True
+
             server_items = res.get("items", [])
-            has_change = False
+            has_change = pricing_changed
 
             if len(server_items) == len(self.cart):
                 for idx, item in enumerate(self.cart):
@@ -2446,9 +2569,23 @@ class POSView(tk.Frame):
                 f"{item_subtotal:,.0f}".replace(",", ".")
             ), tags=row_tags)
 
-        grand_total = max(0.0, subtotal - total_discount)
+        # ⚡ PPN-001 (FASE 3): angka otoritatif dari server (termasuk PPN) dipakai
+        # begitu tersedia; sebelum itu tampilkan perkiraan lokal yang setara.
+        if self.server_pricing_valid and self.server_pricing:
+            if self.server_pricing.get("subtotal") is not None:
+                subtotal = float(self.server_pricing["subtotal"])
+            if self.server_pricing.get("total_discount") is not None:
+                total_discount = float(self.server_pricing["total_discount"])
+            dpp_val = float(self.server_pricing.get("dpp") or 0.0)
+            tax_val = float(self.server_pricing.get("tax") or 0.0)
+            grand_total = float(self.server_pricing.get("grand_total") or 0.0)
+        else:
+            dpp_val, tax_val = self._estimate_tax_local()
+            grand_total = max(0.0, subtotal - total_discount) + tax_val
+
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
+        self._render_tax_rows(dpp_val, tax_val)
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
         self._on_cash_paid_change()
 

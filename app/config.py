@@ -60,6 +60,20 @@ class Settings:
     ]
     DEBUG: bool = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
 
+    # ⚡ PPN-001 (FASE 2): Tarif PPN keluaran dalam persen.
+    #   0.0  = PPN tidak dihitung (perilaku sebelum Fase 2; default aman)
+    #  11.0  = PPN 11% untuk produk yang bertanda products.is_taxable = True
+    #
+    # Harga jual produk (products.sell_price) adalah EKSKLUSIF PPN, sehingga:
+    #   grand_total = subtotal - diskon + tax
+    #
+    # CATATAN URUTAN AKTIVASI: jangan menyalakan tarif ini sebelum layar kasir
+    # (desktop/views/pos_view.py) ikut menghitung pajak. Layar kasir masih
+    # menghitung total tagihan sendiri tanpa pajak dan mengirim pay_amount dari
+    # angka itu, sehingga server akan menolak pembayaran TUNAI dengan pesan
+    # "Nominal pembayaran kurang" begitu tarif ini aktif.
+    PPN_RATE: float = float(os.getenv("PPN_RATE", "0.0"))
+
     # ⚡ PERF-002: Connection Pool Tuning (configurable via .env).
     # Default 10 + 20 overflow = max 30 koneksi, agar tidak menghabiskan
     # max_connections MySQL (default 151) terutama jika multi-instance.

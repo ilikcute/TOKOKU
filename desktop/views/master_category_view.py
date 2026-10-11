@@ -111,17 +111,19 @@ class MasterCategoryView(tk.Frame):
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
-        cols = ("no", "name", "desc", "status")
+        cols = ("no", "name", "desc", "ppn", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
         self.tree.heading("no", text="No.")
         self.tree.heading("name", text="Nama Kategori")
         self.tree.heading("desc", text="Deskripsi")
+        self.tree.heading("ppn", text="Default PPN")
         self.tree.heading("status", text="Status")
 
         self.tree.column("no", width=40, anchor="center")
         self.tree.column("name", width=250, anchor="w")
-        self.tree.column("desc", width=450, anchor="w")
-        self.tree.column("status", width=120, anchor="center")
+        self.tree.column("desc", width=400, anchor="w")
+        self.tree.column("ppn", width=100, anchor="center")
+        self.tree.column("status", width=110, anchor="center")
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
@@ -224,6 +226,7 @@ class MasterCategoryView(tk.Frame):
                 base_num + idx + 1,
                 c.get("name", "-"),
                 c.get("description", "-") or "-",
+                "✔ Ya" if c.get("default_is_taxable", True) else "— Tidak",
                 "Aktif" if c.get("is_active", True) else "Nonaktif"
             ), tags=(get_zebra_tag(idx),))
 
@@ -261,8 +264,19 @@ class MasterCategoryView(tk.Frame):
         ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
+        # Row 2: ⚡ Default PPN (FASE 1) — produk BARU di kategori ini mewarisi nilai ini.
+        var_taxable = tk.BooleanVar(value=True)
+        tk.Label(inner, text="Default PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        chk_taxable = tk.Checkbutton(
+            inner, text="Produk baru di kategori ini kena PPN", variable=var_taxable,
+            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+        )
+        chk_taxable.grid(row=2, column=1, sticky="w", pady=8)
+
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
         btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Kategori", size="sm")
@@ -279,10 +293,11 @@ class MasterCategoryView(tk.Frame):
             btn_save.configure(state="disabled", text="Menyimpan...")
             ent_name.configure(state="disabled")
             ent_desc.configure(state="disabled")
+            chk_taxable.configure(state="disabled")
             lbl_loading.configure(text="Sedang mendaftarkan kategori ke database...")
 
             def _task():
-                return api_client.create_category(name, desc)
+                return api_client.create_category(name, desc, default_is_taxable=var_taxable.get())
 
             def _on_done(res):
                 if not dlg.winfo_exists():
@@ -298,6 +313,7 @@ class MasterCategoryView(tk.Frame):
                 btn_save.configure(state="normal", text="✓ Simpan Kategori")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
+                chk_taxable.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -355,8 +371,29 @@ class MasterCategoryView(tk.Frame):
         )
         chk_active.grid(row=2, column=1, sticky="w", pady=8)
 
+        # Row 3: ⚡ Default PPN untuk produk BARU di kategori ini (FASE 1)
+        var_default_taxable = tk.BooleanVar(value=bool(cat.get("default_is_taxable", True)))
+        tk.Label(inner, text="Default PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        chk_default_taxable = tk.Checkbutton(
+            inner, text="Produk baru di kategori ini kena PPN", variable=var_default_taxable,
+            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+        )
+        chk_default_taxable.grid(row=3, column=1, sticky="w", pady=8)
+
+        # Row 4: Aksi massal — terapkan status di atas ke SELURUH produk kategori ini
+        var_apply_all = tk.BooleanVar(value=False)
+        chk_apply_all = tk.Checkbutton(
+            inner, text="Terapkan sekarang ke SEMUA produk di kategori ini", variable=var_apply_all,
+            font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CARD, fg=COLOR_BLUE,
+            activebackground=BG_MODAL_CARD, activeforeground=COLOR_BLUE,
+            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+        )
+        chk_apply_all.grid(row=4, column=1, sticky="w", pady=(0, 8))
+
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
         btn_update = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
@@ -376,15 +413,38 @@ class MasterCategoryView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_desc.configure(state="disabled")
             chk_active.configure(state="disabled")
+            chk_default_taxable.configure(state="disabled")
+            chk_apply_all.configure(state="disabled")
             lbl_loading.configure(text="Sedang memperbarui kategori...")
 
             def _task():
-                return api_client.update_category(cat_id, name=name, description=desc, is_active=is_active)
+                result = api_client.update_category(
+                    cat_id, name=name, description=desc, is_active=is_active,
+                    default_is_taxable=var_default_taxable.get()
+                )
+                # ⚡ PPN-001 (FASE 1): penandaan massal seluruh produk kategori ini.
+                # Hanya mengubah data master — perhitungan transaksi belum terpengaruh.
+                if var_apply_all.get():
+                    bulk = api_client.bulk_set_product_taxable(
+                        var_default_taxable.get(),
+                        category_id=cat_id,
+                        apply_to_category_default=True,
+                    )
+                    return {"category": result, "bulk": bulk}
+                return {"category": result, "bulk": None}
 
             def _on_done(res):
                 if not dlg.winfo_exists():
                     return
-                messagebox.showinfo("Sukses", f"Kategori '{name}' berhasil diperbarui!", parent=dlg)
+                msg = f"Kategori '{name}' berhasil diperbarui!"
+                bulk = res.get("bulk") if isinstance(res, dict) else None
+                if bulk:
+                    label = "KENA" if bulk.get("is_taxable") else "TIDAK KENA"
+                    msg += (
+                        f"\n\n{bulk.get('updated_count', 0)} produk pada kategori ini "
+                        f"sekarang ditandai {label} PPN."
+                    )
+                messagebox.showinfo("Sukses", msg, parent=dlg)
                 dlg.close_modal()
                 self.load_data()
 
@@ -396,6 +456,8 @@ class MasterCategoryView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
                 chk_active.configure(state="normal")
+                chk_default_taxable.configure(state="normal")
+                chk_apply_all.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

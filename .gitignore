@@ -52,6 +52,11 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 .pytest_temp/
+.pytest_basetemp/
+# Sisa direktori temp pytest yang tidak dapat dihapus di lingkungan sandbox
+# Windows (dibuat dengan mode 0o700; lihat catatan di tests/conftest.py).
+.pytest_run_tmp/
+.pytest_tmp_ppn/
 cover/
 
 # Environments (Virtualenv)

@@ -407,6 +407,14 @@ class ProcurementGRView(tk.Frame):
         )
         btn_cal.pack(side="left", padx=(SP_2, SP_16))
 
+        # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
+        # Biarkan 0 bila supplier tidak menerbitkan faktur pajak (non-PKP) —
+        # nilai BPB maupun utang (AP) tidak akan berubah.
+        tk.Label(r2, text="PPN Masukan (%):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=15, anchor="w").pack(side="left")
+        ent_ppn = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=6)
+        ent_ppn.insert(0, "0")
+        ent_ppn.pack(side="left", padx=(SP_0, SP_16), ipady=3)
+
         tk.Label(r2, text="Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         lbl_lokasi = tk.Label(r2, text=" 🏢 Stok Umum Gudang (Wajib) ", font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
         lbl_lokasi.pack(side="left")
@@ -668,12 +676,21 @@ class ProcurementGRView(tk.Frame):
             supp_id = po.get("supplier_id")
             rec_date_str = ent_rec_date.get().strip() or get_today_wib().strftime("%Y-%m-%d")
 
+            # ⚡ PPN-001 (FASE 5): tarif PPN masukan dari faktur pajak supplier
+            try:
+                ppn_pct = float((ent_ppn.get().strip() or "0").replace(",", "."))
+            except ValueError:
+                ppn_pct = 0.0
+            if ppn_pct < 0:
+                ppn_pct = 0.0
+
             payload = {
                 "po_id": po_id,
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": supp_id,
                 "delivery_note_no": ent_sj.get().strip(),
                 "receipt_date": rec_date_str,
+                "tax_percent": ppn_pct,
                 "notes": f"Penerimaan BPB dari PO #{po.get('po_no', '-')}",
                 "items": [
                     {

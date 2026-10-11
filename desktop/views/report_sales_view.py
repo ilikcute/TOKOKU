@@ -566,6 +566,7 @@ class ReportSalesView(ctk.CTkFrame):
         # 3. KPI SUMMARY CARDS (7 Standardized Cards Grid)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
         kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
+        self.kpi_frame = kpi_frame
 
         for i in range(7):
             kpi_frame.columnconfigure(i, weight=1)
@@ -598,6 +599,17 @@ class ReportSalesView(ctk.CTkFrame):
         self.kpi_speed = self._create_kpi_card(
             kpi_frame, 6, "⏱️ KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, BG_TEAL_TINT
         )
+
+        # ⚡ PPN-001 (FASE 5): strip ringkas pemisahan pajak.
+        # Sengaja TIDAK di-pack di sini — hanya dimunculkan saat periode yang
+        # ditampilkan benar-benar memuat PPN, sehingga tampilan toko non-PPN
+        # tetap identik dengan sebelumnya.
+        self.frame_ppn = tk.Frame(container, bg=BG_SURFACE_CARD, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        self.lbl_ppn_strip = tk.Label(
+            self.frame_ppn, text="", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w", justify="left"
+        )
+        self.lbl_ppn_strip.pack(fill="x", padx=10, pady=4)
 
         # ---------------------------------------------------------------------
         # 4. TABLE CARD & PAGINATION
@@ -935,6 +947,27 @@ class ReportSalesView(ctk.CTkFrame):
         # KPI 7: Kecepatan Ritel (SPD & STD)
         if hasattr(self, "kpi_speed") and self.kpi_speed:
             self.kpi_speed.configure(text=f"SPD: {format_rupiah(spd)} | STD: {std:.1f}")
+
+        # ⚡ PPN-001 (FASE 5): strip pemisahan pajak. Tampil hanya bila ada pajak,
+        # sehingga laporan periode tanpa PPN tidak berubah tampilannya.
+        tax_val = float(summary.get("total_tax", 0.0) or 0.0)
+        if hasattr(self, "frame_ppn") and self.frame_ppn:
+            if tax_val > 0:
+                dpp_val = float(summary.get("total_dpp", 0.0) or 0.0)
+                net_kena = float(summary.get("total_net_taxable", 0.0) or 0.0)
+                net_bebas = float(summary.get("total_net_non_taxable", 0.0) or 0.0)
+                with_tax = float(summary.get("total_with_tax", sales + tax_val) or 0.0)
+                self.lbl_ppn_strip.configure(text=(
+                    f"🧾 PPN Keluaran: {format_rupiah(tax_val)}   |   "
+                    f"DPP: {format_rupiah(dpp_val)}   |   "
+                    f"Kena PPN: {format_rupiah(net_kena)}   |   "
+                    f"Bebas PPN: {format_rupiah(net_bebas)}   |   "
+                    f"Total termasuk PPN: {format_rupiah(with_tax)}"
+                ))
+                if not self.frame_ppn.winfo_ismapped():
+                    self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
+            else:
+                self.frame_ppn.pack_forget()
 
     def apply_filters(self):
         """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""

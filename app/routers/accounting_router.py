@@ -12,7 +12,7 @@ from app.models import (
     AccountsReceivable, ReceivableInstallment,
     DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum,
     Supplier, Customer, User, ShiftLog, WarehouseStore,
-    PurchaseOrder, GoodsReceipt, Transaction
+    PurchaseOrder, GoodsReceipt, Transaction, SalesReturn
 )
 
 from app.schemas import (
@@ -586,4 +586,120 @@ def get_accounting_summary(
             "unpaid_count": ar_unpaid_count,
             "overdue_count": ar_overdue_count
         }
+    }
+
+
+# =============================================================================
+# ⚡ PPN-001 (FASE 5): REKAPITULASI PPN (PPN KELUARAN vs PPN MASUKAN)
+# =============================================================================
+@router.get("/tax-summary")
+def get_tax_summary(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Rekapitulasi PPN untuk satu masa pajak.
+
+    • PPN KELUARAN = Σ Transaction.tax − Σ SalesReturn.tax_amount pada periode
+      (PPN yang dikembalikan ke konsumen lewat retur penjualan mengurangi pajak
+      keluaran, konsisten dengan perlakuan pada Z-Report).
+    • PPN MASUKAN  = Σ GoodsReceipt.tax_amount (dari faktur pajak supplier yang
+      diisi saat penerimaan barang).
+    • KURANG BAYAR = keluaran − masukan. Nilai negatif berarti lebih bayar.
+
+    CATATAN PENTING: retur pembelian ke supplier BELUM mengurangi PPN masukan,
+    karena tabel purchase_returns belum menyimpan nilai pajaknya. Selama itu
+    belum ada, PPN masukan pada periode yang memuat retur pembelian akan
+    tercatat lebih besar dari seharusnya — jangan jadikan angka ini dasar
+    pelaporan tanpa memperhitungkan hal tersebut.
+    """
+    t_start = None
+    t_end = None
+    if start_date:
+        try:
+            t_start = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date tidak valid (YYYY-MM-DD)")
+    if end_date:
+        try:
+            t_end = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format end_date tidak valid (YYYY-MM-DD)")
+
+    # --- PPN KELUARAN & DPP ---
+    trx_q = db.query(
+        func.coalesce(func.sum(Transaction.tax), 0).label("tax"),
+        func.coalesce(func.sum(Transaction.dpp), 0).label("dpp"),
+        func.count(Transaction.id).label("jml"),
+    )
+    if store_id:
+        trx_q = trx_q.filter(Transaction.store_id == store_id)
+    if t_start is not None:
+        trx_q = trx_q.filter(Transaction.created_at >= t_start)
+    if t_end is not None:
+        trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+    trx_agg = trx_q.first()
+
+    keluar_gross = to_decimal(trx_agg.tax if trx_agg else 0)
+    dpp_keluar = to_decimal(trx_agg.dpp if trx_agg else 0)
+    jml_trx = int(trx_agg.jml if trx_agg else 0)
+
+    # --- Retur penjualan (pengurang PPN keluaran) ---
+    ret_q = db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0))
+    if store_id:
+        ret_q = ret_q.filter(SalesReturn.store_id == store_id)
+    if t_start is not None:
+        ret_q = ret_q.filter(SalesReturn.return_date >= t_start.date())
+    if t_end is not None:
+        ret_q = ret_q.filter(SalesReturn.return_date <= t_end.date())
+    retur_keluar = to_decimal(ret_q.scalar())
+
+    ppn_keluaran = quantize_money(keluar_gross - retur_keluar)
+    if ppn_keluaran < to_decimal(0):
+        ppn_keluaran = to_decimal(0)
+
+    # --- PPN MASUKAN ---
+    gr_q = db.query(
+        func.coalesce(func.sum(GoodsReceipt.tax_amount), 0).label("tax"),
+        func.coalesce(func.sum(GoodsReceipt.total_amount), 0).label("dpp"),
+        func.count(GoodsReceipt.id).label("jml"),
+    )
+    if store_id:
+        gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
+    if t_start is not None:
+        gr_q = gr_q.filter(GoodsReceipt.receipt_date >= t_start.date())
+    if t_end is not None:
+        gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
+    gr_agg = gr_q.first()
+
+    ppn_masukan = to_decimal(gr_agg.tax if gr_agg else 0)
+    dpp_masuk = to_decimal(gr_agg.dpp if gr_agg else 0)
+    jml_bpb = int(gr_agg.jml if gr_agg else 0)
+
+    kurang_bayar = quantize_money(ppn_keluaran - ppn_masukan)
+
+    return {
+        "periode": {
+            "start_date": start_date,
+            "end_date": end_date,
+            "store_id": store_id,
+        },
+        "ppn_keluaran": float(quantize_money(ppn_keluaran)),
+        "ppn_keluaran_bruto": float(quantize_money(keluar_gross)),
+        "ppn_keluaran_dikembalikan_retur": float(quantize_money(retur_keluar)),
+        "dpp_keluaran": float(quantize_money(dpp_keluar)),
+        "ppn_masukan": float(quantize_money(ppn_masukan)),
+        "dpp_masukan": float(quantize_money(dpp_masuk)),
+        "kurang_bayar": float(kurang_bayar),
+        "lebih_bayar": float(-kurang_bayar) if kurang_bayar < to_decimal(0) else 0.0,
+        "jumlah_transaksi": jml_trx,
+        "jumlah_penerimaan_barang": jml_bpb,
+        "catatan": (
+            "PPN masukan BELUM dikurangi retur pembelian (tabel purchase_returns "
+            "belum menyimpan nilai pajak). Perhitungkan hal ini sebelum memakai "
+            "angka ini sebagai dasar pelaporan masa pajak."
+        ),
     }

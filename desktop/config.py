@@ -85,3 +85,57 @@ def get_pricetag_member_discount_pct(customers=None) -> float:
     target_tier = str(client_config.get("pricetag_member_tier", "SILVER")).strip().upper()
     return CUSTOMER_TIER_DISCOUNTS.get(target_tier, 2.0)
 
+
+# =============================================================================
+# ⚡ PPN-001: ATURAN HARGA BAYAR KONSUMEN (SUMBER TUNGGAL)
+# =============================================================================
+# products.sell_price di database adalah harga EKSLUSIF PPN. Setiap tempat yang
+# menampilkan atau mencetak harga untuk konsumen — layar kasir, struk, preview
+# label rak, cetak thermal ESC/POS, TSPL, dan lembar A4 — WAJIB memakai helper di
+# bawah ini supaya tidak ada dua perhitungan yang bisa saling menyimpang
+# (label rak menampilkan harga berbeda dari yang ditagih kasir).
+def produk_kena_ppn(product) -> bool:
+    """
+    True bila produk ini kena PPN.
+
+    Bila produk tidak dapat diresolusi (None) atau penanda is_taxable tidak
+    tersedia, produk dianggap KENA PPN (konservatif) supaya harga yang ditampilkan
+    tidak pernah lebih rendah daripada yang ditagih kasir.
+    """
+    if not isinstance(product, dict):
+        return True
+    val = product.get("is_taxable")
+    if val is None:
+        return True
+    if isinstance(val, str):
+        return val.strip().lower() not in ("0", "false", "no", "tidak", "")
+    return bool(val)
+
+
+def hitung_harga_bayar(price, product=None, ppn_rate=0.0) -> float:
+    """
+    Konversi harga jual EKSKLUSIF PPN menjadi harga yang dibayar konsumen.
+
+    - ppn_rate <= 0 (PPN nonaktif / tarif belum diketahui) -> harga apa adanya,
+      sehingga perilaku tampilan IDENTIK dengan sebelum PPN diaktifkan.
+    - Produk diketahui & is_taxable False (bebas PPN) -> harga apa adanya.
+    - Selain itu -> round(price * (1 + rate/100), 2).
+
+    Catatan urutan: diskon promo/member tetap dihitung dari harga eksklusif, lalu
+    PPN ditambahkan SETELAH diskon (bukan sebelumnya). Helper ini tidak pernah
+    mengubah data tersimpan.
+    """
+    try:
+        nilai = float(price or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    try:
+        rate = float(ppn_rate or 0.0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    if rate <= 0.0:
+        return nilai
+    if product is not None and not produk_kena_ppn(product):
+        return nilai
+    return round(nilai * (1.0 + rate / 100.0), 2)
+

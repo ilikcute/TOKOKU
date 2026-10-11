@@ -11,7 +11,7 @@ from app.models import (
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
-from app.schemas import CategoryCreate, CategoryUpdate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, PriceTagQueueOut
+from app.schemas import CategoryCreate, CategoryUpdate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate, PriceTagQueueOut
 from app.auth import get_current_user, require_role
 from app.routers.pos_router import invalidate_promo_cache
 
@@ -66,7 +66,11 @@ def create_category(
     if existing:
         raise HTTPException(status_code=400, detail="Nama kategori sudah ada!")
     
-    category = Category(name=payload.name, description=payload.description)
+    category = Category(
+        name=payload.name,
+        description=payload.description,
+        default_is_taxable=payload.default_is_taxable if payload.default_is_taxable is not None else True
+    )
     db.add(category)
     db.commit()
     db.refresh(category)
@@ -93,6 +97,8 @@ def update_category(
         cat.description = payload.description.strip()
     if payload.is_active is not None:
         cat.is_active = payload.is_active
+    if payload.default_is_taxable is not None:
+        cat.default_is_taxable = payload.default_is_taxable
 
     db.commit()
     db.refresh(cat)
@@ -806,6 +812,8 @@ def search_products_light(
         "sku": p.sku,
         "unit": p.unit or "PCS",
         "sell_price": float(p.sell_price or 0),
+        # ⚡ PPN-001 (FASE 3): penanda kena PPN untuk kalkulasi total di kasir
+        "is_taxable": bool(p.is_taxable),
     } for p in rows]
 
 
@@ -905,6 +913,7 @@ def list_products(
         Product.lead_time_days,
         Product.safety_stock_days,
         Product.target_coverage_days,
+        Product.is_taxable,
         Supplier.lead_time_days.label("supplier_lead_time_days"),
         sold_expr,
         Product.is_active,
@@ -988,6 +997,7 @@ def list_products(
         Product.lead_time_days,
         Product.safety_stock_days,
         Product.target_coverage_days,
+        Product.is_taxable,
         Supplier.lead_time_days,
         Product.is_active
     ]
@@ -1077,6 +1087,7 @@ def list_products(
             description=r.description,
             buy_price=buy_p,
             sell_price=sell_p,
+            is_taxable=bool(r.is_taxable),
             margin_amount=margin_amt,
             margin_percentage=margin_pct,
             unit=r.unit or "PCS",
@@ -1200,6 +1211,7 @@ def get_product(
         description=p.description,
         buy_price=buy_p,
         sell_price=sell_p,
+        is_taxable=bool(p.is_taxable),
         margin_amount=margin_amt,
         margin_percentage=margin_pct,
         unit=p.unit or "PCS",
@@ -1267,6 +1279,16 @@ def create_product(
     if rack_val and rack_val <= 0:
         rack_val = None
 
+    # ⚡ PPN-001: Status kena PPN — diambil eksplisit dari form, atau mewarisi
+    # default_is_taxable kategorinya bila form tidak mengirim nilai.
+    if payload.is_taxable is not None:
+        is_taxable_val = bool(payload.is_taxable)
+    elif payload.category_id:
+        _cat = db.query(Category).filter(Category.id == payload.category_id).first()
+        is_taxable_val = bool(_cat.default_is_taxable) if _cat else True
+    else:
+        is_taxable_val = True
+
     new_prod = Product(
         category_id=payload.category_id,
         unit_id=unit_id,
@@ -1279,6 +1301,7 @@ def create_product(
         description=payload.description,
         buy_price=payload.buy_price,
         sell_price=payload.sell_price,
+        is_taxable=is_taxable_val,
         unit=unit_code,
         min_warehouse_stock=payload.min_warehouse_stock,
         min_display_stock=payload.min_display_stock,
@@ -1413,6 +1436,8 @@ def update_product(
             )
             db.add(queue_item)
         prod.sell_price = new_price
+    if payload.is_taxable is not None:
+        prod.is_taxable = bool(payload.is_taxable)
     if payload.min_warehouse_stock is not None:
         prod.min_warehouse_stock = payload.min_warehouse_stock
     if payload.min_display_stock is not None:
@@ -1454,6 +1479,58 @@ def delete_product(
 # =============================================================================
 # 4. BULK IMPORT EXCEL & CSV (UPSERT WITH AUTO-CATEGORY & STOCK INITIALIZATION)
 # =============================================================================
+@router.post("/bulk-set-taxable")
+def bulk_set_product_taxable(
+    payload: ProductTaxableBulkUpdate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ PPN-001 (FASE 1): Penandaan massal status kena PPN.
+
+    Alat utama alur "default kena PPN, rapikan menyusul": tandai kategori sekali
+    (mis. seluruh Sembako → tidak kena PPN) alih-alih mencetang ribuan produk
+    satu per satu.
+
+    PENTING: endpoint ini hanya mengubah DATA MASTER. Perhitungan pajak pada
+    transaksi belum aktif sampai Fase 2 (settings.PPN_RATE > 0), sehingga
+    penjualan, laporan, dan tutup buku tidak berubah oleh pemanggilan ini.
+    """
+    if not payload.product_ids and not payload.category_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Tentukan category_id atau product_ids untuk melakukan penandaan massal!"
+        )
+
+    target_products = []
+    if payload.product_ids:
+        target_products = db.query(Product).filter(Product.id.in_(payload.product_ids)).all()
+    else:
+        cat = db.query(Category).filter(Category.id == payload.category_id).first()
+        if not cat:
+            raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
+        target_products = db.query(Product).filter(Product.category_id == payload.category_id).all()
+
+    for prod in target_products:
+        prod.is_taxable = bool(payload.is_taxable)
+
+    # Opsional: setel juga default kategori agar produk BARU di kategori itu ikut mewarisi.
+    if payload.apply_to_category_default and payload.category_id:
+        cat_upd = db.query(Category).filter(Category.id == payload.category_id).first()
+        if cat_upd:
+            cat_upd.default_is_taxable = bool(payload.is_taxable)
+
+    db.commit()
+
+    label = "KENA" if payload.is_taxable else "TIDAK KENA"
+    return {
+        "message": f"{len(target_products)} produk ditandai {label} PPN.",
+        "updated_count": len(target_products),
+        "is_taxable": bool(payload.is_taxable),
+        "category_id": payload.category_id,
+        "category_default_updated": bool(payload.apply_to_category_default and payload.category_id)
+    }
+
 @router.post("/bulk-import")
 def bulk_import_products(
     payload: dict,
@@ -1612,6 +1689,17 @@ def bulk_import_products(
             elif isinstance(val_act, str):
                 is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
 
+        # ⚡ PPN-001: status kena PPN. Bila berkas import memuat kolom eksplisit
+        # (is_taxable / kena_ppn) maka nilai itu dipakai; jika tidak, produk BARU
+        # mewarisi default_is_taxable kategorinya (konsisten dengan form produk).
+        row_taxable = None
+        if "is_taxable" in row:
+            raw_tax = row["is_taxable"]
+            if isinstance(raw_tax, bool):
+                row_taxable = raw_tax
+            elif isinstance(raw_tax, str):
+                row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
+
         # Check if product exists by barcode or SKU
         existing_prod = db.query(Product).filter(
             or_(Product.barcode == barcode, Product.sku == sku)
@@ -1648,9 +1736,21 @@ def bulk_import_products(
             if description is not None:
                 existing_prod.description = description
             existing_prod.is_active = is_active
+            # Upsert TIDAK boleh menimpa status PPN yang sudah ditata manual,
+            # kecuali berkas import memang memuat kolom eksplisit untuk itu.
+            if row_taxable is not None:
+                existing_prod.is_taxable = row_taxable
             updated_count += 1
         else:
             # Create new product
+            if row_taxable is not None:
+                new_is_taxable = row_taxable
+            elif category_id:
+                _cat_obj = db.query(Category).filter(Category.id == category_id).first()
+                new_is_taxable = bool(_cat_obj.default_is_taxable) if _cat_obj else True
+            else:
+                new_is_taxable = True
+
             new_prod = Product(
                 code=code,
                 sku=sku,
@@ -1664,6 +1764,7 @@ def bulk_import_products(
                 unit=unit_str,
                 buy_price=buy_price,
                 sell_price=sell_price,
+                is_taxable=new_is_taxable,
                 min_warehouse_stock=min_wh,
                 min_display_stock=min_disp,
                 max_warehouse_stock=max_wh,

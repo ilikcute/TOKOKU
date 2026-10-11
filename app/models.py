@@ -149,6 +149,9 @@ class Category(Base):
     name = Column(String(100), unique=True, nullable=False)
     description = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
+    # ⚡ PPN-001: Default status kena PPN untuk produk baru pada kategori ini.
+    # Alat utama penandaan massal: tandai kategori sekali, bukan ribuan produk.
+    default_is_taxable = Column(Boolean, default=True, server_default="1", nullable=False)
 
     products = relationship("Product", back_populates="category")
 
@@ -176,8 +179,11 @@ class Product(Base):
     barcode = Column(String(50), unique=True, nullable=False, index=True)
     name = Column(String(150), nullable=False, index=True)
     description = Column(Text, nullable=True)
-    buy_price = Column(Numeric(15, 2), default=0.00)
-    sell_price = Column(Numeric(15, 2), default=0.00)
+    buy_price = Column(Numeric(15, 2), default=0.00)  # HPP, EKSKLUSIF PPN masukan
+    sell_price = Column(Numeric(15, 2), default=0.00) # Harga jual, EKSKLUSIF PPN keluaran (DPP per unit)
+    # ⚡ PPN-001: Penanda kena PPN per produk. Hanya berlaku saat PPN diaktifkan
+    # (settings.PPN_RATE > 0). Default True agar migrasi menandai seluruh katalog.
+    is_taxable = Column(Boolean, default=True, server_default="1", nullable=False)
     unit = Column(String(20), default="PCS")
     min_warehouse_stock = Column(Integer, default=10)
     min_display_stock = Column(Integer, default=5)
@@ -603,6 +609,9 @@ class Transaction(Base):
     subtotal = Column(Numeric(15, 2), nullable=False)
     discount_promo = Column(Numeric(15, 2), default=0.00)
     tax = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001: Dasar Pengenaan Pajak tingkat nota. Dengan harga eksklusif:
+    # grand_total = subtotal - discount_promo + tax
+    dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     grand_total = Column(Numeric(15, 2), nullable=False)
     payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
     pay_amount = Column(Numeric(15, 2), nullable=False)
@@ -633,6 +642,15 @@ class TransactionDetail(Base):
     sell_price = Column(Numeric(15, 2), nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), nullable=False)
+    # ⚡ PPN-001: Snapshot pajak per baris. WAJIB disimpan (bukan dibaca ulang dari
+    # products.is_taxable) agar cetak ulang struk & retur historis tetap benar
+    # meskipun status/tarif PPN produk berubah di kemudian hari.
+    # Catatan: tax_base TIDAK selalu sama dengan subtotal — untuk baris hadiah
+    # (pemberian cuma-cuma) tax_base = nilai pasar bruto sementara subtotal = 0.
+    is_taxable = Column(Boolean, default=False, server_default="0", nullable=False)
+    tax_rate = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_base = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
 
     transaction = relationship("Transaction", back_populates="details")
     product = relationship("Product", back_populates="transaction_details")
@@ -665,6 +683,12 @@ class DailyClosing(Base):
     total_cash_drops = Column(Numeric(15, 2), default=0.00)
     total_float_adds = Column(Numeric(15, 2), default=0.00)
     total_discrepancy = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001: Pemisahan pajak pada Z-Report. total_dpp bisa berbeda dari
+    # total_taxable_net_sales bila ada baris hadiah (pemberian cuma-cuma).
+    total_dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_tax = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_taxable_net_sales = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_non_taxable_sales = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.CLOSED)
     notes = Column(Text, nullable=True)
@@ -701,6 +725,11 @@ class MonthlyClosing(Base):
     total_discrepancy = Column(Numeric(15, 2), default=0.00)
     total_inventory_items = Column(Integer, default=0)
     total_inventory_cost_value = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001: Konsolidasi pajak bulanan (tutup buku / EOM).
+    total_dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_tax = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_taxable_net_sales = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    total_non_taxable_sales = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.LOCKED)
     notes = Column(Text, nullable=True)
@@ -871,6 +900,11 @@ class GoodsReceipt(Base):
     delivery_note_no = Column(String(100), nullable=True) # Nomor Surat Jalan Supplier
     receipt_date = Column(Date, default=date.today)
     total_amount = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001 (FASE 5): PPN MASUKAN (input VAT) dari faktur pajak supplier.
+    # Default 0.00 sehingga penerimaan tanpa faktur pajak berperilaku persis
+    # seperti sebelumnya; nilai ini hanya terisi bila operator memasukkan tarifnya.
+    tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
 
@@ -947,6 +981,8 @@ class SalesReturn(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
     return_date = Column(Date, default=date.today)
     total_amount = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001: Porsi PPN yang dikembalikan (mengurangi PPN keluaran hari itu).
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     reason = Column(String(255), nullable=True) # Salah Kirim / Konsumen Batalkan / Rusak
     notes = Column(Text, nullable=True)
     status = Column(String(30), default="COMPLETED")
@@ -967,6 +1003,11 @@ class SalesReturnDetail(Base):
     return_qty = Column(Integer, nullable=False)
     sell_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001: Snapshot pajak baris retur, disalin proporsional dari baris
+    # transaksi asal (bukan dari status PPN produk saat retur diproses).
+    tax_rate = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_base = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     reason = Column(String(255), nullable=True)
 
     sales_return = relationship("SalesReturn", back_populates="details")

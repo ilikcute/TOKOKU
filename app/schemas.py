@@ -178,17 +178,21 @@ class RackPlanogramOut(BaseModel):
 class CategoryCreate(BaseModel):
     name: str
     description: Optional[str] = None
+    # ⚡ PPN-001: default status kena PPN untuk produk baru pada kategori ini.
+    default_is_taxable: Optional[bool] = True
 
 class CategoryUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     is_active: Optional[bool] = None
+    default_is_taxable: Optional[bool] = None
 
 class CategoryOut(BaseModel):
     id: int
     name: str
     description: Optional[str] = None
     is_active: bool
+    default_is_taxable: bool = True
 
     class Config:
         from_attributes = True
@@ -233,6 +237,11 @@ class ProductCreate(BaseModel):
     description: Optional[str] = None
     buy_price: float = Field(0.0, ge=0)
     sell_price: float = Field(0.0, ge=0)
+    # ⚡ PPN-001: harga jual EKSKLUSIF PPN. Produk dengan is_taxable=False tidak
+    # dikenakan PPN sama sekali (mis. barang yang dikecualikan).
+    # None = "belum ditentukan" -> server mewarisi default_is_taxable dari kategori
+    # produk (bila ada), atau True bila produk tidak punya kategori.
+    is_taxable: Optional[bool] = Field(None, description="Status kena PPN produk (harga jual eksklusif PPN)")
     unit: str = "PCS"
     min_warehouse_stock: int = Field(10, ge=0)
     min_display_stock: int = Field(5, ge=0)
@@ -260,6 +269,7 @@ class ProductUpdate(BaseModel):
     description: Optional[str] = None
     buy_price: Optional[float] = Field(None, ge=0)
     sell_price: Optional[float] = Field(None, ge=0)
+    is_taxable: Optional[bool] = Field(None, description="Status kena PPN produk")
     unit: Optional[str] = None
     min_warehouse_stock: Optional[int] = Field(None, ge=0)
     min_display_stock: Optional[int] = Field(None, ge=0)
@@ -271,6 +281,19 @@ class ProductUpdate(BaseModel):
     safety_stock_days: Optional[int] = Field(None, ge=1)
     target_coverage_days: Optional[int] = Field(None, ge=1)
     is_active: Optional[bool] = None
+
+class ProductTaxableBulkUpdate(BaseModel):
+    """⚡ PPN-001 (FASE 1): Penandaan massal status kena PPN.
+
+    Alat pendukung alur "default kena PPN, rapikan menyusul": tandai per kategori
+    (mis. seluruh Sembako) alih-alih mencetang ribuan produk satu per satu.
+    """
+    is_taxable: bool = Field(..., description="Status kena PPN yang akan diterapkan")
+    category_id: Optional[int] = Field(None, description="Target seluruh produk pada kategori ini")
+    product_ids: Optional[List[int]] = Field(None, description="Target daftar produk spesifik")
+    apply_to_category_default: Optional[bool] = Field(
+        False, description="Jika True, default_is_taxable kategori ikut disetel (produk baru mewarisi)"
+    )
 
 class ProductStockDetail(BaseModel):
     rack_id: Optional[int] = None
@@ -296,6 +319,7 @@ class ProductOut(BaseModel):
     description: Optional[str] = None
     buy_price: float = 0.0
     sell_price: float = 0.0
+    is_taxable: bool = True
     margin_amount: Optional[float] = 0.0
     margin_percentage: Optional[float] = 0.0
     unit: Optional[str] = "PCS"
@@ -898,6 +922,9 @@ class GoodsReceiptCreateSchema(BaseModel):
     supplier_id: int
     delivery_note_no: Optional[str] = None
     receipt_date: Optional[str] = None
+    # ⚡ PPN-001 (FASE 5): tarif PPN MASUKAN dari faktur pajak supplier.
+    # 0.0 (default) = tidak ada faktur pajak / supplier non-PKP → AP tidak berubah.
+    tax_percent: Optional[float] = Field(0.0, ge=0, description="Tarif PPN masukan (%) dari faktur pajak supplier")
     notes: Optional[str] = None
     items: List[ReceiptItemSchema] = Field(..., min_length=1, description="Daftar item BPB (wajib minimal 1 item)")
 

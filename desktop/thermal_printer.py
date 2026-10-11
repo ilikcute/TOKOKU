@@ -17,7 +17,7 @@ import re
 import subprocess
 from PIL import Image
 
-from desktop.config import client_config, get_pricetag_member_discount_pct
+from desktop.config import client_config, get_pricetag_member_discount_pct, hitung_harga_bayar
 
 class DOC_INFO_1(ctypes.Structure):
     _fields_ = [
@@ -336,8 +336,14 @@ def print_receipt_silent(
 # ENGINE PENCETAKAN PRICE TAG / LABEL RAK RITEL (ESC/POS & TSPL & A4 SHEET)
 # =============================================================================
 
-def _extract_pricetag_item_data(item: dict, products=None, promotions=None, customers=None) -> dict:
-    """Helper untuk mengekstrak detail harga, promo, dan info produk secara lengkap."""
+def _extract_pricetag_item_data(item: dict, products=None, promotions=None, customers=None, ppn_rate: float = 0.0) -> dict:
+    """Helper untuk mengekstrak detail harga, promo, dan info produk secara lengkap.
+
+    ⚡ PPN-001 (FASE 3): `ppn_rate` > 0 membuat harga yang dikembalikan adalah harga
+    yang BENAR-BENAR DIBAYAR konsumen (harga jual eksklusif + PPN) untuk produk yang
+    bertanda is_taxable. Konversi dilakukan SETELAH diskon promo/member dihitung,
+    sehingga urutannya diskon dulu lalu PPN — bukan sebaliknya.
+    """
     p_name = str(item.get("product_name") or item.get("name") or "PRODUK").upper()
     barcode = str(item.get("barcode", "0000000")).strip()
     reg_price = float(item.get("new_price") or item.get("old_price") or item.get("sell_price") or 0)
@@ -379,6 +385,12 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
         else:
             member_price = reg_price
             period_str = "HARGA REGULER"
+
+    # ⚡ PPN-001 (FASE 3): SEMUA jalur cetak label (thermal ESC/POS, TSPL, A4) memakai
+    # harga bayar konsumen dari satu aturan yang sama (desktop/config.py), agar label
+    # rak tidak pernah menampilkan harga berbeda dari yang ditagih kasir.
+    reg_price = hitung_harga_bayar(reg_price, prod, ppn_rate)
+    member_price = hitung_harga_bayar(member_price, prod, ppn_rate)
 
     now_date_str = datetime.now().strftime("%d-%b-%Y")
 
@@ -467,7 +479,8 @@ def print_pricetag_thermal_pos(
     copies: int = 1,
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
-    customers: Optional[List[dict]] = None
+    customers: Optional[List[dict]] = None,
+    ppn_rate: float = 0.0
 ) -> Tuple[bool, str]:
     """
     Mencetak antrean label harga rak ke printer kasir thermal POS (ESC/POS) continuous roll.
@@ -501,7 +514,7 @@ def print_pricetag_thermal_pos(
     from desktop.utils.barcode_generator import Code128Generator
 
     for item in items:
-        info = _extract_pricetag_item_data(item, products, promotions, customers)
+        info = _extract_pricetag_item_data(item, products, promotions, customers, ppn_rate)
         p_name = info["p_name"]
         sku = info["sku"]
         code_display = info["code_display"]
@@ -580,7 +593,8 @@ def print_pricetag_label_printer(
     copies: int = 1,
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
-    customers: Optional[List[dict]] = None
+    customers: Optional[List[dict]] = None,
+    ppn_rate: float = 0.0
 ) -> Tuple[bool, str]:
     """
     Mencetak label harga rak ke printer label barcode (TSPL Command).
@@ -610,7 +624,7 @@ def print_pricetag_label_printer(
 
     payload = bytearray()
     for item in items:
-        info = _extract_pricetag_item_data(item, products, promotions, customers)
+        info = _extract_pricetag_item_data(item, products, promotions, customers, ppn_rate)
         tspl_bytes = generate_tspl_pricetag(
             info, store_name=store_name, width_mm=w_mm, height_mm=h_mm,
             is_promo=is_promo, copies=copies
@@ -775,7 +789,8 @@ def print_pricetag_a4_sheet(
     copies: int = 1,
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
-    customers: Optional[List[dict]] = None
+    customers: Optional[List[dict]] = None,
+    ppn_rate: float = 0.0
 ) -> Tuple[bool, str]:
     """
     Mencetak lembar Price Tag A4 (Grid 6 Kolom / +-54 Label per lembar atau Grid 3 Kolom)
@@ -793,7 +808,7 @@ def print_pricetag_a4_sheet(
 
     expanded_items = []
     for it in items:
-        info = _extract_pricetag_item_data(it, products, promotions, customers)
+        info = _extract_pricetag_item_data(it, products, promotions, customers, ppn_rate)
         for _ in range(copies):
             expanded_items.append(info)
 

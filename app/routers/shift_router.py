@@ -9,7 +9,7 @@ from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_flo
 from app.database import get_db
 from app.models import (
     ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User,
-    DailyClosing, ClosingStatusEnum, WarehouseStore
+    DailyClosing, ClosingStatusEnum, WarehouseStore, SalesReturn
 )
 from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema, CashMovementOut
 from app.auth import get_current_user, require_role, verify_password
@@ -566,6 +566,10 @@ def get_x_report(
         "total_debit_sales": d_sales,
         "total_credit_sales": cr_sales,
         "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
+        # ⚡ PPN-001 (FASE 4): pemisahan pajak pada X-Report. Sengaja HANYA di
+        # endpoint ini (bukan pada endpoint daftar shift) agar tidak menjadi
+        # N+1 query saat menampilkan banyak shift sekaligus.
+        **_get_shift_tax_aggregates(db, shift),
         "cash_drops": _safe_float(cash_drops),
         "paid_outs": _safe_float(expenses),
         "expenses": _safe_float(expenses),
@@ -575,6 +579,44 @@ def get_x_report(
         "discrepancy": _safe_float(shift.discrepancy_amount),
         "discrepancy_note": shift.discrepancy_note
     }
+
+def _get_shift_tax_aggregates(db: Session, shift: ShiftLog) -> dict:
+    """
+    ⚡ PPN-001 (FASE 4): DPP & PPN keluaran satu shift untuk X-Report.
+
+    • DPP & PPN diambil dari HEADER nota (otoritatif, termasuk PPN barang hadiah).
+    • Retur penjualan yang diproses selama shift berjalan mengurangi PPN keluaran,
+      konsisten dengan cara retur sudah mengurangi akumulasi omset shift kasir.
+      sales_returns tidak menyimpan shift_id, sehingga atribusinya memakai jendela
+      waktu shift (start_time s.d. end_time) — pola yang sama dengan saat retur
+      mengurangi total shift pada proses checkout retur.
+    """
+    row = db.query(
+        func.coalesce(func.sum(Transaction.tax), 0),
+        func.coalesce(func.sum(Transaction.dpp), 0),
+    ).filter(Transaction.shift_id == shift.id).first()
+    tax_gross = to_decimal(row[0]) if row else ZERO_MONEY
+    dpp = to_decimal(row[1]) if row else ZERO_MONEY
+
+    ret_q = db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0)).filter(
+        SalesReturn.store_id == shift.store_id
+    )
+    if shift.start_time:
+        ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
+    if shift.end_time:
+        ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
+    return_tax = to_decimal(ret_q.scalar())
+
+    tax_net = tax_gross - return_tax
+    if tax_net < ZERO_MONEY:
+        tax_net = ZERO_MONEY
+
+    return {
+        "total_dpp": float(quantize_money(dpp)),
+        "total_tax": float(quantize_money(tax_net)),
+        "total_return_tax": float(quantize_money(return_tax)),
+    }
+
 
 @router.get("/{shift_id}")
 def get_shift_detail(

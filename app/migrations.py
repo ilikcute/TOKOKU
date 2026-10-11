@@ -264,6 +264,52 @@ def get_all_migration_steps() -> List[MigrationStep]:
         # 18. Users brute-force protection
         MigrationStep("MIG-096", "Add users.failed_login_attempts", "ALTER TABLE users ADD COLUMN failed_login_attempts INT NOT NULL DEFAULT 0;"),
         MigrationStep("MIG-097", "Add users.locked_until", "ALTER TABLE users ADD COLUMN locked_until DATETIME NULL;"),
+
+        # 19. ⚡ PPN / VAT Support — FASE 0 (kolom netral, perilaku transaksi BELUM berubah)
+        # Semua kolom di bawah ini bernilai netral (0 / default) sehingga penjualan,
+        # laporan, dan tutup buku tetap berjalan persis seperti sebelumnya. Perhitungan
+        # pajak baru aktif pada Fase 2 lewat settings.PPN_RATE.
+        #
+        # 19a. Master: penanda kena PPN per produk + default per kategori.
+        MigrationStep("MIG-098", "Add products.is_taxable", "ALTER TABLE products ADD COLUMN is_taxable TINYINT(1) NOT NULL DEFAULT 1;"),
+        MigrationStep("MIG-099", "Add categories.default_is_taxable", "ALTER TABLE categories ADD COLUMN default_is_taxable TINYINT(1) NOT NULL DEFAULT 1;"),
+
+        # 19b. Header nota. CATATAN PENTING: kolom transactions.tax sudah ada di
+        # models.py dan di berkas skema bootstrap, tetapi TIDAK PERNAH masuk daftar
+        # migrasi — sehingga database lama yang tabelnya dibuat sebelum kolom itu
+        # ditambahkan ke model akan gagal saat checkout. MIG-100 menutup celah itu.
+        MigrationStep("MIG-100", "Add transactions.tax (legacy column backfill)", "ALTER TABLE transactions ADD COLUMN tax DECIMAL(15,2) NULL;"),
+        MigrationStep("MIG-101", "Add transactions.dpp", "ALTER TABLE transactions ADD COLUMN dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 19c. Snapshot pajak per baris detail (wajib untuk cetak ulang struk & retur historis).
+        MigrationStep("MIG-102", "Add transaction_details.is_taxable", "ALTER TABLE transaction_details ADD COLUMN is_taxable TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-103", "Add transaction_details.tax_rate", "ALTER TABLE transaction_details ADD COLUMN tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-104", "Add transaction_details.tax_base", "ALTER TABLE transaction_details ADD COLUMN tax_base DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-105", "Add transaction_details.tax_amount", "ALTER TABLE transaction_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 19d. Pemisahan pajak pada Z-Report (tutup hari).
+        MigrationStep("MIG-106", "Add daily_closings.total_dpp", "ALTER TABLE daily_closings ADD COLUMN total_dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-107", "Add daily_closings.total_tax", "ALTER TABLE daily_closings ADD COLUMN total_tax DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-108", "Add daily_closings.total_taxable_net_sales", "ALTER TABLE daily_closings ADD COLUMN total_taxable_net_sales DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-109", "Add daily_closings.total_non_taxable_sales", "ALTER TABLE daily_closings ADD COLUMN total_non_taxable_sales DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 19e. Pemisahan pajak pada tutup buku bulanan (EOM).
+        MigrationStep("MIG-110", "Add monthly_closings.total_dpp", "ALTER TABLE monthly_closings ADD COLUMN total_dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-111", "Add monthly_closings.total_tax", "ALTER TABLE monthly_closings ADD COLUMN total_tax DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-112", "Add monthly_closings.total_taxable_net_sales", "ALTER TABLE monthly_closings ADD COLUMN total_taxable_net_sales DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-113", "Add monthly_closings.total_non_taxable_sales", "ALTER TABLE monthly_closings ADD COLUMN total_non_taxable_sales DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 19f. Retur penjualan: porsi PPN yang dikembalikan.
+        MigrationStep("MIG-114", "Add sales_returns.tax_amount", "ALTER TABLE sales_returns ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-115", "Add sales_return_details.tax_rate", "ALTER TABLE sales_return_details ADD COLUMN tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-116", "Add sales_return_details.tax_base", "ALTER TABLE sales_return_details ADD COLUMN tax_base DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-117", "Add sales_return_details.tax_amount", "ALTER TABLE sales_return_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 20. ⚡ PPN-001 (FASE 5): PPN MASUKAN pada penerimaan barang (BPB).
+        # Default 0.00: penerimaan tanpa faktur pajak supplier tetap berperilaku
+        # seperti sebelumnya, dan AP tidak berubah nilainya.
+        MigrationStep("MIG-118", "Add goods_receipts.tax_percent", "ALTER TABLE goods_receipts ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-119", "Add goods_receipts.tax_amount", "ALTER TABLE goods_receipts ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
     ]
     return steps
 

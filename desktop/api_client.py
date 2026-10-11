@@ -391,15 +391,32 @@ class APIClient:
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/products/categories", params=params or None)
 
-    def create_category(self, name, description=""):
-        return self.request("POST", "/api/products/categories", data={"name": name, "description": description})
+    def create_category(self, name, description="", default_is_taxable=True):
+        return self.request("POST", "/api/products/categories", data={
+            "name": name,
+            "description": description,
+            "default_is_taxable": bool(default_is_taxable),
+        })
 
-    def update_category(self, cat_id, name=None, description=None, is_active=None):
+    def update_category(self, cat_id, name=None, description=None, is_active=None, default_is_taxable=None):
         data = {}
         if name is not None: data["name"] = name
         if description is not None: data["description"] = description
         if is_active is not None: data["is_active"] = is_active
+        if default_is_taxable is not None: data["default_is_taxable"] = bool(default_is_taxable)
         return self.request("PUT", f"/api/products/categories/{cat_id}", data=data)
+
+    def bulk_set_product_taxable(self, is_taxable, category_id=None, product_ids=None, apply_to_category_default=False):
+        """⚡ PPN-001: Penandaan massal status kena PPN per kategori atau per daftar produk."""
+        data = {
+            "is_taxable": bool(is_taxable),
+            "apply_to_category_default": bool(apply_to_category_default),
+        }
+        if category_id is not None:
+            data["category_id"] = int(category_id)
+        if product_ids:
+            data["product_ids"] = list(product_ids)
+        return self.request("POST", "/api/products/bulk-set-taxable", data=data)
 
     def delete_category(self, cat_id):
         return self.request("DELETE", f"/api/products/categories/{cat_id}")
@@ -1184,6 +1201,17 @@ class APIClient:
         return self.request("POST", "/api/sync/upload-offline-trxs")
 
     # --- SETTINGS & DATABASE MAINTENANCE ---
+    def get_ppn_config(self):
+        """
+        ⚡ PPN-001 (FASE 3): tarif PPN efektif dari server.
+
+        Sumber tunggal tarif bagi klien — dipakai layar kasir untuk menghitung
+        total tagihan dan modul label rak untuk menampilkan harga yang benar-benar
+        dibayar konsumen. Tarif tidak disimpan di station_config agar seluruh
+        station selalu memakai tarif server yang sama.
+        """
+        return self.request("GET", "/api/settings/ppn")
+
     def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True):
         return self.request("POST", "/api/settings/factory-reset", data={
             "admin_password": admin_password,

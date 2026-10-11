@@ -16,7 +16,8 @@ from app.models import (
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
+from app.config import settings
 from app.utils.money import to_decimal, quantize_money, money_to_float, ZERO_MONEY
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
@@ -111,6 +112,9 @@ def scan_product(
         "name": prod.name,
         "category_name": prod.category.name if prod.category else "-",
         "sell_price": float(prod.sell_price),
+        # ⚡ PPN-001 (FASE 3): kasir membutuhkan penanda kena PPN untuk menghitung
+        # total tagihan sebelum preview server tiba.
+        "is_taxable": bool(prod.is_taxable),
         "unit": prod.unit,
         "rack_shelf_id": preferred_rack_id,
         "total_stock_qty": total_qty,
@@ -121,6 +125,81 @@ def scan_product(
     }
 
 # --- 2. POS PREVIEW & CHECKOUT TRANSAKSI ---
+def _allocate_proportional(total: Decimal, weights: List[Decimal]) -> List[Decimal]:
+    """
+    ⚡ PPN-001: Bagi `total` ke beberapa baris secara proporsional terhadap `weights`
+    memakai metode sisa terbesar, sehingga JUMLAH seluruh alokasi tepat sama dengan
+    `total` (tidak ada rupiah yang hilang atau berlebih karena pembulatan).
+
+    Dipakai untuk mengalokasikan diskon tingkat nota (mis. promo minimal belanja)
+    ke setiap baris, karena basis pajak (DPP) harus mencerminkan harga yang
+    benar-benar dibayar per baris.
+    """
+    total = quantize_money(total)
+    weight_sum = sum((to_decimal(w) for w in weights), ZERO_MONEY)
+    if total <= ZERO_MONEY or weight_sum <= ZERO_MONEY:
+        return [ZERO_MONEY for _ in weights]
+
+    total = min(total, weight_sum)
+    raw = [(total * to_decimal(w) / weight_sum) for w in weights]
+    allocated = [quantize_money(r, rounding=ROUND_DOWN) for r in raw]
+    remainder = quantize_money(total - sum(allocated, ZERO_MONEY))
+
+    # Bagikan sisa pembulatan (satuan sen) ke baris dengan pecahan terbesar
+    order = sorted(range(len(raw)), key=lambda i: (raw[i] - allocated[i]), reverse=True)
+    cents = int((remainder / Decimal("0.01")).to_integral_value())
+    for i in order[: max(0, cents)]:
+        allocated[i] = quantize_money(allocated[i] + Decimal("0.01"))
+    return allocated
+
+
+def _tax_on_rewards_from_details(details) -> Decimal:
+    """
+    ⚡ PPN-001 (FASE 3): porsi PPN yang berasal dari baris barang hadiah pada
+    transaksi yang sudah tersimpan (dipakai jalur replay idempoten & cetak ulang).
+
+    transaction_details tidak menyimpan penanda is_reward, tetapi polanya unik dan
+    pasti: baris hadiah dibayar 0 (subtotal = 0) namun tetap punya basis pajak > 0
+    sehingga pajaknya > 0. Baris normal yang netonya 0 akan punya tax_base 0 juga,
+    jadi tidak mungkin tertukar.
+    """
+    total = ZERO_MONEY
+    for d in details or []:
+        if (to_decimal(getattr(d, "subtotal", 0)) == ZERO_MONEY
+                and to_decimal(getattr(d, "tax_amount", 0)) > ZERO_MONEY):
+            total += to_decimal(getattr(d, "tax_amount", 0))
+    return quantize_money(total)
+
+
+def _reconcile_line_tax(items: List[dict], header_tax: Decimal) -> Decimal:
+    """
+    ⚡ PPN-001: Samakan jumlah pajak per baris dengan pajak tingkat nota.
+
+    Pajak header dihitung dari total DPP (agar cocok dengan faktur pajak), tetapi
+    pembulatan per baris bisa berbeda beberapa sen. Selisihnya ditempelkan pada
+    baris dengan basis pajak terbesar supaya Σ tax_amount baris == tax header dan
+    nota tetap konsisten saat diaudit. Mengembalikan nilai pajak header final.
+    """
+    def _line_sum() -> Decimal:
+        return sum((to_decimal(it.get("tax_amount", 0)) for it in items), ZERO_MONEY)
+
+    diff = quantize_money(to_decimal(header_tax) - _line_sum())
+    if diff == ZERO_MONEY:
+        return quantize_money(header_tax)
+
+    candidates = [it for it in items if to_decimal(it.get("tax_base", 0)) > ZERO_MONEY]
+    if not candidates:
+        # Tidak ada baris kena pajak -> seluruh pajak baris dinolkan
+        for it in items:
+            it["tax_amount"] = ZERO_MONEY
+        return ZERO_MONEY
+
+    target = max(candidates, key=lambda it: to_decimal(it.get("tax_base", 0)))
+    adjusted = quantize_money(to_decimal(target.get("tax_amount", 0)) + diff)
+    target["tax_amount"] = adjusted if adjusted > ZERO_MONEY else ZERO_MONEY
+    return quantize_money(_line_sum())
+
+
 def calculate_cart_pricing_and_stock(
     db: Session,
     items: List[Any],
@@ -319,7 +398,12 @@ def calculate_cart_pricing_and_stock(
             "available_stock": current_avail,
             "is_stock_sufficient": is_sufficient,
             "is_reward": is_reward_item,
-            "reward_promo_id": reward_prm_id
+            "reward_promo_id": reward_prm_id,
+            # ⚡ PPN-001 (FASE 2): data dasar untuk perhitungan pajak tahap kedua
+            "is_taxable": bool(getattr(prod, "is_taxable", True)),
+            "line_gross": line_gross,
+            "line_discount": line_discount,
+            "cart_discount_allocated": ZERO_MONEY
         })
 
     # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
@@ -337,12 +421,73 @@ def calculate_cart_pricing_and_stock(
                 cart_discount = max(cart_discount, p_disc_amt)
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
-    grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount)
+
+    # ⚡ PPN-001 (FASE 2): Perhitungan pajak TAHAP KEDUA.
+    #
+    # Basis pajak wajib dihitung setelah SELURUH diskon diketahui, termasuk
+    # diskon tingkat nota, karena DPP adalah harga yang benar-benar dibayar.
+    # Saat PPN_RATE = 0 (default), blok di bawah tidak mengubah satu angka pun —
+    # seluruh perilaku sebelum Fase 2 dipertahankan persis.
+    ppn_rate = to_decimal(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+    ppn_active = ppn_rate > ZERO_MONEY
+
+    if ppn_active and cart_discount > ZERO_MONEY:
+        # Diskon nota dialokasikan pro-rata ke baris (metode sisa terbesar) agar
+        # basis pajak tiap baris mencerminkan nilai yang benar-benar dibayar.
+        allocations = _allocate_proportional(
+            cart_discount, [to_decimal(it["subtotal"]) for it in validated_items]
+        )
+        for it, alloc in zip(validated_items, allocations):
+            it["cart_discount_allocated"] = alloc
+            it["discount_amount"] = quantize_money(to_decimal(it["discount_amount"]) + alloc)
+            it["subtotal"] = quantize_money(to_decimal(it["subtotal"]) - alloc)
+
+    dpp_total = ZERO_MONEY
+    tax_on_rewards = ZERO_MONEY
+    for it in validated_items:
+        if not ppn_active:
+            # PPN nonaktif => tidak ada satu pun angka pajak yang dicatat,
+            # sehingga database tetap bersih (tax_base/tax_amount = 0).
+            it["tax_rate"] = ZERO_MONEY
+            it["tax_base"] = ZERO_MONEY
+            it["tax_amount"] = ZERO_MONEY
+            continue
+
+        it["tax_rate"] = ppn_rate
+        if not it["is_taxable"]:
+            base = ZERO_MONEY
+        elif it.get("is_reward"):
+            # Barang hadiah = pemberian cuma-cuma: PPN terutang atas NILAI PASAR
+            # barang (bruto baris), bukan atas nilai setelah diskon 100%.
+            base = to_decimal(it["line_gross"])
+        else:
+            base = to_decimal(it["subtotal"])
+        it["tax_base"] = quantize_money(base)
+        it["tax_amount"] = quantize_money(
+            to_decimal(it["tax_base"]) * ppn_rate / Decimal("100.0")
+        )
+        dpp_total += to_decimal(it["tax_base"])
+        if it.get("is_reward"):
+            tax_on_rewards += to_decimal(it["tax_amount"])
+
+    dpp_total = quantize_money(dpp_total)
+    if ppn_active:
+        tax_total = _reconcile_line_tax(
+            validated_items, quantize_money(dpp_total * ppn_rate / Decimal("100.0"))
+        )
+    else:
+        tax_total = ZERO_MONEY
+
+    grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount + tax_total)
 
     return {
         "canonical_subtotal": canonical_subtotal,
         "total_discount": total_discount,
         "cart_discount": cart_discount,
+        "dpp": dpp_total,
+        "tax": tax_total,
+        "tax_on_rewards": quantize_money(tax_on_rewards),
+        "tax_rate": ppn_rate,
         "grand_total": grand_total,
         "validated_items": validated_items,
         "stock_warnings": stock_warnings,
@@ -393,13 +538,21 @@ def pos_checkout_preview(
             "available_stock": item.get("available_stock", 0),
             "is_stock_sufficient": item.get("is_stock_sufficient", True),
             "is_reward": bool(item.get("is_reward", False)),
-            "reward_promo_id": item.get("reward_promo_id")
+            "reward_promo_id": item.get("reward_promo_id"),
+            "is_taxable": bool(item.get("is_taxable", False)),
+            "tax_rate": float(item.get("tax_rate", 0) or 0),
+            "tax_base": float(item.get("tax_base", 0) or 0),
+            "tax_amount": float(item.get("tax_amount", 0) or 0)
         })
 
     return {
         "subtotal": result["canonical_subtotal"],
         "total_discount": result["total_discount"],
         "cart_discount": result["cart_discount"],
+        "dpp": result["dpp"],
+        "tax": result["tax"],
+        "tax_on_rewards": result["tax_on_rewards"],
+        "tax_rate": result["tax_rate"],
         "grand_total": result["grand_total"],
         "items": items_output,
         "stock_warnings": result["stock_warnings"],
@@ -460,6 +613,9 @@ def pos_checkout(
                     "items": detail_records,
                     "subtotal": float(existing_trx.subtotal),
                     "discount_promo": float(existing_trx.discount_promo),
+                    "dpp": float(existing_trx.dpp or 0.0),
+                    "tax": float(existing_trx.tax or 0.0),
+                    "tax_on_rewards": float(_tax_on_rewards_from_details(existing_trx.details)),
                     "grand_total": float(existing_trx.grand_total),
                     "payment_method": existing_trx.payment_method.value,
                     "pay_amount": float(existing_trx.pay_amount),
@@ -483,6 +639,9 @@ def pos_checkout(
     canonical_subtotal = pricing_result["canonical_subtotal"]
     total_discount = pricing_result["total_discount"]
     grand_total = pricing_result["grand_total"]
+    tax_total = pricing_result["tax"]
+    dpp_total = pricing_result["dpp"]
+    tax_on_rewards_total = pricing_result.get("tax_on_rewards", ZERO_MONEY)
 
     pay_amount_dec = to_decimal(payload.pay_amount)
 
@@ -560,7 +719,8 @@ def pos_checkout(
                 customer_name=canonical_customer_name,
                 subtotal=canonical_subtotal,
                 discount_promo=total_discount,
-                tax=ZERO_MONEY,
+                tax=tax_total,
+                dpp=dpp_total,
                 grand_total=grand_total,
                 payment_method=payload.payment_method,
                 pay_amount=pay_amount_dec,
@@ -589,7 +749,14 @@ def pos_checkout(
                     qty=item["qty"],
                     sell_price=item["sell_price"],
                     discount_amount=item["discount_amount"],
-                    subtotal=item["subtotal"]
+                    subtotal=item["subtotal"],
+                    # ⚡ PPN-001: snapshot pajak per baris — dibaca ulang saat cetak
+                    # ulang struk & retur, sehingga tetap benar walau status PPN
+                    # atau tarif produk berubah di kemudian hari.
+                    is_taxable=bool(item.get("is_taxable", False)),
+                    tax_rate=to_decimal(item.get("tax_rate", 0)),
+                    tax_base=to_decimal(item.get("tax_base", 0)),
+                    tax_amount=to_decimal(item.get("tax_amount", 0))
                 )
                 db.add(detail)
 
@@ -732,6 +899,9 @@ def pos_checkout(
                     "items": detail_records,
                     "subtotal": float(canonical_subtotal),
                     "discount_promo": float(total_discount),
+                    "dpp": float(dpp_total),
+                    "tax": float(tax_total),
+                    "tax_on_rewards": float(tax_on_rewards_total),
                     "grand_total": float(grand_total),
                     "payment_method": payload.payment_method.value,
                     "pay_amount": float(payload.pay_amount),
@@ -765,6 +935,9 @@ def pos_checkout(
                             "items": detail_records,
                             "subtotal": float(winning_trx.subtotal),
                             "discount_promo": float(winning_trx.discount_promo),
+                            "dpp": float(winning_trx.dpp or 0.0),
+                            "tax": float(winning_trx.tax or 0.0),
+                            "tax_on_rewards": float(_tax_on_rewards_from_details(winning_trx.details)),
                             "grand_total": float(winning_trx.grand_total),
                             "payment_method": winning_trx.payment_method.value,
                             "pay_amount": float(winning_trx.pay_amount),
@@ -898,6 +1071,7 @@ def list_transactions(
             "subtotal": float(t.subtotal or 0.0),
             "discount_promo": float(t.discount_promo or 0.0),
             "tax": float(t.tax or 0.0),
+            "dpp": float(t.dpp or 0.0),
             "grand_total": float(t.grand_total or 0.0),
             "payment_method": t.payment_method.value if hasattr(t.payment_method, "value") else str(t.payment_method),
             "pay_amount": float(t.pay_amount or 0.0),
@@ -1011,7 +1185,22 @@ def get_transactions_summary(
         func.coalesce(func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)), 0).label("tot_cogs"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
         func.count(func.distinct(Transaction.id)).label("tot_trxs"),
-        func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust")
+        func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust"),
+        # ⚡ PPN-001 (FASE 4): pemisahan pajak pada laporan penjualan.
+        # Basis detail (subtotal baris) = NETO, sedangkan Z-Report memakai
+        # grand_total = BRUTO. Keduanya kini disajikan berdampingan agar rekonsiliasi.
+        func.coalesce(func.sum(case(
+            (TransactionDetail.is_taxable == True,  # noqa: E712
+             TransactionDetail.qty * TransactionDetail.sell_price - TransactionDetail.discount_amount),
+            else_=0
+        )), 0).label("tot_net_taxable"),
+        func.coalesce(func.sum(case(
+            (TransactionDetail.is_taxable == False,  # noqa: E712
+             TransactionDetail.qty * TransactionDetail.sell_price - TransactionDetail.discount_amount),
+            else_=0
+        )), 0).label("tot_net_non_taxable"),
+        func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("tot_tax"),
+        func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("tot_dpp"),
     ).first()
 
     tot_sales = round(float(agg.tot_sales or 0.0), 2)
@@ -1025,6 +1214,12 @@ def get_transactions_summary(
     unique_cust = int(agg.unique_cust or 0)
     period_spd = round(tot_sales / period_days, 2)
     period_std = round(tot_count / period_days, 2)
+
+    # ⚡ PPN-001 (FASE 4): pemisahan pajak pada laporan penjualan.
+    tot_tax = round(float(agg.tot_tax or 0.0), 2)
+    tot_dpp = round(float(agg.tot_dpp or 0.0), 2)
+    tot_net_taxable = round(float(agg.tot_net_taxable or 0.0), 2)
+    tot_net_non_taxable = round(float(agg.tot_net_non_taxable or 0.0), 2)
 
     return {
         "gross_sales": tot_gross_sales,
@@ -1046,7 +1241,18 @@ def get_transactions_summary(
         "unique_customers": unique_cust,
         "period_days": period_days,
         "period_spd": period_spd,
-        "period_std": period_std
+        "period_std": period_std,
+        # ⚡ PPN-001 (FASE 4): angka pajak & nilai bruto termasuk PPN.
+        # total_sales di atas adalah NETO (Σ subtotal baris). Nilai di bawah
+        # menyajikan sisi pajaknya dan nilai bruto agar rekonsiliasi dengan
+        # Z-Report (yang memakai grand_total) bisa dilakukan.
+        "total_tax": tot_tax,
+        "grand_total_tax": tot_tax,
+        "total_dpp": tot_dpp,
+        "total_net_taxable": tot_net_taxable,
+        "total_net_non_taxable": tot_net_non_taxable,
+        "total_with_tax": round(tot_sales + tot_tax, 2),
+        "grand_total_with_tax": round(tot_sales + tot_tax, 2)
     }
 
 
@@ -1571,6 +1777,9 @@ def get_transaction_receipt(
         "items": items,
         "subtotal": float(t.subtotal),
         "discount_promo": float(t.discount_promo),
+        "dpp": float(t.dpp or 0.0),
+        "tax": float(t.tax or 0.0),
+        "tax_on_rewards": float(_tax_on_rewards_from_details(t.details)),
         "grand_total": float(t.grand_total),
         "payment_method": t.payment_method.value,
         "pay_amount": float(t.pay_amount),

@@ -10,7 +10,8 @@ logger = logging.getLogger("tokoku.eod")
 from app.database import get_db
 from app.models import (
     DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
-    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum
+    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum,
+    TransactionDetail, SalesReturn
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_role
@@ -169,6 +170,40 @@ def close_the_day(
 
     total_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0
 
+    # ⚡ PPN-001 (FASE 4): PEMISAHAN PAJAK PADA Z-REPORT
+    #
+    # Sumber angka:
+    #  • DPP & PPN dari HEADER nota (otoritatif, sudah termasuk PPN barang hadiah).
+    #  • Pemisahan penjualan kena pajak vs bebas pajak dari RINCIAN baris.
+    #  • Retur penjualan hari itu mengurangi PPN keluaran (PPN yang dikembalikan).
+    tax_aggr = db.query(
+        func.coalesce(func.sum(Transaction.tax), 0).label("tax"),
+        func.coalesce(func.sum(Transaction.dpp), 0).label("dpp"),
+    ).filter(Transaction.shift_id.in_(shift_ids)).first()
+    total_tax_gross = Decimal(str(tax_aggr.tax if tax_aggr else 0))
+    total_dpp = Decimal(str(tax_aggr.dpp if tax_aggr else 0))
+
+    net_aggr = db.query(
+        func.coalesce(func.sum(case(
+            (TransactionDetail.is_taxable == True, TransactionDetail.subtotal), else_=0  # noqa: E712
+        )), 0).label("net_kena"),
+        func.coalesce(func.sum(case(
+            (TransactionDetail.is_taxable == False, TransactionDetail.subtotal), else_=0  # noqa: E712
+        )), 0).label("net_bebas"),
+    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .filter(Transaction.shift_id.in_(shift_ids)).first()
+    total_taxable_net_sales = Decimal(str(net_aggr.net_kena if net_aggr else 0))
+    total_non_taxable_sales = Decimal(str(net_aggr.net_bebas if net_aggr else 0))
+
+    total_return_tax = Decimal(str(
+        db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0))
+        .filter(SalesReturn.store_id == payload.store_id, SalesReturn.return_date == target_date)
+        .scalar() or 0
+    ))
+    total_tax = total_tax_gross - total_return_tax
+    if total_tax < Decimal("0"):
+        total_tax = Decimal("0.00")
+
     closing_no = f"Z-EOD-{payload.store_id}-{target_date.strftime('%Y%m%d')}"
 
     from sqlalchemy.exc import IntegrityError
@@ -190,6 +225,10 @@ def close_the_day(
             total_cash_drops=float(total_cash_drops),
             total_float_adds=float(total_float_adds),
             total_discrepancy=float(total_discrepancy),
+            total_dpp=float(total_dpp),
+            total_tax=float(total_tax),
+            total_taxable_net_sales=float(total_taxable_net_sales),
+            total_non_taxable_sales=float(total_non_taxable_sales),
             closed_by=current_user.id,
             status=ClosingStatusEnum.LOCKED,
             notes=payload.notes
@@ -255,6 +294,11 @@ def close_the_day(
             "total_cash_drops": float(total_cash_drops),
             "total_float_adds": float(total_float_adds),
             "total_discrepancy": float(total_discrepancy),
+            # ⚡ PPN-001 (FASE 4): pemisahan pajak pada Z-Report
+            "total_dpp": float(total_dpp),
+            "total_tax": float(total_tax),
+            "total_taxable_net_sales": float(total_taxable_net_sales),
+            "total_non_taxable_sales": float(total_non_taxable_sales),
             "status": closing_status_val
         }
     }
@@ -428,6 +472,9 @@ def list_daily_closings(
             "total_other_income": float(c.total_other_income or 0.0),
             "total_expenses": float(c.total_expenses or 0.0),
             "total_discrepancy": float(c.total_discrepancy),
+            # ⚡ PPN-001 (FASE 4): pajak ikut pada daftar arsip tutup hari
+            "total_dpp": float(c.total_dpp or 0.0),
+            "total_tax": float(c.total_tax or 0.0),
             "closed_by": c.user.full_name if c.user else "-",
             "status": c.status.value,
             "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
@@ -462,6 +509,11 @@ def get_z_report(
         "total_cash_drops": float(c.total_cash_drops or 0.0),
         "total_float_adds": float(c.total_float_adds or 0.0),
         "total_discrepancy": float(c.total_discrepancy),
+        # ⚡ PPN-001 (FASE 4): agar cetak ulang Z-Report dari arsip tetap memuat pajak
+        "total_dpp": float(c.total_dpp or 0.0),
+        "total_tax": float(c.total_tax or 0.0),
+        "total_taxable_net_sales": float(c.total_taxable_net_sales or 0.0),
+        "total_non_taxable_sales": float(c.total_non_taxable_sales or 0.0),
         "status": c.status.value,
         "notes": c.notes,
         "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
@@ -533,6 +585,12 @@ def close_the_month(
     total_credit = sum(Decimal(str(d.total_credit)) for d in daily_closings)
     total_discrepancy = sum(Decimal(str(d.total_discrepancy)) for d in daily_closings)
 
+    # ⚡ PPN-001 (FASE 4): konsolidasi pajak bulanan dari Z-Report harian.
+    total_dpp = sum(Decimal(str(d.total_dpp or 0)) for d in daily_closings)
+    total_tax = sum(Decimal(str(d.total_tax or 0)) for d in daily_closings)
+    total_taxable_net_sales = sum(Decimal(str(d.total_taxable_net_sales or 0)) for d in daily_closings)
+    total_non_taxable_sales = sum(Decimal(str(d.total_non_taxable_sales or 0)) for d in daily_closings)
+
     # 5. Kunci Snapshot Persediaan Bulanan (MonthlyStockBalance)
     try:
         from app.services.inventory_ledger_service import generate_monthly_stock_snapshot
@@ -573,6 +631,11 @@ def close_the_month(
         total_discrepancy=float(total_discrepancy),
         total_inventory_items=total_inv_items,
         total_inventory_cost_value=total_inv_cost,
+        # ⚡ PPN-001 (FASE 4): konsolidasi pajak bulanan (EOM)
+        total_dpp=float(total_dpp),
+        total_tax=float(total_tax),
+        total_taxable_net_sales=float(total_taxable_net_sales),
+        total_non_taxable_sales=float(total_non_taxable_sales),
         closed_by=current_user.id,
         status=ClosingStatusEnum.LOCKED,
         notes=payload.notes
@@ -613,6 +676,11 @@ def close_the_month(
             "total_discrepancy": float(total_discrepancy),
             "total_inventory_items": total_inv_items,
             "total_inventory_cost_value": total_inv_cost,
+            # ⚡ PPN-001 (FASE 4): pemisahan pajak pada EOM
+            "total_dpp": float(total_dpp),
+            "total_tax": float(total_tax),
+            "total_taxable_net_sales": float(total_taxable_net_sales),
+            "total_non_taxable_sales": float(total_non_taxable_sales),
             "status": m_status_val,
             "created_at": created_at_str
         }
@@ -687,6 +755,11 @@ def get_monthly_report(
         "total_discrepancy": float(c.total_discrepancy),
         "total_inventory_items": c.total_inventory_items,
         "total_inventory_cost_value": float(c.total_inventory_cost_value),
+        # ⚡ PPN-001 (FASE 4): pajak pada cetak ulang EOM
+        "total_dpp": float(c.total_dpp or 0.0),
+        "total_tax": float(c.total_tax or 0.0),
+        "total_taxable_net_sales": float(c.total_taxable_net_sales or 0.0),
+        "total_non_taxable_sales": float(c.total_non_taxable_sales or 0.0),
         "status": c.status.value,
         "notes": c.notes,
         "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
