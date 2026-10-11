@@ -84,7 +84,7 @@ _PRINTERS_CACHE = {"data": None, "timestamp": 0.0}
 _PRINTERS_CACHE_TTL = 60.0  # seconds
 
 def get_installed_windows_printers() -> List[str]:
-    """⚡ IO-001: Mendeteksi printer terpasang di Windows via Win32 EnumPrintersW API (Ultra-fast <1ms)."""
+    """IO-001: Mendeteksi printer terpasang di Windows via Win32 EnumPrintersW API (Ultra-fast <1ms)."""
     import time
     global _PRINTERS_CACHE
     now_ts = time.time()
@@ -172,7 +172,6 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
     except Exception as err:
         return False, f"Pengecualian sistem cetak: {err}"
 
-
 def print_receipt_silent(
     receipt_text: str,
     printer_name: Optional[str] = None,
@@ -180,21 +179,29 @@ def print_receipt_silent(
     auto_cut: bool = True,
     print_barcode: bool = True,
     dark_mode: Optional[bool] = None,
-    transaction_no: Optional[str] = None
+    transaction_no: Optional[str] = None,
+    paper_size: str = "58mm"  # TAMBAHAN: parameter paper_size
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
-    Otomatis memilih printer yang dikonfigurasi atau default printer Windows,
-    serta mengaktifkan mode pemanasan High-Density (Emphasized & Double-strike) agar hasil cetak gelap dan berisi.
-    Jika transaction_no diberikan, barcode Code-128 di ekor struk akan menggunakan nilai tersebut secara presisi.
     """
     if not receipt_text:
         return False, "Teks struk kosong"
 
+    # Deteksi paper_size dari teks jika tidak diberikan
+    if paper_size == "58mm":
+        max_width = 32
+        barcode_module_width = 2  # Lebih lebar untuk 58mm
+        barcode_height = 40
+    else:  # 80mm
+        max_width = 48
+        barcode_module_width = 3  # Lebih lebar untuk 80mm
+        barcode_height = 50
+
     if dark_mode is None:
         dark_mode = client_config.get("active_receipt_template", {}).get("dark_mode", True)
 
-    # 1. ⚡ IO-005: Simpan salinan struk lokal terorganisir per subfolder bulan
+    # 1. Simpan salinan struk
     try:
         now_dt = datetime.now()
         month_folder = os.path.join("receipts", now_dt.strftime("%Y-%m"))
@@ -214,115 +221,97 @@ def print_receipt_silent(
         if default_p and default_p in installed:
             target_printer = default_p
         elif installed:
-            # Utamakan printer receipt/POS/Thermal/USB
             pos_printers = [p for p in installed if ("Receipt" in p or "POS" in p or "Thermal" in p or "TM-T" in p)]
             target_printer = pos_printers[0] if pos_printers else installed[0]
 
     if not target_printer:
         target_printer = default_p
 
-    # 3. Susun data ESC/POS bytes dengan normalisasi CRLF
-    normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
-
-    # Ekstrak nomor transaksi untuk pencetakan Barcode fisik Code-128 di ekor struk
-    trx_no = transaction_no.strip() if transaction_no else None
-
-    # Fallback 1: Jika tidak dikirim eksplisit, cari dari baris header "No. Nota / No. Trx"
-    if not trx_no:
-        m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', normalized_text)
-        if m_trx:
-            trx_no = m_trx.group(1).strip()
-
-    # Fallback 2: Jika masih kosong, cari pola *...* yang berdiri sendiri di baris paling akhir (ekor struk)
-    # Ini mencegah kesalahan deteksi jika footer berisi akun sosmed seperti "IG: *tokoku_official*"
-    if not trx_no:
-        for line in reversed(normalized_text.splitlines()):
-            s_line = line.strip()
-            if not s_line:
-                continue
-            m = re.match(r'^\*([A-Za-z0-9\-_]+)\*$', s_line)
-            if m:
-                trx_no = m.group(1).strip()
-                break
-
-    # Bersihkan baris teks akhir *TRX-...* agar tidak tercetak dobel dengan barcode
-    if trx_no:
-        pattern = re.compile(rf"\r\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
-        cleaned_text = pattern.sub("", normalized_text).rstrip()
-    else:
-        cleaned_text = normalized_text.rstrip()
-
+    # 3. Susun payload ESC/POS
     payload = bytearray()
+    
+    # INIT & RESET
     payload.extend(ESC_INIT)
-
-    # Pastikan mode cetak kembali normal jernih, tajam, dan mudah dibaca (tanpa efek bold berlebih)
+    
+    # RESET margin hardware ke default
+    payload.extend(b"\x1d\x4c\x00\x00")  # GS L: Left margin = 0
+    payload.extend(b"\x1b\x61\x00")      # ESC a: Align left
+    
+    # Non-aktifkan efek tebal
     payload.extend(ESC_EMPHASIZE_OFF)
     payload.extend(ESC_DOUBLE_STRIKE_OFF)
 
+    # Buka laci kasir
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)
 
-    # Encode teks utama ke CP437 / ASCII
+    # Normalisasi text
+    normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+    # Ekstraksi nomor transaksi jika barcode aktif
+    trx_no = None
+    if print_barcode:
+        trx_no = transaction_no.strip() if transaction_no else None
+        
+        # Fallback: ekstrak dari teks
+        if not trx_no:
+            m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', normalized_text)
+            if m_trx:
+                trx_no = m_trx.group(1).strip()
+        
+        if not trx_no:
+            for line in reversed(normalized_text.splitlines()):
+                s_line = line.strip()
+                if not s_line:
+                    continue
+                m = re.match(r'^\*([A-Za-z0-9\-_]+)\*$', s_line)
+                if m:
+                    trx_no = m.group(1).strip()
+                    break
+
+        if trx_no:
+            # Hapus baris *TRX* dari teks agar tidak tercetak dobel (akan dicetak di bawah barcode)
+            pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
+            normalized_text = pattern.sub("", normalized_text)
+
     try:
-        text_bytes = cleaned_text.encode("cp437", errors="replace")
+        text_bytes = normalized_text.encode("cp437", errors="replace")
     except Exception:
-        text_bytes = cleaned_text.encode("ascii", errors="replace")
+        text_bytes = normalized_text.encode("ascii", errors="replace")
 
     payload.extend(text_bytes)
     payload.extend(b"\r\n\r\n")
 
-    # Cetak Barcode Hardware Asli Code-128 & Nomor TRX di Ekor Struk
+    # Cetak Barcode
     if print_barcode and trx_no:
         try:
             from desktop.utils.barcode_generator import Code128Generator
-
-            # Deteksi lebar layout nota (32 atau 42 kolom) dan margin kiri teks
-            detected_width = 32
-            detected_margin = 0
-            for line in cleaned_text.splitlines():
-                sline = line.strip()
-                if sline.startswith("==") or sline.startswith("--"):
-                    detected_width = len(sline)
-                    detected_margin = len(line) - len(line.lstrip())
-                    break
-
-            # Sinkronisasi area cetak dan margin kiri (GS L & GS W)
-            # agar barcode selalu center presisi tepat di bawah kolom teks nota
-            margin_dots = detected_margin * 12
-            width_dots = detected_width * 12
-
-            if margin_dots > 0:
-                payload.extend(b"\x1d\x4c" + bytes([margin_dots & 0xFF, (margin_dots >> 8) & 0xFF]))
-            if width_dots > 0:
-                payload.extend(b"\x1d\x57" + bytes([width_dots & 0xFF, (width_dots >> 8) & 0xFF]))
-
-            # Ratakan tengah (ESC a 1)
-            payload.extend(b"\x1b\x61\x01")
-
-            # Tinggi barcode proporsional: 38 dots untuk 58mm (tidak menonjol), 46 dots untuk 80mm
-            bc_height = 38 if detected_width <= 34 else 46
-            bc_bytes = Code128Generator.generate_escpos_bytes(trx_no, height=bc_height)
+            
+            # RATA TENGAH untuk barcode
+            payload.extend(b"\x1b\x61\x01")  # ESC a 1: Center alignment
+            
+            # Generate barcode dengan parameter yang sesuai kertas
+            bc_bytes = Code128Generator.generate_escpos_bytes(
+                trx_no, 
+                height=barcode_height,
+                width=barcode_module_width
+            )
             payload.extend(bc_bytes)
             payload.extend(b"\r\n")
-
-            # Nomor TRX di bawah barcode agar jelas terbaca kasir & konsumen
+            
+            # Nomor TRX di bawah barcode
             payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
-
-            # Kembalikan ke rata kiri dan reset margin/width printer ke default
+            
+            # Kembali ke rata kiri
             payload.extend(b"\x1b\x61\x00")
-            if margin_dots > 0:
-                payload.extend(b"\x1d\x4c\x00\x00")
-            if width_dots > 0:
-                payload.extend(b"\x1d\x57\x40\x02")  # default 576 dots
+            
         except Exception as bc_err:
             print(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
             payload.extend(b"\x1b\x61\x01")
             payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
             payload.extend(b"\x1b\x61\x00")
 
-    # FEED MARGIN AGAR NOMOR TRX & BARCODE LEWAT DARI PISAU PEMOTONG (CUTTER)
-    # Jarak print head ke cutter fisik adalah ~30mm (6-8 baris).
-    # Tanpa feed yang cukup, barcode dan nomor TRX di ekor akan terpotong oleh pisau cutter!
+    # FEED sebelum cut (7 baris untuk aman dari cutter)
     payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
 
     if auto_cut:
@@ -335,14 +324,13 @@ def print_receipt_silent(
             return True, f"Struk berhasil dicetak ke '{target_printer}'"
         else:
             print(f"[ThermalPrinter] Gagal kirim ke '{target_printer}': {msg}")
-            # Fallback coba default printer jika sebelumnya coba nama custom
             if default_p and default_p != target_printer:
                 s2, m2 = send_raw_to_printer(default_p, bytes(payload))
                 if s2:
                     return True, f"Struk berhasil dicetak ke default printer '{default_p}'"
 
     return True, "Data struk berhasil diproses & dicatat ke sistem."
-
+    
 
 # =============================================================================
 # ENGINE PENCETAKAN PRICE TAG / LABEL RAK RITEL (ESC/POS & TSPL & A4 SHEET)
@@ -790,7 +778,7 @@ def print_pricetag_a4_sheet(
     customers: Optional[List[dict]] = None
 ) -> Tuple[bool, str]:
     """
-    Mencetak lembar Price Tag A4 (Grid 6 Kolom / ±54 Label per lembar atau Grid 3 Kolom)
+    Mencetak lembar Price Tag A4 (Grid 6 Kolom / +-54 Label per lembar atau Grid 3 Kolom)
     ke printer desktop Windows / Laser.
     Menghasilkan file dokumen cetak HTML responsif dengan garis bantu potong putus-putus
     sebagai acuan pengguntingan rapi sesuai rel rak minimarket/supermarket.
@@ -930,7 +918,7 @@ def print_pricetag_a4_sheet(
         .p-price-huge { font-size: 11.5pt; font-weight: bold; color: #000; margin: 1mm 0; }
         .p-meta-std { font-size: 5.2pt; font-weight: bold; color: #444; display: flex; justify-content: space-between; }
         """
-        guide_text = "✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 6 Kolom) - - - - - ✂"
+        guide_text = "Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 6 Kolom)"
     else:
         css_layout = """
         @page { size: A4 portrait; margin: 6mm; }
@@ -955,7 +943,7 @@ def print_pricetag_a4_sheet(
         .p-price-huge { font-size: 16pt; font-weight: bold; color: #000; }
         .p-meta-std { font-size: 7pt; font-weight: bold; color: #444; }
         """
-        guide_text = "✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 3 Kolom) - - - - - ✂"
+        guide_text = "Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 3 Kolom)"
 
     html_content = f"""<!DOCTYPE html>
 <html>
@@ -1187,4 +1175,3 @@ window.onload = function() {{ window.print(); }};
             pass
 
         return True, f"File Barcode A4 disimpan di '{file_path}'"
-

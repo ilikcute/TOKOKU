@@ -207,10 +207,18 @@ class EODView(tk.Frame):
             font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
+        info_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
+        info_row.pack(fill="x", pady=(SP_0, SP_6))
+
         self.lbl_selected_eod_info = tk.Label(
-            exec_inner, text="", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            info_row, text="", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
-        self.lbl_selected_eod_info.pack(anchor="w", pady=(SP_0, SP_6))
+        self.lbl_selected_eod_info.pack(side="left", anchor="w")
+
+        self.btn_direct_close_shift = create_btn_warning(
+            info_row, text="🔓 Tutup Shift Tanggal Ini", size="sm",
+            command=self._on_click_direct_close_shift
+        )
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
         input_row.pack(fill="x", pady=(SP_0, SP_6))
@@ -250,9 +258,9 @@ class EODView(tk.Frame):
         guide_box.pack(fill="x", pady=(SP_4, SP_0))
         lbl_eod_guide = tk.Label(
             guide_box,
-            text="💡 Petunjuk Operasional: Pastikan seluruh sesi kasir pada hari terkait telah ditutup (X-Report). "
-                 "Setelah proses Tutup Hari dijalankan, sistem akan merekonsiliasi kas register, membuat snapshot stok harian, "
-                 "mengunci seluruh transaksi permanen, dan menerbitkan Laporan Resmi Z-Report.",
+            text="💡 Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report) "
+                 "beserta penghitungan fisik uang laci kasir. Sistem akan MENOLAK Tutup Hari jika masih ada shift berstatus OPEN "
+                 "demi mencegah celah kecurangan. Setelah Tutup Hari berhasil, seluruh transaksi dikunci permanen dan Laporan Resmi Z-Report diterbitkan.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
         )
         lbl_eod_guide.pack(anchor="w")
@@ -443,15 +451,17 @@ class EODView(tk.Frame):
             open_cnt = item.get("open_shifts", 0)
             if open_cnt > 0:
                 self.lbl_selected_eod_info.configure(
-                    text=f"⚠️ Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka. "
-                         "Shift akan ditutup otomatis saat Tutup Hari dijalankan.",
-                    fg=COLOR_YELLOW
+                    text=f"⛔ Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka (OPEN)!\n"
+                         "Tutup Hari DITOLAK sampai seluruh shift ditutup manual melalui menu Tutup Shift.",
+                    fg=COLOR_RED
                 )
+                self.btn_direct_close_shift.pack(side="right", padx=(SP_8, 0))
             else:
                 self.lbl_selected_eod_info.configure(
                     text=f"✅ Tanggal {selected_iid} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
                     fg=COLOR_GREEN
                 )
+                self.btn_direct_close_shift.pack_forget()
 
     def _on_select_pending_button(self):
         selected = self.tree_pending.selection()
@@ -459,6 +469,17 @@ class EODView(tk.Frame):
             messagebox.showinfo("Pilih Tanggal", "Pilih salah satu baris tanggal dari tabel Hari Belum Tutup Hari!", parent=self)
             return
         self._on_pending_date_selected()
+
+    def _on_click_direct_close_shift(self):
+        target_date = self.ent_eod_date.get().strip()
+        self._redirect_to_close_shift(target_date)
+
+    def _redirect_to_close_shift(self, target_date: str):
+        if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
+            self.main_app.switch_to_tab("shift")
+            shift_view = getattr(self.main_app, "views", {}).get("shift")
+            if shift_view and hasattr(shift_view, "filter_open_shifts_by_date"):
+                shift_view.filter_open_shifts_by_date(target_date)
 
     def _render_history(self):
         for row in self.tree.get_children():
@@ -486,10 +507,30 @@ class EODView(tk.Frame):
         target_date = self.ent_eod_date.get().strip()
         notes = self.ent_eod_notes.get().strip()
 
+        # 1. Validasi proaktif: Cek apakah pada tanggal target terdapat shift yang masih berstatus OPEN
+        pending_item = next((p for p in self.pending_dates if p.get("date") == target_date), None)
+        if pending_item and pending_item.get("open_shifts", 0) > 0:
+            open_cnt = pending_item.get("open_shifts", 0)
+            ask = messagebox.askyesno(
+                "Tutup Hari Ditolak - Shift Belum Ditutup",
+                f"Tutup Hari (EOD) untuk tanggal {target_date} DITOLAK!\n\n"
+                f"Masih terdapat {open_cnt} sesi shift kasir yang berstatus TERBUKA (OPEN) pada tanggal tersebut.\n\n"
+                f"Demi mencegah kecurangan dan memastikan kebenaran fisik uang kas di laci kasir, "
+                f"seluruh shift harus ditutup secara manual melalui menu Tutup Shift (X-Report) "
+                f"dengan menghitung fisik uang kas di laci kasir terlebih dahulu.\n\n"
+                f"Apakah Anda ingin membuka menu Shift Kasir sekarang untuk menutup shift pada tanggal {target_date}?",
+                parent=self
+            )
+            if ask:
+                self._redirect_to_close_shift(target_date)
+            return
+
+        # 2. Konfirmasi eksekusi Tutup Hari
         if not messagebox.askyesno(
             "Konfirmasi Tutup Hari (Z-Report)",
             f"Anda yakin akan melakukan TUTUP HARI (Close The Day) untuk tanggal {target_date}?\n\n"
-            "PERINGATAN: Seluruh shift kasir aktif pada tanggal ini akan ditutup otomatis dan transaksi akan DIKUNCI PERMANEN!",
+            "PERINGATAN: Seluruh shift kasir pada tanggal ini harus sudah berstatus TUTUP (CLOSED). "
+            "Setelah Tutup Hari dijalankan, seluruh transaksi akan DIKUNCI PERMANEN dan Laporan Resmi Z-Report diterbitkan.",
             parent=self
         ):
             return
@@ -612,6 +653,17 @@ class EODView(tk.Frame):
             self.load_data()
 
             err_str = str(err)
+            if "shift" in err_str.lower() and ("open" in err_str.lower() or "terbuka" in err_str.lower() or "ditolak" in err_str.lower()):
+                ask = messagebox.askyesno(
+                    "Tutup Hari Ditolak - Shift Belum Ditutup",
+                    f"{err_str}\n\n"
+                    f"Apakah Anda ingin membuka menu Shift Kasir sekarang untuk menutup shift pada tanggal {target_date}?",
+                    parent=self
+                )
+                if ask:
+                    self._redirect_to_close_shift(target_date)
+                return
+
             # Jika error timeout/koneksi, tambahkan saran cek riwayat karena closing mungkin sudah berhasil
             if any(kw in err_str.lower() for kw in ("timeout", "koneksi", "connection", "503", "504")):
                 err_str += (

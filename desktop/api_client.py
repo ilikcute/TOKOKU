@@ -445,14 +445,15 @@ class APIClient:
             params["q"] = query
         return self.request("GET", "/api/products/search", params=params)
 
-    def get_all_products(self, store_id=1, chunk_size=500):
+    def get_all_products(self, store_id=1, query=None, category_id=None, rack_id=None, chunk_size=500, include_forecasting=False):
         """Ambil seluruh katalog secara chunked (server-side bounded) tanpa forecasting.
-        Dipakai dialog yang butuh katalog lengkap (kartu stok, ringkasan mutasi)."""
+        Dipakai dialog yang butuh katalog lengkap (kartu stok, ringkasan mutasi, export)."""
         items = []
         page = 1
         while True:
             chunk = self.get_products(
-                store_id=store_id, page=page, limit=chunk_size, include_forecasting=False
+                store_id=store_id, query=query, category_id=category_id, rack_id=rack_id,
+                page=page, limit=chunk_size, include_forecasting=include_forecasting
             )
             if not chunk:
                 break
@@ -971,6 +972,12 @@ class APIClient:
             "points_delta": int(points_delta),
             "reason": str(reason)
         })
+
+    def recalculate_customer_stats(self, customer_id):
+        return self.request("POST", f"/api/customers/{customer_id}/recalculate-stats")
+
+    def recalculate_all_customers(self):
+        return self.request("POST", "/api/customers/recalculate-all")
 
     # --- PROCUREMENT & SUPPLY CHAIN ---
     def get_suppliers(self, q=None, is_pkp=None, terms_mode=None, sort_by="name", sort_dir="asc", page=None, limit=None):

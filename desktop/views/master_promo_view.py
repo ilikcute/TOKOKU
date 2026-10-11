@@ -33,10 +33,30 @@ class MasterPromoView(tk.Frame):
         self.categories = []
 
         self._build_ui()
+        self._metadata_loading = False
+        self._metadata_callbacks = []
+        self._load_metadata()
 
-    def _load_metadata(self):
+    def _load_metadata(self, callback=None):
         if not api_client.token:
             return
+        if not hasattr(self, "_metadata_callbacks"):
+            self._metadata_callbacks = []
+        if callback:
+            self._metadata_callbacks.append(callback)
+
+        if getattr(self, "_metadata_loading", False):
+            return
+
+        # Jika sudah memiliki data, panggil callback langsung secara asinkron via after
+        if getattr(self, "products", None) and getattr(self, "categories", None) and callback:
+            try:
+                self.after(0, lambda: callback(self.products, self.categories))
+            except Exception:
+                pass
+
+        self._metadata_loading = True
+
         def _fetch():
             st_id = client_config.get("store_id", 1)
             prods = api_client.get_all_products(store_id=st_id) or []
@@ -44,11 +64,26 @@ class MasterPromoView(tk.Frame):
             return prods, cats
 
         def _done(res):
+            self._metadata_loading = False
             if not self.winfo_exists():
                 return
-            self.products, self.categories = res
+            prods, cats = res
+            self.products = prods
+            self.categories = cats
+            cbs = list(getattr(self, "_metadata_callbacks", []))
+            self._metadata_callbacks = []
+            for cb in cbs:
+                try:
+                    cb(self.products, self.categories)
+                except Exception as e:
+                    print(f"[MasterPromoView] Metadata callback error: {e}")
 
-        run_in_background(_fetch, on_done=_done, root=self)
+        def _on_err(err):
+            self._metadata_loading = False
+            self._metadata_callbacks = []
+            print(f"[MasterPromoView] Gagal load metadata: {err}")
+
+        run_in_background(_fetch, on_done=_done, on_error=_on_err, root=self)
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
@@ -434,29 +469,46 @@ class MasterPromoView(tk.Frame):
         else:
             cb_target_scope.current(0)
 
-        # Row 2: Dynamic Target Selector
+        # Row 2: Dynamic Target Selector & Search
         tk.Label(card1, text="Pilih Produk Target", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
-        prod_items = ["-- Pilih Produk --"] + [f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}" for p in self.products]
+
+        # Search Box Container for Target Product (Name, Barcode, SKU, Code)
+        f_search_prod = tk.Frame(card1, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
+        f_search_prod.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=SP_4)
+
+        PROD_SEARCH_HINT = "🔍 Cari Nama / Barcode / SKU / Kode..."
+        ent_search_prod = tk.Entry(f_search_prod, font=(FONT_NAME, 8), bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0)
+        ent_search_prod.insert(0, PROD_SEARCH_HINT)
+        ent_search_prod.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
+
+        btn_clear_prod = tk.Button(f_search_prod, text="✕", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_prod.pack(side="right", padx=(2, 6))
+
+        has_prods = bool(self.products)
+        prod_placeholder = ["-- Pilih Produk --"] if has_prods else ["-- Memuat produk dari server... --"]
+        prod_items = ["-- Pilih Produk --"] + [f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}" for p in self.products] if has_prods else prod_placeholder
         cb_product = ttk.Combobox(card1, values=prod_items, state="readonly", font=(FONT_NAME, 8))
-        cb_product.grid(row=2, column=1, columnspan=3, sticky="ew", pady=SP_4, ipady=3)
+        cb_product.grid(row=2, column=2, columnspan=2, sticky="ew", pady=SP_4, ipady=3)
         cb_product.current(0)
 
-        if is_edit and promo.get("product_id"):
+        if is_edit and promo.get("product_id") and has_prods:
             target_pid = promo["product_id"]
             for idx, p in enumerate(self.products):
                 if p["id"] == target_pid:
                     cb_product.current(idx + 1)
                     break
 
-        # Row 3: Category / Reward Product Selector
+        # Row 3: Category / Reward Product Selector & Search
         lbl_cat_rew = tk.Label(card1, text="Kategori / Hadiah", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         lbl_cat_rew.grid(row=3, column=0, sticky="w", pady=SP_4)
 
-        cat_items = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in self.categories]
+        has_cats = bool(self.categories)
+        cat_placeholder = ["-- Pilih Kategori --"] if has_cats else ["-- Memuat kategori... --"]
+        cat_items = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in self.categories] if has_cats else cat_placeholder
         cb_category = ttk.Combobox(card1, values=cat_items, state="readonly", font=(FONT_NAME, 8))
         cb_category.grid(row=3, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
         cb_category.current(0)
-        if is_edit and promo.get("category_id"):
+        if is_edit and promo.get("category_id") and has_cats:
             target_cid = promo["category_id"]
             for idx, c in enumerate(self.categories):
                 if c["id"] == target_cid:
@@ -465,10 +517,25 @@ class MasterPromoView(tk.Frame):
 
         lbl_rew_prod = tk.Label(card1, text="Item Hadiah (Gratis)", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         lbl_rew_prod.grid(row=3, column=2, sticky="w", pady=SP_4)
-        cb_reward_prod = ttk.Combobox(card1, values=prod_items, state="readonly", font=(FONT_NAME, 8))
-        cb_reward_prod.grid(row=3, column=3, sticky="ew", pady=SP_4, ipady=3)
+
+        f_rew_box = tk.Frame(card1, bg=BG_SURFACE_CARD)
+        f_rew_box.grid(row=3, column=3, sticky="ew", pady=SP_4)
+
+        f_search_rew = tk.Frame(f_rew_box, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
+        f_search_rew.pack(side="left", padx=(0, 4))
+
+        REW_SEARCH_HINT = "🔍 Cari..."
+        ent_search_rew = tk.Entry(f_search_rew, font=(FONT_NAME, 8), bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0, width=11)
+        ent_search_rew.insert(0, REW_SEARCH_HINT)
+        ent_search_rew.pack(side="left", fill="x", expand=True, padx=(4, 2), ipady=3)
+
+        btn_clear_rew = tk.Button(f_search_rew, text="✕", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_rew.pack(side="right", padx=(2, 4))
+
+        cb_reward_prod = ttk.Combobox(f_rew_box, values=prod_items, state="readonly", font=(FONT_NAME, 8))
+        cb_reward_prod.pack(side="left", fill="x", expand=True, ipady=3)
         cb_reward_prod.current(0)
-        if is_edit and promo.get("reward_product_id"):
+        if is_edit and promo.get("reward_product_id") and has_prods:
             target_rid = promo["reward_product_id"]
             for idx, p in enumerate(self.products):
                 if p["id"] == target_rid:
@@ -637,32 +704,285 @@ class MasterPromoView(tk.Frame):
                     return None
             return None
 
-        def _filter_reward_products(selected_cat_id=None, preserve_product_id=None):
-            """
-            Memfilter item hadiah di cb_reward_prod berdasarkan category_id yang dipilih.
-            Jika selected_cat_id None, tampilkan seluruh produk.
-            """
+        def _match_products_filter(prods, query):
+            """Memfilter daftar produk berdasarkan nama, barcode, sku, code, atau id."""
+            q = (query or "").strip().lower()
+            if not q:
+                return list(prods)
+            exact = []
+            partial = []
+            for p in prods:
+                p_bc = str(p.get("barcode") or "").strip().lower()
+                p_sku = str(p.get("sku") or "").strip().lower()
+                p_code = str(p.get("code") or "").strip().lower()
+                p_id = str(p.get("id") or "").strip().lower()
+                p_name = str(p.get("name") or "").strip().lower()
+
+                if q in (p_bc, p_sku, p_code, p_id):
+                    exact.append(p)
+                elif q in p_name or (p_bc and q in p_bc) or (p_sku and q in p_sku) or (p_code and q in p_code) or q == p_id:
+                    partial.append(p)
+
+            return exact + [p for p in partial if p not in exact]
+
+        def _get_prod_search_query():
+            try:
+                txt = ent_search_prod.get().strip()
+                return "" if txt == PROD_SEARCH_HINT else txt
+            except Exception:
+                return ""
+
+        def _get_rew_search_query():
+            try:
+                txt = ent_search_rew.get().strip()
+                return "" if txt == REW_SEARCH_HINT else txt
+            except Exception:
+                return ""
+
+        def _apply_product_search(auto_select=False, preserve_id=None):
+            """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
+            if not dlg.winfo_exists():
+                return
+            prods = getattr(self, "products", []) or []
+            q = _get_prod_search_query()
+            current_pid = preserve_id or _get_combo_id(cb_product)
+
+            if not q:
+                p_list = ["-- Pilih Produk --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in prods
+                ] if prods else ["-- Memuat produk dari server... --"]
+                cb_product.configure(values=p_list)
+                sel_p_idx = 0
+                if current_pid:
+                    for idx, p in enumerate(prods):
+                        if p["id"] == current_pid:
+                            sel_p_idx = idx + 1
+                            break
+                cb_product.current(sel_p_idx)
+                return
+
+            matches = _match_products_filter(prods, q)
+            if matches:
+                p_list = [f"-- {len(matches)} Produk Cocok (Pilih) --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in matches
+                ]
+                cb_product.configure(values=p_list)
+
+                first_p = matches[0]
+                first_bc = str(first_p.get("barcode") or "").strip().lower()
+                first_sku = str(first_p.get("sku") or "").strip().lower()
+                first_code = str(first_p.get("code") or "").strip().lower()
+                first_id = str(first_p.get("id") or "").strip().lower()
+                is_exact = q.lower() in (first_bc, first_sku, first_code, first_id)
+
+                if auto_select or len(matches) == 1 or is_exact:
+                    cb_product.current(1)
+                    _sync_form_state("product")
+                    if auto_select:
+                        if "Potongan Langsung" in cb_type.get():
+                            ent_disc_pct.focus_set()
+                        elif "Beli X" in cb_type.get():
+                            ent_min_qty.focus_set()
+                else:
+                    cb_product.current(0)
+            else:
+                cb_product.configure(values=["-- Tidak ada produk yang cocok --"])
+                cb_product.current(0)
+
+        def _apply_reward_search(auto_select=False, preserve_product_id=None):
+            """Memfilter item hadiah di cb_reward_prod berdasarkan kategori dan kata kunci cari."""
+            if not dlg.winfo_exists():
+                return
+            prods = getattr(self, "products", []) or []
+            selected_cat_id = _get_combo_id(cb_category)
+            if selected_cat_id is not None:
+                candidates = [p for p in prods if p.get("category_id") == selected_cat_id]
+            else:
+                candidates = list(prods)
+
+            q = _get_rew_search_query()
             current_chosen = preserve_product_id or _get_combo_id(cb_reward_prod)
 
-            if selected_cat_id is not None:
-                candidates = [p for p in self.products if p.get("category_id") == selected_cat_id]
+            if not q:
+                val_list = ["-- Pilih Produk Hadiah --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in candidates
+                ] if candidates else ["-- Tidak ada produk di kategori ini --"]
+                cb_reward_prod.configure(values=val_list)
+
+                sel_idx = 0
+                if current_chosen:
+                    for idx, p in enumerate(candidates):
+                        if p["id"] == current_chosen:
+                            sel_idx = idx + 1
+                            break
+                cb_reward_prod.current(sel_idx)
+                return
+
+            matches = _match_products_filter(candidates, q)
+            if matches:
+                val_list = [f"-- {len(matches)} Item Hadiah Cocok --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in matches
+                ]
+                cb_reward_prod.configure(values=val_list)
+
+                first_p = matches[0]
+                first_bc = str(first_p.get("barcode") or "").strip().lower()
+                first_sku = str(first_p.get("sku") or "").strip().lower()
+                first_code = str(first_p.get("code") or "").strip().lower()
+                first_id = str(first_p.get("id") or "").strip().lower()
+                is_exact = q.lower() in (first_bc, first_sku, first_code, first_id)
+
+                if auto_select or len(matches) == 1 or is_exact:
+                    cb_reward_prod.current(1)
+                    _sync_form_state("reward")
+                else:
+                    cb_reward_prod.current(0)
             else:
-                candidates = list(self.products)
+                cb_reward_prod.configure(values=["-- Tidak ada item hadiah cocok --"])
+                cb_reward_prod.current(0)
 
-            val_list = ["-- Pilih Produk Hadiah --"] + [
-                f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
-                for p in candidates
-            ]
-            cb_reward_prod.configure(values=val_list)
+        def _filter_reward_products(selected_cat_id=None, preserve_product_id=None):
+            _apply_reward_search(auto_select=False, preserve_product_id=preserve_product_id)
 
-            # Pertahankan produk yang dipilih sebelumnya jika ada di list kandidat
-            sel_idx = 0
-            if current_chosen:
-                for idx, p in enumerate(candidates):
-                    if p["id"] == current_chosen:
-                        sel_idx = idx + 1
-                        break
-            cb_reward_prod.current(sel_idx)
+        def _clear_prod_search():
+            cur_st = ent_search_prod.cget("state")
+            if cur_st == "disabled":
+                ent_search_prod.configure(state="normal")
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, PROD_SEARCH_HINT)
+            ent_search_prod.configure(fg=TEXT_MUTED)
+            if cur_st == "disabled":
+                ent_search_prod.configure(state="disabled")
+            _apply_product_search()
+            if cur_st != "disabled":
+                ent_search_prod.focus_set()
+
+        def _clear_rew_search():
+            cur_st = ent_search_rew.cget("state")
+            if cur_st == "disabled":
+                ent_search_rew.configure(state="normal")
+            ent_search_rew.delete(0, "end")
+            ent_search_rew.insert(0, REW_SEARCH_HINT)
+            ent_search_rew.configure(fg=TEXT_MUTED)
+            if cur_st == "disabled":
+                ent_search_rew.configure(state="disabled")
+            _apply_reward_search()
+            if cur_st != "disabled":
+                ent_search_rew.focus_set()
+
+        def _on_search_prod_focus_in(e):
+            if ent_search_prod.get() == PROD_SEARCH_HINT:
+                ent_search_prod.delete(0, "end")
+                ent_search_prod.configure(fg=TEXT_PRIMARY)
+
+        def _on_search_prod_focus_out(e):
+            if not ent_search_prod.get().strip():
+                ent_search_prod.delete(0, "end")
+                ent_search_prod.insert(0, PROD_SEARCH_HINT)
+                ent_search_prod.configure(fg=TEXT_MUTED)
+
+        def _on_search_rew_focus_in(e):
+            if ent_search_rew.get() == REW_SEARCH_HINT:
+                ent_search_rew.delete(0, "end")
+                ent_search_rew.configure(fg=TEXT_PRIMARY)
+
+        def _on_search_rew_focus_out(e):
+            if not ent_search_rew.get().strip():
+                ent_search_rew.delete(0, "end")
+                ent_search_rew.insert(0, REW_SEARCH_HINT)
+                ent_search_rew.configure(fg=TEXT_MUTED)
+
+        def _on_search_prod_key(event=None):
+            if event and event.keysym in ("Return", "Up", "Down", "Escape"):
+                return
+            if getattr(dlg, "_prod_search_timer", None):
+                try:
+                    dlg.after_cancel(dlg._prod_search_timer)
+                except Exception:
+                    pass
+            dlg._prod_search_timer = dlg.after(150, lambda: _apply_product_search(auto_select=False))
+
+        def _on_search_prod_return(event=None):
+            if getattr(dlg, "_prod_search_timer", None):
+                try:
+                    dlg.after_cancel(dlg._prod_search_timer)
+                except Exception:
+                    pass
+            _apply_product_search(auto_select=True)
+
+        def _on_search_rew_key(event=None):
+            if event and event.keysym in ("Return", "Up", "Down", "Escape"):
+                return
+            if getattr(dlg, "_rew_search_timer", None):
+                try:
+                    dlg.after_cancel(dlg._rew_search_timer)
+                except Exception:
+                    pass
+            dlg._rew_search_timer = dlg.after(150, lambda: _apply_reward_search(auto_select=False))
+
+        def _on_search_rew_return(event=None):
+            if getattr(dlg, "_rew_search_timer", None):
+                try:
+                    dlg.after_cancel(dlg._rew_search_timer)
+                except Exception:
+                    pass
+            _apply_reward_search(auto_select=True)
+
+        ent_search_prod.bind("<FocusIn>", _on_search_prod_focus_in)
+        ent_search_prod.bind("<FocusOut>", _on_search_prod_focus_out)
+        ent_search_prod.bind("<KeyRelease>", _on_search_prod_key)
+        ent_search_prod.bind("<Return>", _on_search_prod_return)
+        btn_clear_prod.configure(command=_clear_prod_search)
+        ent_search_prod._trigger_search = _apply_product_search
+
+        ent_search_rew.bind("<FocusIn>", _on_search_rew_focus_in)
+        ent_search_rew.bind("<FocusOut>", _on_search_rew_focus_out)
+        ent_search_rew.bind("<KeyRelease>", _on_search_rew_key)
+        ent_search_rew.bind("<Return>", _on_search_rew_return)
+        btn_clear_rew.configure(command=_clear_rew_search)
+        ent_search_rew._trigger_search = _apply_reward_search
+
+        def _populate_dropdown_items(prods=None, cats=None):
+            """Mengisi ulang opsi produk dan kategori ke combobox secara dinamis & reaktif."""
+            if not dlg.winfo_exists():
+                return
+            prods = prods if prods is not None else getattr(self, "products", [])
+            cats = cats if cats is not None else getattr(self, "categories", [])
+
+            curr_pid = promo.get("product_id") if (is_edit and not _get_combo_id(cb_product)) else _get_combo_id(cb_product)
+            curr_cid = promo.get("category_id") if (is_edit and not _get_combo_id(cb_category)) else _get_combo_id(cb_category)
+            curr_rid = promo.get("reward_product_id") if (is_edit and not _get_combo_id(cb_reward_prod)) else _get_combo_id(cb_reward_prod)
+
+            if prods:
+                _apply_product_search(auto_select=False, preserve_id=curr_pid)
+
+            if cats:
+                c_list = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in cats]
+                cb_category.configure(values=c_list)
+                sel_c_idx = 0
+                if curr_cid:
+                    for idx, c in enumerate(cats):
+                        if c["id"] == curr_cid:
+                            sel_c_idx = idx + 1
+                            break
+                cb_category.current(sel_c_idx)
+
+            _filter_reward_products(selected_cat_id=curr_cid, preserve_product_id=curr_rid)
+
+        # Pasang postcommand agar list opsi produk & kategori selalu segar sebelum dropdown dibuka pengguna
+        cb_product.configure(postcommand=lambda: (
+            _populate_dropdown_items(self.products, self.categories) if (self.products and len(cb_product["values"]) <= 1)
+            else (self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c))) if not self.products else None)
+        ))
+        cb_category.configure(postcommand=lambda: (
+            _populate_dropdown_items(self.products, self.categories) if (self.categories and len(cb_category["values"]) <= 1)
+            else (self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c))) if not self.categories else None)
+        ))
+        cb_reward_prod.configure(postcommand=lambda: _apply_reward_search())
 
         # Simulation runner function
         def _run_live_simulation():
@@ -765,8 +1085,13 @@ class MasterPromoView(tk.Frame):
                     cb_target_scope.set("Produk Spesifik (Pilih SKU)")
 
                 cb_product.configure(state="readonly")
+                set_entry_state(ent_search_prod, "normal")
+                btn_clear_prod.configure(state="normal")
+
                 cb_category.configure(state="readonly")
                 cb_reward_prod.configure(state="readonly")
+                set_entry_state(ent_search_rew, "normal")
+                btn_clear_rew.configure(state="normal")
 
                 # Saat Produk Target dipilih
                 if trigger == "product":
@@ -834,8 +1159,23 @@ class MasterPromoView(tk.Frame):
 
                 if "Produk Spesifik" in scope_str:
                     cb_product.configure(state="readonly")
+                    set_entry_state(ent_search_prod, "normal")
+                    btn_clear_prod.configure(state="normal")
+
                     cb_category.configure(state="disabled")
                     cb_category.current(0)
+
+                    # Pastikan list produk langsung terisi otomatis jika belum siap sebelumnya
+                    if len(cb_product["values"]) <= 1:
+                        if self.products:
+                            _populate_dropdown_items(self.products, self.categories)
+                        else:
+                            self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
+
+                    if trigger == "target":
+                        ent_search_prod.focus_set()
+                        ent_search_prod.selection_range(0, "end")
+
                     if trigger == "product":
                         prod_id = _get_combo_id(cb_product)
                         if prod_id:
@@ -848,7 +1188,20 @@ class MasterPromoView(tk.Frame):
                 elif "Per Kategori" in scope_str:
                     cb_product.configure(state="disabled")
                     cb_product.current(0)
+                    set_entry_state(ent_search_prod, "disabled")
+                    btn_clear_prod.configure(state="disabled")
                     cb_category.configure(state="readonly")
+
+                    # Pastikan list kategori langsung terisi otomatis jika belum siap sebelumnya
+                    if len(cb_category["values"]) <= 1:
+                        if self.categories:
+                            _populate_dropdown_items(self.products, self.categories)
+                        else:
+                            self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
+
+                    if trigger == "target":
+                        cb_category.focus_set()
+
                     if trigger == "category":
                         cat_id = _get_combo_id(cb_category)
                         if cat_id:
@@ -861,12 +1214,16 @@ class MasterPromoView(tk.Frame):
                 else:  # Seluruh Produk Toko
                     cb_product.configure(state="disabled")
                     cb_product.current(0)
+                    set_entry_state(ent_search_prod, "disabled")
+                    btn_clear_prod.configure(state="disabled")
                     cb_category.configure(state="disabled")
                     cb_category.current(0)
 
                 # Hadiah dinonaktifkan untuk potongan langsung
                 cb_reward_prod.configure(state="disabled")
                 cb_reward_prod.current(0)
+                set_entry_state(ent_search_rew, "disabled")
+                btn_clear_rew.configure(state="disabled")
 
                 # Bagian 2
                 if not is_initial or not is_edit:
@@ -902,15 +1259,21 @@ class MasterPromoView(tk.Frame):
                 if "Per Kategori" in scope_str:
                     cb_product.configure(state="disabled")
                     cb_product.current(0)
+                    set_entry_state(ent_search_prod, "disabled")
+                    btn_clear_prod.configure(state="disabled")
                     cb_category.configure(state="readonly")
                 else:
                     cb_product.configure(state="disabled")
                     cb_product.current(0)
+                    set_entry_state(ent_search_prod, "disabled")
+                    btn_clear_prod.configure(state="disabled")
                     cb_category.configure(state="disabled")
                     cb_category.current(0)
 
                 cb_reward_prod.configure(state="disabled")
                 cb_reward_prod.current(0)
+                set_entry_state(ent_search_rew, "disabled")
+                btn_clear_rew.configure(state="disabled")
 
                 # Bagian 2
                 if not is_initial or not is_edit:
@@ -946,6 +1309,10 @@ class MasterPromoView(tk.Frame):
             _filter_reward_products(selected_cat_id=init_cat_id, preserve_product_id=init_rew_id)
 
         _sync_form_state(trigger=None, is_initial=True)
+
+        # Jika metadata produk/kategori belum siap saat dialog dibuka, muat secara reaktif dan isi otomatis
+        if not self.products or not self.categories:
+            self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
 
         # Bind live change events
         ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))

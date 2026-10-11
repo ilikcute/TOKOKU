@@ -95,7 +95,61 @@ def test_master_promo_dialogs_structure(root_tk):
         view.destroy()
 
 
-def test_master_customer_dialogs_structure(root_tk):
+def test_master_promo_product_dropdown_reactive_population(root_tk):
+    """Memverifikasi dropdown produk terisi otomatis secara reaktif tanpa harus membuka form 2 kali."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    app_mock = MagicMock()
+    with patch("desktop.views.master_promo_view.api_client") as mock_api:
+        mock_api.token = "test-token"
+        mock_api.get_promotions.return_value = []
+        mock_api.get_all_products.return_value = [
+            {"id": 101, "name": "Minyak Goreng 2L", "barcode": "89912345", "sell_price": 28000, "category_id": 1}
+        ]
+        mock_api.get_categories.return_value = [
+            {"id": 1, "name": "Minyak & Sembako"}
+        ]
+
+        view = MasterPromoView(root_tk, app_mock)
+        # Buka dialog dengan data metadata awal kosong
+        view.products = []
+        view.categories = []
+
+        with patch("desktop.views.master_promo_view.StandardModal.close_modal"):
+            view._open_promo_form_dialog(promo=None)
+            dialogs = [w for w in view.winfo_children() if isinstance(w, StandardModal)]
+            assert len(dialogs) > 0
+            dlg = dialogs[-1]
+
+            # Simulasikan hasil fetch metadata selesai dan panggil callback
+            prods = [
+                {"id": 101, "name": "Minyak Goreng 2L", "barcode": "89912345", "sell_price": 28000, "category_id": 1}
+            ]
+            cats = [{"id": 1, "name": "Minyak & Sembako"}]
+            view.products = prods
+            view.categories = cats
+
+            for cb in list(view._metadata_callbacks):
+                cb(prods, cats)
+            root_tk.update()
+
+            # Verifikasi combobox produk terisi otomatis
+            found_product_combo = False
+            for child in dlg.card_container.winfo_children():
+                for sub in child.winfo_children():
+                    if isinstance(sub, tk.LabelFrame) and "1. INFORMASI" in sub.cget("text"):
+                        for w in sub.winfo_children():
+                            if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 2:
+                                found_product_combo = True
+                                vals = list(w["values"])
+                                assert len(vals) > 1
+                                assert any("Minyak Goreng 2L" in v for v in vals)
+
+            assert found_product_combo is True
+            dlg.destroy()
+
+        view.destroy()
     if not root_tk:
         pytest.skip("No graphical display available")
 
@@ -238,4 +292,156 @@ def test_inventory_recalculation_dialog_error_handling_closure(root_tk):
         assert dlg.kpi_box_status.cget("text") == "GAGAL"
         assert mock_err_box.called
         dlg.destroy()
+
+
+def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
+    """Test product dropdown search functionality in promo dialog based on name, barcode, sku, and code."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    app_mock = MagicMock()
+    with patch("desktop.views.master_promo_view.api_client") as mock_api:
+        mock_api.token = "test-token"
+        mock_api.get_promotions.return_value = []
+        sample_products = [
+            {"id": 101, "name": "Kecap Manis Bango 550ml", "barcode": "8991001", "sku": "SKU-KCP-01", "code": "PRD-KCP", "sell_price": 24000, "category_id": 1},
+            {"id": 102, "name": "Minyak Goreng Bimoli 2L", "barcode": "8992002", "sku": "SKU-MYK-02", "code": "PRD-MYK", "sell_price": 36000, "category_id": 1},
+            {"id": 103, "name": "Indomie Goreng Spesial", "barcode": "8993003", "sku": "SKU-IND-03", "code": "PRD-IND", "sell_price": 3500, "category_id": 2},
+        ]
+        mock_api.get_all_products.return_value = sample_products
+        mock_api.get_categories.return_value = [
+            {"id": 1, "name": "Sembako"},
+            {"id": 2, "name": "Mie Instan"},
+        ]
+
+        view = MasterPromoView(root_tk, app_mock)
+        view.products = sample_products
+        view.categories = mock_api.get_categories.return_value
+
+        with patch("desktop.views.master_promo_view.StandardModal.close_modal"):
+            view._open_promo_form_dialog(promo=None)
+            dialogs = [w for w in view.winfo_children() if isinstance(w, StandardModal)]
+            assert len(dialogs) > 0
+            dlg = dialogs[-1]
+
+            # Find widgets in card1
+            card1 = None
+            for child in dlg.card_container.winfo_children():
+                for sub in child.winfo_children():
+                    if isinstance(sub, tk.LabelFrame) and "1. INFORMASI" in sub.cget("text"):
+                        card1 = sub
+                        break
+
+            assert card1 is not None
+
+            # Locate search entry, clear button, and combobox
+            ent_search_prod = None
+            btn_clear_prod = None
+            cb_product = None
+
+            for w in card1.winfo_children():
+                if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 2:
+                    cb_product = w
+                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 2:
+                    for sub_w in w.winfo_children():
+                        if isinstance(sub_w, tk.Entry):
+                            ent_search_prod = sub_w
+                        elif isinstance(sub_w, tk.Button):
+                            btn_clear_prod = sub_w
+
+            assert ent_search_prod is not None
+            assert btn_clear_prod is not None
+            assert cb_product is not None
+
+            # Initially should contain all 3 products (+ placeholder)
+            assert len(cb_product["values"]) == 4
+
+            # 1. Search by Name ("bango")
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, "bango")
+            ent_search_prod._trigger_search(auto_select=True)
+            dlg.update()
+
+            assert any("Kecap Manis Bango" in v for v in cb_product["values"])
+            assert not any("Indomie" in v for v in cb_product["values"])
+            # On auto_select, it should auto-select the match
+            assert "Kecap Manis Bango" in cb_product.get()
+
+            # 2. Search by Barcode ("8993003" for Indomie)
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, "8993003")
+            ent_search_prod._trigger_search(auto_select=True)
+            dlg.update()
+            assert "Indomie Goreng Spesial" in cb_product.get()
+
+            # 3. Search by SKU ("SKU-MYK-02" for Minyak)
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, "SKU-MYK-02")
+            ent_search_prod._trigger_search(auto_select=True)
+            dlg.update()
+            assert "Minyak Goreng Bimoli" in cb_product.get()
+
+            # 4. Search by Code ("PRD-KCP" for Kecap)
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, "PRD-KCP")
+            ent_search_prod._trigger_search(auto_select=True)
+            dlg.update()
+            assert "Kecap Manis Bango" in cb_product.get()
+
+            # 5. Clear button should restore all products
+            btn_clear_prod.invoke()
+            dlg.update()
+            assert len(cb_product["values"]) == 4
+
+            # 6. Switch to BOGO and test reward product search
+            cb_type = None
+            cb_reward_prod = None
+            ent_search_rew = None
+            btn_clear_rew = None
+
+            for w in card1.winfo_children():
+                if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 1 and w.grid_info().get("column") == 1:
+                    cb_type = w
+                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 3 and w.grid_info().get("column") == 3:
+                    for sub_w in w.winfo_children():
+                        if isinstance(sub_w, tk.ttk.Combobox):
+                            cb_reward_prod = sub_w
+                        elif isinstance(sub_w, tk.Frame):
+                            for inner_w in sub_w.winfo_children():
+                                if isinstance(inner_w, tk.Entry):
+                                    ent_search_rew = inner_w
+                                elif isinstance(inner_w, tk.Button):
+                                    btn_clear_rew = inner_w
+
+            assert cb_type is not None
+            assert cb_reward_prod is not None
+            assert ent_search_rew is not None
+            assert btn_clear_rew is not None
+
+            # Switch type to BOGO
+            cb_type.current(1)
+            # Find and call sync handler
+            for cmd in cb_type.bind("<<ComboboxSelected>>").split():
+                pass
+            cb_type.event_generate("<<ComboboxSelected>>")
+            dlg.update()
+
+            assert str(cb_reward_prod.cget("state")) == "readonly"
+            assert str(ent_search_rew.cget("state")) == "normal"
+
+            # Search reward by barcode
+            ent_search_rew.delete(0, "end")
+            ent_search_rew.insert(0, "8993003")
+            ent_search_rew._trigger_search(auto_select=True)
+            dlg.update()
+            assert "Indomie Goreng Spesial" in cb_reward_prod.get()
+
+            # Clear reward search
+            btn_clear_rew.invoke()
+            dlg.update()
+            assert len(cb_reward_prod["values"]) >= 3
+
+            dlg.destroy()
+        view.destroy()
+
 

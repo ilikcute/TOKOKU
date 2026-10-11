@@ -174,7 +174,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
 
     tmpl = {
         "paper_size": "80mm",
-        "col_width": 42,
+        "col_width": 38,
         "left_margin": 3,
         "store_name": "EMS SOFT",
         "header_address": "Griya Beringin Asri Block E No 29 Semarang",
@@ -208,7 +208,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
         "payment_method": "CASH"
     }
 
-    # 1. Verify format matches template (42 columns + 3 left margin = 45 total columns, safe from printer wrap)
+    # 1. Verify format matches template (38 columns + 3 left margin = 41 total columns, safe from printer wrap)
     txt = ReceiptFormatter.format_sale_receipt(sample_receipt, template=tmpl)
     assert "EMS SOFT" in txt
     assert "Griya Beringin Asri" in txt
@@ -218,12 +218,12 @@ def test_receipt_preview_matches_formatter_and_real_print():
     assert "TOTAL AKHIR" in txt
     assert "TERIMA KASIH ATAS KUNJUNGAN ANDA" in txt
     assert "*TRX-2026-TEST-999*" in txt
-    assert "   ==========================================" in txt  # 3-spasi simetris presisi tengah tanpa wrap
+    assert "   ======================================" in txt  # 3-spasi simetris presisi tengah tanpa wrap
 
-    # Verify line width guard: if margin is too large, it is capped so total does not exceed 46 columns
-    tmpl_overflow = dict(tmpl, col_width=42, left_margin=8)
+    # Verify line width guard: if margin is too large, it is capped so total does not exceed 42 columns
+    tmpl_overflow = dict(tmpl, col_width=38, left_margin=8)
     txt_overflow = ReceiptFormatter.format_sale_receipt(sample_receipt, template=tmpl_overflow)
-    assert "    ==========================================" in txt_overflow  # Capped at 4 spaces to prevent wrap
+    assert "    ======================================" in txt_overflow  # Capped at 4 spaces to prevent wrap
 
     # 1b. Test 58mm item wrapping: description is NEVER truncated
     tmpl_58 = {

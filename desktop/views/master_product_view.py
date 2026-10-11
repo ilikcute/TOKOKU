@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
+from datetime import datetime
 
 try:
     import openpyxl
@@ -84,8 +85,8 @@ class MasterProductView(tk.Frame):
         btn_import = create_btn_warning(r1, text="📤 Import", command=self.open_import_dialog)
         btn_import.pack(side="right", padx=2)
 
-        btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_products)
-        btn_export.pack(side="right", padx=2)
+        self.btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_products)
+        self.btn_export.pack(side="right", padx=2)
 
         self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_product)
         self.btn_del.pack(side="right", padx=2)
@@ -1254,7 +1255,7 @@ class MasterProductView(tk.Frame):
     # EXPORT PRODUCTS TO EXCEL / CSV
     # =========================================================================
     def export_products(self):
-        if not self.products:
+        if not self.products and getattr(self, "paginator", None) and self.paginator.total_items == 0:
             messagebox.showinfo("Tidak Ada Data", "Tidak ada data produk untuk diekspor!", parent=self)
             return
 
@@ -1267,97 +1268,295 @@ class MasterProductView(tk.Frame):
         if not filepath:
             return
 
+        # Ambil filter yang sedang aktif di UI
+        store_id = client_config.get("store_id", 1)
+        q = self.ent_search.get().strip() or None
+        cat_id = self._resolve_category_id()
+        rack_id = self._resolve_rack_id()
+        supp_filter = self.cb_filter_supplier.get()
+        unit_filter = self.cb_filter_unit.get()
+        sort_col = self.sort_col
+        sort_reverse = self.sort_reverse
+
+        # Indikasi loading UI
+        orig_btn_text = "📥 Export"
+        if hasattr(self, "btn_export"):
+            try:
+                self.btn_export.configure(state="disabled", text="⏳ Mengekspor...")
+            except Exception:
+                pass
         try:
+            self.configure(cursor="watch")
+        except Exception:
+            pass
+
+        def _worker():
+            # 1. Fetch seluruh data produk secara chunked (server-side bounded) tanpa forecasting agar cepat
+            raw_items = api_client.get_all_products(
+                store_id=store_id,
+                query=q,
+                category_id=cat_id,
+                rack_id=rack_id,
+                chunk_size=500,
+                include_forecasting=False
+            )
+
+            # 2. Filter tambahan in-memory (Supplier & Satuan jika dipilih di dropdown)
+            items = []
+            for p in raw_items:
+                if supp_filter and supp_filter != "Semua Supplier":
+                    if p.get("supplier_name") != supp_filter:
+                        continue
+                if unit_filter and unit_filter != "Semua Satuan":
+                    p_unit = str(p.get("unit", "")).strip().upper()
+                    u_target = unit_filter.strip().upper()
+                    if p_unit != u_target and u_target not in p_unit:
+                        continue
+                items.append(p)
+
+            # 3. Urutkan data sesuai kolom sorting yang aktif di tabel
+            def _sort_key(item):
+                if sort_col == "no":
+                    return item.get("id", 0) or 0
+                elif sort_col in ("buy_price", "sell_price"):
+                    return float(item.get(sort_col, 0) or 0)
+                elif sort_col == "margin":
+                    buy_p = float(item.get("buy_price", 0) or 0)
+                    sell_p = float(item.get("sell_price", 0) or 0)
+                    return sell_p - buy_p
+                elif sort_col == "min_stock":
+                    return float(item.get("min_warehouse_stock", item.get("min_stock", 0)) or 0)
+                elif sort_col == "max_stock":
+                    return float(item.get("max_warehouse_stock", item.get("max_stock", 100)) or 0)
+                elif sort_col == "category":
+                    return str(item.get("category_name", "")).lower()
+                elif sort_col == "rack":
+                    return str(item.get("rack_code") or item.get("rack_name", "")).lower()
+                elif sort_col == "supplier":
+                    return str(item.get("supplier_name", "")).lower()
+                elif sort_col == "name":
+                    return str(item.get("name", "")).lower()
+                elif sort_col == "sku":
+                    return str(item.get("code") or item.get("sku", "")).lower()
+                elif sort_col == "barcode":
+                    return str(item.get("barcode", "")).lower()
+                elif sort_col == "unit":
+                    return str(item.get("unit", "")).lower()
+                return str(item.get(sort_col, "")).lower()
+
+            items.sort(key=_sort_key, reverse=sort_reverse)
+
+            headers = [
+                "No", "Kode Produk", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan",
+                "Lokasi Rak", "Supplier Utama", "Harga Beli (HPP)", "Harga Jual", "Margin (Rp)",
+                "Margin (%)", "Stok Display", "Stok Gudang", "Total Stok Fisik", "Min. Stok Display",
+                "Maks. Stok Display", "Min. Stok Gudang", "Maks. Stok Gudang", "Kelipatan Order",
+                "Min. Order (MOQ)", "Lead Time (Hari)", "Safety Stock (Hari)", "Target Coverage (Hari)",
+                "Status", "Deskripsi"
+            ]
+
             if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Master Produk"
-
-                headers = ["No", "SKU / Kode", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Margin (Rp)", "Margin (%)", "Batas Min Stok", "Batas Maks Stok", "Total Stok Fisik"]
+                ws.freeze_panes = "A2"
                 ws.append(headers)
 
                 header_fill = PatternFill(start_color="0284C7", end_color="0284C7", fill_type="solid")
                 header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
 
-                for col_idx, h in enumerate(headers, 1):
+                for col_idx in range(1, len(headers) + 1):
                     cell = ws.cell(row=1, column=col_idx)
                     cell.fill = header_fill
                     cell.font = header_font
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
-                for idx, p in enumerate(self.products, 1):
-                    min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
-                    max_stk = p.get("max_warehouse_stock", p.get("max_stock", 100))
-                    tot_stk = p.get("total_stock", 0)
+                num_curr = "#,##0"
+                num_pct = "0.00%"
+                align_center = Alignment(horizontal="center", vertical="center")
+
+                for idx, p in enumerate(items, 1):
                     buy_p = float(p.get("buy_price", 0) or 0)
                     sell_p = float(p.get("sell_price", 0) or 0)
-                    margin_amt = sell_p - buy_p
-                    margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+                    margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
+                    margin_ratio = ((sell_p - buy_p) / buy_p) if buy_p > 0 else 0.0
 
-                    ws.append([
+                    min_disp = int(p.get("min_display_stock", 0) or 0)
+                    max_disp = int(p.get("max_display_stock", 0) or 0)
+                    min_wh = int(p.get("min_warehouse_stock", 0) or 0)
+                    max_wh = int(p.get("max_warehouse_stock", 0) or 0)
+                    disp_stk = int(p.get("total_display_stock", 0) or 0)
+                    wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
+                    tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
+
+                    frac = int(p.get("order_fraction", 1) or 1)
+                    moq = int(p.get("min_order_qty", 1) or 1)
+                    lt = int(p.get("lead_time_days", 3) or 3)
+                    ss = int(p.get("safety_stock_days", 3) or 3)
+                    tc = int(p.get("target_coverage_days", 14) or 14)
+
+                    status_str = "Aktif" if p.get("is_active", True) else "Nonaktif"
+
+                    row_data = [
                         idx,
-                        str(p.get("sku", "-")),
-                        str(p.get("barcode", "-")),
-                        str(p.get("name", "-")),
-                        str(p.get("category_name", "-")),
-                        str(p.get("unit", "PCS")),
+                        str(p.get("code") or ""),
+                        str(p.get("sku") or ""),
+                        str(p.get("barcode") or ""),
+                        str(p.get("name") or ""),
+                        str(p.get("category_name") or "-"),
+                        str(p.get("unit") or p.get("unit_name") or "PCS"),
+                        str(p.get("rack_code") or p.get("rack_name") or "-"),
+                        str(p.get("supplier_name") or "-"),
                         buy_p,
                         sell_p,
                         round(margin_amt, 2),
-                        f"{margin_pct:.2f}%",
-                        int(min_stk),
-                        int(max_stk),
-                        int(tot_stk)
-                    ])
+                        margin_ratio,
+                        disp_stk,
+                        wh_stk,
+                        tot_stk,
+                        min_disp,
+                        max_disp,
+                        min_wh,
+                        max_wh,
+                        frac,
+                        moq,
+                        lt,
+                        ss,
+                        tc,
+                        status_str,
+                        str(p.get("description") or "")
+                    ]
+                    ws.append(row_data)
+                    row_idx = idx + 1
 
-                for col in ws.columns:
-                    max_len = max(len(str(cell.value or '')) for cell in col)
-                    col_letter = openpyxl.utils.get_column_letter(col[0].column)
-                    ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+                    ws.cell(row_idx, 1).alignment = align_center
+                    ws.cell(row_idx, 2).alignment = align_center
+                    ws.cell(row_idx, 2).number_format = "@"
+                    ws.cell(row_idx, 3).alignment = align_center
+                    ws.cell(row_idx, 3).number_format = "@"
+                    ws.cell(row_idx, 4).alignment = align_center
+                    ws.cell(row_idx, 4).number_format = "@"
+                    ws.cell(row_idx, 7).alignment = align_center
+                    ws.cell(row_idx, 8).alignment = align_center
+
+                    ws.cell(row_idx, 10).number_format = num_curr
+                    ws.cell(row_idx, 11).number_format = num_curr
+                    ws.cell(row_idx, 12).number_format = num_curr
+                    ws.cell(row_idx, 13).number_format = num_pct
+
+                    for c in range(14, 26):
+                        ws.cell(row_idx, c).number_format = num_curr
+
+                    ws.cell(row_idx, 26).alignment = align_center
+
+                col_widths = {
+                    "A": 7, "B": 14, "C": 16, "D": 18, "E": 35, "F": 18, "G": 10, "H": 15, "I": 22,
+                    "J": 16, "K": 16, "L": 16, "M": 14, "N": 14, "O": 14, "P": 16, "Q": 16, "R": 16,
+                    "S": 16, "T": 16, "U": 16, "V": 16, "W": 16, "X": 16, "Y": 18, "Z": 12, "AA": 30
+                }
+                for col_letter, width in col_widths.items():
+                    ws.column_dimensions[col_letter].width = width
 
                 wb.save(filepath)
 
             else:
-                # If chosen .xlsx but openpyxl is not available, ensure file is saved with .csv
-                if filepath.lower().endswith(".xlsx"):
-                    filepath = filepath[:-5] + ".csv"
+                out_path = filepath
+                if out_path.lower().endswith(".xlsx"):
+                    out_path = out_path[:-5] + ".csv"
 
-                with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
                     writer = csv.writer(f)
-                    headers = ["No", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Margin (Rp)", "Margin (%)", "Batas Min Stok", "Batas Maks Stok", "Total Stok Fisik"]
                     writer.writerow(headers)
-                    for idx, p in enumerate(self.products, 1):
-                        min_stk = p.get("min_warehouse_stock", p.get("min_stock", 10))
-                        max_stk = p.get("max_warehouse_stock", p.get("max_stock", 100))
-                        tot_stk = p.get("total_stock", 0)
+                    for idx, p in enumerate(items, 1):
                         buy_p = float(p.get("buy_price", 0) or 0)
                         sell_p = float(p.get("sell_price", 0) or 0)
-                        margin_amt = sell_p - buy_p
+                        margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
                         margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+
+                        min_disp = int(p.get("min_display_stock", 0) or 0)
+                        max_disp = int(p.get("max_display_stock", 0) or 0)
+                        min_wh = int(p.get("min_warehouse_stock", 0) or 0)
+                        max_wh = int(p.get("max_warehouse_stock", 0) or 0)
+                        disp_stk = int(p.get("total_display_stock", 0) or 0)
+                        wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
+                        tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
+
+                        frac = int(p.get("order_fraction", 1) or 1)
+                        moq = int(p.get("min_order_qty", 1) or 1)
+                        lt = int(p.get("lead_time_days", 3) or 3)
+                        ss = int(p.get("safety_stock_days", 3) or 3)
+                        tc = int(p.get("target_coverage_days", 14) or 14)
+
+                        status_str = "Aktif" if p.get("is_active", True) else "Nonaktif"
+                        barcode_val = str(p.get("barcode") or "")
+                        csv_barcode = f"'{barcode_val}" if barcode_val else ""
 
                         writer.writerow([
                             idx,
-                            p.get("sku", "-"),
-                            f"'{p.get('barcode', '-')}",
-                            p.get("name", "-"),
-                            p.get("category_name", "-"),
-                            p.get("unit", "PCS"),
+                            str(p.get("code") or ""),
+                            str(p.get("sku") or ""),
+                            csv_barcode,
+                            str(p.get("name") or ""),
+                            str(p.get("category_name") or "-"),
+                            str(p.get("unit") or p.get("unit_name") or "PCS"),
+                            str(p.get("rack_code") or p.get("rack_name") or "-"),
+                            str(p.get("supplier_name") or "-"),
                             buy_p,
                             sell_p,
                             round(margin_amt, 2),
                             f"{margin_pct:.2f}%",
-                            min_stk,
-                            max_stk,
-                            tot_stk
+                            disp_stk,
+                            wh_stk,
+                            tot_stk,
+                            min_disp,
+                            max_disp,
+                            min_wh,
+                            max_wh,
+                            frac,
+                            moq,
+                            lt,
+                            ss,
+                            tc,
+                            status_str,
+                            str(p.get("description") or "")
                         ])
 
+            return len(items), filepath
+
+        def _on_done(result):
+            try:
+                self.configure(cursor="")
+            except Exception:
+                pass
+            if hasattr(self, "btn_export"):
+                try:
+                    self.btn_export.configure(state="normal", text=orig_btn_text)
+                except Exception:
+                    pass
+            total_count, out_file = result
             messagebox.showinfo(
                 "Export Berhasil",
-                f"Berhasil mengekspor {len(self.products)} data produk ke:\n{filepath}",
+                f"Berhasil mengekspor seluruh {total_count:,} data produk ke:\n{out_file}",
                 parent=self
             )
-        except Exception as e:
-            messagebox.showerror("Gagal Export", f"Terjadi kesalahan saat mengekspor data: {e}", parent=self)
+
+        def _on_error(err):
+            try:
+                self.configure(cursor="")
+            except Exception:
+                pass
+            if hasattr(self, "btn_export"):
+                try:
+                    self.btn_export.configure(state="normal", text=orig_btn_text)
+                except Exception:
+                    pass
+            messagebox.showerror(
+                "Gagal Export",
+                f"Terjadi kesalahan saat mengekspor data:\n{err}",
+                parent=self
+            )
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_error, root=self)
 
     # =========================================================================
     # DOWNLOAD SAMPLE TEMPLATE (EXCEL / CSV)
@@ -1373,12 +1572,18 @@ class MasterProductView(tk.Frame):
         if not filepath:
             return
 
-        headers = ["SKU", "Barcode", "Nama Produk", "Kategori", "Satuan", "Harga Beli", "Harga Jual", "Min Stok", "Maks Stok", "Stok Awal"]
+        headers = [
+            "Kode Produk", "SKU", "Barcode", "Nama Produk", "Kategori", "Satuan",
+            "Lokasi Rak", "Supplier Utama", "Harga Beli (HPP)", "Harga Jual",
+            "Min. Stok Display", "Maks. Stok Display", "Min. Stok Gudang", "Maks. Stok Gudang",
+            "Stok Awal", "Kelipatan Order", "Min. Order (MOQ)", "Lead Time (Hari)",
+            "Safety Stock (Hari)", "Target Coverage (Hari)", "Status", "Deskripsi"
+        ]
         samples = [
-            ["BRG-001", "8991001100110", "Indomie Goreng Spesial 85g", "Makanan & Snack", "PCS", 2800, 3500, 10, 100, 50],
-            ["BRG-002", "8992002200220", "Ultra Milk Cokelat 250ml", "Minuman & Juice", "BTL", 5500, 7000, 10, 50, 30],
-            ["BRG-003", "8993003300330", "Minyak Goreng Bimoli 2L", "Sembako & Dapur", "POUCH", 32000, 38000, 5, 30, 20],
-            ["BRG-004", "8994004400440", "Sabun Lifebuoy Total 10 85g", "Perawatan & Rumah Tangga", "PCS", 3500, 4500, 12, 60, 40],
+            ["", "IDM-GRG-85", "8991001100110", "Indomie Goreng Spesial 85g", "Makanan & Snack", "PCS", "RAK-SNACK-01", "PT Indomarco", 2800, 3500, 10, 50, 20, 200, 50, 40, 1, 3, 3, 14, "Aktif", "Mie instan goreng"],
+            ["", "ULT-CKL-250", "8992002200220", "Ultra Milk Cokelat 250ml", "Minuman & Juice", "BTL", "RAK-DRINK-02", "PT Ultrajaya", 5500, 7000, 10, 40, 24, 120, 30, 24, 1, 2, 3, 14, "Aktif", "Susu UHT cokelat"],
+            ["", "BIM-GRG-2L", "8993003300330", "Minyak Goreng Bimoli 2L", "Sembako & Dapur", "POUCH", "RAK-SMBAKO-01", "PT Salim Ivomas", 32000, 38000, 5, 20, 10, 50, 15, 6, 1, 4, 3, 14, "Aktif", "Minyak goreng pouch 2L"],
+            ["", "LFB-TTL-85", "8994004400440", "Sabun Lifebuoy Total 10 85g", "Perawatan Tubuh", "PCS", "RAK-SABUN-03", "PT Unilever", 3500, 4500, 12, 60, 24, 144, 40, 72, 1, 3, 3, 14, "Aktif", "Sabun mandi batangan"],
         ]
 
         try:
@@ -1386,6 +1591,7 @@ class MasterProductView(tk.Frame):
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Template Import"
+                ws.freeze_panes = "A2"
 
                 ws.append(headers)
                 header_fill = PatternFill(start_color="16A34A", end_color="16A34A", fill_type="solid")
@@ -1397,13 +1603,32 @@ class MasterProductView(tk.Frame):
                     cell.font = header_font
                     cell.alignment = Alignment(horizontal="center", vertical="center")
 
-                for row in samples:
+                align_center = Alignment(horizontal="center", vertical="center")
+                num_curr = "#,##0"
+
+                for row_idx, row in enumerate(samples, 2):
                     ws.append(row)
+                    ws.cell(row_idx, 1).alignment = align_center
+                    ws.cell(row_idx, 1).number_format = "@"
+                    ws.cell(row_idx, 2).alignment = align_center
+                    ws.cell(row_idx, 2).number_format = "@"
+                    ws.cell(row_idx, 3).alignment = align_center
+                    ws.cell(row_idx, 3).number_format = "@"
+                    ws.cell(row_idx, 6).alignment = align_center
+                    ws.cell(row_idx, 7).alignment = align_center
+
+                    ws.cell(row_idx, 9).number_format = num_curr
+                    ws.cell(row_idx, 10).number_format = num_curr
+
+                    for c in range(11, 21):
+                        ws.cell(row_idx, c).number_format = num_curr
+
+                    ws.cell(row_idx, 21).alignment = align_center
 
                 for col in ws.columns:
-                    max_len = max(len(str(cell.value or '')) for cell in col)
                     col_letter = openpyxl.utils.get_column_letter(col[0].column)
-                    ws.column_dimensions[col_letter].width = max(max_len + 4, 14)
+                    max_len = max(len(str(cell.value or '')) for cell in col)
+                    ws.column_dimensions[col_letter].width = max(max_len + 4, 13)
 
                 wb.save(filepath)
             else:
@@ -1414,7 +1639,7 @@ class MasterProductView(tk.Frame):
                     writer = csv.writer(f)
                     writer.writerow(headers)
                     for row in samples:
-                        writer.writerow([row[0], f"'{row[1]}"] + row[2:])
+                        writer.writerow([row[0], row[1], f"'{row[2]}"] + row[3:])
 
             messagebox.showinfo(
                 "Template Berhasil Disimpan",
@@ -1478,31 +1703,37 @@ class MasterProductView(tk.Frame):
         preview_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         preview_box.pack(fill="both", expand=True, pady=(0, 8))
 
-        prev_cols = ("no", "sku", "barcode", "name", "category", "unit", "buy_price", "sell_price", "min_stock", "max_stock", "init_stock")
+        prev_cols = ("no", "code", "sku", "barcode", "name", "category", "unit", "rack", "supplier", "buy_price", "sell_price", "min_stock", "max_stock", "init_stock")
         tree_prev = ttk.Treeview(preview_box, columns=prev_cols, show="headings", selectmode="browse", height=9)
         tree_prev.heading("no", text="No.")
+        tree_prev.heading("code", text="Kode")
         tree_prev.heading("sku", text="SKU")
         tree_prev.heading("barcode", text="Barcode")
         tree_prev.heading("name", text="Nama Produk")
         tree_prev.heading("category", text="Kategori")
         tree_prev.heading("unit", text="Satuan")
+        tree_prev.heading("rack", text="Lokasi Rak")
+        tree_prev.heading("supplier", text="Supplier Utama")
         tree_prev.heading("buy_price", text="Harga Beli")
         tree_prev.heading("sell_price", text="Harga Jual")
-        tree_prev.heading("min_stock", text="Min Stok")
-        tree_prev.heading("max_stock", text="Maks Stok")
+        tree_prev.heading("min_stock", text="Min Gdg")
+        tree_prev.heading("max_stock", text="Maks Gdg")
         tree_prev.heading("init_stock", text="Stok Awal")
 
         tree_prev.column("no", width=35, anchor="center")
+        tree_prev.column("code", width=65, anchor="center")
         tree_prev.column("sku", width=75, anchor="w")
         tree_prev.column("barcode", width=105, anchor="w")
-        tree_prev.column("name", width=180, anchor="w")
-        tree_prev.column("category", width=100, anchor="w")
-        tree_prev.column("unit", width=50, anchor="center")
+        tree_prev.column("name", width=160, anchor="w")
+        tree_prev.column("category", width=95, anchor="w")
+        tree_prev.column("unit", width=45, anchor="center")
+        tree_prev.column("rack", width=80, anchor="w")
+        tree_prev.column("supplier", width=105, anchor="w")
         tree_prev.column("buy_price", width=80, anchor="e")
         tree_prev.column("sell_price", width=80, anchor="e")
-        tree_prev.column("min_stock", width=60, anchor="center")
-        tree_prev.column("max_stock", width=60, anchor="center")
-        tree_prev.column("init_stock", width=60, anchor="center")
+        tree_prev.column("min_stock", width=55, anchor="center")
+        tree_prev.column("max_stock", width=55, anchor="center")
+        tree_prev.column("init_stock", width=55, anchor="center")
 
         scroll_prev_y = ttk.Scrollbar(preview_box, orient="vertical", command=tree_prev.yview)
         scroll_prev_x = ttk.Scrollbar(preview_box, orient="horizontal", command=tree_prev.xview)
@@ -1562,14 +1793,24 @@ class MasterProductView(tk.Frame):
                             clean_r = {str(k or "").strip().lower(): v for k, v in r.items()}
                             raw_rows.append(clean_r)
 
-                # Normalize keys
+                def _parse_num(v, default=0.0):
+                    if v is None or v == "": return default
+                    s = str(v).strip().replace("Rp", "").replace(" ", "").replace(".", "").replace(",", ".")
+                    try:
+                        return float(s)
+                    except Exception:
+                        return default
+
                 parsed_data = []
                 for r in raw_rows:
                     bc = r.get("barcode") or r.get("kode barcode") or r.get("kode_barcode") or ""
                     bc = str(bc).strip().lstrip("'")
-                    
-                    sku = r.get("sku") or r.get("kode") or r.get("kode produk") or r.get("kode_produk") or bc
+
+                    sku = r.get("sku") or r.get("kode barang") or r.get("kode_barang") or bc
                     sku = str(sku).strip()
+
+                    code = r.get("kode produk") or r.get("kode_produk") or r.get("kode") or r.get("code") or ""
+                    code = str(code).strip()
 
                     name = r.get("nama produk") or r.get("nama_produk") or r.get("nama") or r.get("name") or ""
                     name = str(name).strip()
@@ -1580,32 +1821,94 @@ class MasterProductView(tk.Frame):
                     unit = r.get("satuan") or r.get("unit") or "PCS"
                     unit = str(unit).strip().upper() or "PCS"
 
-                    def _parse_num(v, default=0.0):
-                        if v is None or v == "": return default
-                        s = str(v).strip().replace("Rp", "").replace(".", "").replace(",", ".")
-                        try:
-                            return float(s)
-                        except Exception:
-                            return default
+                    rack = r.get("lokasi rak") or r.get("lokasi_rak") or r.get("rak") or r.get("rack") or ""
+                    rack = str(rack).strip()
 
-                    buy_p = _parse_num(r.get("harga beli") or r.get("harga_beli") or r.get("buy_price") or 0)
-                    sell_p = _parse_num(r.get("harga jual") or r.get("harga_jual") or r.get("sell_price") or 0)
-                    min_stk = int(_parse_num(r.get("min stok") or r.get("min_stok") or r.get("min stock") or 10, default=10))
-                    max_stk = int(_parse_num(r.get("maks stok") or r.get("max stok") or r.get("max_stok") or r.get("maks_stok") or r.get("max stock") or 100, default=100))
-                    init_stk = int(_parse_num(r.get("stok awal") or r.get("stok_awal") or r.get("initial stock") or 0, default=0))
+                    supp = r.get("supplier utama") or r.get("supplier") or r.get("supplier_name") or r.get("vendor") or ""
+                    supp = str(supp).strip()
+
+                    buy_p = _parse_num(
+                        r.get("harga beli (hpp)") or r.get("harga beli") or r.get("harga_beli") or r.get("buy_price") or r.get("hpp") or 0
+                    )
+                    sell_p = _parse_num(
+                        r.get("harga jual") or r.get("harga_jual") or r.get("sell_price") or 0
+                    )
+
+                    min_disp = int(_parse_num(
+                        r.get("min. stok display") or r.get("min display") or r.get("min_display_stock") or r.get("min display stock") or 5,
+                        default=5
+                    ))
+                    max_disp = int(_parse_num(
+                        r.get("maks. stok display") or r.get("maks display") or r.get("max display") or r.get("max_display_stock") or 50,
+                        default=50
+                    ))
+
+                    min_wh = int(_parse_num(
+                        r.get("min. stok gudang") or r.get("min gudang") or r.get("min stok") or r.get("min_stok") or r.get("min_warehouse_stock") or 10,
+                        default=10
+                    ))
+                    max_wh = int(_parse_num(
+                        r.get("maks. stok gudang") or r.get("maks gudang") or r.get("max gudang") or r.get("maks stok") or r.get("max_stok") or r.get("max_warehouse_stock") or 100,
+                        default=100
+                    ))
+
+                    init_stk = int(_parse_num(
+                        r.get("stok awal") or r.get("stok_awal") or r.get("total stok fisik") or r.get("total stok") or r.get("initial stock") or r.get("stok") or 0,
+                        default=0
+                    ))
+
+                    order_frac = max(1, int(_parse_num(
+                        r.get("kelipatan order") or r.get("order fraction") or r.get("order_fraction") or r.get("fraction") or 1,
+                        default=1
+                    )))
+                    moq = max(1, int(_parse_num(
+                        r.get("min. order (moq)") or r.get("min order") or r.get("min_order_qty") or r.get("moq") or 1,
+                        default=1
+                    )))
+                    lead_time = max(1, int(_parse_num(
+                        r.get("lead time (hari)") or r.get("lead time") or r.get("lead_time_days") or 3,
+                        default=3
+                    )))
+                    safety_stk = max(1, int(_parse_num(
+                        r.get("safety stock (hari)") or r.get("safety stock") or r.get("safety_stock_days") or 3,
+                        default=3
+                    )))
+                    target_cov = max(1, int(_parse_num(
+                        r.get("target coverage (hari)") or r.get("target coverage") or r.get("target_coverage_days") or 14,
+                        default=14
+                    )))
+
+                    status_val = str(r.get("status") or r.get("is_active") or "Aktif").strip()
+                    is_active = status_val.lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
+
+                    desc = str(r.get("deskripsi") or r.get("description") or r.get("keterangan") or "").strip()
 
                     if bc or name:
                         parsed_data.append({
+                            "code": code,
                             "sku": sku or bc,
                             "barcode": bc,
                             "name": name,
                             "category_name": cat,
                             "unit": unit,
+                            "rack_code": rack,
+                            "supplier_name": supp,
                             "buy_price": buy_p,
                             "sell_price": sell_p,
-                            "min_stock": min_stk,
-                            "max_stock": max_stk,
-                            "initial_stock": init_stk
+                            "min_display_stock": min_disp,
+                            "max_display_stock": max_disp,
+                            "min_warehouse_stock": min_wh,
+                            "max_warehouse_stock": max_wh,
+                            "min_stock": min_wh,
+                            "max_stock": max_wh,
+                            "initial_stock": init_stk,
+                            "order_fraction": order_frac,
+                            "min_order_qty": moq,
+                            "lead_time_days": lead_time,
+                            "safety_stock_days": safety_stk,
+                            "target_coverage_days": target_cov,
+                            "is_active": is_active,
+                            "description": desc
                         })
 
                 # Populate Preview
@@ -1615,15 +1918,18 @@ class MasterProductView(tk.Frame):
                 for idx, p in enumerate(parsed_data[:100]):
                     tree_prev.insert("", "end", values=(
                         idx + 1,
+                        p.get("code") or "-",
                         p["sku"],
                         p["barcode"],
                         p["name"],
                         p["category_name"] or "-",
                         p["unit"],
+                        p.get("rack_code") or "-",
+                        p.get("supplier_name") or "-",
                         format_rupiah(p["buy_price"]),
                         format_rupiah(p["sell_price"]),
-                        p["min_stock"],
-                        p["max_stock"],
+                        p["min_warehouse_stock"],
+                        p["max_warehouse_stock"],
                         p["initial_stock"]
                     ))
 

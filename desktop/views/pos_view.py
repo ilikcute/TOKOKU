@@ -1768,7 +1768,7 @@ class POSView(tk.Frame):
 
     def _push_pending(self):
         """M4: Simpan cart saat ini ke antrean pending dan tulis ke disk."""
-        cust = self.ent_customer.get().strip() or "Umum"
+        cust = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() or "Umum")
         shift_id = None
         if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
             shift_id = self.main_app.active_shift.get("id")
@@ -2342,7 +2342,7 @@ class POSView(tk.Frame):
             return
 
         store_id = client_config.get("store_id", 1)
-        cust_name = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
+        cust_name = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum")
         cust_id = self.selected_customer.get("id") if self.selected_customer else None
 
         items_payload = [{
@@ -2599,7 +2599,7 @@ class POSView(tk.Frame):
         except Exception:
             pass
 
-        cust_name = self.ent_customer.get().strip() or "Umum"
+        cust_name = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() or "Umum")
         cust_id = self.selected_customer.get("id") if self.selected_customer else None
 
         # Guard: Transaksi Kredit / Piutang wajib memilih member terdaftar (bukan pelanggan 'Umum')
@@ -2658,6 +2658,13 @@ class POSView(tk.Frame):
                 self.ent_cash_paid.delete(0, "end")
                 self.lbl_change.configure(text="Rp 0", fg=COLOR_GREEN)
                 self.load_catalog(update_status=False)
+                if hasattr(self, "ent_customer"):
+                    self.ent_customer.delete(0, "end")
+                    self.ent_customer.insert(0, "Umum")
+                self.selected_customer = None
+                if hasattr(self, "lbl_cust_badge"):
+                    self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
+                self.load_active_promotions()
                 self.main_app.refresh_active_shift()
 
                 receipt_data = res.get("receipt", {})

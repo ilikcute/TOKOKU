@@ -428,6 +428,31 @@ class ShiftView(tk.Frame):
                 s["status"]
             ), tags=(get_zebra_tag(idx),))
 
+        if getattr(self, "_auto_select_open_on_load", False):
+            self._auto_select_open_on_load = False
+            for s in page_items:
+                if s.get("status") == "OPEN":
+                    target_id = str(s["id"])
+                    if self.tree_history.exists(target_id):
+                        self.tree_history.selection_set(target_id)
+                        self.tree_history.focus(target_id)
+                        self.tree_history.see(target_id)
+                        self._on_history_select()
+                    break
+
+    def filter_open_shifts_by_date(self, target_date_str: str):
+        """Memfilter riwayat shift langsung ke status OPEN dan tanggal tertentu untuk penutupan shift manual."""
+        if hasattr(self, "cb_filter_status"):
+            self.cb_filter_status.set("OPEN (Shift Aktif)")
+        if hasattr(self, "ent_filter_start"):
+            self.ent_filter_start.delete(0, "end")
+            self.ent_filter_start.insert(0, target_date_str)
+        if hasattr(self, "ent_filter_end"):
+            self.ent_filter_end.delete(0, "end")
+            self.ent_filter_end.insert(0, target_date_str)
+        self._auto_select_open_on_load = True
+        self.load_history()
+
     def open_shift_dialog(self):
         dlg = StandardModal(
             self,

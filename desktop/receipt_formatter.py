@@ -88,6 +88,203 @@ def center_line(text: str, width: int, fill: str = " ") -> str:
     right_fill = total_fill - left_fill
     return f"{fill * left_fill}{text}{fill * right_fill}"
 
+def format_receipt_line(left_text: str, right_text: str = "", max_width: int = 32, align: str = "left") -> str:
+    """
+    Memformat satu baris struk agar presisi secara matematis di Python dan 100% aman dari wrap.
+    max_width: 32 untuk 58mm, 48 untuk 80mm.
+    """
+    left_text = str(left_text if left_text is not None else "").replace('\n', ' ').replace('\r', '')
+    right_text = str(right_text if right_text is not None else "").replace('\n', ' ').replace('\r', '')
+
+    if align == "center":
+        combined = left_text
+        if len(combined) > max_width:
+            return combined[:max_width-3] + "..."
+        return combined.center(max_width)
+
+    elif align == "right":
+        combined = left_text
+        if len(combined) > max_width:
+            return combined[-max_width:]
+        return combined.rjust(max_width)
+
+    else:  # align == "left"
+        if not right_text:
+            return left_text[:max_width].ljust(max_width)
+
+        total_len = len(left_text) + len(right_text)
+        if total_len >= max_width:
+            available_for_left = max_width - len(right_text) - 1
+            if available_for_left < 3:
+                return right_text.rjust(max_width)
+            return f"{left_text[:available_for_left]} {right_text}"
+        else:
+            spaces = " " * (max_width - total_len)
+            return f"{left_text}{spaces}{right_text}"
+
+
+from jinja2 import Template
+
+RECEIPT_JINJA_TEMPLATE = Template("""{% for h in header_lines %}{{ h }}
+{% endfor %}{{ sep_line }}
+{% if show_trx_no %}{{ format_line("No. Nota  :", trx_no, max_width) }}
+{% endif %}{% if show_datetime %}{{ format_line("Waktu     :", date_str, max_width) }}
+{% endif %}{% if show_cashier %}{{ format_line("Kasir     :", cashier_name, max_width) }}
+{% endif %}{% if show_customer %}{{ format_line("Pelanggan :", customer_name, max_width) }}
+{% endif %}{{ dash_line }}
+{% for item in items %}{% for nl in item.name_lines %}{{ nl }}
+{% endfor %}{{ format_line("  " ~ item.qty_price, item.subtotal_fmt, max_width) }}
+{% if item.discount_fmt %}{{ format_line("  (Diskon)", item.discount_fmt, max_width) }}
+{% endif %}{% endfor %}{{ dash_line }}
+{{ format_line("Subtotal", subtotal_fmt, max_width) }}
+{% if discount_fmt %}{{ format_line("Total Diskon", discount_fmt, max_width) }}
+{% endif %}{% if tax_fmt %}{{ format_line("PPN / Pajak", tax_fmt, max_width) }}
+{% endif %}{{ sep_line }}
+{{ format_line("TOTAL AKHIR", grand_total_fmt, max_width) }}
+{{ sep_line }}
+{{ format_line("Pembayaran : " ~ payment_method, "", max_width) }}
+{{ format_line(pay_label, pay_amount_fmt, max_width) }}
+{{ format_line("Kembalian", change_amount_fmt, max_width) }}
+{{ dash_line }}
+{% for f in footer_lines %}{{ f }}
+{% endfor %}{% if show_barcode and trx_no %}
+{{ format_line("*" ~ trx_no ~ "*", "", max_width, align="center") }}
+{% endif %}""")
+
+
+def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Optional[int] = None, template_config: Optional[dict] = None) -> str:
+    """
+    Menyiapkan data dan merender template Jinja2 menjadi string yang siap cetak.
+    Panjang karakter dijamin eksak dan tidak melebihi batas kertas thermal.
+    """
+    if max_width is None:
+        if template_config and template_config.get("col_width"):
+            max_width = int(template_config["col_width"])
+        else:
+            max_width = ReceiptWidth.CHARS_58 if paper_size == "58mm" else ReceiptWidth.CHARS_80
+
+    tmpl = RECEIPT_JINJA_TEMPLATE
+    tmpl.globals['format_line'] = lambda l, r="", w=max_width, align="left": format_receipt_line(l, r, w, align)
+
+    tmpl_cfg = template_config or {}
+    store_name = tmpl_cfg.get("store_name") or data.get("store_name") or "TOKOKU RETAIL"
+    header_lines = [format_receipt_line(store_name, "", max_width, align="center")]
+
+    addr = tmpl_cfg.get("header_address") or data.get("store_address")
+    if addr:
+        for ch in textwrap.wrap(str(addr), width=max_width):
+            header_lines.append(format_receipt_line(ch, "", max_width, align="center"))
+
+    phone = tmpl_cfg.get("header_phone") or data.get("store_phone")
+    if phone:
+        for ch in textwrap.wrap(str(phone), width=max_width):
+            header_lines.append(format_receipt_line(ch, "", max_width, align="center"))
+
+    trx_no = data.get("transaction_no") or data.get("sale_number", "-")
+    created_at = data.get("created_at")
+    if isinstance(created_at, str) and "T" in created_at:
+        date_str = created_at.replace("T", " ").split(".")[0]
+    elif not created_at:
+        date_str = datetime.now().strftime("%d/%m/%Y %H:%M WIB")
+    else:
+        date_str = str(created_at)
+
+    cashier = data.get("cashier_name", "Kasir")
+    customer = data.get("customer_name", "Umum")
+
+    items_list = []
+    show_code = tmpl_cfg.get("show_item_code", False)
+    show_disc = tmpl_cfg.get("show_item_discount", True)
+
+    for it in data.get("items", []):
+        name = (it.get("product_name") or it.get("name", "Item")).strip()
+        code = (it.get("barcode") or it.get("product_code") or "").strip()
+        qty = Decimal(str(it.get("qty", 1)))
+        price = Decimal(str(it.get("sell_price", 0)))
+        disc = Decimal(str(it.get("discount_amount", 0)))
+        subtotal = Decimal(str(it.get("subtotal", (qty * price) - disc)))
+
+        full_name = f"[{code}] {name}" if (show_code and code) else name
+        name_chunks = textwrap.wrap(full_name, width=max_width) or [full_name[:max_width]]
+        name_lines = [format_receipt_line(c, "", max_width, align="left") for c in name_chunks]
+
+        qty_price_str = f"{qty:g} x {price:,.0f}".replace(",", ".")
+        subtotal_str = f"{subtotal:,.0f}".replace(",", ".")
+        disc_str = f"-Rp {disc:,.0f}".replace(",", ".") if (show_disc and disc > 0) else None
+
+        items_list.append({
+            "name_lines": name_lines,
+            "qty_price": qty_price_str,
+            "subtotal_fmt": subtotal_str,
+            "discount_fmt": disc_str
+        })
+
+    subtotal_val = Decimal(str(data.get("subtotal") or 0))
+    tot_disc = Decimal(str(data.get("discount_promo") or data.get("total_discount") or 0))
+    tax_val = Decimal(str(data.get("tax") or 0))
+    grand_total = Decimal(str(data.get("grand_total") or data.get("final_amount") or 0))
+    pay_amount = Decimal(str(data.get("pay_amount") or grand_total))
+    change_amount = Decimal(str(data.get("change_amount") or 0))
+    payment_method = data.get("payment_method", "CASH")
+
+    pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+
+    footer_lines = []
+    for fk in ("footer_1", "footer_2", "footer_3"):
+        f_txt = tmpl_cfg.get(fk)
+        if f_txt:
+            for ch in (textwrap.wrap(str(f_txt), width=max_width) or [str(f_txt)[:max_width]]):
+                footer_lines.append(format_receipt_line(ch, "", max_width, align="center"))
+
+    context = {
+        "max_width": max_width,
+        "header_lines": header_lines,
+        "sep_line": "=" * max_width,
+        "dash_line": "-" * max_width,
+        "show_trx_no": tmpl_cfg.get("show_trx_no", True),
+        "trx_no": trx_no,
+        "show_datetime": tmpl_cfg.get("show_datetime", True),
+        "date_str": date_str,
+        "show_cashier": tmpl_cfg.get("show_cashier", True),
+        "cashier_name": cashier,
+        "show_customer": tmpl_cfg.get("show_customer", True),
+        "customer_name": customer,
+        "items": items_list,
+        "subtotal_fmt": f"Rp {subtotal_val:,.0f}".replace(",", "."),
+        "discount_fmt": f"-Rp {tot_disc:,.0f}".replace(",", ".") if tot_disc > 0 else None,
+        "tax_fmt": f"Rp {tax_val:,.0f}".replace(",", ".") if tax_val > 0 else None,
+        "grand_total_fmt": f"Rp {grand_total:,.0f}".replace(",", "."),
+        "payment_method": payment_method,
+        "pay_label": pay_label,
+        "pay_amount_fmt": f"Rp {pay_amount:,.0f}".replace(",", "."),
+        "change_amount_fmt": f"Rp {change_amount:,.0f}".replace(",", "."),
+        "footer_lines": footer_lines,
+        "show_barcode": tmpl_cfg.get("show_barcode", True)
+    }
+
+    rendered = tmpl.render(**context)
+
+    # Margin Kiri Opsional (Spasi di depan tiap baris jika ada setting margin)
+    left_margin = tmpl_cfg.get("left_margin", 0)
+    try:
+        left_margin = int(left_margin)
+    except Exception:
+        left_margin = 0
+
+    if (left_margin + max_width) > 48:
+        left_margin = max(0, 48 - max_width)
+
+    if max_width <= 42 and (left_margin + max_width) > 42:
+        left_margin = max(0, 42 - max_width)
+
+    if left_margin > 0:
+        pad = " " * left_margin
+        lines = [(pad + l) if l else "" for l in rendered.splitlines()]
+        return "\n".join(lines)
+
+    return rendered
+
+
 class ReceiptFormatter:
     @staticmethod
     def format_sale_receipt(receipt_data: Dict[str, Any], width: Optional[int] = None, template: Optional[Dict[str, Any]] = None) -> str:
@@ -100,7 +297,7 @@ class ReceiptFormatter:
             template = client_config.get("active_receipt_template") or {}
 
         if width is None:
-            width = template.get("col_width") or (42 if template.get("paper_size") == "80mm" else 32)
+            width = template.get("col_width") or (ReceiptWidth.CHARS_80 if template.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58)
 
         lines = []
         sep_line = "=" * width
@@ -135,13 +332,13 @@ class ReceiptFormatter:
         customer = receipt_data.get("customer_name", "Umum")
 
         if template.get("show_trx_no", True):
-            lines.append(align_line("No. Nota  :", trx_no, width))
+            lines.append(format_receipt_line("No. Nota  :", trx_no, max_width=width))
         if template.get("show_datetime", True):
-            lines.append(align_line("Waktu     :", str(created_at), width))
+            lines.append(format_receipt_line("Waktu     :", str(created_at), max_width=width))
         if template.get("show_cashier", True):
-            lines.append(align_line("Kasir     :", str(cashier), width))
+            lines.append(format_receipt_line("Kasir     :", str(cashier), max_width=width))
         if template.get("show_customer", True):
-            lines.append(align_line("Pelanggan :", str(customer), width))
+            lines.append(format_receipt_line("Pelanggan :", str(customer), max_width=width))
         lines.append(dash_line)
 
         # 3. Item List
@@ -159,24 +356,22 @@ class ReceiptFormatter:
             if show_item_code and code:
                 full_header = f"[{code}] {name}"
                 if len(full_header) <= width:
-                    lines.append(full_header)
+                    lines.append(format_receipt_line(full_header, max_width=width))
                 else:
-                    # Di kertas 57mm / nama panjang: cetak kode di baris tersendiri dan wrap nama utuh
-                    lines.append(f"[{code}]")
+                    lines.append(format_receipt_line(f"[{code}]", max_width=width))
                     for w_line in (textwrap.wrap(name, width=width) or [name[:width]]):
-                        lines.append(w_line)
+                        lines.append(format_receipt_line(w_line, max_width=width))
             else:
                 for w_line in (textwrap.wrap(name, width=width) or [name[:width]]):
-                    lines.append(w_line)
+                    lines.append(format_receipt_line(w_line, max_width=width))
 
             qty_str = f"  {qty:g} x {sell_price:,.0f}".replace(",", ".")
             tot_str = f"{subtotal:,.0f}".replace(",", ".")
-            space_cnt = max(1, width - len(qty_str) - len(tot_str))
-            lines.append(f"{qty_str}{' ' * space_cnt}{tot_str}")
+            lines.append(format_receipt_line(qty_str, tot_str, max_width=width))
 
             if template.get("show_item_discount", True) and discount > 0:
-                disc_str = f"  (Diskon: -Rp {discount:,.0f})".replace(",", ".")
-                lines.append(disc_str)
+                disc_str = f"-Rp {discount:,.0f}".replace(",", ".")
+                lines.append(format_receipt_line("  (Diskon)", disc_str, max_width=width))
 
         lines.append(dash_line)
 
@@ -192,8 +387,7 @@ class ReceiptFormatter:
         def _format_row(label, val_dec, is_minus=False):
             sign = "-Rp " if is_minus else "Rp "
             val_txt = f"{sign}{val_dec:,.0f}".replace(",", ".")
-            sp = max(1, width - len(label) - len(val_txt))
-            return f"{label}{' ' * sp}{val_txt}"
+            return format_receipt_line(label, val_txt, max_width=width)
 
         lines.append(_format_row("Subtotal", subtotal_val))
         if total_discount > 0:
@@ -205,7 +399,7 @@ class ReceiptFormatter:
         lines.append(sep_line)
 
         # Payments
-        lines.append(f"Pembayaran : {payment_method}")
+        lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
         pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
         lines.append(_format_row(pay_label, pay_amount))
         lines.append(_format_row("Kembalian", change_amount))
@@ -225,16 +419,20 @@ class ReceiptFormatter:
         # Margin Kiri (Spasi sebelah kiri untuk memposisikan struk presisi di tengah kertas)
         left_margin = template.get("left_margin")
         if left_margin is None:
-            left_margin = 3 if template.get("paper_size") == "80mm" else 0
+            left_margin = 0
         else:
             try:
                 left_margin = int(left_margin)
             except Exception:
                 left_margin = 0
 
-        # Batasi agar total lebar baris tidak melebihi batas cetak buffer printer (46 kolom)
-        if width <= 42 and (left_margin + width) > 46:
-            left_margin = max(0, 46 - width)
+        # Batasi agar total lebar baris tidak melebihi batas cetak buffer printer (48 kolom)
+        if (left_margin + width) > 48:
+            left_margin = max(0, 48 - width)
+
+        # Khusus proteksi overflow guard printer 42 kolom (Epson TM-T82 SA4 maks 42 kolom)
+        if width <= 42 and (left_margin + width) > 42:
+            left_margin = max(0, 42 - width)
 
         if left_margin > 0:
             pad = " " * left_margin

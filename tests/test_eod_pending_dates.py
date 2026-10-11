@@ -200,6 +200,17 @@ def test_closing_a_pending_date_removes_it_from_pending(setup_pending_test_data)
     assert "2026-08-10" not in dates
     assert dates == ["2026-08-11"]
 
+    # ⚡ SEC-EOD: Attempting to close 2026-08-11 (which has open shift s2) must be REJECTED!
+    close_open_res = client.post("/api/eod/close-day", json={
+        "store_id": store_id,
+        "closing_date": "2026-08-11",
+        "notes": "Should be rejected because s2 is open"
+    }, headers=headers)
+    assert close_open_res.status_code == 400
+    err_body = close_open_res.json().get("error", {}).get("message") or close_open_res.json().get("detail", "")
+    assert "DITOLAK" in err_body
+    assert "TERBUKA (OPEN)" in err_body
+
 
 def test_eod_view_pending_dates_ui_interaction(session_main_window):
     """Test EODView renders pending dates tree and selection fills ent_eod_date."""
@@ -242,7 +253,7 @@ def test_eod_view_pending_dates_ui_interaction(session_main_window):
     assert "2026-08-01" in children
     assert "2026-08-02" in children
 
-    # Select the first row
+    # Select the first row (ready)
     view.tree_pending.selection_set("2026-08-01")
     view._on_pending_date_selected()
 
@@ -250,12 +261,28 @@ def test_eod_view_pending_dates_ui_interaction(session_main_window):
     assert view.ent_eod_date.get() == "2026-08-01"
     assert "seluruh shift kasir telah selesai" in view.lbl_selected_eod_info.cget("text")
 
-    # Select the second row
+    # Select the second row (has open shift)
     view.tree_pending.selection_set("2026-08-02")
     view._on_pending_date_selected()
 
     # ent_eod_date should now be "2026-08-02"
     assert view.ent_eod_date.get() == "2026-08-02"
     assert "shift masih terbuka" in view.lbl_selected_eod_info.cget("text")
+    assert "DITOLAK" in view.lbl_selected_eod_info.cget("text")
+
+    # Test proactive rejection and redirection on _do_close_the_day
+    from unittest.mock import patch, MagicMock
+    mock_shift_view = MagicMock()
+    app.views._instances["shift"] = mock_shift_view
+    app.views["shift"] = mock_shift_view
+    with patch("desktop.views.eod_view.messagebox.askyesno", return_value=True) as mock_ask, \
+         patch.object(app, "switch_to_tab") as mock_switch:
+        view._do_close_the_day()
+        assert mock_ask.called
+        assert "DITOLAK" in mock_ask.call_args[0][1]
+        assert mock_switch.called
+        assert mock_switch.call_args[0][0] == "shift"
+        assert mock_shift_view.filter_open_shifts_by_date.called
+        assert mock_shift_view.filter_open_shifts_by_date.call_args[0][0] == "2026-08-02"
 
     view.destroy()

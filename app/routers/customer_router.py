@@ -382,3 +382,80 @@ def adjust_customer_points(
     db.commit()
     db.refresh(cust)
     return cust
+
+
+def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
+    """Sinkronisasi total belanja, frekuensi transaksi, tanggal terakhir, dan saldo poin loyalty dari riwayat transaksi."""
+    from app.models import Transaction, CustomerTierEnum
+    from app.utils.money import to_decimal, ZERO_MONEY
+
+    trxs = db.query(Transaction).filter(
+        Transaction.customer_id == cust.id,
+        Transaction.status == "COMPLETED"
+    ).order_by(Transaction.created_at.asc()).all()
+
+    total_spent = ZERO_MONEY
+    total_count = len(trxs)
+    last_dt = None
+
+    tier_mult_map = {
+        CustomerTierEnum.REGULAR: 1.0,
+        CustomerTierEnum.SILVER: 1.2,
+        CustomerTierEnum.GOLD: 1.5,
+        CustomerTierEnum.PLATINUM: 2.0,
+    }
+    tier_mult = tier_mult_map.get(cust.tier, 1.0)
+    trx_points = 0
+
+    for t in trxs:
+        g_total = to_decimal(t.grand_total)
+        total_spent += g_total
+        last_dt = t.created_at
+        trx_points += int((float(g_total) // 10000) * tier_mult)
+
+    cust.total_spent = total_spent
+    cust.total_transactions = total_count
+    cust.last_transaction_date = last_dt
+    if (cust.points_balance or 0) == 0 and trx_points > 0:
+        cust.points_balance = trx_points
+        cust.lifetime_points = max(cust.lifetime_points or 0, trx_points)
+    elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
+        pts_diff = trx_points - (cust.lifetime_points or 0)
+        cust.points_balance = (cust.points_balance or 0) + pts_diff
+        cust.lifetime_points = (cust.lifetime_points or 0) + pts_diff
+
+    cust.updated_at = datetime.now()
+    return cust
+
+
+@router.post("/{customer_id}/recalculate-stats", response_model=CustomerOut)
+def recalculate_customer_stats(
+    customer_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """Sinkronisasi ulang total belanja, transaksi, dan poin pelanggan dari riwayat transaksi."""
+    cust = db.query(Customer).filter(Customer.id == customer_id).with_for_update().first()
+    if not cust:
+        raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
+    sync_single_customer_stats(db, cust)
+    db.commit()
+    db.refresh(cust)
+    return cust
+
+
+@router.post("/recalculate-all")
+def recalculate_all_customers_stats(
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """Sinkronisasi ulang statistik belanja dan poin seluruh pelanggan terdaftar."""
+    # Hanya sinkronkan member toko non-dummy (ID != 1 / migrasi placeholder)
+    customers = db.query(Customer).filter(Customer.id != 1, Customer.is_active == True).all()
+    count = 0
+    for cust in customers:
+        sync_single_customer_stats(db, cust)
+        count += 1
+    db.commit()
+    return {"message": f"Berhasil menyinkronkan statistik belanja & poin untuk {count} pelanggan."}
+

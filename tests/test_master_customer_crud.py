@@ -196,3 +196,21 @@ def test_update_and_delete_customer():
     res_inactive = client.get("/api/customers?is_active=false")
     inactive_names = [c["name"] for c in res_inactive.json()]
     assert "Siti Rahma" in inactive_names
+
+
+def test_recalculate_customer_stats_endpoints():
+    # 1. Get first customer
+    res = client.get("/api/customers?q=budi")
+    cust_id = res.json()[0]["id"]
+
+    # 2. Test single customer recalculation endpoint
+    res_recalc = client.post(f"/api/customers/{cust_id}/recalculate-stats")
+    assert res_recalc.status_code == 200
+    assert "total_spent" in res_recalc.json()
+    assert "points_balance" in res_recalc.json()
+
+    # 3. Test bulk recalculate endpoint
+    res_bulk = client.post("/api/customers/recalculate-all")
+    assert res_bulk.status_code == 200
+    assert "Berhasil" in res_bulk.json()["message"]
+

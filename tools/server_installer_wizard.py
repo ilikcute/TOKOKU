@@ -546,7 +546,17 @@ class ServerInstallerWizard(tk.Tk):
                 msg = f"✓ Terhubung ke MySQL {ver}{db_note}!"
                 self.after(0, lambda: self._on_db_test_done(True, msg))
             except Exception as e:
-                msg = f"Port MySQL terbuka tetapi otentikasi login bermasalah: {e}"
+                err_str = str(e)
+                if "1115" in err_str and "utf8mb4" in err_str:
+                    msg = (
+                        "✕ Gagal: Versi MySQL terlalu lawas (< 5.5.3) atau tidak mendukung 'utf8mb4'. "
+                        "TOKOKU membutuhkan MySQL 5.7+, 8.0, atau MariaDB 10.4+ (mis. bawaan Laragon). "
+                        "Jika ada service MySQL/XAMPP lawas di background, matikan agar port 3306 tidak bentrok."
+                    )
+                elif "1045" in err_str:
+                    msg = f"✕ Otentikasi ditolak (Error 1045): Username atau Password salah! (Catatan: Default root Laragon/XAMPP biasanya tanpa password)"
+                else:
+                    msg = f"Port MySQL terbuka tetapi otentikasi login bermasalah: {e}"
                 self.after(0, lambda: self._on_db_test_done(False, msg))
 
         threading.Thread(target=_do_test, daemon=True).start()

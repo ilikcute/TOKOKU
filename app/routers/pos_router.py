@@ -9,7 +9,7 @@ from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
-    Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
+    Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
     Category
 )
 
@@ -157,9 +157,9 @@ def calculate_cart_pricing_and_stock(
 
     tier_discount_map = {
         "REGULAR": Decimal("0.0"),
-        "SILVER": Decimal("2.0"),
-        "GOLD": Decimal("3.5"),
-        "PLATINUM": Decimal("5.0")
+        "SILVER": Decimal("1.0"),
+        "GOLD": Decimal("1.5"),
+        "PLATINUM": Decimal("2.0")
     }
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
     member_disc_pct = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
@@ -527,14 +527,37 @@ def pos_checkout(
             # Generate Nomor Transaksi Unik
             trx_no = f"TRX-{datetime.now().strftime('%Y%m%d%H%M%S')}-{payload.store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
 
+            # Resolusi data Member / Customer terdaftar
+            cust_id = getattr(payload, "customer_id", None)
+            cust_obj = None
+            canonical_customer_name = (payload.customer_name or "").strip() or "Umum"
+
+            if cust_id:
+                cust_obj = db.query(Customer).filter(Customer.id == cust_id).with_for_update().first()
+                if cust_obj:
+                    canonical_customer_name = cust_obj.name
+            elif canonical_customer_name and canonical_customer_name.lower() not in ("umum", "-", ""):
+                cust_lookup = db.query(Customer).filter(
+                    or_(
+                        Customer.name == canonical_customer_name,
+                        Customer.phone == canonical_customer_name,
+                        Customer.code == canonical_customer_name
+                    ),
+                    Customer.is_active == True
+                ).with_for_update().first()
+                if cust_lookup:
+                    cust_obj = cust_lookup
+                    cust_id = cust_lookup.id
+                    canonical_customer_name = cust_lookup.name
+
             transaction = Transaction(
                 transaction_no=trx_no,
                 idempotency_key=payload.idempotency_key,
                 shift_id=payload.shift_id,
                 store_id=payload.store_id,
                 user_id=current_user.id,
-                customer_id=payload.customer_id,
-                customer_name=payload.customer_name or "Umum",
+                customer_id=cust_id,
+                customer_name=canonical_customer_name,
                 subtotal=canonical_subtotal,
                 discount_promo=total_discount,
                 tax=ZERO_MONEY,
@@ -635,12 +658,9 @@ def pos_checkout(
 
 
                 # Hook Atomik: Catat Piutang Pelanggan (Accounts Receivable)
-                cust_id = getattr(payload, "customer_id", None)
                 cust_terms = 14
-                if cust_id:
-                    cust_obj = db.query(Customer).filter(Customer.id == cust_id).first()
-                    if cust_obj and cust_obj.payment_terms_days:
-                        cust_terms = cust_obj.payment_terms_days
+                if cust_obj and cust_obj.payment_terms_days:
+                    cust_terms = cust_obj.payment_terms_days
 
                 due_dt = date.today() + timedelta(days=cust_terms)
 
@@ -648,7 +668,7 @@ def pos_checkout(
                     receivable_no=f"AR-{trx_no}",
                     store_id=payload.store_id,
                     customer_id=cust_id,
-                    customer_name=payload.customer_name or "Umum",
+                    customer_name=canonical_customer_name,
                     transaction_id=transaction.id,
                     transaction_date=date.today(),
                     due_date=due_dt,
@@ -663,13 +683,37 @@ def pos_checkout(
                 )
                 db.add(ar_record)
 
+            # Hook Atomik: Akumulasi Belanja & Saldo Poin Loyalty Member
+            points_earned = 0
+            if cust_obj:
+                tier_mult_map = {
+                    CustomerTierEnum.REGULAR: 1.0,
+                    CustomerTierEnum.SILVER: 1.2,
+                    CustomerTierEnum.GOLD: 1.5,
+                    CustomerTierEnum.PLATINUM: 2.0,
+                }
+                tier_mult = tier_mult_map.get(cust_obj.tier, 1.0)
+                points_earned = int((float(grand_total) // 10000) * tier_mult)
+
+                if points_earned > 0:
+                    cust_obj.points_balance = (cust_obj.points_balance or 0) + points_earned
+                    cust_obj.lifetime_points = (cust_obj.lifetime_points or 0) + points_earned
+
+                curr_spent = to_decimal(cust_obj.total_spent) if cust_obj.total_spent is not None else ZERO_MONEY
+                cust_obj.total_spent = curr_spent + grand_total
+                cust_obj.total_transactions = (cust_obj.total_transactions or 0) + 1
+                cust_obj.last_transaction_date = datetime.now()
+                cust_obj.updated_at = datetime.now()
+
             # POS-001: Pre-cache receipt fields to prevent post-commit lazy query reloads
 
             resp_created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             resp_cashier_name = current_user.full_name or "-"
             resp_register_no = shift.register_no or "-"
             resp_store_name = shift.store.name if shift.store else "TOKOKU Store"
-            resp_customer_name = payload.customer_name or "Umum"
+            resp_customer_name = canonical_customer_name
+            resp_points_earned = points_earned
+            resp_points_balance = cust_obj.points_balance if cust_obj else 0
 
             db.commit()
 
@@ -682,6 +726,9 @@ def pos_checkout(
                     "register_no": resp_register_no,
                     "store_name": resp_store_name,
                     "customer_name": resp_customer_name,
+                    "customer_id": cust_id,
+                    "points_earned": resp_points_earned,
+                    "points_balance": resp_points_balance,
                     "items": detail_records,
                     "subtotal": float(canonical_subtotal),
                     "discount_promo": float(total_discount),

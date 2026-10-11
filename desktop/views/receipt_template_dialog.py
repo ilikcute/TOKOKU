@@ -70,7 +70,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
     "80mm": {
         "name": "Template Standar 80mm",
         "paper_size": "80mm",
-        "col_width": 42,
+        "col_width": 38,
         "store_name": "EMS SOFT",
         "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
         "header_phone": "Customer Care / WA: 0822-4331-1441",
@@ -181,7 +181,7 @@ class ReceiptTemplateDialog(StandardModal):
             grp_paper, state="readonly", font=FONT_CAPTION
         )
         self.cb_paper_size["values"] = [
-            "80mm (Standar 42 Kolom - Thermal POS Kasir)",
+            "80mm (Standar 48 Kolom - Thermal POS Kasir)",
             "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
         ]
         self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=SP_8, pady=SP_4, ipady=2)
@@ -194,7 +194,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         self.var_left_margin = tk.IntVar(value=3)
         self.spn_left_margin = ttk.Spinbox(
-            margin_box, from_=0, to=4, width=3, textvariable=self.var_left_margin, command=self._update_preview
+            margin_box, from_=0, to=8, width=3, textvariable=self.var_left_margin, command=self._update_preview
         )
         self.spn_left_margin.pack(side="left", padx=(SP_0, SP_6))
         self.spn_left_margin.bind("<KeyRelease>", lambda e: self._update_preview())
@@ -204,18 +204,18 @@ class ReceiptTemplateDialog(StandardModal):
         auto_wrap_label(lbl_spacing)
 
         btn_center_3 = tk.Button(
-            margin_box, text="🎯 Rata Tengah (3 Spasi)", font=(FONT_NAME, 8, "bold"),
+            margin_box, text="🎯 Rata Tengah 80mm (3 Spasi)", font=(FONT_NAME, 8, "bold"),
             bg=BG_MODAL_CANVAS, fg="#0369a1", activebackground="#e0f2fe", relief="solid", bd=1,
             padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
         )
         btn_center_3.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_center_2 = tk.Button(
-            margin_box, text="Sedang (2 Spasi)", font=FONT_MICRO,
-            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="solid", bd=1,
-            padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(2), self._update_preview()]
+        btn_center_5 = tk.Button(
+            margin_box, text="🎯 58mm di Roll 80mm (5 Spasi)", font=FONT_MICRO,
+            bg=BG_MODAL_CANVAS, fg="#0284c7", activebackground="#e0f2fe", relief="solid", bd=1,
+            padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(5), self._update_preview()]
         )
-        btn_center_2.pack(side="left", padx=(SP_0, SP_6))
+        btn_center_5.pack(side="left", padx=(SP_0, SP_6))
 
         btn_zero = tk.Button(
             margin_box, text="Rata Kiri (0 Spasi)", font=FONT_MICRO,
@@ -358,43 +358,47 @@ class ReceiptTemplateDialog(StandardModal):
         scroll_prev_y.pack(side="right", fill="y")
 
     def _auto_center_margin(self):
+        """Hitung margin optimal untuk centering di Epson TM-T82 roll 80mm"""
         sel = self.cb_paper_size.get()
-        if "42 Kolom" in sel:
-            self.var_left_margin.set(6)
+        if "80mm" in sel:
+            # 80mm di printer 42 kolom: 3 spasi margin + 38 kolom = 41 karakter (center presisi)
+            self.var_left_margin.set(3)
+        else:
+            # 58mm di roll 80mm: 5 spasi margin + 32 kolom = 37 karakter (center presisi)
+            self.var_left_margin.set(5)
+
     def _load_template_into_form(self, t):
         is_80mm = t.get("paper_size") == "80mm"
         self.cb_paper_size.current(0 if is_80mm else 1)
-
+        
         self.ent_store_name.delete(0, "end")
         self.ent_store_name.insert(0, t.get("store_name", client_config.get("store_name", "EMS SOFT")))
-
         self.ent_address.delete(0, "end")
         self.ent_address.insert(0, t.get("header_address", client_config.get("store_address", "Jl. Pemuda No. 88, Semarang")))
-
         self.ent_phone.delete(0, "end")
         self.ent_phone.insert(0, t.get("header_phone", client_config.get("store_phone", "0822-4331-1441")))
-
+        
         self.var_trx_no.set(t.get("show_trx_no", True))
         self.var_datetime.set(t.get("show_datetime", True))
         self.var_cashier.set(t.get("show_cashier", True))
         self.var_customer.set(t.get("show_customer", True))
-
         self.var_item_code.set(t.get("show_item_code", True if is_80mm else False))
         self.var_item_discount.set(t.get("show_item_discount", True))
-
+        
         self.ent_footer_1.delete(0, "end")
         self.ent_footer_1.insert(0, t.get("footer_1", "TERIMA KASIH ATAS KUNJUNGAN ANDA"))
-
         self.ent_footer_2.delete(0, "end")
         self.ent_footer_2.insert(0, t.get("footer_2", "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan"))
-
         self.ent_footer_3.delete(0, "end")
         self.ent_footer_3.insert(0, t.get("footer_3", "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441"))
-
+        
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
-        self.var_left_margin.set(t.get("left_margin", 3 if is_80mm else 0))
-
+        
+        # Default margin optimal: 80mm -> 3 spasi, 58mm -> 5 spasi
+        default_margin = 3 if is_80mm else 5
+        self.var_left_margin.set(t.get("left_margin", default_margin))
+        
         self._update_preview()
 
     def _on_paper_size_changed(self, event):
@@ -468,16 +472,23 @@ class ReceiptTemplateDialog(StandardModal):
     def _get_current_form_data(self):
         is_80mm = "80mm" in self.cb_paper_size.get()
         size_key = "80mm" if is_80mm else "58mm"
-        col_w = 42 if is_80mm else 32
 
         try:
             val_margin = int(self.var_left_margin.get())
         except Exception:
-            val_margin = 3 if is_80mm else 0
+            val_margin = 3 if is_80mm else 5
 
-        # Batasi agar total lebar tidak melebihi 46 kolom (menghindari auto-wrap printer)
-        if col_w + val_margin > 46:
-            val_margin = max(0, 46 - col_w)
+        val_margin = max(0, min(8, val_margin))
+
+        if is_80mm:
+            # Batas buffer fisik Epson TM-T82 (mode 42 kolom) adalah 42 kolom.
+            # Agar teks di tengah kertas 80mm tanpa wrap: col_w = 42 - val_margin
+            col_w = max(34, 42 - val_margin) if val_margin > 0 else 42
+        else:
+            col_w = 32
+            # Jika 58mm dengan margin (misal di roll 80mm), pastikan total <= 42
+            if col_w + val_margin > 42:
+                val_margin = max(0, 42 - col_w)
 
         return {
             "name": f"Template {size_key}",

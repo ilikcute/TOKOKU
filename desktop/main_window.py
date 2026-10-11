@@ -1316,20 +1316,35 @@ class MainWindow(tk.Tk):
             return api_client.get_pending_eod_status(store_id=store_id)
 
         def _on_done(res):
-            if not self.winfo_exists() or not res or not res.get("has_pending_eod"):
+            if not self.winfo_exists() or not res:
                 return
 
-            self._eod_warned_today = today_str
             unclosed_dates = res.get("unclosed_dates", [])
             stale_shifts_count = res.get("stale_shifts_count", 0)
 
+            # Hanya muncul jika ada yang statusnya belum ditutup pada tanggal selain hari ini (tanggal lampau)
+            unclosed_past_dates = [
+                d for d in unclosed_dates if str(d).strip() != today_str
+            ]
+            if not unclosed_past_dates and "pending_dates" in res:
+                unclosed_past_dates = [
+                    p["date"] for p in res["pending_dates"]
+                    if p.get("is_past") and str(p.get("date", "")).strip() != today_str
+                ]
+
+            # Jika tidak ada tanggal lampau yang belum ditutup dan tidak ada shift menggantung dari hari sebelumnya, jangan tampilkan popup
+            if not unclosed_past_dates and stale_shifts_count == 0:
+                return
+
+            self._eod_warned_today = today_str
+
             msg_lines = ["⚠️ PERINGATAN PENUTUPAN HARIAN (END OF DAY):"]
-            if unclosed_dates:
-                msg_lines.append(f"\n• Ditemukan {len(unclosed_dates)} tanggal transaksi lampau yang belum dilakukan Tutup Hari (Z-Report):")
-                for d in unclosed_dates[:3]:
+            if unclosed_past_dates:
+                msg_lines.append(f"\n• Ditemukan {len(unclosed_past_dates)} tanggal transaksi lampau yang belum dilakukan Tutup Hari (Z-Report):")
+                for d in unclosed_past_dates[:3]:
                     msg_lines.append(f"   - Tanggal: {d}")
-                if len(unclosed_dates) > 3:
-                    msg_lines.append(f"   - dan {len(unclosed_dates) - 3} tanggal lainnya...")
+                if len(unclosed_past_dates) > 3:
+                    msg_lines.append(f"   - dan {len(unclosed_past_dates) - 3} tanggal lainnya...")
             if stale_shifts_count > 0:
                 msg_lines.append(f"\n• Ditemukan {stale_shifts_count} sesi shift kasir dari hari sebelumnya yang masih berstatus OPEN.")
 

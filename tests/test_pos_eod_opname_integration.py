@@ -330,8 +330,8 @@ def test_eod_close_day_and_z_report_and_duplicate_rejection(client_and_token):
     assert any(c["closing_no"] == closing_no for c in hist.json())
 
 
-def test_eod_close_day_auto_closes_open_shift(client_and_token):
-    """F4-OP1: close-day kini MENUTUP OTOMATIS shift OPEN pada tanggal target (tidak lagi menolak)."""
+def test_eod_close_day_rejects_if_open_shifts_exist(client_and_token):
+    """SEC-EOD: close-day MENOLAK Tutup Hari jika masih ada shift OPEN pada tanggal target demi mencegah celah kecurangan."""
     client, headers = client_and_token
     target_date = date.today() - timedelta(days=4)
 
@@ -339,9 +339,9 @@ def test_eod_close_day_auto_closes_open_shift(client_and_token):
         store = db.query(WarehouseStore).first()
         user = db.query(User).filter(User.username == "admin").first()
 
-        # Shift OPEN yang start-nya jatuh pada tanggal target; harus ditutup otomatis saat EOD
+        # Shift OPEN yang start-nya jatuh pada tanggal target; harus DITOLAK saat EOD
         open_shift = ShiftLog(
-            shift_number="Shift OPEN-AutoClose",
+            shift_number="Shift-OPEN-FraudGuard",
             user_id=user.id,
             store_id=store.id,
             initial_cash_float=100000.0,
@@ -353,21 +353,40 @@ def test_eod_close_day_auto_closes_open_shift(client_and_token):
         open_shift_id = open_shift.id
         store_id = store.id
 
+    # 1. Jalankan EOD saat shift masih OPEN -> HARUS DITOLAK (HTTP 400)
     res = client.post("/api/eod/close-day",
                       json={"store_id": store_id, "closing_date": target_date.strftime("%Y-%m-%d")},
                       headers=headers)
-    assert res.status_code == 200, res.text
-    z = res.json()["z_report"]
-    assert z["total_shifts_processed"] >= 1
-    assert z["status"] == "LOCKED"
+    assert res.status_code == 400, res.text
+    detail_msg = res.json().get("error", {}).get("message") or res.json().get("detail", "")
+    assert "DITOLAK" in detail_msg
+    assert "TERBUKA (OPEN)" in detail_msg
+    assert "Shift-OPEN-FraudGuard" in detail_msg
 
+    # 2. Pastikan shift di DB tetap berstatus OPEN (tidak ditutup diam-diam / uang laci tidak dipalsukan)
     with TestingSessionLocal() as db:
         s = db.query(ShiftLog).filter(ShiftLog.id == open_shift_id).first()
         assert s is not None
-        assert s.status == ShiftStatusEnum.CLOSED
-        assert s.end_time == datetime.combine(target_date, time(23, 59, 59))
-        assert "otomatis" in (s.discrepancy_note or "")
-        assert s.actual_cash_counted == s.expected_cash_end
+        assert s.status == ShiftStatusEnum.OPEN
+
+    # 3. Sekarang tutup shift secara sah via endpoint /api/shifts/close dengan uang fisik dihitung
+    close_shift_res = client.post("/api/shifts/close", json={
+        "shift_id": open_shift_id,
+        "actual_cash_counted": 100000.0,
+        "discrepancy_note": "Hitung fisik kasir normal",
+        "supervisor_username": "admin",
+        "supervisor_password": "admin123"
+    }, headers=headers)
+    assert close_shift_res.status_code == 200, close_shift_res.text
+
+    # 4. Setelah seluruh shift ditutup manual, eksekusi EOD ulang -> BERHASIL (HTTP 200)
+    res_retry = client.post("/api/eod/close-day",
+                            json={"store_id": store_id, "closing_date": target_date.strftime("%Y-%m-%d")},
+                            headers=headers)
+    assert res_retry.status_code == 200, res_retry.text
+    z = res_retry.json()["z_report"]
+    assert z["total_shifts_processed"] >= 1
+    assert z["status"] == "LOCKED"
 
 
 def test_open_shift_auto_closes_cross_day_stale(client_and_token):

@@ -84,6 +84,9 @@ class MasterCustomerView(tk.Frame):
         btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
+        btn_sync = create_btn_outline(r1, text="⚡ Sinkron Belanja & Poin", command=self._recalculate_all_stats)
+        btn_sync.pack(side="right", padx=2)
+
         btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_customers)
         btn_export.pack(side="right", padx=2)
 
@@ -927,6 +930,21 @@ class MasterCustomerView(tk.Frame):
                 messagebox.showerror("Gagal", str(err), parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _recalculate_all_stats(self):
+        """⚡ Sinkronisasi ulang total akumulasi belanja, frekuensi belanja, dan poin loyalty seluruh member."""
+        def _task():
+            return api_client.recalculate_all_customers()
+
+        def _on_done(res):
+            msg = res.get("message") if isinstance(res, dict) else "Statistik belanja & poin pelanggan berhasil disinkronkan!"
+            messagebox.showinfo("Sinkronisasi Selesai", msg, parent=self)
+            self.load_data()
+
+        def _on_err(err):
+            messagebox.showerror("Gagal Sinkronisasi", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _fetch_all_customers(self, q=None, tier=None, is_active=None, sort_by="name", sort_dir="asc"):
         items = []

@@ -1470,11 +1470,22 @@ def bulk_import_products(
     updated_count = 0
     errors = []
 
-    # Cache categories and units to minimize DB queries
+    # Cache categories, units, racks, and suppliers to minimize DB queries
     cats = {c.name.strip().lower(): c for c in db.query(Category).all()}
     units_cache = {u.code.strip().upper(): u for u in db.query(Unit).all()}
     for u in db.query(Unit).all():
         units_cache[u.name.strip().lower()] = u
+
+    racks_cache = {}
+    if store_id:
+        for r in db.query(RackShelf).filter(RackShelf.warehouse_store_id == store_id).all():
+            racks_cache[r.code.strip().lower()] = r
+            racks_cache[r.name.strip().lower()] = r
+
+    suppliers_cache = {s.name.strip().lower(): s for s in db.query(Supplier).all()}
+    for s in db.query(Supplier).all():
+        if s.code:
+            suppliers_cache[s.code.strip().lower()] = s
 
     for idx, row in enumerate(items):
         barcode = str(row.get("barcode", "")).strip()
@@ -1488,9 +1499,11 @@ def bulk_import_products(
         if not sku:
             sku = barcode
 
+        code = str(row.get("code", "")).strip() or None
+
         cat_name = str(row.get("category_name", "")).strip()
         category_id = None
-        if cat_name:
+        if cat_name and cat_name != "-":
             c_key = cat_name.lower()
             if c_key in cats:
                 category_id = cats[c_key].id
@@ -1526,15 +1539,78 @@ def bulk_import_products(
             units_cache[unit_str.lower()] = new_unit
             unit_id = new_unit.id
 
+        # Resolve Rack
+        rack_str = str(row.get("rack_code") or row.get("rack_name") or row.get("rack") or "").strip()
+        rack_id = None
+        if rack_str and rack_str != "-" and store_id:
+            clean_rack_code = rack_str.split(" (")[0].strip().lower()
+            if clean_rack_code in racks_cache:
+                rack_id = racks_cache[clean_rack_code].id
+            elif rack_str.lower() in racks_cache:
+                rack_id = racks_cache[rack_str.lower()].id
+            else:
+                r_code = clean_rack_code[:30].upper()
+                new_rack = RackShelf(
+                    warehouse_store_id=store_id,
+                    code=r_code,
+                    name=rack_str[:100],
+                    is_display_rack=True,
+                    description=f"Rak otomatis dari Import: {rack_str}"
+                )
+                db.add(new_rack)
+                db.flush()
+                racks_cache[r_code.lower()] = new_rack
+                racks_cache[rack_str.lower()] = new_rack
+                rack_id = new_rack.id
+
+        # Resolve Supplier
+        supp_str = str(row.get("supplier_name") or row.get("supplier") or "").strip()
+        supplier_id = None
+        if supp_str and supp_str != "-":
+            s_key = supp_str.lower()
+            if s_key in suppliers_cache:
+                supplier_id = suppliers_cache[s_key].id
+            else:
+                last_s = db.query(Supplier).order_by(Supplier.id.desc()).first()
+                next_num = (last_s.id + 1) if last_s else 1
+                new_supp = Supplier(
+                    code=f"SUP-{next_num:04d}",
+                    name=supp_str,
+                    lead_time_days=int(row.get("lead_time_days") or 3),
+                    notes=f"Supplier otomatis dari Import: {supp_str}"
+                )
+                db.add(new_supp)
+                db.flush()
+                suppliers_cache[s_key] = new_supp
+                supplier_id = new_supp.id
+
         try:
             buy_price = float(row.get("buy_price", 0) or 0)
             sell_price = float(row.get("sell_price", 0) or 0)
-            min_stock = int(row.get("min_stock", 10) or 10)
-            max_stock = int(row.get("max_stock", 100) or 100)
-            initial_stock = int(row.get("initial_stock", 0) or 0)
+            min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
+            max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
+            min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
+            max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
+            initial_stock = int(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+
+            order_fraction = max(1, int(row.get("order_fraction") or 1))
+            min_order_qty = max(1, int(row.get("min_order_qty") or 1))
+            lead_time_days = max(1, int(row.get("lead_time_days") or 3))
+            safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
+            target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
         except (ValueError, TypeError) as e:
-            errors.append(f"Baris {idx + 1} ({name}): Format harga atau stok tidak valid!")
+            errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
             continue
+
+        description = str(row.get("description", "")).strip() or None
+
+        is_active = True
+        if "is_active" in row:
+            val_act = row["is_active"]
+            if isinstance(val_act, bool):
+                is_active = val_act
+            elif isinstance(val_act, str):
+                is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
 
         # Check if product exists by barcode or SKU
         existing_prod = db.query(Product).filter(
@@ -1546,34 +1622,58 @@ def bulk_import_products(
             existing_prod.name = name
             existing_prod.sku = sku
             existing_prod.barcode = barcode
+            if code:
+                existing_prod.code = code
             if category_id:
                 existing_prod.category_id = category_id
             existing_prod.unit_id = unit_id
             existing_prod.unit = unit_str
+            if rack_id:
+                existing_prod.rack_id = rack_id
+            if supplier_id:
+                existing_prod.supplier_id = supplier_id
+
             existing_prod.buy_price = buy_price
             existing_prod.sell_price = sell_price
-            existing_prod.min_warehouse_stock = min_stock
-            existing_prod.min_display_stock = min_stock
-            existing_prod.max_warehouse_stock = max_stock
-            existing_prod.max_display_stock = max_stock // 2
-            existing_prod.is_active = True
+            existing_prod.min_warehouse_stock = min_wh
+            existing_prod.min_display_stock = min_disp
+            existing_prod.max_warehouse_stock = max_wh
+            existing_prod.max_display_stock = max_disp
+
+            existing_prod.order_fraction = order_fraction
+            existing_prod.min_order_qty = min_order_qty
+            existing_prod.lead_time_days = lead_time_days
+            existing_prod.safety_stock_days = safety_stock_days
+            existing_prod.target_coverage_days = target_coverage_days
+            if description is not None:
+                existing_prod.description = description
+            existing_prod.is_active = is_active
             updated_count += 1
         else:
             # Create new product
             new_prod = Product(
+                code=code,
                 sku=sku,
                 barcode=barcode,
                 name=name,
+                description=description,
                 category_id=category_id,
                 unit_id=unit_id,
+                rack_id=rack_id,
+                supplier_id=supplier_id,
                 unit=unit_str,
                 buy_price=buy_price,
                 sell_price=sell_price,
-                min_warehouse_stock=min_stock,
-                min_display_stock=min_stock,
-                max_warehouse_stock=max_stock,
-                max_display_stock=max_stock // 2,
-                is_active=True
+                min_warehouse_stock=min_wh,
+                min_display_stock=min_disp,
+                max_warehouse_stock=max_wh,
+                max_display_stock=max_disp,
+                order_fraction=order_fraction,
+                min_order_qty=min_order_qty,
+                lead_time_days=lead_time_days,
+                safety_stock_days=safety_stock_days,
+                target_coverage_days=target_coverage_days,
+                is_active=is_active
             )
             db.add(new_prod)
             db.flush()
@@ -1582,7 +1682,7 @@ def bulk_import_products(
                 stock_rec = ProductStock(
                     product_id=new_prod.id,
                     warehouse_store_id=store_id,
-                    rack_shelf_id=None,
+                    rack_shelf_id=rack_id,
                     stock_qty=initial_stock
                 )
                 db.add(stock_rec)

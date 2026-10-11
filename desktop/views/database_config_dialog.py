@@ -194,6 +194,11 @@ def test_mysql_connection(host, database, user, password, port):
         conn.close()
         return True, "Koneksi ke Database MySQL Berhasil!"
     except Exception as e:
+        err_str = str(e)
+        if "1115" in err_str and "utf8mb4" in err_str:
+            return False, "Versi MySQL terlalu lawas (< 5.5.3) atau tidak mendukung utf8mb4. Gunakan MySQL 5.7+ / 8.0 / MariaDB 10.4+."
+        if "1045" in err_str:
+            return False, "Username atau Password MySQL salah (Error 1045). Cek kembali akun database Anda."
         return False, str(e)
 
 

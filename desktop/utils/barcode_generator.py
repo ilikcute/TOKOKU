@@ -135,30 +135,43 @@ class Code128Generator:
         """
         Menghasilkan byte sequence ESC/POS hardware untuk dikirim ke printer thermal fisik.
         Menggunakan perintah GS k (Code 128).
-        Otomatis menyesuaikan lebar module agar muat pada kertas 58mm maupun 80mm tanpa terpotong margin.
+        
+        Parameter:
+        - height: Tinggi barcode dalam dots (40-50 untuk 58mm, 50-60 untuk 80mm)
+        - width: Lebar module (2 untuk 58mm, 3 untuk 80mm)
         """
         clean_text = text.strip()
         data_bytes = clean_text.encode("ascii", errors="replace")
-
-        # Hitung module: 11 module per karakter + ~35 module overhead
+        
+        # Default width jika tidak diberikan
         if width is None:
+            # Auto-detect berdasarkan panjang teks
             total_modules = (len(clean_text) * 11) + 35
-            # Kertas 58mm memiliki 384 dots, kertas 80mm memiliki 576 dots
-            if total_modules * 2 > 380:
+            if total_modules * 2 > 380:  # 58mm = ~384 dots
                 width = 1
             else:
                 width = 2
-
+        
         cmds = bytearray()
-        cmds.extend(b"\x1d\x68" + bytes([max(20, min(255, height))]))  # Barcode Height (dots)
-        cmds.extend(b"\x1d\x77" + bytes([max(1, min(6, width))]))       # Barcode Module Width (1 atau 2)
-        cmds.extend(b"\x1d\x48\x00")                                    # HRI: 0 (Cetak teks terpisah di bawah agar presisi)
-        cmds.extend(b"\x1d\x66\x00")                                    # HRI Font A
-
-        # Code 128 ESC/POS prefix: {B for Subset B (Alphanumeric standar)
+        
+        # Set tinggi barcode
+        cmds.extend(b"\x1d\x68" + bytes([max(20, min(255, height))]))
+        
+        # Set lebar module
+        cmds.extend(b"\x1d\x77" + bytes([max(1, min(6, width))]))
+        
+        # HRI position: 0 = tidak cetak teks di barcode (kita cetak manual)
+        cmds.extend(b"\x1d\x48\x00")
+        
+        # HRI Font
+        cmds.extend(b"\x1d\x66\x00")
+        
+        # Code 128 ESC/POS: GS k 67 (Code 128)
+        # Format: 1D 6B 49 pn cn fn n1 n2 [d1...dk] nul
         code128_payload = b"{B" + data_bytes
+        
         cmds.extend(b"\x1d\x6b\x49" + bytes([len(code128_payload)]) + code128_payload)
-
+        
         return bytes(cmds)
 
 # Global helper function
