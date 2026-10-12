@@ -20,7 +20,7 @@ from decimal import Decimal
 from typing import Dict, List, Any, Optional
 
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, or_, case
+from sqlalchemy import func, and_, or_, case, text
 
 from app.models import (
     Account, AccountTypeEnum, NormalBalanceEnum,
@@ -31,6 +31,49 @@ from app.models import (
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 logger = logging.getLogger("tokoku.accounting.reports")
+
+
+# =============================================================================
+# HELPER: CUTOVER COSTING DATE (TEMUAN #2 TRANSPARANSI ESTIMASI HPP)
+# =============================================================================
+def get_costing_cutover_date(db: Session) -> date:
+    """
+    Mengambil tanggal resmi cutover / aktivasi Moving Average Costing (MIG-127).
+    Jika periode laporan mencakup transaksi sebelum tanggal ini, nilai HPP & margin
+    disajikan dengan catatan/badge estimasi karena menggunakan snapshot harga beli
+    saat migrasi dijalankan.
+
+    Prioritas pencarian:
+    1. schema_migrations WHERE version = 'MIG-127' -> applied_at.date()
+    2. product_avg_costs -> MIN(updated_at).date()
+    3. Fallback: date(2026, 10, 12) (tanggal rilis Milestone 1 Costing Engine)
+    """
+    # 1. Cek dari schema_migrations
+    try:
+        row = db.execute(text("SELECT applied_at FROM schema_migrations WHERE version = 'MIG-127' LIMIT 1")).fetchone()
+        if row and row[0]:
+            val = row[0]
+            if isinstance(val, (datetime, date)):
+                return val.date() if isinstance(val, datetime) else val
+            if isinstance(val, str):
+                return datetime.fromisoformat(val.replace("Z", "")).date()
+    except Exception:
+        pass
+
+    # 2. Cek dari product_avg_costs
+    try:
+        row = db.execute(text("SELECT MIN(updated_at) FROM product_avg_costs")).fetchone()
+        if row and row[0]:
+            val = row[0]
+            if isinstance(val, (datetime, date)):
+                return val.date() if isinstance(val, datetime) else val
+            if isinstance(val, str):
+                return datetime.fromisoformat(val.replace("Z", "")).date()
+    except Exception:
+        pass
+
+    # 3. Fallback default deployment
+    return date(2026, 10, 12)
 
 
 # =============================================================================
@@ -268,6 +311,15 @@ def get_income_statement(
 
     net_income = quantize_money(operating_income + tot_other_income - tot_other_expenses)
 
+    # 5. Pengecekan Periode Transisi Costing (Temuan #2)
+    cutover_date = get_costing_cutover_date(db)
+    is_costing_estimated = bool(s_date < cutover_date)
+    costing_disclaimer = (
+        f"Catatan: Periode laporan mencakup transaksi sebelum implementasi Moving Average Costing ({cutover_date.strftime('%d/%m/%Y')}). "
+        f"Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli produk saat bootstrap migrasi."
+        if is_costing_estimated else None
+    )
+
     return {
         "start_date": s_date,
         "end_date": e_date,
@@ -296,7 +348,10 @@ def get_income_statement(
             "items": other_expenses_rows,
             "total": quantize_money(tot_other_expenses)
         },
-        "net_income": net_income
+        "net_income": net_income,
+        "is_costing_estimated": is_costing_estimated,
+        "costing_cutover_date": cutover_date,
+        "costing_disclaimer": costing_disclaimer
     }
 
 
@@ -789,12 +844,20 @@ def get_notes_to_financial_statements(
     as_of = date(year, 12, 31)
 
     # 1. Kebijakan Akuntansi
+    cutover_date = get_costing_cutover_date(db)
+    costing_bootstrap_note = (
+        f"Penerapan metode Perpetual Moving Average diberlakukan terhitung sejak {cutover_date.strftime('%d/%m/%Y')} (Migrasi MIG-127). "
+        f"Transaksi penjualan sebelum tanggal cutover tersebut menggunakan estimasi harga beli master produk saat bootstrap."
+    )
+
     policies = {
         "accounting_standard": "Standar Akuntansi Keuangan Ritel Indonesia (SAK EMKM / Entitas Mikro Kecil Menengah)",
         "costing_method": "Metode Rata-rata Bergerak (Moving Average Costing) Perpetual",
         "revenue_recognition": "Diakui saat penyerahan barang di kasir POS / penerimaan pesanan (neto diskon & retur)",
         "depreciation_method": "Metode Garis Lurus (Straight-line Method) dengan masa manfaat peralatan",
-        "cash_definition": "Kas Tunai di Toko (1101), Rekening Bank (1102), dan Settlement QRIS (1103)"
+        "cash_definition": "Kas Tunai di Toko (1101), Rekening Bank (1102), dan Settlement QRIS (1103)",
+        "costing_cutover_date": cutover_date.isoformat(),
+        "costing_bootstrap_note": costing_bootstrap_note
     }
 
     # 2. Rincian Kas & Setara Kas
@@ -888,5 +951,7 @@ def get_notes_to_financial_statements(
             "gl_inventory_balance": bals.get("1301", {}).get("normal_balance_amount", ZERO_MONEY)
         },
         "adjustments_and_corrections": adj_list,
-        "integrity_checks": integrity_checks
+        "integrity_checks": integrity_checks,
+        "costing_cutover_date": cutover_date,
+        "costing_bootstrap_note": costing_bootstrap_note
     }

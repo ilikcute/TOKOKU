@@ -188,18 +188,56 @@ class ReportFinancialView(ctk.CTkFrame):
     # -------------------------------------------------------------------------
     # TAB 2: LABA RUGI (INCOME STATEMENT)
     # -------------------------------------------------------------------------
+    # TAB 2: LABA RUGI (INCOME STATEMENT / P&L)
+    # -------------------------------------------------------------------------
     def _build_tab_income_statement(self):
+        hdr_frame = ctk.CTkFrame(self.tab_is, fg_color="transparent")
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_6, SP_4))
+
         self.lbl_is_summary = ctk.CTkLabel(
-            self.tab_is, text="📈 Ringkasan Laba Rugi Periode Berjalan",
+            hdr_frame, text="📈 Ringkasan Laba Rugi Periode Berjalan",
             font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
             text_color=COLOR_GREEN
         )
-        self.lbl_is_summary.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        self.lbl_is_summary.pack(side="left", anchor="w")
 
-        card = ctk.CTkFrame(self.tab_is, fg_color=BG_CARD, corner_radius=8)
-        card.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        # Badge peringatan estimasi HPP
+        self.badge_is_estimated = ctk.CTkLabel(
+            hdr_frame,
+            text="⚠️ ESTIMASI HPP",
+            font=ctk.CTkFont(family=FONT_NAME, size=10, weight="bold"),
+            text_color="#FDE047",
+            fg_color="#78350F",
+            corner_radius=6,
+            padx=8,
+            pady=2
+        )
+        # Default tersembunyi
+        self.badge_is_estimated.pack_forget()
 
-        self.txt_is = tk.Text(card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=14, pady=12)
+        # Alert banner penjelas
+        self.banner_is_estimated = ctk.CTkFrame(
+            self.tab_is,
+            fg_color="#3E2005",
+            corner_radius=6,
+            border_width=1,
+            border_color="#B45309"
+        )
+        self.lbl_banner_is_estimated = ctk.CTkLabel(
+            self.banner_is_estimated,
+            text="",
+            font=ctk.CTkFont(family=FONT_NAME, size=10),
+            text_color="#FEF3C7",
+            wraplength=760,
+            justify="left"
+        )
+        self.lbl_banner_is_estimated.pack(fill="x", padx=10, pady=6)
+        self.banner_is_estimated.pack_forget()
+
+        self.card_is = ctk.CTkFrame(self.tab_is, fg_color=BG_CARD, corner_radius=8)
+        self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+
+        self.txt_is = tk.Text(self.card_is, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=14, pady=12)
         self.txt_is.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
 
     # -------------------------------------------------------------------------
@@ -472,7 +510,30 @@ class ReportFinancialView(ctk.CTkFrame):
         e_str = pnl.get("end_date", "")
         self.lbl_is_summary.configure(text=f"📈 Laporan Laba Rugi Komprehensif Periode {s_str} s/d {e_str}")
 
+        is_estimated = pnl.get("is_costing_estimated", False)
+        cutover_date = pnl.get("costing_cutover_date")
+        cutover_str = cutover_date.strftime("%d/%m/%Y") if hasattr(cutover_date, "strftime") else str(cutover_date or "")
+
+        if is_estimated:
+            self.badge_is_estimated.pack(side="right", padx=(8, 0))
+            self.lbl_banner_is_estimated.configure(
+                text=f"⚠️ PERINGATAN ESTIMASI HPP & LABA KOTOR:\n"
+                     f"Periode laporan mencakup transaksi sebelum implementasi sistem Moving Average Costing ({cutover_str}). "
+                     f"Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
+            )
+            self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(0, SP_6), before=self.card_is)
+        else:
+            self.badge_is_estimated.pack_forget()
+            self.banner_is_estimated.pack_forget()
+
         lines = []
+        if is_estimated:
+            lines.append("=" * 65)
+            lines.append(f"⚠️ [CATATAN ESTIMASI HPP - TRANSAKSI HISTORIS SEBELUM {cutover_str}]")
+            lines.append("   Nilai HPP dan Laba Kotor transaksi sebelum tanggal cutover dihitung")
+            lines.append("   menggunakan estimasi harga beli master produk saat migrasi sistem.")
+            lines.append("=" * 65 + "\n")
+
         gross_sales = float(pnl.get("gross_sales", 0.0))
         deductions = pnl.get("sales_deductions", {})
         net_sales = float(pnl.get("net_sales", 0.0))
@@ -494,11 +555,16 @@ class ReportFinancialView(ctk.CTkFrame):
         lines.append("." * 65)
         lines.append(f"  PENDAPATAN USAHA NETTO:{format_rupiah(net_sales):>39}\n")
 
-        lines.append("II. HARGA POKOK PENJUALAN (HPP)")
+        hpp_header = "II. HARGA POKOK PENJUALAN (HPP)" + (" [ESTIMASI HISTORIS]" if is_estimated else "")
+        lines.append(hpp_header)
         lines.append("-" * 65)
         lines.append(f"  Harga Pokok Penjualan (5101):{format_rupiah(cogs):>34}")
         lines.append("=" * 65)
-        lines.append(f"  LABA KOTOR (GROSS PROFIT):{format_rupiah(gross_profit):>36}\n")
+        gross_label = "  LABA KOTOR (GROSS PROFIT):"
+        if is_estimated:
+            lines.append(f"{gross_label}{format_rupiah(gross_profit):>34} *\n")
+        else:
+            lines.append(f"{gross_label}{format_rupiah(gross_profit):>36}\n")
 
         lines.append("III. BEBAN OPERASIONAL USAHA")
         lines.append("-" * 65)
@@ -517,6 +583,11 @@ class ReportFinancialView(ctk.CTkFrame):
         lines.append("=" * 65)
         lines.append(f"  LABA / (RUGI) BERSIH TAHUN BERJALAN:{format_rupiah(net_income):>27}")
         lines.append("=" * 65)
+
+        if is_estimated:
+            lines.append("")
+            lines.append("  * Catatan: HPP dan Laba Kotor sebagian/seluruhnya mencakup transaksi historis")
+            lines.append(f"    sebelum tanggal aktivasi costing ({cutover_str}) berbasis estimasi bootstrap.")
 
         self.txt_is.delete("1.0", "end")
         self.txt_is.insert("1.0", "\n".join(lines))
@@ -651,8 +722,11 @@ class ReportFinancialView(ctk.CTkFrame):
         # 1. Kebijakan
         pol = nt.get("policies", {})
         lines.append("1. KEBIJAKAN AKUNTANSI SIGNIFIKAN:")
-        lines.append(f"   • Standar Penyusunan : {pol.get('standard', 'Standar Akuntansi Ritel')}")
+        lines.append(f"   • Standar Penyusunan : {pol.get('accounting_standard', pol.get('standard', 'Standar Akuntansi Ritel'))}")
         lines.append(f"   • Metode Valuasi HPP : {pol.get('costing_method', 'Moving Average')}")
+        cutover_note = nt.get("costing_bootstrap_note") or pol.get("costing_bootstrap_note")
+        if cutover_note:
+            lines.append(f"   • Transisi Costing   : {cutover_note}")
         lines.append(f"   • Sistem Inventaris  : {pol.get('inventory_system', 'Perpetual')}")
         lines.append(f"   • Pengakuan Omset    : {pol.get('revenue_recognition', 'Akrual Ritel')}\n")
 
@@ -746,11 +820,19 @@ class ReportFinancialView(ctk.CTkFrame):
             ws_is.append(["Komponen", "Nilai (Rp)"])
             ws_is.append(["Penjualan Bruto", float(pnl.get("gross_sales", 0.0))])
             ws_is.append(["Penjualan Netto", float(pnl.get("net_sales", 0.0))])
-            ws_is.append(["Harga Pokok Penjualan (HPP)", float(pnl.get("cogs", 0.0))])
+            is_est = pnl.get("is_costing_estimated", False)
+            hpp_label = "Harga Pokok Penjualan (HPP) [Estimasi Historis]" if is_est else "Harga Pokok Penjualan (HPP)"
+            ws_is.append([hpp_label, float(pnl.get("cogs", 0.0))])
             ws_is.append(["Laba Kotor (Gross Profit)", float(pnl.get("gross_profit", 0.0))])
             ws_is.append(["Beban Usaha", float(pnl.get("operating_expenses", {}).get("total", 0.0))])
             ws_is.append(["Laba Usaha (Operasional)", float(pnl.get("operating_income", 0.0))])
             ws_is.append(["Laba / (Rugi) Bersih", float(pnl.get("net_income", 0.0))])
+
+            if is_est:
+                c_date = pnl.get("costing_cutover_date", "")
+                c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
+                ws_is.append([])
+                ws_is.append(["* Catatan: Periode mencakup transaksi sebelum aktivasi costing (" + c_str + "). HPP historis dihitung dari estimasi harga beli master saat migrasi bootstrap."])
 
             # 3. Sheet Arus Kas
             ws_cf = wb.create_sheet("Arus Kas")
@@ -780,6 +862,16 @@ class ReportFinancialView(ctk.CTkFrame):
         pnl = self.report_data.get("income_statement") or {}
         cf = self.report_data.get("cash_flow") or {}
         eq = self.report_data.get("equity") or {}
+
+        is_est = pnl.get("is_costing_estimated", False)
+        c_date = pnl.get("costing_cutover_date", "")
+        c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
+        est_banner_html = f"""
+    <div style="background:#FFFBEB; border:1px solid #F59E0B; border-left:4px solid #D97706; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:#92400E; border-radius:4px;">
+        <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
+    </div>
+        """ if is_est else ""
+        est_tag_html = " <span style='color:#D97706; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
 
         html_content = f"""<!DOCTYPE html>
 <html lang="id">
@@ -833,6 +925,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
     <!-- LABA RUGI -->
     <h3 style="margin-bottom: 6px;">2. LAPORAN LABA RUGI KOMPREHENSIF</h3>
+    {est_banner_html}
     <table>
         <thead>
             <tr><th>Keterangan Komponen</th><th class="amount">Nilai (Rp)</th></tr>
@@ -840,7 +933,7 @@ class ReportFinancialView(ctk.CTkFrame):
         <tbody>
             <tr><td>Pendapatan Usaha Bruto</td><td class="amount">{format_rupiah(float(pnl.get('gross_sales', 0.0)))}</td></tr>
             <tr><td>Pendapatan Usaha Netto</td><td class="amount">{format_rupiah(float(pnl.get('net_sales', 0.0)))}</td></tr>
-            <tr><td>Harga Pokok Penjualan (HPP Moving Average)</td><td class="amount">{format_rupiah(float(pnl.get('cogs', 0.0)))}</td></tr>
+            <tr><td>Harga Pokok Penjualan (HPP Moving Average){est_tag_html}</td><td class="amount">{format_rupiah(float(pnl.get('cogs', 0.0)))}</td></tr>
             <tr class="bold"><td>Laba Kotor (Gross Profit)</td><td class="amount">{format_rupiah(float(pnl.get('gross_profit', 0.0)))}</td></tr>
             <tr><td>Total Beban Operasional Usaha</td><td class="amount">{format_rupiah(float(pnl.get('operating_expenses', {}).get('total', 0.0)))}</td></tr>
             <tr><td>Laba Usaha (Operasional)</td><td class="amount">{format_rupiah(float(pnl.get('operating_income', 0.0)))}</td></tr>

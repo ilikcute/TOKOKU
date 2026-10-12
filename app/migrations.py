@@ -123,9 +123,17 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
     """
     ⚡ HPP-001 (Milestone 1): Backfill unit_cost dan line_cost pada transaksi & mutasi historis,
     serta mengisi tabel product_avg_costs dari kombinasi toko & produk yang ada.
+    Merekam waktu cutover resmi ke schema_migrations untuk transparansi audit laporan keuangan.
     """
     try:
         if dialect.startswith("mysql"):
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version VARCHAR(50) PRIMARY KEY,
+                    description VARCHAR(255) NULL,
+                    applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """))
             conn.execute(text("""
                 UPDATE transaction_details td
                 JOIN products p ON td.product_id = p.id
@@ -152,7 +160,18 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
                 JOIN products p ON ps.product_id = p.id
                 GROUP BY ps.warehouse_store_id, ps.product_id, p.buy_price;
             """))
+            conn.execute(text("""
+                INSERT IGNORE INTO schema_migrations (version, description, applied_at)
+                VALUES ('MIG-127', 'Bootstrap Moving Average Costs and Historical Transaction Details', NOW());
+            """))
         else:
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version VARCHAR(50) PRIMARY KEY,
+                    description VARCHAR(255) NULL,
+                    applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
+            """))
             conn.execute(text("""
                 UPDATE transaction_details
                 SET unit_cost = COALESCE((SELECT buy_price FROM products WHERE products.id = transaction_details.product_id), 0.0),
@@ -176,6 +195,10 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
                 FROM product_stocks ps
                 JOIN products p ON ps.product_id = p.id
                 GROUP BY ps.warehouse_store_id, ps.product_id;
+            """))
+            conn.execute(text("""
+                INSERT OR IGNORE INTO schema_migrations (version, description, applied_at)
+                VALUES ('MIG-127', 'Bootstrap Moving Average Costs and Historical Transaction Details', CURRENT_TIMESTAMP);
             """))
         conn.commit()
     except Exception as e:
@@ -585,6 +608,28 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
     steps = get_all_migration_steps()
 
     with engine.connect() as conn:
+        # Buat tabel riwayat migrasi jika belum ada
+        try:
+            if dialect.startswith("mysql"):
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version VARCHAR(50) PRIMARY KEY,
+                        description VARCHAR(255) NULL,
+                        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                """))
+            else:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version VARCHAR(50) PRIMARY KEY,
+                        description VARCHAR(255) NULL,
+                        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    );
+                """))
+            conn.commit()
+        except Exception:
+            pass
+
         for step in steps:
             # Filter dialek database
             if step.dialect != "all":
@@ -599,6 +644,18 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
                 else:
                     conn.execute(text(step.action))
                     conn.commit()
+
+                # Catat ke schema_migrations
+                try:
+                    now_sql = "NOW()" if dialect.startswith("mysql") else "CURRENT_TIMESTAMP"
+                    ins_sql = "INSERT IGNORE" if dialect.startswith("mysql") else "INSERT OR IGNORE"
+                    conn.execute(text(f"""
+                        {ins_sql} INTO schema_migrations (version, description, applied_at)
+                        VALUES (:ver, :desc, {now_sql});
+                    """), {"ver": step.step_id, "desc": step.description})
+                    conn.commit()
+                except Exception:
+                    pass
 
                 results.append(MigrationResult(
                     step_id=step.step_id,

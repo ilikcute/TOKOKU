@@ -440,7 +440,6 @@ class ProductionMigrationApp(tk.Tk):
 
     def _run_migration_worker(self, src_cfg, tgt_cfg, mode):
         # Sinkronisasi environment dan settings target database URL
-        os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
         try:
             from urllib.parse import quote_plus
             from app.config import settings

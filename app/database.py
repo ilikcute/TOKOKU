@@ -41,8 +41,7 @@ if db_url.startswith("mysql"):
             pass
         logger.info("Berhasil terhubung ke MySQL database.")
     except Exception as e:
-        is_migration = any("migrat" in str(arg).lower() for arg in sys.argv) or "migrator" in os.path.basename(sys.argv[0]).lower()
-        allow_fallback = (os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() in ("true", "1", "yes")) or is_migration
+        allow_fallback = os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() in ("true", "1", "yes")
         if not allow_fallback:
             db_name_hint = settings.DATABASE_URL.split("?")[0].split("@")[-1]
             raise RuntimeError(

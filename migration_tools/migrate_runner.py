@@ -93,8 +93,7 @@ class LegacyMigrationRunner:
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.migration_dt = datetime.now()
 
-        # Pastikan flag fallback aktif dan URL target disinkronkan ke settings & environ
-        os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
+        # Sinkronkan URL target ke settings & environ jika ada
         if self.target_config:
             try:
                 from urllib.parse import quote_plus
@@ -215,7 +214,6 @@ class LegacyMigrationRunner:
         )
         engine = create_engine(url, poolclass=NullPool, pool_pre_ping=True)
         try:
-            os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
             os.environ["DATABASE_URL"] = url
             try:
                 from app.config import settings

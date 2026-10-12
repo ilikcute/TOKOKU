@@ -324,6 +324,10 @@ def test_financial_api_endpoints(rep_db):
     assert r_is.status_code == 200
     data_is = r_is.json()
     assert float(data_is["net_income"]) == 1300000.0
+    # Periode Januari 2026 adalah sebelum tanggal aktivasi migrasi (Oktober 2026), maka estimasi aktif:
+    assert data_is["is_costing_estimated"] is True
+    assert data_is["costing_disclaimer"] is not None
+    assert "Moving Average Costing" in data_is["costing_disclaimer"]
 
     # 5. GET /api/financial/reports/equity
     r_eq = client.get("/api/financial/reports/equity?store_id=1&year=2026")
@@ -342,6 +346,67 @@ def test_financial_api_endpoints(rep_db):
     assert r_nt.status_code == 200
     data_nt = r_nt.json()
     assert data_nt["integrity_checks"]["balance_sheet_balanced"] is True
+    assert data_nt["costing_bootstrap_note"] is not None
+    assert "MIG-127" in data_nt["costing_bootstrap_note"]
 
     # Bersihkan dependency overrides
     app.dependency_overrides.clear()
+
+
+def test_costing_estimation_disclaimer_and_cutover(rep_db):
+    """
+    ⚡ Uji Temuan #2: Transparansi Estimasi HPP Transaksi Historis.
+    Memverifikasi:
+    1. Jika start_date < cutover_date: is_costing_estimated = True, disclaimer disertakan.
+    2. Jika start_date >= cutover_date: is_costing_estimated = False, disclaimer None.
+    3. Membaca applied_at dari schema_migrations secara dinamis.
+    """
+    from sqlalchemy import text
+    from app.services.financial_report_service import get_costing_cutover_date
+
+    # 1. Pastikan tabel schema_migrations mencatat tanggal cutover spesifik
+    rep_db.execute(text("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version VARCHAR(50) PRIMARY KEY,
+            description VARCHAR(255) NULL,
+            applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+    """))
+    rep_db.execute(text("""
+        INSERT OR REPLACE INTO schema_migrations (version, description, applied_at)
+        VALUES ('MIG-127', 'Bootstrap Moving Average Costs', '2026-06-15 10:00:00');
+    """))
+    rep_db.commit()
+
+    cutover = get_costing_cutover_date(rep_db)
+    assert cutover == date(2026, 6, 15)
+
+    # 2. Kasus A: Periode sebelum cutover (Januari 2026) -> Estimasi HPP aktif
+    pnl_old = get_income_statement(
+        db=rep_db,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 31),
+        store_id=1
+    )
+    assert pnl_old["is_costing_estimated"] is True
+    assert pnl_old["costing_cutover_date"] == date(2026, 6, 15)
+    assert pnl_old["costing_disclaimer"] is not None
+    assert "15/06/2026" in pnl_old["costing_disclaimer"]
+
+    # 3. Kasus B: Periode setelah cutover (Juli 2026) -> Estimasi HPP nonaktif (angka riil moving average)
+    pnl_new = get_income_statement(
+        db=rep_db,
+        start_date=date(2026, 7, 1),
+        end_date=date(2026, 7, 31),
+        store_id=1
+    )
+    assert pnl_new["is_costing_estimated"] is False
+    assert pnl_new["costing_cutover_date"] == date(2026, 6, 15)
+    assert pnl_new["costing_disclaimer"] is None
+
+    # 4. Kasus C: Catatan Atas Laporan Keuangan (CALK) memuat tanggal cutover & catatan bootstrap
+    notes = get_notes_to_financial_statements(db=rep_db, year=2026, store_id=1)
+    assert notes["costing_cutover_date"] == date(2026, 6, 15)
+    assert "15/06/2026" in notes["costing_bootstrap_note"]
+    assert "MIG-127" in notes["policies"]["costing_bootstrap_note"]
+

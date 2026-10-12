@@ -1376,6 +1376,9 @@ class IncomeStatementOut(BaseModel):
     other_income: Dict[str, Any]
     other_expenses: Dict[str, Any]
     net_income: Decimal
+    is_costing_estimated: bool = False
+    costing_cutover_date: Optional[date] = None
+    costing_disclaimer: Optional[str] = None
 
 
 class BalanceSheetOut(BaseModel):
@@ -1426,4 +1429,6 @@ class NotesToFinancialStatementsOut(BaseModel):
     inventory_valuation: Dict[str, Any]
     adjustments_and_corrections: List[Dict[str, Any]]
     integrity_checks: Dict[str, Any]
+    costing_cutover_date: Optional[date] = None
+    costing_bootstrap_note: Optional[str] = None
 
