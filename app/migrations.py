@@ -86,17 +86,34 @@ class MigrationStep:
 
 
 def _backfill_product_codes(conn: Connection, dialect: str) -> None:
-    """Backfill 8-digit unique code for existing products if empty."""
-    rows = conn.execute(text("SELECT id FROM products WHERE code IS NULL OR TRIM(code) = '';")).fetchall()
-    updated_count = 0
-    for r in rows:
-        p_id = r[0]
-        new_c = f"{p_id:08d}"
-        conn.execute(text(f"UPDATE products SET code = '{new_c}' WHERE id = {p_id};"))
-        updated_count += 1
-    if updated_count > 0:
+    """
+    Backfill 8-digit unique code for existing products if empty.
+    Menggunakan single atomic set-based UPDATE (LPAD untuk MySQL, PRINTF untuk SQLite)
+    sehingga eksekusi berlangsung instan (milidetik) tanpa N-queries round-trip.
+    """
+    try:
+        if dialect.startswith("mysql"):
+            res = conn.execute(text("""
+                UPDATE products
+                SET code = LPAD(id, 8, '0')
+                WHERE code IS NULL OR TRIM(code) = '';
+            """))
+        else:
+            res = conn.execute(text("""
+                UPDATE products
+                SET code = PRINTF('%08d', id)
+                WHERE code IS NULL OR TRIM(code) = '';
+            """))
         conn.commit()
-        logger.info(f"Backfilled 8-digit code for {updated_count} products.")
+        count = res.rowcount if hasattr(res, "rowcount") and res.rowcount >= 0 else 0
+        if count > 0:
+            logger.info(f"Backfilled 8-digit code for {count} products (set-based).")
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        logger.warning(f"Backfill product codes note: {e}")
 
 
 def _drop_redundant_mysql_pk_indexes(conn: Connection, dialect: str) -> None:

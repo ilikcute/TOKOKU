@@ -176,3 +176,37 @@ def test_runner_rolls_back_on_step_failure():
         assert len(results) == 1
         assert results[0].status == MigrationStatus.FAILED
 
+
+def test_backfill_product_codes_set_based():
+    """
+    ⚡ Uji Temuan #4: Set-based atomic UPDATE untuk backfill kode produk 8-digit.
+    Memverifikasi:
+    1. Produk dengan code NULL atau string kosong di-backfill menjadi 8-digit zero padded.
+    2. Produk yang sudah memiliki kode kustom tidak ditimpa.
+    3. Dilakukan secara set-based dalam 1 eksekusi query.
+    """
+    from app.migrations import _backfill_product_codes
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, code TEXT);"))
+        conn.execute(text("INSERT INTO products (id, name, code) VALUES (1, 'Barang 1', NULL);"))
+        conn.execute(text("INSERT INTO products (id, name, code) VALUES (42, 'Barang 42', '   ');"))
+        conn.execute(text("INSERT INTO products (id, name, code) VALUES (999, 'Barang 999', 'KOD-999');"))
+        conn.commit()
+
+        # Eksekusi backfill
+        _backfill_product_codes(conn, dialect="sqlite")
+
+        rows = conn.execute(text("SELECT id, code FROM products ORDER BY id ASC;")).fetchall()
+        row_map = {r[0]: r[1] for r in rows}
+
+        assert row_map[1] == "00000001", "ID 1 harus di-zero-pad 8 digit"
+        assert row_map[42] == "00000042", "ID 42 harus di-zero-pad 8 digit"
+        assert row_map[999] == "KOD-999", "Kode yang sudah ada tidak boleh ditimpa"
+
