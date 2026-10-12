@@ -202,6 +202,10 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
             """))
         conn.commit()
     except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         logger.warning(f"Bootstrap moving average costs note: {e}")
 
 
@@ -215,6 +219,10 @@ def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
         session.commit()
     except Exception as e:
         session.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         logger.warning(f"Seed CoA warning: {e}")
 
 
@@ -665,6 +673,10 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
                 logger.info(f"[{MigrationStatus.SUCCESS.value}] {step.step_id}: {step.description}")
 
             except Exception as exc:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 if is_idempotent_db_error(exc):
                     results.append(MigrationResult(
                         step_id=step.step_id,

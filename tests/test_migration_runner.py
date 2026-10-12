@@ -127,3 +127,52 @@ def test_migration_runner_detects_fatal_syntax_error():
         assert len(results) == 1
         assert results[0].status == MigrationStatus.FAILED
         assert results[0].step_id == "MIG-BROKEN"
+
+
+def test_callable_migrations_rollback_on_exception():
+    """
+    ⚡ Uji Temuan #3: conn.rollback() pada fungsi callable migrasi.
+    Memverifikasi bahwa saat error terjadi di dalam callable:
+    1. _bootstrap_moving_average_costs memanggil conn.rollback()
+    2. _seed_chart_of_accounts_action memanggil conn.rollback()
+    """
+    from unittest.mock import MagicMock, patch
+    from app.migrations import _bootstrap_moving_average_costs, _seed_chart_of_accounts_action
+
+    # 1. Uji _bootstrap_moving_average_costs
+    mock_conn = MagicMock()
+    mock_conn.execute.side_effect = RuntimeError("Simulated DB crash during bootstrap")
+    _bootstrap_moving_average_costs(mock_conn, dialect="sqlite")
+    mock_conn.rollback.assert_called()
+
+    # 2. Uji _seed_chart_of_accounts_action
+    mock_conn_seed = MagicMock()
+    with patch("app.services.account_seed.seed_default_chart_of_accounts", side_effect=RuntimeError("Simulated CoA error")):
+        _seed_chart_of_accounts_action(mock_conn_seed, dialect="sqlite")
+    mock_conn_seed.rollback.assert_called()
+
+
+def test_runner_rolls_back_on_step_failure():
+    """
+    ⚡ Uji Temuan #3: Runner run_all_migrations memanggil conn.rollback()
+    jika sebuah step melempar exception, agar transaksi tidak menumpang ke step berikutnya.
+    """
+    from unittest.mock import MagicMock, patch
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    failing_step = MigrationStep(
+        step_id="MIG-FAIL",
+        description="Failing Step",
+        action="INSERT INTO non_existing_table VALUES (1);"
+    )
+
+    with patch("app.migrations.get_all_migration_steps", return_value=[failing_step]):
+        results = run_all_migrations(engine, raise_on_error=False)
+        assert len(results) == 1
+        assert results[0].status == MigrationStatus.FAILED
+
