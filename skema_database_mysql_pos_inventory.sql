@@ -333,6 +333,23 @@ CREATE INDEX ix_product_stocks_warehouse_store_id ON product_stocks (warehouse_s
 
 CREATE INDEX ix_product_stocks_id ON product_stocks (id);
 
+DROP TABLE IF EXISTS product_avg_costs;
+CREATE TABLE product_avg_costs (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	store_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	qty_on_hand INTEGER NOT NULL DEFAULT 0, 
+	avg_cost DECIMAL(15, 4) NOT NULL DEFAULT 0.0000, 
+	total_value DECIMAL(15, 2) NOT NULL DEFAULT 0.00, 
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, 
+	PRIMARY KEY (id), 
+	UNIQUE KEY uq_pac_store_product (store_id, product_id), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_pac_store_prod ON product_avg_costs (store_id, product_id);
+
 DROP TABLE IF EXISTS stock_movements;
 CREATE TABLE stock_movements (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
@@ -343,6 +360,7 @@ CREATE TABLE stock_movements (
 	to_store_id INTEGER, 
 	to_rack_id INTEGER, 
 	qty INTEGER NOT NULL, 
+	unit_cost DECIMAL(15, 4) DEFAULT 0.0000, 
 	movement_type ENUM('INITIAL_BALANCE','PURCHASE_RECEIPT','DISPLAY_LOAD','CASHIER_SALE','SALES_RETURN','SUPPLIER_RETURN','STOCK_OPNAME','DAMAGE_WRITE_OFF','INTER_STORE_TRANSFER') NOT NULL, 
 	reference_no VARCHAR(100), 
 	notes TEXT, 
@@ -560,6 +578,8 @@ CREATE TABLE transaction_details (
 	sell_price NUMERIC(15, 2) NOT NULL, 
 	discount_amount NUMERIC(15, 2), 
 	subtotal NUMERIC(15, 2) NOT NULL, 
+	unit_cost DECIMAL(15, 4) DEFAULT 0.0000, 
+	line_cost DECIMAL(15, 2) DEFAULT 0.00, 
 	is_taxable BOOL NOT NULL DEFAULT 0, 
 	tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 0.00, 
 	tax_base NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
@@ -758,6 +778,8 @@ CREATE TABLE goods_receipts (
 	delivery_note_no VARCHAR(100), 
 	receipt_date DATE, 
 	total_amount NUMERIC(15, 2), 
+	tax_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00, 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	notes TEXT, 
 	created_at DATETIME, 
 	PRIMARY KEY (id), 
@@ -803,6 +825,8 @@ CREATE TABLE purchase_returns (
 	user_id INTEGER NOT NULL, 
 	return_date DATE, 
 	total_amount NUMERIC(15, 2), 
+	tax_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00, 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	reason VARCHAR(255), 
 	notes TEXT, 
 	status VARCHAR(30), 
@@ -828,6 +852,7 @@ CREATE TABLE purchase_return_details (
 	return_qty INTEGER NOT NULL, 
 	buy_price NUMERIC(15, 2), 
 	subtotal NUMERIC(15, 2), 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	reason VARCHAR(255), 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(return_id) REFERENCES purchase_returns (id), 
@@ -1141,6 +1166,63 @@ CREATE INDEX ix_stock_opname_revisions_item_id ON stock_opname_revisions (item_i
 
 CREATE INDEX ix_stock_opname_revisions_session_id ON stock_opname_revisions (session_id);
 
+DROP TABLE IF EXISTS journal_lines;
+DROP TABLE IF EXISTS journal_entries;
+DROP TABLE IF EXISTS accounts;
+
+CREATE TABLE accounts (
+	id INT PRIMARY KEY AUTO_INCREMENT,
+	code VARCHAR(20) NOT NULL UNIQUE,
+	name VARCHAR(120) NOT NULL,
+	account_type ENUM('ASET','KEWAJIBAN','EKUITAS','PENDAPATAN','BEBAN') NOT NULL,
+	normal_balance ENUM('DEBIT','KREDIT') NOT NULL,
+	report_group VARCHAR(60) NOT NULL,
+	is_cash TINYINT(1) NOT NULL DEFAULT 0,
+	is_active TINYINT(1) NOT NULL DEFAULT 1,
+	is_system TINYINT(1) NOT NULL DEFAULT 1,
+	parent_code VARCHAR(20) NULL,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE journal_entries (
+	id INT PRIMARY KEY AUTO_INCREMENT,
+	entry_no VARCHAR(50) NOT NULL UNIQUE,
+	store_id INT NOT NULL,
+	entry_date DATE NOT NULL,
+	period_year INT NOT NULL,
+	period_month INT NOT NULL,
+	source_type ENUM('EOD_SALES','PURCHASE_RECEIPT','PURCHASE_RETURN','SALES_RETURN','AP_PAYMENT','AR_PAYMENT','CASH_MOVEMENT','STOCK_OPNAME','OPENING_BALANCE','MANUAL_ADJUSTMENT','EOM_CLOSING') NOT NULL,
+	source_ref VARCHAR(60) NOT NULL,
+	daily_closing_id INT NULL,
+	description VARCHAR(255) NOT NULL,
+	total_debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+	total_credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+	status ENUM('POSTED','REVERSED') NOT NULL DEFAULT 'POSTED',
+	is_adjustment TINYINT(1) NOT NULL DEFAULT 0,
+	created_by INT NOT NULL,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	UNIQUE KEY uq_je_store_source (store_id, source_type, source_ref),
+	INDEX idx_je_period (store_id, period_year, period_month),
+	INDEX idx_je_date (store_id, entry_date),
+	FOREIGN KEY (store_id) REFERENCES warehouses_stores (id),
+	FOREIGN KEY (created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE journal_lines (
+	id INT PRIMARY KEY AUTO_INCREMENT,
+	journal_entry_id INT NOT NULL,
+	account_id INT NOT NULL,
+	store_id INT NOT NULL,
+	debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+	credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+	description VARCHAR(255) NULL,
+	INDEX idx_jl_entry (journal_entry_id),
+	INDEX idx_jl_account (account_id, store_id),
+	FOREIGN KEY (journal_entry_id) REFERENCES journal_entries (id) ON DELETE CASCADE,
+	FOREIGN KEY (account_id) REFERENCES accounts (id),
+	FOREIGN KEY (store_id) REFERENCES warehouses_stores (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ----------------------------------------------------------------------------
 -- INITIAL SEED DATA (ROLES, STORE, DEFAULT USERS, UNITS, CATEGORIES & TERMINAL)
 -- ----------------------------------------------------------------------------
@@ -1202,6 +1284,40 @@ INSERT IGNORE INTO racks_shelves (id, warehouse_store_id, code, name, is_display
 -- 7. POS TERMINAL (KASIR UTAMA)
 INSERT IGNORE INTO pos_terminals (id, store_id, code, name, type, is_active, created_at) VALUES
 (1, 1, 'POS-01', 'Kasir Utama 01', 'KASIR_STANDALONE', 1, NOW());
+
+-- 8. CHART OF ACCOUNTS (BAGAN AKUN STANDAR)
+INSERT IGNORE INTO accounts (id, code, name, account_type, normal_balance, report_group, is_cash, is_active, is_system, parent_code) VALUES
+(1, '1101', 'Kas Tunai', 'ASET', 'DEBIT', 'Aset Lancar', 1, 1, 1, NULL),
+(2, '1102', 'Bank', 'ASET', 'DEBIT', 'Aset Lancar', 1, 1, 1, NULL),
+(3, '1103', 'Settlement QRIS', 'ASET', 'DEBIT', 'Aset Lancar', 1, 1, 1, NULL),
+(4, '1104', 'Piutang Kartu Debit/Kredit', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
+(5, '1201', 'Piutang Usaha (Pelanggan Tempo)', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
+(6, '1202', 'Cadangan Kerugian Piutang', 'ASET', 'KREDIT', 'Aset Kontra', 0, 1, 1, '1201'),
+(7, '1301', 'Persediaan Barang Dagang', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
+(8, '1501', 'Peralatan / Perlengkapan', 'ASET', 'DEBIT', 'Aset Tetap', 0, 1, 1, NULL),
+(9, '1502', 'Akumulasi Penyusutan Peralatan', 'ASET', 'KREDIT', 'Aset Kontra', 0, 1, 1, '1501'),
+(10, '2101', 'Utang Usaha (Supplier)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(11, '2102', 'Utang Gaji & Penggajian', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(12, '2103', 'Utang Pajak', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(13, '2201', 'Utang Bank (Jangka Panjang)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Panjang', 0, 1, 1, NULL),
+(14, '3101', 'Modal Pemilik', 'EKUITAS', 'KREDIT', 'Modal', 0, 1, 1, NULL),
+(15, '3201', 'Ikhtisar Laba Rugi', 'EKUITAS', 'KREDIT', 'Ikhtisar LR', 0, 1, 1, NULL),
+(16, '3301', 'Laba Ditahan', 'EKUITAS', 'KREDIT', 'Laba Ditahan', 0, 1, 1, NULL),
+(17, '3401', 'Prive Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
+(18, '3402', 'Bagi Laba / Dividen Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
+(19, '4101', 'Penjualan Barang', 'PENDAPATAN', 'KREDIT', 'Pendapatan Usaha', 0, 1, 1, NULL),
+(20, '4102', 'Retur Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(21, '4103', 'Diskon Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(22, '4104', 'Potongan Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(23, '4201', 'Pendapatan Lain-lain', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
+(24, '4202', 'Pendapatan Selisih Kas (lebih)', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
+(25, '5101', 'Harga Pokok Penjualan (HPP)', 'BEBAN', 'DEBIT', 'HPP', 0, 1, 1, NULL),
+(26, '6101', 'Beban Gaji', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(27, '6102', 'Beban Sewa', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(28, '6103', 'Beban Listrik & Air', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(29, '6104', 'Beban Lain-lain', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL),
+(30, '6105', 'Beban Penyusutan', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(31, '6201', 'Beban Selisih Kas (kurang)', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL);
 
 SET FOREIGN_KEY_CHECKS = 1;
 

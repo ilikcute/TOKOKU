@@ -151,25 +151,29 @@ class ProcurementReturnView(tk.Frame):
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
-        cols = ("no", "return_no", "supplier", "return_date", "total", "reason", "processed_by", "notes")
+        cols = ("no", "return_no", "supplier", "return_date", "total", "tax", "grand_total", "reason", "processed_by", "notes")
         self.tree_ret = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
         self.tree_ret.heading("no", text="No.")
         self.tree_ret.heading("return_no", text="Nomor Retur")
         self.tree_ret.heading("supplier", text="Supplier")
         self.tree_ret.heading("return_date", text="Tgl Retur")
-        self.tree_ret.heading("total", text="Total Nilai Retur")
+        self.tree_ret.heading("total", text="DPP (Nilai Barang)")
+        self.tree_ret.heading("tax", text="PPN Masukan Retur")
+        self.tree_ret.heading("grand_total", text="Grand Total")
         self.tree_ret.heading("reason", text="Alasan Retur")
         self.tree_ret.heading("processed_by", text="Petugas Retur")
         self.tree_ret.heading("notes", text="Catatan")
 
         self.tree_ret.column("no", width=35, anchor="center")
         self.tree_ret.column("return_no", width=130, anchor="center")
-        self.tree_ret.column("supplier", width=180, anchor="w")
-        self.tree_ret.column("return_date", width=95, anchor="center")
-        self.tree_ret.column("total", width=130, anchor="e")
-        self.tree_ret.column("reason", width=170, anchor="w")
-        self.tree_ret.column("processed_by", width=120, anchor="w")
-        self.tree_ret.column("notes", width=180, anchor="w")
+        self.tree_ret.column("supplier", width=160, anchor="w")
+        self.tree_ret.column("return_date", width=90, anchor="center")
+        self.tree_ret.column("total", width=115, anchor="e")
+        self.tree_ret.column("tax", width=115, anchor="e")
+        self.tree_ret.column("grand_total", width=115, anchor="e")
+        self.tree_ret.column("reason", width=150, anchor="w")
+        self.tree_ret.column("processed_by", width=110, anchor="w")
+        self.tree_ret.column("notes", width=150, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_ret.yview)
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_ret.xview)
@@ -204,12 +208,17 @@ class ProcurementReturnView(tk.Frame):
             start_num = (self.paginator_ret.current_page - 1) * self.paginator_ret.page_size
 
         for idx, r in enumerate(self.ret_list):
+            tot_amt = float(r.get("total_amount", 0.0) or 0.0)
+            tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
+            g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
             self.tree_ret.insert("", "end", iid=str(r["id"]), values=(
                 start_num + idx + 1,
                 r["return_no"],
                 r.get("supplier_name", "-"),
                 r["return_date"],
-                format_rupiah(r["total_amount"]),
+                format_rupiah(tot_amt),
+                format_rupiah(tax_amt) if tax_amt > 0 else "-",
+                format_rupiah(g_tot),
                 r.get("reason", "-"),
                 r.get("processed_by", "-"),
                 r.get("notes", "-")
@@ -393,6 +402,14 @@ class ProcurementReturnView(tk.Frame):
         cb_reason.current(0)
         cb_reason.pack(side="left", ipady=SP_2)
 
+        # Row 3: Info Pajak (PPN Masukan) dari BPB
+        r3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
+        r3.pack(fill="x", pady=(SP_4, SP_0))
+
+        tk.Label(r3, text="PPN Masukan BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        lbl_gr_tax_info = tk.Label(r3, text="-", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
+        lbl_gr_tax_info.pack(side="left", padx=(SP_0, SP_16))
+
         # Notice Card
         notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         notice_box.pack(fill="x", pady=(SP_0, SP_6))
@@ -439,6 +456,14 @@ class ProcurementReturnView(tk.Frame):
 
         ret_items_data = []
 
+        def _get_current_gr():
+            if not cb_gr_ref.get(): return None
+            try:
+                g_id = int(cb_gr_ref.get().split()[0])
+                return next((g for g in self.gr_list if g["id"] == g_id), None)
+            except Exception:
+                return None
+
         def _refresh_ret_table():
             for r in tree_ret_items.get_children():
                 tree_ret_items.delete(r)
@@ -457,7 +482,17 @@ class ProcurementReturnView(tk.Frame):
                     format_rupiah(it["subtotal"]),
                     it["reason"]
                 ), tags=(get_zebra_tag(idx),))
-            lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
+
+            curr_gr = _get_current_gr()
+            tax_pct = float(curr_gr.get("tax_percent", 0.0) or 0.0) if curr_gr else 0.0
+            tax_amt = round(tot * tax_pct / 100.0, 2)
+            g_tot = round(tot + tax_amt, 2)
+            if tax_pct > 0:
+                lbl_total.configure(
+                    text=f"DPP: {format_rupiah(tot)}  |  PPN Masukan ({tax_pct:g}%): {format_rupiah(tax_amt)}  |  Grand Total: {format_rupiah(g_tot)}"
+                )
+            else:
+                lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
 
         def _on_gr_selected(e=None):
             if not cb_gr_ref.get(): return
@@ -481,6 +516,19 @@ class ProcurementReturnView(tk.Frame):
             ent_gr_date.delete(0, "end")
             ent_gr_date.insert(0, gr.get("receipt_date", "-"))
             ent_gr_date.configure(state="readonly")
+
+            # Update Tax Info Badge
+            tax_pct = float(gr.get("tax_percent", 0.0) or 0.0)
+            if tax_pct > 0:
+                lbl_gr_tax_info.configure(
+                    text=f"✅ Kena Pajak: PPN {tax_pct:g}% (Faktur Pajak Supplier). Otomatis membalikkan PPN Masukan.",
+                    fg=COLOR_GREEN
+                )
+            else:
+                lbl_gr_tax_info.configure(
+                    text="ℹ️ Non-PPN (Supplier Non-PKP / Bebas PPN)",
+                    fg=TEXT_MUTED
+                )
 
             # Populate items from selected BPB
             ret_items_data.clear()
@@ -661,11 +709,13 @@ class ProcurementReturnView(tk.Frame):
                 return
 
             main_reason = cb_reason.get()
+            gr_tax_pct = float(gr.get("tax_percent", 0.0) or 0.0)
             payload = {
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": gr.get("supplier_id"),
                 "receipt_id": gr["id"],
                 "po_id": gr.get("po_id"),
+                "tax_percent": gr_tax_pct,
                 "reason": main_reason,
                 "notes": f"Retur dari BPB #{gr.get('receipt_no', '-')} ({main_reason})",
                 "items": [
@@ -757,8 +807,20 @@ class ProcurementReturnView(tk.Frame):
         for it in ret.get("items", []):
             qty_str = f"{it.get('return_qty', 0)} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:20]:<22} {qty_str:>6} {it.get('buy_price', 0):>10,.0f} {it.get('subtotal', 0):>10,.0f}\n"
+        tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
+        tax_amt = float(ret.get("tax_amount", 0.0) or 0.0)
+        tax_pct = float(ret.get("tax_percent", 0.0) or 0.0)
+        g_tot = float(ret.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
         txt += "-" * 50 + "\n"
-        txt += f"TOTAL RETUR   : {format_rupiah(ret.get('total_amount', 0))}\n"
+        if tax_amt > 0:
+            txt += f"Dasar Pengenaan Pajak (DPP) : {format_rupiah(tot_amt):>18}\n"
+            txt += f"PPN Masukan Retur ({tax_pct:g}%)     : {format_rupiah(tax_amt):>18}\n"
+            txt += f"TOTAL NILAI RETUR (Inc. PPN): {format_rupiah(g_tot):>18}\n"
+            txt += "-" * 50 + "\n"
+            txt += "Catatan: Dokumen ini berfungsi sebagai Nota Retur Pajak\n"
+            txt += "         pengurang PPN Masukan masa pajak berjalan.\n"
+        else:
+            txt += f"TOTAL RETUR                 : {format_rupiah(tot_amt):>18}\n"
         txt += "==================================================\n"
         txt += "Barang telah dipotong dari stok toko.\n"
         ReceiptDialog(self, f"Nota Retur {ret.get('return_no', '-')}", txt)
@@ -918,10 +980,19 @@ class ProcurementReturnView(tk.Frame):
             font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_ERROR
         ).pack(side="left")
 
+        tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
+        tax_amt = float(ret.get("tax_amount", 0.0) or 0.0)
+        tax_pct = float(ret.get("tax_percent", 0.0) or 0.0)
+        g_tot = float(ret.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
+        if tax_amt > 0:
+            recap_str = f"DPP: {format_rupiah(tot_amt)} | PPN ({tax_pct:g}%): {format_rupiah(tax_amt)} | Grand Total: {format_rupiah(g_tot)}"
+        else:
+            recap_str = f"Total Nilai Retur: {format_rupiah(tot_amt)}"
+
         tk.Label(
             recap_box,
-            text=f"Total Nilai Retur: {format_rupiah(ret.get('total_amount', 0))}",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_ERROR
+            text=recap_str,
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_RED, bg=BG_ERROR
         ).pack(side="right")
 
         # Table of Items

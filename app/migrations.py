@@ -119,6 +119,82 @@ def _drop_redundant_mysql_pk_indexes(conn: Connection, dialect: str) -> None:
             pass
 
 
+def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
+    """
+    ⚡ HPP-001 (Milestone 1): Backfill unit_cost dan line_cost pada transaksi & mutasi historis,
+    serta mengisi tabel product_avg_costs dari kombinasi toko & produk yang ada.
+    """
+    try:
+        if dialect.startswith("mysql"):
+            conn.execute(text("""
+                UPDATE transaction_details td
+                JOIN products p ON td.product_id = p.id
+                SET td.unit_cost = COALESCE(p.buy_price, 0.0000),
+                    td.line_cost = ROUND(td.qty * COALESCE(p.buy_price, 0.0000), 2)
+                WHERE td.unit_cost = 0.0000;
+            """))
+            conn.execute(text("""
+                UPDATE stock_movements sm
+                JOIN products p ON sm.product_id = p.id
+                SET sm.unit_cost = COALESCE(p.buy_price, 0.0000)
+                WHERE sm.unit_cost = 0.0000;
+            """))
+            conn.execute(text("""
+                INSERT IGNORE INTO product_avg_costs (store_id, product_id, qty_on_hand, avg_cost, total_value, updated_at)
+                SELECT 
+                    ps.warehouse_store_id,
+                    ps.product_id,
+                    SUM(ps.stock_qty),
+                    COALESCE(p.buy_price, 0.0000),
+                    ROUND(SUM(ps.stock_qty) * COALESCE(p.buy_price, 0.0000), 2),
+                    NOW()
+                FROM product_stocks ps
+                JOIN products p ON ps.product_id = p.id
+                GROUP BY ps.warehouse_store_id, ps.product_id, p.buy_price;
+            """))
+        else:
+            conn.execute(text("""
+                UPDATE transaction_details
+                SET unit_cost = COALESCE((SELECT buy_price FROM products WHERE products.id = transaction_details.product_id), 0.0),
+                    line_cost = ROUND(qty * COALESCE((SELECT buy_price FROM products WHERE products.id = transaction_details.product_id), 0.0), 2)
+                WHERE unit_cost = 0.0000;
+            """))
+            conn.execute(text("""
+                UPDATE stock_movements
+                SET unit_cost = COALESCE((SELECT buy_price FROM products WHERE products.id = stock_movements.product_id), 0.0)
+                WHERE unit_cost = 0.0000;
+            """))
+            conn.execute(text("""
+                INSERT OR IGNORE INTO product_avg_costs (store_id, product_id, qty_on_hand, avg_cost, total_value, updated_at)
+                SELECT 
+                    ps.warehouse_store_id,
+                    ps.product_id,
+                    SUM(ps.stock_qty),
+                    COALESCE(p.buy_price, 0.0),
+                    ROUND(SUM(ps.stock_qty) * COALESCE(p.buy_price, 0.0), 2),
+                    DATETIME('now')
+                FROM product_stocks ps
+                JOIN products p ON ps.product_id = p.id
+                GROUP BY ps.warehouse_store_id, ps.product_id;
+            """))
+        conn.commit()
+    except Exception as e:
+        logger.warning(f"Bootstrap moving average costs note: {e}")
+
+
+def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
+    """⚡ GL-001 (Milestone 2): Seed Chart of Accounts standar ritel Indonesia jika belum ada."""
+    from sqlalchemy.orm import Session
+    from app.services.account_seed import seed_default_chart_of_accounts
+    session = Session(bind=conn)
+    try:
+        seed_default_chart_of_accounts(session)
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        logger.warning(f"Seed CoA warning: {e}")
+
+
 def get_all_migration_steps() -> List[MigrationStep]:
     """Mendefinisikan daftar lengkap migrasi skema TOKOKU."""
     steps: List[MigrationStep] = [
@@ -310,6 +386,185 @@ def get_all_migration_steps() -> List[MigrationStep]:
         # seperti sebelumnya, dan AP tidak berubah nilainya.
         MigrationStep("MIG-118", "Add goods_receipts.tax_percent", "ALTER TABLE goods_receipts ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-119", "Add goods_receipts.tax_amount", "ALTER TABLE goods_receipts ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 21. ⚡ PPN-001 (FASE 5): PPN MASUKAN pada retur pembelian (Purchase Returns).
+        # Mengurangi PPN masukan masa pajak yang bersangkutan saat ada retur ke supplier (Nota Retur).
+        MigrationStep("MIG-120", "Add purchase_returns.tax_percent", "ALTER TABLE purchase_returns ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-121", "Add purchase_returns.tax_amount", "ALTER TABLE purchase_returns ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-122", "Add purchase_return_details.tax_amount", "ALTER TABLE purchase_return_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+
+        # 22. ⚡ HPP-001 (Milestone 1): MOVING AVERAGE COSTING ENGINE
+        MigrationStep(
+            "MIG-123",
+            "Create product_avg_costs table",
+            """CREATE TABLE IF NOT EXISTS product_avg_costs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                store_id INT NOT NULL,
+                product_id INT NOT NULL,
+                qty_on_hand INT NOT NULL DEFAULT 0,
+                avg_cost DECIMAL(15,4) NOT NULL DEFAULT 0.0000,
+                total_value DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                CONSTRAINT uq_pac_store_product UNIQUE (store_id, product_id),
+                INDEX idx_pac_store_prod (store_id, product_id)
+            );""",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-123-SQLITE",
+            "Create product_avg_costs table (SQLite)",
+            """CREATE TABLE IF NOT EXISTS product_avg_costs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                store_id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL,
+                qty_on_hand INTEGER NOT NULL DEFAULT 0,
+                avg_cost NUMERIC NOT NULL DEFAULT 0.0000,
+                total_value NUMERIC NOT NULL DEFAULT 0.00,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(store_id, product_id)
+            );""",
+            dialect="sqlite"
+        ),
+        MigrationStep("MIG-124", "Add transaction_details.unit_cost", "ALTER TABLE transaction_details ADD COLUMN unit_cost DECIMAL(15,4) NOT NULL DEFAULT 0.0000;"),
+        MigrationStep("MIG-125", "Add transaction_details.line_cost", "ALTER TABLE transaction_details ADD COLUMN line_cost DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-126", "Add stock_movements.unit_cost", "ALTER TABLE stock_movements ADD COLUMN unit_cost DECIMAL(15,4) NOT NULL DEFAULT 0.0000;"),
+        MigrationStep("MIG-127", "Bootstrap Moving Average Costs and Historical Transaction Details", _bootstrap_moving_average_costs),
+
+        # 30. General Ledger & Double-Entry Accounting (Milestone 2)
+        MigrationStep(
+            "MIG-128", 
+            "Create accounts table (CoA - MySQL)", 
+            """
+            CREATE TABLE IF NOT EXISTS accounts (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                code VARCHAR(20) NOT NULL UNIQUE,
+                name VARCHAR(120) NOT NULL,
+                account_type ENUM('ASET','KEWAJIBAN','EKUITAS','PENDAPATAN','BEBAN') NOT NULL,
+                normal_balance ENUM('DEBIT','KREDIT') NOT NULL,
+                report_group VARCHAR(60) NOT NULL,
+                is_cash TINYINT(1) NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                is_system TINYINT(1) NOT NULL DEFAULT 1,
+                parent_code VARCHAR(20) NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-128-SQLITE", 
+            "Create accounts table (CoA - SQLite)", 
+            """
+            CREATE TABLE IF NOT EXISTS accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code VARCHAR(20) NOT NULL UNIQUE,
+                name VARCHAR(120) NOT NULL,
+                account_type VARCHAR(20) NOT NULL,
+                normal_balance VARCHAR(10) NOT NULL,
+                report_group VARCHAR(60) NOT NULL,
+                is_cash INTEGER NOT NULL DEFAULT 0,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                is_system INTEGER NOT NULL DEFAULT 1,
+                parent_code VARCHAR(20) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-129", 
+            "Create journal_entries table (MySQL)", 
+            """
+            CREATE TABLE IF NOT EXISTS journal_entries (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                entry_no VARCHAR(50) NOT NULL UNIQUE,
+                store_id INT NOT NULL,
+                entry_date DATE NOT NULL,
+                period_year INT NOT NULL,
+                period_month INT NOT NULL,
+                source_type ENUM('EOD_SALES','PURCHASE_RECEIPT','PURCHASE_RETURN','SALES_RETURN','AP_PAYMENT','AR_PAYMENT','CASH_MOVEMENT','STOCK_OPNAME','OPENING_BALANCE','MANUAL_ADJUSTMENT','EOM_CLOSING') NOT NULL,
+                source_ref VARCHAR(60) NOT NULL,
+                daily_closing_id INT NULL,
+                description VARCHAR(255) NOT NULL,
+                total_debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                total_credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                status ENUM('POSTED','REVERSED') NOT NULL DEFAULT 'POSTED',
+                is_adjustment TINYINT(1) NOT NULL DEFAULT 0,
+                created_by INT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_je_store_source (store_id, source_type, source_ref),
+                INDEX idx_je_period (store_id, period_year, period_month),
+                INDEX idx_je_date (store_id, entry_date),
+                CONSTRAINT fk_je_store FOREIGN KEY (store_id) REFERENCES warehouses_stores (id),
+                CONSTRAINT fk_je_creator FOREIGN KEY (created_by) REFERENCES users (id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-129-SQLITE", 
+            "Create journal_entries table (SQLite)", 
+            """
+            CREATE TABLE IF NOT EXISTS journal_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entry_no VARCHAR(50) NOT NULL UNIQUE,
+                store_id INTEGER NOT NULL,
+                entry_date DATE NOT NULL,
+                period_year INTEGER NOT NULL,
+                period_month INTEGER NOT NULL,
+                source_type VARCHAR(30) NOT NULL,
+                source_ref VARCHAR(60) NOT NULL,
+                daily_closing_id INTEGER NULL,
+                description VARCHAR(255) NOT NULL,
+                total_debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                total_credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                status VARCHAR(20) NOT NULL DEFAULT 'POSTED',
+                is_adjustment INTEGER NOT NULL DEFAULT 0,
+                created_by INTEGER NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (store_id, source_type, source_ref)
+            );
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-130", 
+            "Create journal_lines table (MySQL)", 
+            """
+            CREATE TABLE IF NOT EXISTS journal_lines (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                journal_entry_id INT NOT NULL,
+                account_id INT NOT NULL,
+                store_id INT NOT NULL,
+                debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                description VARCHAR(255) NULL,
+                INDEX idx_jl_entry (journal_entry_id),
+                INDEX idx_jl_account (account_id, store_id),
+                CONSTRAINT fk_jl_entry FOREIGN KEY (journal_entry_id) REFERENCES journal_entries (id) ON DELETE CASCADE,
+                CONSTRAINT fk_jl_account FOREIGN KEY (account_id) REFERENCES accounts (id),
+                CONSTRAINT fk_jl_store FOREIGN KEY (store_id) REFERENCES warehouses_stores (id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-130-SQLITE", 
+            "Create journal_lines table (SQLite)", 
+            """
+            CREATE TABLE IF NOT EXISTS journal_lines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                journal_entry_id INTEGER NOT NULL,
+                account_id INTEGER NOT NULL,
+                store_id INTEGER NOT NULL,
+                debit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                credit DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                description VARCHAR(255) NULL
+            );
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep("MIG-131", "Seed Default Chart of Accounts", _seed_chart_of_accounts_action),
     ]
     return steps
 

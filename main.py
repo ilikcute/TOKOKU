@@ -23,7 +23,8 @@ from app.routers import (
     dashboard_router,
     sync_router,
     settings_router,
-    accounting_router
+    accounting_router,
+    financial_router
 )
 from app.logger import setup_logging, get_logger, install_global_excepthook
 import time
@@ -266,6 +267,7 @@ app.include_router(dashboard_router.router)
 app.include_router(sync_router.router)
 app.include_router(settings_router.router)
 app.include_router(accounting_router.router)
+app.include_router(financial_router.router)
 
 
 @app.get("/mobile/opname")

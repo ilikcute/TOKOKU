@@ -1263,6 +1263,132 @@ class APIClient:
         if store_id is not None: params["store_id"] = store_id
         return self.request("GET", "/api/accounting/summary", params=params)
 
+    def get_tax_summary(self, store_id=None, start_date=None, end_date=None):
+        """⚡ PPN-001 (FASE 4 & 5): Rekapitulasi PPN Keluaran & PPN Masukan (Netto Retur)"""
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        return self.request("GET", "/api/accounting/tax-summary", params=params)
+
+    def get_tax_details(self, store_id=None, start_date=None, end_date=None, taxable_only=False):
+        """⚡ PPN-002: Rincian transaksi faktur pajak keluaran, masukan, dan pembalikan retur"""
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if taxable_only: params["taxable_only"] = True
+        return self.request("GET", "/api/accounting/tax-details", params=params)
+
+    def export_efaktur_csv(self, store_id=None, start_date=None, end_date=None, doc_type="keluaran", format="json"):
+        """⚡ PPN-003: Generator / ekspor data transaksi ke format impor standar e-Faktur DJP"""
+        params = {"doc_type": doc_type, "format": format}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        return self.request("GET", "/api/accounting/efaktur/export-csv", params=params)
+
+    # --- GENERAL LEDGER & FINANCIAL REPORTING (MILESTONE 3 & 4) ---
+    def get_coa(self, is_active=None, account_type=None):
+        params = {}
+        if is_active is not None: params["is_active"] = is_active
+        if account_type: params["account_type"] = account_type
+        return self.request("GET", "/api/financial/coa", params=params)
+
+    def create_account(self, data: dict):
+        return self.request("POST", "/api/financial/coa", data=data)
+
+    def update_account(self, account_id: int, data: dict):
+        return self.request("PUT", f"/api/financial/coa/{account_id}", data=data)
+
+    def delete_account(self, account_id: int):
+        return self.request("DELETE", f"/api/financial/coa/{account_id}")
+
+    def get_journal(self, store_id=None, start_date=None, end_date=None, source_type=None, search=None, page=1, limit=50):
+        params = {"page": page, "limit": limit}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if source_type: params["source_type"] = source_type
+        if search: params["search"] = search
+        return self.request("GET", "/api/financial/journal", params=params)
+
+    def get_all_journal(self, store_id=None, start_date=None, end_date=None, source_type=None, search=None, chunk_size=500):
+        all_items = []
+        page = 1
+        while True:
+            res = self.get_journal(
+                store_id=store_id,
+                start_date=start_date,
+                end_date=end_date,
+                source_type=source_type,
+                search=search,
+                page=page,
+                limit=chunk_size
+            )
+            if not res or not isinstance(res, dict):
+                break
+            items = res.get("items", [])
+            all_items.extend(items)
+            total_pages = res.get("total_pages", 1)
+            if page >= total_pages or not items:
+                break
+            page += 1
+        return all_items
+
+    def get_journal_entry(self, identifier: str):
+        return self.request("GET", f"/api/financial/journal/{identifier}")
+
+    def create_manual_journal(self, data: dict):
+        return self.request("POST", "/api/financial/journal", data=data)
+
+    def get_trial_balance(self, store_id=None, as_of=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if as_of: params["as_of"] = str(as_of)
+        return self.request("GET", "/api/financial/trial-balance", params=params)
+
+    def get_opening_balance(self, store_id=None, year=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if year is not None: params["year"] = int(year)
+        return self.request("GET", "/api/financial/opening-balance", params=params)
+
+    def post_opening_balance(self, data: dict):
+        return self.request("POST", "/api/financial/opening-balance", data=data)
+
+    def get_balance_sheet(self, store_id=None, as_of=None, consolidated=False):
+        params = {"consolidated": consolidated}
+        if store_id is not None: params["store_id"] = store_id
+        if as_of: params["as_of"] = str(as_of)
+        return self.request("GET", "/api/financial/reports/balance-sheet", params=params)
+
+    def get_income_statement(self, store_id=None, start_date=None, end_date=None, consolidated=False):
+        params = {"consolidated": consolidated}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        return self.request("GET", "/api/financial/reports/income-statement", params=params)
+
+    def get_equity_statement(self, store_id=None, year=None, consolidated=False):
+        params = {"consolidated": consolidated}
+        if store_id is not None: params["store_id"] = store_id
+        if year is not None: params["year"] = int(year)
+        return self.request("GET", "/api/financial/reports/equity", params=params)
+
+    def get_cash_flow_statement(self, store_id=None, start_date=None, end_date=None, consolidated=False):
+        params = {"consolidated": consolidated}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        return self.request("GET", "/api/financial/reports/cash-flow", params=params)
+
+    def get_financial_notes(self, store_id=None, year=None, consolidated=False):
+        params = {"consolidated": consolidated}
+        if store_id is not None: params["store_id"] = store_id
+        if year is not None: params["year"] = int(year)
+        return self.request("GET", "/api/financial/reports/notes", params=params)
+
 
 api_client = APIClient()
 

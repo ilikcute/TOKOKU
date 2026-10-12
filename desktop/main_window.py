@@ -1366,6 +1366,14 @@ class MainWindow(tk.Tk):
         tab_key = sub_tab if sub_tab in self.views else "eod"
         self.switch_to_tab(tab_key)
 
+    def _open_opening_balance(self):
+        if not self._guard(feature_key="accounting_opening_balance", deny_msg="Role akun Anda tidak memiliki hak akses ke Saldo Awal & Modal Usaha!"):
+            return
+        from desktop.views.accounting_opening_balance_modal import AccountingOpeningBalanceModal
+        from desktop.styles import center_window
+        dlg = AccountingOpeningBalanceModal(self)
+        center_window(dlg, 920, 680, self)
+
     def _open_kkso_report_dialog(self):
         if not self._guard(feature_key="report_kkso", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
             return

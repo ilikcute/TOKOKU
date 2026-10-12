@@ -5,6 +5,7 @@ from typing import List, Optional, Any, Union, Dict
 from datetime import datetime
 
 from app.database import get_db
+from app.services.moving_average_service import receive_cost
 from app.models import (
     Product, Category, Unit, Supplier, ProductStock, RackShelf,
     WarehouseStore, StockMovement, MovementTypeEnum,
@@ -1322,6 +1323,11 @@ def create_product(
     store_id = payload.store_id
     if store_id:
         # Gudang stock
+        init_cost = float(new_prod.buy_price or 0.0)
+        tot_init_qty = (payload.initial_warehouse_stock or 0) + (payload.initial_display_stock or 0)
+        if tot_init_qty > 0 and init_cost > 0:
+            receive_cost(db, store_id, new_prod.id, tot_init_qty, init_cost)
+
         if payload.initial_warehouse_stock > 0:
             wh_stock = ProductStock(
                 product_id=new_prod.id,
@@ -1336,6 +1342,7 @@ def create_product(
                 product_id=new_prod.id,
                 to_store_id=store_id,
                 qty=payload.initial_warehouse_stock,
+                unit_cost=init_cost,
                 movement_type=MovementTypeEnum.INITIAL_BALANCE,
                 reference_no="INIT-WH",
                 notes="Saldo Stok Awal Gudang",
@@ -1359,6 +1366,7 @@ def create_product(
                 to_store_id=store_id,
                 to_rack_id=disp_rack_target,
                 qty=payload.initial_display_stock,
+                unit_cost=init_cost,
                 movement_type=MovementTypeEnum.DISPLAY_LOAD,
                 reference_no="INIT-DISP",
                 notes="Saldo Stok Awal Rak Display",
@@ -1780,6 +1788,8 @@ def bulk_import_products(
             db.flush()
 
             if initial_stock > 0 and store_id:
+                imp_cost = float(new_prod.buy_price or 0.0)
+                receive_cost(db, store_id, new_prod.id, initial_stock, imp_cost)
                 stock_rec = ProductStock(
                     product_id=new_prod.id,
                     warehouse_store_id=store_id,
@@ -1792,6 +1802,7 @@ def bulk_import_products(
                     product_id=new_prod.id,
                     to_store_id=store_id,
                     qty=initial_stock,
+                    unit_cost=imp_cost,
                     movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
                     reference_no="BULK-IMPORT",
                     notes="Saldo Stok Awal Hasil Import Excel/CSV",

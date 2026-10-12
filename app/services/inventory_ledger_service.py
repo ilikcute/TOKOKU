@@ -26,7 +26,8 @@ def record_stock_movement(
     from_rack_id: Optional[int] = None,
     to_rack_id: Optional[int] = None,
     notes: Optional[str] = None,
-    created_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None,
+    unit_cost: Optional[Any] = None
 ) -> StockMovement:
     """
     Mencatat pergerakan stok ke tabel `stock_movements` (Single Source of Truth)
@@ -34,6 +35,15 @@ def record_stock_movement(
     """
     now = created_at or datetime.now()
     mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}"
+
+    if unit_cost is None:
+        try:
+            from app.services.moving_average_service import get_avg_cost
+            target_s = from_store_id or to_store_id
+            if target_s:
+                unit_cost = get_avg_cost(db, target_s, product_id)
+        except Exception:
+            unit_cost = None
 
     movement = StockMovement(
         movement_no=mov_no,
@@ -43,6 +53,7 @@ def record_stock_movement(
         to_store_id=to_store_id,
         to_rack_id=to_rack_id,
         qty=qty,
+        unit_cost=unit_cost,
         movement_type=movement_type,
         reference_no=reference_no,
         notes=notes,

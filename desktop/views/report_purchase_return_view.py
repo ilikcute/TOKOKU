@@ -180,9 +180,17 @@ class PurchaseReturnDetailModal(tk.Toplevel):
         tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
         tot_card.pack(fill="x", pady=(SP_10, SP_0))
 
-        tot_amount = self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items))
-        tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
-        tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+        tot_amount = float(self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items)) or 0.0)
+        tax_amount = float(self.ret_data.get("tax_amount", 0.0) or 0.0)
+        tax_pct = float(self.ret_data.get("tax_percent", 0.0) or 0.0)
+        grand_total = float(self.ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
+
+        if tax_amount > 0:
+            tk.Label(tot_card, text=f"DPP: {format_rupiah(tot_amount)}  |  PPN Masukan Retur ({tax_pct:g}%): {format_rupiah(tax_amount)}", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+            tk.Label(tot_card, text=f"GRAND TOTAL: {format_rupiah(grand_total)}", font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+        else:
+            tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+            tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
 
     def _export_detail_excel(self):
         items = self.ret_data.get("items", [])
@@ -212,7 +220,11 @@ class PurchaseReturnDetailModal(tk.Toplevel):
 
             ws["A1"] = f"DOKUMEN RETUR PEMBELIAN: {ret_no}"
             ws["A1"].font = Font(name="Segoe UI", size=13, bold=True, color="004D40")
-            ws["A2"] = f"Supplier: {self.ret_data.get('supplier_name', '-')} | Tgl: {self.ret_data.get('return_date', '-')}"
+            tot_amount = float(self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items)) or 0.0)
+            tax_amount = float(self.ret_data.get("tax_amount", 0.0) or 0.0)
+            tax_pct = float(self.ret_data.get("tax_percent", 0.0) or 0.0)
+            grand_total = float(self.ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
+            ws["A2"] = f"Supplier: {self.ret_data.get('supplier_name', '-')} | Tgl: {self.ret_data.get('return_date', '-')} | DPP: Rp {tot_amount:,.2f} | PPN ({tax_pct:g}%): Rp {tax_amount:,.2f} | Grand Total: Rp {grand_total:,.2f}"
 
             headers = ["No", "Deskripsi Produk", "Barcode", "Qty Retur", "Satuan", "Harga Beli (Rp)", "Subtotal Retur (Rp)", "Alasan"]
             ws.append([])
@@ -282,21 +294,22 @@ class ReportPurchaseReturnView(tk.Frame):
         )
         btn_refresh.pack(side="right")
 
-        # 2. KPI Cards Frame (3 Kolom Ringkasan)
+        # 2. KPI Cards Frame (4 Kolom Ringkasan)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
         kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
-        for i in range(3):
+        for i in range(4):
             kpi_frame.columnconfigure(i, weight=1)
 
         self.kpi_cards = {}
         cards_cfg = [
             ("total_count", "📑 TOTAL DOKUMEN RETUR", "0 Dokumen", "#7f1d1d", COLOR_RED),
             ("total_qty", "📦 TOTAL KUANTITAS DIRETUR", "0 Unit / PCS", "#1e3a8a", COLOR_CYAN),
-            ("total_amount", "💵 TOTAL NILAI RETUR PEMBELIAN", "Rp 0", "#064e3b", COLOR_GREEN),
+            ("total_amount", "💵 TOTAL DPP RETUR", "Rp 0", "#064e3b", COLOR_GREEN),
+            ("total_tax", "⚖️ PPN MASUKAN DIRETUR", "Rp 0", "#581c87", COLOR_PURPLE),
         ]
         for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
             card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-            card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4 if col_idx == 1 else SP_0)
+            card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4 if 0 < col_idx < 3 else SP_0)
 
             inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
             inner.pack(fill="both", expand=True)
@@ -395,7 +408,7 @@ class ReportPurchaseReturnView(tk.Frame):
 
         columns = (
             "no", "return_no", "date", "receipt_no", "supplier_name", "total_qty",
-            "total_amount", "reason", "processed_by"
+            "total_amount", "tax_amount", "grand_total", "reason", "processed_by"
         )
         self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", selectmode="browse")
 
@@ -405,19 +418,23 @@ class ReportPurchaseReturnView(tk.Frame):
         self.tree.heading("receipt_no", text="Ref. BPB / LPB")
         self.tree.heading("supplier_name", text="Nama Supplier")
         self.tree.heading("total_qty", text="Total Qty")
-        self.tree.heading("total_amount", text="Total Nilai Retur (Rp)")
+        self.tree.heading("total_amount", text="DPP (Rp)")
+        self.tree.heading("tax_amount", text="PPN Retur (Rp)")
+        self.tree.heading("grand_total", text="Grand Total (Rp)")
         self.tree.heading("reason", text="Alasan Retur")
         self.tree.heading("processed_by", text="Petugas")
 
         self.tree.column("no", width=35, anchor="center")
-        self.tree.column("return_no", width=150, anchor="w")
-        self.tree.column("date", width=110, anchor="center")
-        self.tree.column("receipt_no", width=130, anchor="center")
-        self.tree.column("supplier_name", width=220, anchor="w")
-        self.tree.column("total_qty", width=80, anchor="center")
-        self.tree.column("total_amount", width=140, anchor="e")
-        self.tree.column("reason", width=160, anchor="w")
-        self.tree.column("processed_by", width=110, anchor="w")
+        self.tree.column("return_no", width=140, anchor="w")
+        self.tree.column("date", width=95, anchor="center")
+        self.tree.column("receipt_no", width=120, anchor="center")
+        self.tree.column("supplier_name", width=180, anchor="w")
+        self.tree.column("total_qty", width=75, anchor="center")
+        self.tree.column("total_amount", width=115, anchor="e")
+        self.tree.column("tax_amount", width=115, anchor="e")
+        self.tree.column("grand_total", width=115, anchor="e")
+        self.tree.column("reason", width=140, anchor="w")
+        self.tree.column("processed_by", width=100, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
 
@@ -530,10 +547,12 @@ class ReportPurchaseReturnView(tk.Frame):
         tot_count = int(summary.get("total_count", len(self.filtered_data)) or 0)
         tot_qty = float(summary.get("total_qty", 0) or 0)
         tot_amount = float(summary.get("total_amount", 0.0) or 0.0)
+        tot_tax = float(summary.get("total_tax_amount", 0.0) or 0.0)
 
         self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Dokumen".replace(",", "."))
         self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
         self.kpi_cards["total_amount"].configure(text=format_rupiah(tot_amount))
+        self.kpi_cards["total_tax"].configure(text=format_rupiah(tot_tax))
 
     def _render_table_page(self):
         for row in self.tree.get_children():
@@ -547,6 +566,9 @@ class ReportPurchaseReturnView(tk.Frame):
         for idx, ret in enumerate(self.filtered_data):
             items = ret.get("items", [])
             total_qty = sum(float(it.get("return_qty", 0)) for it in items)
+            tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
+            tax_amt = float(ret.get("tax_amount", 0.0) or 0.0)
+            g_tot = float(ret.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
 
             self.tree.insert("", "end", iid=str(ret.get("id")), values=(
                 base_num + idx + 1,
@@ -555,7 +577,9 @@ class ReportPurchaseReturnView(tk.Frame):
                 ret.get("receipt_no", "-"),
                 ret.get("supplier_name", "-"),
                 f"{total_qty:,.0f}".replace(",", "."),
-                format_rupiah(ret.get("total_amount", 0.0)),
+                format_rupiah(tot_amt),
+                format_rupiah(tax_amt) if tax_amt > 0 else "-",
+                format_rupiah(g_tot),
                 ret.get("reason", "-"),
                 ret.get("processed_by", "-")
             ), tags=(get_zebra_tag(idx),))
@@ -636,7 +660,7 @@ class ReportPurchaseReturnView(tk.Frame):
 
             headers = [
                 "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
-                "Total Qty", "Total Nilai Retur (Rp)", "Alasan Retur", "Petugas"
+                "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
             ]
             ws.append([])
             ws.append(headers)
@@ -650,6 +674,9 @@ class ReportPurchaseReturnView(tk.Frame):
             for idx, r in enumerate(full, start=1):
                 items = r.get("items", [])
                 tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
+                tot_amt = float(r.get("total_amount", 0.0) or 0.0)
+                tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
+                g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
                 row_vals = [
                     idx,
                     r.get("return_no", "-"),
@@ -657,7 +684,9 @@ class ReportPurchaseReturnView(tk.Frame):
                     r.get("receipt_no", "-"),
                     r.get("supplier_name", "-"),
                     tot_qty,
-                    r.get("total_amount", 0.0),
+                    tot_amt,
+                    tax_amt,
+                    g_tot,
                     r.get("reason", "-"),
                     r.get("processed_by", "-")
                 ]
@@ -665,7 +694,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 for col_num in range(1, len(headers) + 1):
                     c = ws.cell(row=4 + idx, column=col_num)
                     c.border = thin_border
-                    if col_num in (6, 7):
+                    if col_num in (6, 7, 8, 9):
                         c.alignment = Alignment(horizontal="right")
                     elif col_num in (1, 3, 4):
                         c.alignment = Alignment(horizontal="center")
@@ -705,11 +734,14 @@ class ReportPurchaseReturnView(tk.Frame):
                 writer = csv.writer(f)
                 writer.writerow([
                     "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
-                    "Total Qty", "Total Nilai Retur (Rp)", "Alasan Retur", "Petugas"
+                    "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
                 ])
                 for idx, r in enumerate(full, start=1):
                     items = r.get("items", [])
                     tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
+                    tot_amt = float(r.get("total_amount", 0.0) or 0.0)
+                    tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
+                    g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
                     writer.writerow([
                         idx,
                         r.get("return_no", "-"),
@@ -717,7 +749,9 @@ class ReportPurchaseReturnView(tk.Frame):
                         r.get("receipt_no", "-"),
                         r.get("supplier_name", "-"),
                         tot_qty,
-                        r.get("total_amount", 0.0),
+                        tot_amt,
+                        tax_amt,
+                        g_tot,
                         r.get("reason", "-"),
                         r.get("processed_by", "-")
                     ])

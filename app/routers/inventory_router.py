@@ -23,6 +23,9 @@ from app.schemas import (
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
 from app.auth import get_current_user, get_current_user_optional, require_role
+from decimal import Decimal
+from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
+from app.services.journal_service import post_from_stock_opname
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
@@ -930,6 +933,15 @@ def finalize_stock_opname_session(
                 for r, sh in zip(stock_rows, shares):
                     r.stock_qty = sh
 
+            # Update moving average costing persediaan
+            if diff_qty > 0:
+                opname_cost = get_avg_cost(db, session.store_id, p_id)
+                if opname_cost <= Decimal("0"):
+                    opname_cost = Decimal(str(buy_price))
+                receive_cost(db, session.store_id, p_id, diff_qty, opname_cost)
+            else:
+                opname_cost = relieve_cost(db, session.store_id, p_id, abs(diff_qty))
+
             # Catat mutasi audit STOCK_OPNAME
             mov_no = f"SO-{session.opname_no}-{p_id}-{now_time.strftime('%H%M%S%f')[:8]}"
             movement = StockMovement(
@@ -938,6 +950,7 @@ def finalize_stock_opname_session(
                 to_store_id=session.store_id,
                 to_rack_id=session.target_rack_id,
                 qty=diff_qty,
+                unit_cost=opname_cost,
                 movement_type=MovementTypeEnum.STOCK_OPNAME,
                 reference_no=session.opname_no,
                 notes=f"KKSO {session.opname_no}: Fisik Toko={it.physical_qty_display}, Fisik Gudang={it.physical_qty_warehouse}, Total={it.total_physical_qty}, Sistem Terhitung={adjusted_system}, Selisih={diff_qty}",
@@ -952,6 +965,16 @@ def finalize_stock_opname_session(
     session.finalized_by = current_user.id if current_user else (session.created_by or 1)
     if payload.notes:
         session.notes = f"{session.notes or ''} | Finalisasi: {payload.notes}".strip(" | ")
+
+    # Auto-Journaling GL Hook (Double-Entry Engine: Beban Selisih D / Persediaan K atau sebaliknya)
+    total_diff_amt = sum(Decimal(str(it.difference_amount or 0.0)) for it in items)
+    if total_diff_amt != Decimal("0.00"):
+        post_from_stock_opname(
+            db=db,
+            session_opname=session,
+            diff_amount=total_diff_amt,
+            user_id=current_user.id if current_user else (session.created_by or 1)
+        )
 
     db.commit()
 
@@ -1022,6 +1045,17 @@ def stock_opname(
         )
         db.add(stock_rec)
 
+    # Update moving average costing persediaan
+    if diff_qty > 0:
+        opname_cost = get_avg_cost(db, payload.store_id, prod.id)
+        if opname_cost <= Decimal("0"):
+            opname_cost = Decimal(str(prod.buy_price or 0.0))
+        receive_cost(db, payload.store_id, prod.id, diff_qty, opname_cost)
+    elif diff_qty < 0:
+        opname_cost = relieve_cost(db, payload.store_id, prod.id, abs(diff_qty))
+    else:
+        opname_cost = get_avg_cost(db, payload.store_id, prod.id)
+
     # Log Movement - Audit Ledger Invariant
     mov_no = f"SO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}"
     movement = StockMovement(
@@ -1030,6 +1064,7 @@ def stock_opname(
         to_store_id=payload.store_id,
         to_rack_id=payload.rack_id,
         qty=diff_qty,
+        unit_cost=opname_cost,
         movement_type=MovementTypeEnum.STOCK_OPNAME,
         reference_no=mov_no,
         notes=f"Stock Opname: Sistem={old_qty}, Fisik={payload.actual_qty}, Selisih={diff_qty}. Catatan: {payload.notes}",

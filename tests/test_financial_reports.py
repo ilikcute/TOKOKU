@@ -1,0 +1,347 @@
+"""
+Tests for Financial Reporting Engine (Milestone 3)
+===================================================
+Memvalidasi 5 Laporan Keuangan Pokok & Catatan Berbasis GL:
+1. Neraca Saldo (Trial Balance): Total Debit == Total Kredit.
+2. Laba Rugi (Income Statement): Penjualan Netto, HPP, Laba Kotor, Laba Bersih.
+3. Neraca (Balance Sheet): Persamaan Akuntansi Aset == Kewajiban + Ekuitas.
+4. Perubahan Ekuitas: Modal Awal + Tambahan + Laba - Prive == Modal Akhir.
+5. Arus Kas (Metode Langsung): Kenaikan Bersih Kas == Saldo Akhir - Saldo Awal.
+6. Catatan Atas Laporan Keuangan (CALK) & API Router Endpoints.
+"""
+
+import pytest
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import sessionmaker
+from fastapi.testclient import TestClient
+
+from app.database import Base, get_db
+from app.models import (
+    Account, Role, User, WarehouseStore, StoreTypeEnum,
+    JournalEntry, JournalLine, JournalSourceTypeEnum, JournalEntryStatusEnum
+)
+from app.services.account_seed import seed_default_accounts
+from app.services.journal_service import post_entry, post_opening_balance
+from app.services.financial_report_service import (
+    get_trial_balance, get_balance_sheet, get_income_statement,
+    get_equity_statement, get_cash_flow_statement, get_notes_to_financial_statements
+)
+from main import app
+
+
+@pytest.fixture
+def rep_db():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+
+    # Seed CoA
+    seed_default_accounts(session)
+
+    # Buat Toko
+    store = WarehouseStore(
+        name="Toko Ritel Uji Laporan",
+        code="TK-REP01",
+        type=StoreTypeEnum.STORE,
+        is_active=True
+    )
+    session.add(store)
+
+    # Buat Role & User
+    admin_role = Role(name="Admin", description="Administrator")
+    session.add(admin_role)
+    session.flush()
+
+    user = User(
+        username="admin_rep",
+        password_hash="test_hash",
+        role_id=admin_role.id,
+        full_name="Admin Laporan Keuangan"
+    )
+    session.add(user)
+    session.commit()
+
+    # Inisialisasi Saldo Awal Tahun 2026:
+    # Kas: 50.000.000, Bank: 100.000.000, Persediaan: 80.000.000, Peralatan: 20.000.000
+    # Utang Usaha: 30.000.000, Modal Pemilik: 220.000.000
+    # Total D = 250.000.000, Total K = 250.000.000
+    post_opening_balance(
+        db=session,
+        store_id=1,
+        year=2026,
+        lines=[
+            {"account_code": "1101", "debit": Decimal("50000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1102", "debit": Decimal("100000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1301", "debit": Decimal("80000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1501", "debit": Decimal("20000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "2101", "debit": Decimal("0.00"), "credit": Decimal("30000000.00")},
+            {"account_code": "3101", "debit": Decimal("0.00"), "credit": Decimal("220000000.00")},
+        ],
+        user_id=1
+    )
+    session.commit()
+
+    # Transaksi Operasional Januari 2026:
+    # 1. Penjualan Tunai: Bruto 15.000.000, Diskon 500.000, HPP 10.000.000
+    # D: Kas 14.500.000, D: Diskon 500.000 | K: Penjualan 15.000.000
+    # D: HPP 10.000.000 | K: Persediaan 10.000.000
+    post_entry(
+        db=session,
+        store_id=1,
+        entry_date=date(2026, 1, 15),
+        source_type=JournalSourceTypeEnum.EOD_SALES,
+        source_ref="EOD-TEST-01",
+        description="Penjualan Harian 15 Jan",
+        lines=[
+            {"account_code": "1101", "debit": Decimal("14500000.00"), "credit": Decimal("0.00")},
+            {"account_code": "4103", "debit": Decimal("500000.00"), "credit": Decimal("0.00")},
+            {"account_code": "4101", "debit": Decimal("0.00"), "credit": Decimal("15000000.00")},
+            {"account_code": "5101", "debit": Decimal("10000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1301", "debit": Decimal("0.00"), "credit": Decimal("10000000.00")},
+        ],
+        created_by=1
+    )
+
+    # 2. Beban Operasional Kasir (Gaji & Listrik) via Bank: Rp 3.000.000
+    # D: Beban Gaji 2.000.000, D: Listrik 1.000.000 | K: Bank 3.000.000
+    post_entry(
+        db=session,
+        store_id=1,
+        entry_date=date(2026, 1, 20),
+        source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+        source_ref="EXP-JAN-01",
+        description="Biaya Gaji dan Listrik",
+        lines=[
+            {"account_code": "6101", "debit": Decimal("2000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "6103", "debit": Decimal("1000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1102", "debit": Decimal("0.00"), "credit": Decimal("3000000.00")},
+        ],
+        created_by=1
+    )
+
+    # 3. Prive Pemilik (Pengambilan Kas Pribadi): Rp 1.000.000
+    # D: Prive 3401 | K: Kas 1101
+    post_entry(
+        db=session,
+        store_id=1,
+        entry_date=date(2026, 1, 25),
+        source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+        source_ref="PRIVE-JAN-01",
+        description="Prive Pemilik Januari",
+        lines=[
+            {"account_code": "3401", "debit": Decimal("1000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1101", "debit": Decimal("0.00"), "credit": Decimal("1000000.00")},
+        ],
+        created_by=1
+    )
+
+    # 4. Penyusutan Peralatan Januari: Rp 200.000
+    # D: Beban Penyusutan 6105 | K: Akumulasi Penyusutan 1502 (Kontra)
+    post_entry(
+        db=session,
+        store_id=1,
+        entry_date=date(2026, 1, 31),
+        source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+        source_ref="DEPR-JAN-01",
+        description="Penyusutan Peralatan Jan 2026",
+        lines=[
+            {"account_code": "6105", "debit": Decimal("200000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1502", "debit": Decimal("0.00"), "credit": Decimal("200000.00")},
+        ],
+        created_by=1,
+        is_adjustment=True
+    )
+    session.commit()
+
+    yield session
+
+    session.close()
+
+
+def test_trial_balance_balanced(rep_db):
+    """Neraca Saldo harus seimbang (Total Mutasi Debit == Total Mutasi Kredit)."""
+    tb = get_trial_balance(rep_db, as_of_date=date(2026, 1, 31), store_id=1)
+
+    assert tb["is_balanced"] is True
+    assert tb["total_debit_mutation"] == tb["total_credit_mutation"]
+    assert tb["total_ending_debit"] == tb["total_ending_credit"]
+    assert len(tb["rows"]) >= 10
+
+
+def test_income_statement_calculation(rep_db):
+    """
+    Uji Laba Rugi:
+    - Penjualan Bruto = 15.000.000
+    - Diskon Penjualan (Kontra) = 500.000
+    - Penjualan Netto = 14.500.000
+    - HPP = 10.000.000
+    - Laba Kotor = 4.500.000
+    - Beban Usaha = Gaji 2.000.000 + Listrik 1.000.000 + Penyusutan 200.000 = 3.200.000
+    - Laba Bersih = 4.500.000 - 3.200.000 = 1.300.000
+    """
+    pnl = get_income_statement(
+        db=rep_db,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 31),
+        store_id=1
+    )
+
+    assert pnl["gross_sales"] == Decimal("15000000.00")
+    assert pnl["sales_deductions"]["sales_discounts"] == Decimal("500000.00")
+    assert pnl["net_sales"] == Decimal("14500000.00")
+    assert pnl["cogs"] == Decimal("10000000.00")
+    assert pnl["gross_profit"] == Decimal("4500000.00")
+    assert pnl["operating_expenses"]["total"] == Decimal("3200000.00")
+    assert pnl["net_income"] == Decimal("1300000.00")
+
+
+def test_balance_sheet_equation_holds(rep_db):
+    """
+    Uji Neraca:
+    Persamaan Dasar: Total Aset == Total Kewajiban + Total Ekuitas (Selisih == 0).
+    Aset Tetap disajikan Neto: Peralatan 20.000.000 - Akumulasi Penyusutan 200.000 = 19.800.000.
+    """
+    bs = get_balance_sheet(rep_db, as_of_date=date(2026, 1, 31), store_id=1)
+
+    assert bs["is_balanced"] is True
+    assert bs["discrepancy"] == Decimal("0.00")
+
+    # Aset Tetap Neto
+    assert bs["assets"]["total_fixed_assets"] == Decimal("19800000.00")
+
+    # Total Aset == Total Liabilitas + Total Ekuitas
+    assert bs["assets"]["total_assets"] == bs["total_liabilities_and_equity"]
+
+    # Ekuitas mencakup Modal Awal (220.000.000), Prive (-1.000.000), dan Laba Berjalan (1.300.000)
+    # Total Ekuitas = 220.000.000 - 1.000.000 + 1.300.000 = 220.300.000
+    assert bs["equity"]["total_equity"] == Decimal("220300000.00")
+    assert bs["liabilities"]["total_liabilities"] == Decimal("30000000.00")
+    assert bs["assets"]["total_assets"] == Decimal("250300000.00")
+
+
+def test_equity_statement_rollforward(rep_db):
+    """
+    Uji Perubahan Ekuitas:
+    Modal Awal (220.000.000) + Laba Bersih (1.300.000) - Prive (1.000.000) = Modal Akhir (220.300.000).
+    Modal Akhir WAJIB sama persis dengan Total Ekuitas pada Neraca!
+    """
+    eq = get_equity_statement(rep_db, year=2026, store_id=1)
+    bs = get_balance_sheet(rep_db, as_of_date=date(2026, 12, 31), store_id=1)
+
+    assert eq["beginning_equity"] == Decimal("220000000.00")
+    assert eq["net_income"] == Decimal("1300000.00")
+    assert eq["withdrawals"] == Decimal("1000000.00")
+    assert eq["ending_equity"] == Decimal("220300000.00")
+
+    # Invarian kesetaraan ekuitas terhadap neraca
+    assert eq["ending_equity"] == bs["equity"]["total_equity"]
+
+
+def test_cash_flow_statement_direct_method(rep_db):
+    """
+    Uji Arus Kas Metode Langsung:
+    Kas & Setara Kas Awal = 150.000.000 (Kas 50jt + Bank 100jt)
+    Aktivitas Operasi:
+    - Penerimaan Penjualan = 14.500.000
+    - Beban Operasional = 3.000.000
+    - Arus Kas Operasi = 11.500.000
+    Aktivitas Pendanaan:
+    - Prive Pemilik = -1.000.000
+    Kenaikan Bersih Kas = 11.500.000 - 1.000.000 = 10.500.000
+    Saldo Kas Akhir = 150.000.000 + 10.500.000 = 160.500.000
+    """
+    cf = get_cash_flow_statement(
+        db=rep_db,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 31),
+        store_id=1
+    )
+
+    assert cf["beginning_cash"] == Decimal("150000000.00")
+    assert cf["operating_activities"]["net_cash"] == Decimal("11500000.00")
+    assert cf["net_change_in_cash"] == Decimal("10500000.00")
+    assert cf["ending_cash"] == Decimal("160500000.00")
+
+
+def test_notes_to_financial_statements(rep_db):
+    """Catatan Atas Laporan Keuangan (CALK) harus memuat rincian dan hasil uji integritas."""
+    notes = get_notes_to_financial_statements(rep_db, year=2026, store_id=1)
+
+    assert "policies" in notes
+    assert "Moving Average" in notes["policies"]["costing_method"]
+
+    assert notes["cash_and_equivalents"]["total"] == Decimal("160500000.00")
+    assert notes["integrity_checks"]["balance_sheet_balanced"] is True
+    assert notes["integrity_checks"]["balance_sheet_discrepancy"] == Decimal("0.00")
+    assert len(notes["adjustments_and_corrections"]) >= 1
+
+
+def test_financial_api_endpoints(rep_db):
+    """Menguji seluruh endpoint router /api/financial via TestClient."""
+    from app.auth import get_current_user
+    from fastapi import Depends
+    from sqlalchemy.orm import Session
+
+    admin_user_id = rep_db.query(User.id).filter(User.username == "admin_rep").scalar()
+
+    def override_get_current_user(db: Session = Depends(get_db)):
+        return db.query(User).filter(User.id == admin_user_id).first()
+
+    app.dependency_overrides[get_db] = lambda: rep_db
+    app.dependency_overrides[get_current_user] = override_get_current_user
+
+    client = TestClient(app)
+
+    # 1. GET /api/financial/coa
+    r_coa = client.get("/api/financial/coa")
+    assert r_coa.status_code == 200
+    assert len(r_coa.json()) >= 31
+
+    # 2. GET /api/financial/trial-balance
+    r_tb = client.get("/api/financial/trial-balance?store_id=1&as_of=2026-01-31")
+    assert r_tb.status_code == 200
+    data_tb = r_tb.json()
+    assert data_tb["is_balanced"] is True
+
+    # 3. GET /api/financial/reports/balance-sheet
+    r_bs = client.get("/api/financial/reports/balance-sheet?store_id=1&as_of=2026-01-31")
+    assert r_bs.status_code == 200
+    data_bs = r_bs.json()
+    assert data_bs["is_balanced"] is True
+    assert float(data_bs["discrepancy"]) == 0.0
+
+    # 4. GET /api/financial/reports/income-statement
+    r_is = client.get("/api/financial/reports/income-statement?store_id=1&start_date=2026-01-01&end_date=2026-01-31")
+    assert r_is.status_code == 200
+    data_is = r_is.json()
+    assert float(data_is["net_income"]) == 1300000.0
+
+    # 5. GET /api/financial/reports/equity
+    r_eq = client.get("/api/financial/reports/equity?store_id=1&year=2026")
+    assert r_eq.status_code == 200
+    data_eq = r_eq.json()
+    assert float(data_eq["ending_equity"]) == 220300000.0
+
+    # 6. GET /api/financial/reports/cash-flow
+    r_cf = client.get("/api/financial/reports/cash-flow?store_id=1&start_date=2026-01-01&end_date=2026-01-31")
+    assert r_cf.status_code == 200
+    data_cf = r_cf.json()
+    assert float(data_cf["ending_cash"]) == 160500000.0
+
+    # 7. GET /api/financial/reports/notes
+    r_nt = client.get("/api/financial/reports/notes?store_id=1&year=2026")
+    assert r_nt.status_code == 200
+    data_nt = r_nt.json()
+    assert data_nt["integrity_checks"]["balance_sheet_balanced"] is True
+
+    # Bersihkan dependency overrides
+    app.dependency_overrides.clear()

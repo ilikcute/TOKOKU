@@ -408,6 +408,55 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["accounts_receivable"]
         }
     },
+    "report_tax_recap": {
+        "title": "Rekapitulasi PPN & e-Faktur Pajak",
+        "icon": "⚖️",
+        "perm": ["report_tax_recap"],
+        "category": "Keuangan",
+        "tab": "report_tax_recap",
+        "view": {
+            "header_title": "⚖️ REKAPITULASI PPN & e-FAKTUR PAJAK (SPT MASA PPN)",
+            "module": "desktop.views.report_tax_recap_view",
+            "class_name": "ReportTaxRecapView",
+            "loader": "load_data",
+            "aliases": ["tax_recap", "tax_summary", "efaktur", "report_tax_recap_view"]
+        }
+    },
+    "accounting_coa": {
+        "title": "Bagan Akun (Chart of Accounts)",
+        "icon": "📒",
+        "perm": ["accounting_coa"],
+        "category": "Keuangan",
+        "tab": "accounting_coa",
+        "view": {
+            "header_title": "📒 BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
+            "module": "desktop.views.accounting_coa_view",
+            "class_name": "AccountingCoAView",
+            "loader": "load_data",
+            "aliases": ["chart_of_accounts", "coa"]
+        }
+    },
+    "accounting_journal": {
+        "title": "Buku Besar & Jurnal Umum (General Ledger)",
+        "icon": "📚",
+        "perm": ["accounting_journal"],
+        "category": "Keuangan",
+        "tab": "accounting_journal",
+        "view": {
+            "header_title": "📚 BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
+            "module": "desktop.views.accounting_journal_view",
+            "class_name": "AccountingJournalView",
+            "loader": "load_data",
+            "aliases": ["journal", "general_ledger"]
+        }
+    },
+    "accounting_opening_balance": {
+        "title": "Saldo Awal & Modal Usaha",
+        "icon": "💰",
+        "perm": ["accounting_opening_balance"],
+        "category": "Keuangan",
+        "action": "_open_opening_balance"
+    },
 
     # -------------------------------------------------------------------------
     # 7. Penjualan & Kasir
@@ -634,6 +683,13 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Laporan-laporan",
         "tab": "accounting_ar"
     },
+    "report_tax": {
+        "title": "Laporan Rekapitulasi PPN & e-Faktur Pajak",
+        "icon": "⚖️",
+        "perm": ["report_tax_recap"],
+        "category": "Laporan-laporan",
+        "tab": "report_tax_recap"
+    },
     "report_stock_inventory": {
         "title": "Laporan Saldo & Posisi Stok Barang",
         "icon": "📦",
@@ -681,6 +737,20 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "class_name": "ReportKKSOView",
             "loader": "load_data",
             "aliases": ["kkso", "kkso_report", "report_kkso_view"]
+        }
+    },
+    "report_financial": {
+        "title": "Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan)",
+        "icon": "📊",
+        "perm": ["report_financial"],
+        "category": "Laporan-laporan",
+        "tab": "report_financial",
+        "view": {
+            "header_title": "📊 LAPORAN KEUANGAN BACKOFFICE (NERACA, LABA RUGI, ARUS KAS)",
+            "module": "desktop.views.report_financial_view",
+            "class_name": "ReportFinancialView",
+            "loader": "load_data",
+            "aliases": ["financial_reports", "financial_statement"]
         }
     },
 
@@ -831,7 +901,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_accounting",
         "label": "Keuangan",
-        "items": ["accounting_ap", "accounting_ar"]
+        "items": ["accounting_ap", "accounting_ar", "report_tax_recap", "accounting_coa", "accounting_journal", "accounting_opening_balance"]
     },
     {
         "attr": "menu_pos",
@@ -853,8 +923,8 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "label": "Laporan-laporan",
         "items": [
             "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
-            "report_purchase_return", "report_accounting_ap", "report_accounting_ar",
-            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso"
+            "report_purchase_return", "report_accounting_ap", "report_accounting_ar", "report_tax",
+            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso", "report_financial"
         ]
     },
     {

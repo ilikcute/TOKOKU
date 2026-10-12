@@ -172,6 +172,36 @@ APP_MODULE_PERMISSIONS = [
         "group": "Akuntansi & Keuangan",
         "default_roles": ["Admin", "Supervisor"]
     },
+    {
+        "key": "report_tax_recap",
+        "label": "Rekapitulasi PPN & e-Faktur Pajak (SPT Masa)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "accounting_coa",
+        "label": "Bagan Akun Standar (Chart of Accounts)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "accounting_journal",
+        "label": "Buku Besar & Jurnal Umum (General Ledger)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "accounting_opening_balance",
+        "label": "Input Saldo Awal & Modal Usaha",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin"]
+    },
+    {
+        "key": "report_financial",
+        "label": "Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan)",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
 
     # -------------------------------------------------------------------------
     # 7. LAPORAN-LAPORAN (REPORTING)

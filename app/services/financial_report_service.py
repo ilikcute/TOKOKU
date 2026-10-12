@@ -1,0 +1,892 @@
+"""
+⚡ FINANCIAL REPORTING ENGINE (LAPORAN KEUANGAN BACKOFFICE TOKOKU)
+=============================================================================
+Mengimplementasikan 5 Laporan Keuangan Pokok Berbasis General Ledger (GL):
+1. Neraca Saldo (Trial Balance)
+2. Laporan Posisi Keuangan (Neraca / Balance Sheet)
+3. Laporan Laba Rugi (Income Statement / P&L)
+4. Laporan Perubahan Ekuitas (Statement of Changes in Equity)
+5. Laporan Arus Kas (Cash Flow Statement - Metode Langsung)
+6. Catatan Atas Laporan Keuangan (CALK / Notes to Financial Statements)
+
+Sesuai standar akuntansi ritel Indonesia (ISTILAHAKUNTANSI.md & PLAN_LAPORAN_KEUANGAN_BACKOFFICE.md).
+Prinsip: Laporan Keuangan hanya membaca GL (journal_entries & journal_lines).
+=============================================================================
+"""
+
+import logging
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Dict, List, Any, Optional
+
+from sqlalchemy.orm import Session
+from sqlalchemy import func, and_, or_, case
+
+from app.models import (
+    Account, AccountTypeEnum, NormalBalanceEnum,
+    JournalEntry, JournalLine, JournalSourceTypeEnum, JournalEntryStatusEnum,
+    WarehouseStore, MonthlyStockBalance, AccountsPayable, AccountsReceivable,
+    DebtStatusEnum
+)
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+
+logger = logging.getLogger("tokoku.accounting.reports")
+
+
+# =============================================================================
+# HELPER: SALDO NORMAL & AGREGASI AKUN
+# =============================================================================
+def get_account_balances(
+    db: Session,
+    as_of_date: Optional[date] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    store_id: Optional[int] = None,
+    account_types: Optional[List[AccountTypeEnum]] = None
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Menghitung agregat mutasi debit, kredit, dan saldo normal per akun dari journal_lines.
+    
+    Saldo Normal per akun:
+    - DEBIT (Aset, Beban, Akun Kontra Ekuitas/Pendapatan): Σ Debit - Σ Kredit
+    - KREDIT (Kewajiban, Ekuitas, Pendapatan, Akun Kontra Aset): Σ Kredit - Σ Debit
+    
+    Akun kontra (misal 1502 Akumulasi Penyusutan dengan normal_balance KREDIT pada tipe ASET,
+    atau 4102 Retur Penjualan dengan normal_balance DEBIT pada tipe PENDAPATAN)
+    secara otomatis menghasilkan nilai yang tepat tanpa perhitungan ganda.
+    """
+    accounts_q = db.query(Account).filter(Account.is_active == True)
+    if account_types:
+        accounts_q = accounts_q.filter(Account.account_type.in_(account_types))
+    accounts = accounts_q.order_by(Account.code.asc()).all()
+
+    # Query sum debit dan sum credit dari journal_lines
+    lines_q = db.query(
+        JournalLine.account_id,
+        func.coalesce(func.sum(JournalLine.debit), Decimal("0.00")).label("total_debit"),
+        func.coalesce(func.sum(JournalLine.credit), Decimal("0.00")).label("total_credit")
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).filter(
+        JournalEntry.status == JournalEntryStatusEnum.POSTED
+    )
+
+    if store_id:
+        lines_q = lines_q.filter(JournalEntry.store_id == store_id)
+
+    if as_of_date:
+        lines_q = lines_q.filter(JournalEntry.entry_date <= as_of_date)
+
+    if start_date:
+        lines_q = lines_q.filter(JournalEntry.entry_date >= start_date)
+
+    if end_date:
+        lines_q = lines_q.filter(JournalEntry.entry_date <= end_date)
+
+    lines_agg = lines_q.group_by(JournalLine.account_id).all()
+    agg_map = {r.account_id: (to_decimal(r.total_debit), to_decimal(r.total_credit)) for r in lines_agg}
+
+    result = {}
+    for acc in accounts:
+        tot_deb, tot_cred = agg_map.get(acc.id, (ZERO_MONEY, ZERO_MONEY))
+        
+        # Hitung saldo normal
+        if acc.normal_balance == NormalBalanceEnum.DEBIT:
+            balance = quantize_money(tot_deb - tot_cred)
+        else:
+            balance = quantize_money(tot_cred - tot_deb)
+
+        result[acc.code] = {
+            "account_id": acc.id,
+            "code": acc.code,
+            "name": acc.name,
+            "account_type": acc.account_type,
+            "normal_balance": acc.normal_balance,
+            "report_group": acc.report_group,
+            "is_cash": acc.is_cash,
+            "debit_mutation": quantize_money(tot_deb),
+            "credit_mutation": quantize_money(tot_cred),
+            "normal_balance_amount": balance
+        }
+
+    return result
+
+
+# =============================================================================
+# 1. NERACA SALDO (TRIAL BALANCE)
+# =============================================================================
+def get_trial_balance(
+    db: Session,
+    as_of_date: Optional[date] = None,
+    store_id: Optional[int] = None
+) -> Dict[str, Any]:
+    """
+    Menyusun Neraca Saldo per tanggal tertentu:
+    Memverifikasi keseimbangan mutlak: Total Mutasi Debit == Total Mutasi Kredit.
+    """
+    as_of = as_of_date or date.today()
+    acc_map = get_account_balances(db, as_of_date=as_of, store_id=store_id)
+
+    rows = []
+    tot_debit_mut = ZERO_MONEY
+    tot_credit_mut = ZERO_MONEY
+    tot_ending_debit = ZERO_MONEY
+    tot_ending_credit = ZERO_MONEY
+
+    for code, data in acc_map.items():
+        deb_mut = data["debit_mutation"]
+        cred_mut = data["credit_mutation"]
+        norm_amt = data["normal_balance_amount"]
+
+        tot_debit_mut += deb_mut
+        tot_credit_mut += cred_mut
+
+        ending_debit = norm_amt if data["normal_balance"] == NormalBalanceEnum.DEBIT else ZERO_MONEY
+        ending_credit = norm_amt if data["normal_balance"] == NormalBalanceEnum.KREDIT else ZERO_MONEY
+
+        tot_ending_debit += ending_debit
+        tot_ending_credit += ending_credit
+
+        rows.append({
+            "code": data["code"],
+            "name": data["name"],
+            "account_type": data["account_type"].value,
+            "report_group": data["report_group"],
+            "debit_mutation": deb_mut,
+            "credit_mutation": cred_mut,
+            "normal_balance": data["normal_balance"].value,
+            "ending_balance": norm_amt,
+            "ending_debit": ending_debit,
+            "ending_credit": ending_credit,
+        })
+
+    is_balanced = abs(tot_debit_mut - tot_credit_mut) <= Decimal("0.01")
+
+    return {
+        "as_of_date": as_of,
+        "store_id": store_id,
+        "total_debit_mutation": quantize_money(tot_debit_mut),
+        "total_credit_mutation": quantize_money(tot_credit_mut),
+        "total_ending_debit": quantize_money(tot_ending_debit),
+        "total_ending_credit": quantize_money(tot_ending_credit),
+        "is_balanced": is_balanced,
+        "rows": rows
+    }
+
+
+# =============================================================================
+# 2. LAPORAN LABA RUGI (INCOME STATEMENT / P&L)
+# =============================================================================
+def get_income_statement(
+    db: Session,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    store_id: Optional[int] = None,
+    consolidated: bool = False
+) -> Dict[str, Any]:
+    """
+    Menyusun Laporan Laba Rugi untuk rentang periode tertentu:
+    1. Pendapatan Usaha Bruto (4101)
+    2. Pendapatan Usaha Kontra: Retur Penjualan (4102), Diskon (4103), Potongan (4104)
+    3. Pendapatan Usaha Netto = Bruto - (Retur + Diskon + Potongan)
+    4. Harga Pokok Penjualan (HPP 5101)
+    5. Laba Kotor = Pendapatan Usaha Netto - HPP
+    6. Beban Usaha (Beban Gaji 6101, Sewa 6102, Listrik 6103, Penyusutan 6105)
+    7. Laba Usaha (Operasional) = Laba Kotor - Beban Usaha
+    8. Pendapatan & Beban Lain-lain (4201, 4202 vs 6104, 6201)
+    9. Laba/Rugi Bersih = Laba Usaha + Pendapatan Lain - Beban Lain
+    """
+    effective_store_id = None if consolidated else store_id
+    today = date.today()
+    s_date = start_date or date(today.year, today.month, 1)
+    e_date = end_date or today
+
+    # Ambil saldo akun nominal (PENDAPATAN dan BEBAN) pada periode berjalan
+    acc_map = get_account_balances(
+        db=db,
+        start_date=s_date,
+        end_date=e_date,
+        store_id=effective_store_id,
+        account_types=[AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
+    )
+
+    # 1. Komponen Pendapatan Usaha
+    gross_sales = acc_map.get("4101", {}).get("normal_balance_amount", ZERO_MONEY)
+    sales_returns = acc_map.get("4102", {}).get("normal_balance_amount", ZERO_MONEY)  # Debit (kontra)
+    sales_discounts = acc_map.get("4103", {}).get("normal_balance_amount", ZERO_MONEY)  # Debit (kontra)
+    sales_allowance = acc_map.get("4104", {}).get("normal_balance_amount", ZERO_MONEY)  # Debit (kontra)
+
+    total_sales_deductions = quantize_money(sales_returns + sales_discounts + sales_allowance)
+    net_sales = quantize_money(gross_sales - total_sales_deductions)
+
+    # 2. HPP & Laba Kotor
+    cogs = acc_map.get("5101", {}).get("normal_balance_amount", ZERO_MONEY)
+    gross_profit = quantize_money(net_sales - cogs)
+
+    # 3. Beban Usaha Operasional
+    operating_expenses_rows = []
+    tot_operating_expenses = ZERO_MONEY
+    for code in ["6101", "6102", "6103", "6105"]:
+        item = acc_map.get(code)
+        if item:
+            val = item["normal_balance_amount"]
+            tot_operating_expenses += val
+            operating_expenses_rows.append({
+                "code": item["code"],
+                "name": item["name"],
+                "amount": val
+            })
+
+    operating_income = quantize_money(gross_profit - tot_operating_expenses)
+
+    # 4. Pendapatan & Beban Lain-lain
+    other_income_rows = []
+    tot_other_income = ZERO_MONEY
+    for code in ["4201", "4202"]:
+        item = acc_map.get(code)
+        if item:
+            val = item["normal_balance_amount"]
+            tot_other_income += val
+            other_income_rows.append({
+                "code": item["code"],
+                "name": item["name"],
+                "amount": val
+            })
+
+    other_expenses_rows = []
+    tot_other_expenses = ZERO_MONEY
+    for code in ["6104", "6201"]:
+        item = acc_map.get(code)
+        if item:
+            val = item["normal_balance_amount"]
+            tot_other_expenses += val
+            other_expenses_rows.append({
+                "code": item["code"],
+                "name": item["name"],
+                "amount": val
+            })
+
+    net_income = quantize_money(operating_income + tot_other_income - tot_other_expenses)
+
+    return {
+        "start_date": s_date,
+        "end_date": e_date,
+        "store_id": effective_store_id,
+        "consolidated": consolidated,
+        "gross_sales": gross_sales,
+        "sales_deductions": {
+            "sales_returns": sales_returns,
+            "sales_discounts": sales_discounts,
+            "sales_allowance": sales_allowance,
+            "total_deductions": total_sales_deductions
+        },
+        "net_sales": net_sales,
+        "cogs": cogs,
+        "gross_profit": gross_profit,
+        "operating_expenses": {
+            "items": operating_expenses_rows,
+            "total": quantize_money(tot_operating_expenses)
+        },
+        "operating_income": operating_income,
+        "other_income": {
+            "items": other_income_rows,
+            "total": quantize_money(tot_other_income)
+        },
+        "other_expenses": {
+            "items": other_expenses_rows,
+            "total": quantize_money(tot_other_expenses)
+        },
+        "net_income": net_income
+    }
+
+
+# =============================================================================
+# 3. LAPORAN POSISI KEUANGAN (NERACA / BALANCE SHEET)
+# =============================================================================
+def get_balance_sheet(
+    db: Session,
+    as_of_date: Optional[date] = None,
+    store_id: Optional[int] = None,
+    consolidated: bool = False
+) -> Dict[str, Any]:
+    """
+    Menyusun Laporan Posisi Keuangan (Neraca) per tanggal tertentu:
+    Persamaan Dasar: ASET == LIABILITAS + EKUITAS
+    
+    ASET:
+    - Aset Lancar: Kas Tunai, Bank, QRIS, Kartu, Piutang Usaha, Cadangan Kerugian Piutang (kontra -), Persediaan, PPN Masukan
+    - Aset Tetap: Peralatan, Akumulasi Penyusutan (kontra -) -> Disajikan Neto
+    
+    LIABILITAS (KEWAJIBAN):
+    - Liabilitas Jangka Pendek: Utang Usaha, Utang Gaji, Utang Pajak PPN
+    - Liabilitas Jangka Panjang: Utang Bank
+    
+    EKUITAS:
+    - Modal Pemilik (3101)
+    - Laba Ditahan (3301)
+    - Laba Tahun Berjalan (Net Income s.d. as_of_date jika belum tutup buku EOM)
+    - Prive / Bagi Laba Pemilik (3401, 3402 - kontra pengurang)
+    """
+    effective_store_id = None if consolidated else store_id
+    as_of = as_of_date or date.today()
+
+    # 1. Ambil saldo akun Neraca (ASET, KEWAJIBAN, EKUITAS) per as_of
+    acc_map = get_account_balances(
+        db=db,
+        as_of_date=as_of,
+        store_id=effective_store_id,
+        account_types=[AccountTypeEnum.ASET, AccountTypeEnum.KEWAJIBAN, AccountTypeEnum.EKUITAS]
+    )
+
+    # 2. Pengelompokan ASET
+    current_assets = []
+    tot_current_assets = ZERO_MONEY
+
+    fixed_assets = []
+    tot_fixed_assets = ZERO_MONEY
+
+    for code, data in acc_map.items():
+        if data["account_type"] == AccountTypeEnum.ASET:
+            norm_val = data["normal_balance_amount"]
+            
+            # Jika akun kontra (1202, 1502), saldo normal bernilai Kredit sehingga mengurangi total Aset
+            is_contra = data["normal_balance"] == NormalBalanceEnum.KREDIT
+            effective_val = -norm_val if is_contra else norm_val
+
+            item_dict = {
+                "code": code,
+                "name": data["name"],
+                "report_group": data["report_group"],
+                "is_contra": is_contra,
+                "amount": norm_val,
+                "net_amount": effective_val
+            }
+
+            if data["report_group"] in ("Aset Lancar", "Aset Kontra") and code.startswith("11") or code.startswith("12") or code.startswith("13"):
+                current_assets.append(item_dict)
+                tot_current_assets += effective_val
+            elif "Aset Tetap" in data["report_group"] or code.startswith("15"):
+                fixed_assets.append(item_dict)
+                tot_fixed_assets += effective_val
+            else:
+                current_assets.append(item_dict)
+                tot_current_assets += effective_val
+
+    total_assets = quantize_money(tot_current_assets + tot_fixed_assets)
+
+    # 3. Pengelompokan LIABILITAS (KEWAJIBAN)
+    current_liabilities = []
+    tot_current_liabilities = ZERO_MONEY
+
+    long_term_liabilities = []
+    tot_long_term_liabilities = ZERO_MONEY
+
+    for code, data in acc_map.items():
+        if data["account_type"] == AccountTypeEnum.KEWAJIBAN:
+            norm_val = data["normal_balance_amount"]
+            item_dict = {
+                "code": code,
+                "name": data["name"],
+                "report_group": data["report_group"],
+                "amount": norm_val
+            }
+            if "Jangka Panjang" in data["report_group"] or code.startswith("22"):
+                long_term_liabilities.append(item_dict)
+                tot_long_term_liabilities += norm_val
+            else:
+                current_liabilities.append(item_dict)
+                tot_current_liabilities += norm_val
+
+    total_liabilities = quantize_money(tot_current_liabilities + tot_long_term_liabilities)
+
+    # 4. Pengelompokan EKUITAS
+    equity_items = []
+    tot_equity = ZERO_MONEY
+
+    for code, data in acc_map.items():
+        if data["account_type"] == AccountTypeEnum.EKUITAS:
+            norm_val = data["normal_balance_amount"]
+            # Akun kontra ekuitas (3401 Prive, 3402 Dividen dengan normal balance Debit)
+            is_contra = data["normal_balance"] == NormalBalanceEnum.DEBIT
+            effective_val = -norm_val if is_contra else norm_val
+
+            equity_items.append({
+                "code": code,
+                "name": data["name"],
+                "report_group": data["report_group"],
+                "is_contra": is_contra,
+                "amount": norm_val,
+                "net_amount": effective_val
+            })
+            tot_equity += effective_val
+
+    # 5. Hitung Laba/Rugi Berjalan (Unclosed Net Income)
+    # Jika akun nominal pendapatan & beban belum ditutup ke Ikhtisar LR / Laba Ditahan,
+    # masukkan laba bersih berjalan ke dalam ekuitas agar Neraca seimbang sempurna!
+    year_start = date(as_of.year, 1, 1)
+    income_stmt = get_income_statement(
+        db=db,
+        start_date=year_start,
+        end_date=as_of,
+        store_id=effective_store_id,
+        consolidated=consolidated
+    )
+    current_year_earnings = income_stmt["net_income"]
+
+    # Cek apakah akun 3201 Ikhtisar Laba Rugi sudah menampung ini (jika sudah EOM ditutup)
+    ikhtisar_balance = acc_map.get("3201", {}).get("normal_balance_amount", ZERO_MONEY)
+    unclosed_earnings = quantize_money(current_year_earnings - ikhtisar_balance)
+
+    if unclosed_earnings != ZERO_MONEY:
+        equity_items.append({
+            "code": "CURRENT_EARNINGS",
+            "name": f"Laba/Rugi Tahun Berjalan ({as_of.year})",
+            "report_group": "Laba Tahun Berjalan",
+            "is_contra": unclosed_earnings < ZERO_MONEY,
+            "amount": abs(unclosed_earnings),
+            "net_amount": unclosed_earnings
+        })
+        tot_equity += unclosed_earnings
+
+    total_equity = quantize_money(tot_equity)
+    total_liabilities_and_equity = quantize_money(total_liabilities + total_equity)
+    discrepancy = quantize_money(total_assets - total_liabilities_and_equity)
+    is_balanced = abs(discrepancy) <= Decimal("0.01")
+
+    return {
+        "as_of_date": as_of,
+        "store_id": effective_store_id,
+        "consolidated": consolidated,
+        "assets": {
+            "current_assets": current_assets,
+            "total_current_assets": quantize_money(tot_current_assets),
+            "fixed_assets": fixed_assets,
+            "total_fixed_assets": quantize_money(tot_fixed_assets),
+            "total_assets": total_assets
+        },
+        "liabilities": {
+            "current_liabilities": current_liabilities,
+            "total_current_liabilities": quantize_money(tot_current_liabilities),
+            "long_term_liabilities": long_term_liabilities,
+            "total_long_term_liabilities": quantize_money(tot_long_term_liabilities),
+            "total_liabilities": total_liabilities
+        },
+        "equity": {
+            "items": equity_items,
+            "total_equity": total_equity
+        },
+        "total_liabilities_and_equity": total_liabilities_and_equity,
+        "discrepancy": discrepancy,
+        "is_balanced": is_balanced
+    }
+
+
+# =============================================================================
+# 4. LAPORAN PERUBAHAN EKUITAS (STATEMENT OF CHANGES IN EQUITY)
+# =============================================================================
+def get_equity_statement(
+    db: Session,
+    year: int,
+    store_id: Optional[int] = None,
+    consolidated: bool = False
+) -> Dict[str, Any]:
+    """
+    Menyusun Laporan Perubahan Ekuitas untuk tahun buku tertentu:
+    1. Modal Awal (per 1 Januari tahun Y)
+    2. (+) Tambahan Setoran Modal Pemilik selama tahun Y (mutasi akun 3101)
+    3. (+/-) Laba/Rugi Bersih Tahun Berjalan
+    4. (-) Prive / Dividen Pemilik (3401 Prive + 3402 Bagi Laba)
+    5. = Modal Akhir (per 31 Desember tahun Y)
+       Validasi: Modal Akhir == Total Ekuitas pada Neraca per 31 Desember tahun Y.
+    """
+    effective_store_id = None if consolidated else store_id
+    prior_year_end = date(year - 1, 12, 31)
+    current_year_start = date(year, 1, 1)
+    current_year_end = date(year, 12, 31)
+
+    # 1. Saldo Ekuitas Awal Tahun (as of prior_year_end + OPENING_BALANCE di tahun berjalan)
+    prior_balances = get_account_balances(
+        db=db,
+        as_of_date=prior_year_end,
+        store_id=effective_store_id,
+        account_types=[AccountTypeEnum.EKUITAS]
+    )
+    initial_equity = ZERO_MONEY
+    for d in prior_balances.values():
+        val = d["normal_balance_amount"]
+        is_contra = d["normal_balance"] == NormalBalanceEnum.DEBIT
+        initial_equity += (-val if is_contra else val)
+
+    # Tambahkan ekuitas dari jurnal OPENING_BALANCE pada awal tahun berjalan jika ada
+    opening_equity_q = db.query(
+        Account.normal_balance,
+        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00")).label("net_credit")
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).join(
+        Account, Account.id == JournalLine.account_id
+    ).filter(
+        Account.account_type == AccountTypeEnum.EKUITAS,
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
+        JournalEntry.entry_date == current_year_start
+    )
+    if effective_store_id:
+        opening_equity_q = opening_equity_q.filter(JournalEntry.store_id == effective_store_id)
+    opening_rows = opening_equity_q.group_by(Account.normal_balance).all()
+    for r in opening_rows:
+        if r.normal_balance == NormalBalanceEnum.KREDIT:
+            initial_equity += to_decimal(r.net_credit)
+        else:
+            initial_equity -= to_decimal(r.net_credit)
+    initial_equity = quantize_money(initial_equity)
+
+    # 2. Mutasi Tambahan Modal Pemilik (Akun 3101) selama tahun Y (di luar Saldo Awal)
+    additional_capital_q = db.query(
+        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).join(
+        Account, Account.id == JournalLine.account_id
+    ).filter(
+        Account.code == "3101",
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
+        JournalEntry.entry_date >= current_year_start,
+        JournalEntry.entry_date <= current_year_end
+    )
+    if effective_store_id:
+        additional_capital_q = additional_capital_q.filter(JournalEntry.store_id == effective_store_id)
+    additional_capital = quantize_money(to_decimal(additional_capital_q.scalar() or 0.0))
+
+    # 3. Laba/Rugi Bersih Tahun Berjalan
+    income_stmt = get_income_statement(
+        db=db,
+        start_date=current_year_start,
+        end_date=current_year_end,
+        store_id=effective_store_id,
+        consolidated=consolidated
+    )
+    net_income = income_stmt["net_income"]
+
+    # 4. Prive / Dividen Pemilik (3401 & 3402) selama tahun Y
+    prive_q = db.query(
+        func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).join(
+        Account, Account.id == JournalLine.account_id
+    ).filter(
+        Account.code.in_(["3401", "3402"]),
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.entry_date >= current_year_start,
+        JournalEntry.entry_date <= current_year_end
+    )
+    if effective_store_id:
+        prive_q = prive_q.filter(JournalEntry.store_id == effective_store_id)
+    withdrawals = quantize_money(to_decimal(prive_q.scalar() or 0.0))
+
+    # 5. Modal Akhir
+    ending_equity = quantize_money(initial_equity + additional_capital + net_income - withdrawals)
+
+    return {
+        "year": year,
+        "store_id": effective_store_id,
+        "consolidated": consolidated,
+        "beginning_equity": initial_equity,
+        "additional_capital": additional_capital,
+        "net_income": net_income,
+        "withdrawals": withdrawals,
+        "ending_equity": ending_equity
+    }
+
+
+# =============================================================================
+# 5. LAPORAN ARUS KAS (CASH FLOW STATEMENT - METODE LANGSUNG)
+# =============================================================================
+def get_cash_flow_statement(
+    db: Session,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    store_id: Optional[int] = None,
+    consolidated: bool = False
+) -> Dict[str, Any]:
+    """
+    Menyusun Laporan Arus Kas dengan Metode Langsung (Direct Method):
+    Mengklasifikasikan mutasi pada akun Kas & Setara Kas (accounts.is_cash == True):
+    1. Arus Kas dari Aktivitas Operasi (Penjualan tunai, piutang, pemasok, beban operasional)
+    2. Arus Kas dari Aktivitas Investasi (Perolehan / Penjualan Aset Tetap)
+    3. Arus Kas dari Aktivitas Pendanaan (Setoran Modal, Pinjaman Bank, Prive / Dividen)
+    
+    Invarian: Mutasi Bersih Kas == Saldo Kas Akhir - Saldo Kas Awal.
+    """
+    effective_store_id = None if consolidated else store_id
+    today = date.today()
+    s_date = start_date or date(today.year, today.month, 1)
+    e_date = end_date or today
+
+    # 1. Hitung Saldo Kas Awal:
+    # Mutasi sebelum start_date + transaksi OPENING_BALANCE tepat pada start_date
+    cash_accounts = db.query(Account).filter(Account.is_cash == True, Account.is_active == True).all()
+    cash_account_ids = {a.id for a in cash_accounts}
+
+    beg_cash_prior_q = db.query(
+        func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).filter(
+        JournalLine.account_id.in_(list(cash_account_ids)),
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.entry_date < s_date
+    )
+    if effective_store_id:
+        beg_cash_prior_q = beg_cash_prior_q.filter(JournalEntry.store_id == effective_store_id)
+
+    beg_cash_opening_q = db.query(
+        func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).filter(
+        JournalLine.account_id.in_(list(cash_account_ids)),
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
+        JournalEntry.entry_date == s_date
+    )
+    if effective_store_id:
+        beg_cash_opening_q = beg_cash_opening_q.filter(JournalEntry.store_id == effective_store_id)
+
+    beginning_cash = quantize_money(
+        to_decimal(beg_cash_prior_q.scalar() or 0.0) + to_decimal(beg_cash_opening_q.scalar() or 0.0)
+    )
+
+    # 2. Query transaksi kas periode berjalan (di luar OPENING_BALANCE)
+    cash_entries_q = db.query(JournalEntry).join(
+        JournalLine, JournalLine.journal_entry_id == JournalEntry.id
+    ).filter(
+        JournalLine.account_id.in_(list(cash_account_ids)),
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
+        JournalEntry.entry_date >= s_date,
+        JournalEntry.entry_date <= e_date
+    )
+    if effective_store_id:
+        cash_entries_q = cash_entries_q.filter(JournalEntry.store_id == effective_store_id)
+    cash_entries = cash_entries_q.distinct().all()
+
+    # Inisialisasi ember aktivitas
+    cash_from_sales = ZERO_MONEY
+    cash_for_suppliers = ZERO_MONEY
+    cash_for_refunds = ZERO_MONEY
+    cash_for_operations = ZERO_MONEY
+    equipment_purchase = ZERO_MONEY
+    net_investing_cash = ZERO_MONEY
+    net_financing_cash = ZERO_MONEY
+
+    for je in cash_entries:
+        cash_lines = [l for l in je.lines if l.account_id in cash_account_ids]
+        non_cash_lines = [l for l in je.lines if l.account_id not in cash_account_ids]
+
+        c_in = sum((l.debit for l in cash_lines), ZERO_MONEY)
+        c_out = sum((l.credit for l in cash_lines), ZERO_MONEY)
+        entry_net_cash = c_in - c_out
+
+        if entry_net_cash == ZERO_MONEY:
+            continue  # Transfer antar kas internal (misal Kas ke Bank)
+
+        non_cash_codes = [l.account.code for l in non_cash_lines if l.account]
+        non_cash_types = [l.account.account_type for l in non_cash_lines if l.account]
+
+        # A. Aktivitas Investasi: Berhubungan dengan Aset Tetap (15xx)
+        if any(c.startswith("15") for c in non_cash_codes):
+            if entry_net_cash < ZERO_MONEY:
+                equipment_purchase += abs(entry_net_cash)
+                net_investing_cash -= abs(entry_net_cash)
+            else:
+                net_investing_cash += entry_net_cash
+
+        # B. Aktivitas Pendanaan: Ekuitas (31xx, 34xx) atau Kewajiban Jangka Panjang (22xx)
+        elif any(t == AccountTypeEnum.EKUITAS for t in non_cash_types) or any(c.startswith("22") for c in non_cash_codes):
+            net_financing_cash += entry_net_cash
+
+        # C. Aktivitas Operasi: Transaksi Ritel, Supplier, Beban Usaha
+        else:
+            if je.source_type in (JournalSourceTypeEnum.EOD_SALES, JournalSourceTypeEnum.AR_PAYMENT) or any(c.startswith("4") or c.startswith("12") for c in non_cash_codes):
+                if entry_net_cash > ZERO_MONEY:
+                    cash_from_sales += entry_net_cash
+                else:
+                    cash_for_refunds += abs(entry_net_cash)
+            elif je.source_type == JournalSourceTypeEnum.SALES_RETURN:
+                cash_for_refunds += abs(entry_net_cash)
+            elif je.source_type in (JournalSourceTypeEnum.PURCHASE_RECEIPT, JournalSourceTypeEnum.AP_PAYMENT) or any(c.startswith("2101") or c.startswith("13") for c in non_cash_codes):
+                cash_for_suppliers += abs(entry_net_cash)
+            elif any(c.startswith("6") for c in non_cash_codes) or je.source_type == JournalSourceTypeEnum.CASH_MOVEMENT:
+                if entry_net_cash < ZERO_MONEY:
+                    cash_for_operations += abs(entry_net_cash)
+                else:
+                    cash_for_operations -= entry_net_cash
+            else:
+                if entry_net_cash > ZERO_MONEY:
+                    cash_from_sales += entry_net_cash
+                else:
+                    cash_for_operations += abs(entry_net_cash)
+
+    cash_from_sales = quantize_money(cash_from_sales)
+    cash_for_suppliers = quantize_money(cash_for_suppliers)
+    cash_for_refunds = quantize_money(cash_for_refunds)
+    cash_for_operations = quantize_money(cash_for_operations)
+    net_operating_cash = quantize_money(cash_from_sales - cash_for_suppliers - cash_for_refunds - cash_for_operations)
+
+    equipment_purchase = quantize_money(equipment_purchase)
+    net_investing_cash = quantize_money(net_investing_cash)
+    net_financing_cash = quantize_money(net_financing_cash)
+
+    # Total Perubahan Kas
+    net_change_in_cash = quantize_money(net_operating_cash + net_investing_cash + net_financing_cash)
+    ending_cash = quantize_money(beginning_cash + net_change_in_cash)
+
+    return {
+        "start_date": s_date,
+        "end_date": e_date,
+        "store_id": effective_store_id,
+        "consolidated": consolidated,
+        "beginning_cash": beginning_cash,
+        "operating_activities": {
+            "cash_from_sales": cash_from_sales,
+            "cash_for_suppliers": cash_for_suppliers,
+            "cash_for_refunds": cash_for_refunds,
+            "cash_for_operations": cash_for_operations,
+            "net_cash": net_operating_cash
+        },
+        "investing_activities": {
+            "equipment_purchase": equipment_purchase,
+            "net_cash": net_investing_cash
+        },
+        "financing_activities": {
+            "net_cash": net_financing_cash
+        },
+        "net_change_in_cash": net_change_in_cash,
+        "ending_cash": ending_cash
+    }
+
+
+# =============================================================================
+# 6. CATATAN ATAS LAPORAN KEUANGAN (CALK / NOTES)
+# =============================================================================
+def get_notes_to_financial_statements(
+    db: Session,
+    year: int,
+    store_id: Optional[int] = None,
+    consolidated: bool = False
+) -> Dict[str, Any]:
+    """
+    Menyusun Catatan Atas Laporan Keuangan (CALK) sesuai ISTILAHAKUNTANSI.md §1.5:
+    1. Kebijakan Akuntansi Signifikan
+    2. Rincian Akun Material (Kas & Setara Kas, Piutang Usaha, Persediaan, Utang Usaha, Aset Tetap)
+    3. Daftar Jurnal Penyesuaian / Koreksi (MANUAL_ADJUSTMENT)
+    4. Indikator Integritas & Keseimbangan Laporan Keuangan
+    """
+    effective_store_id = None if consolidated else store_id
+    as_of = date(year, 12, 31)
+
+    # 1. Kebijakan Akuntansi
+    policies = {
+        "accounting_standard": "Standar Akuntansi Keuangan Ritel Indonesia (SAK EMKM / Entitas Mikro Kecil Menengah)",
+        "costing_method": "Metode Rata-rata Bergerak (Moving Average Costing) Perpetual",
+        "revenue_recognition": "Diakui saat penyerahan barang di kasir POS / penerimaan pesanan (neto diskon & retur)",
+        "depreciation_method": "Metode Garis Lurus (Straight-line Method) dengan masa manfaat peralatan",
+        "cash_definition": "Kas Tunai di Toko (1101), Rekening Bank (1102), dan Settlement QRIS (1103)"
+    }
+
+    # 2. Rincian Kas & Setara Kas
+    cash_accounts = db.query(Account).filter(Account.is_cash == True, Account.is_active == True).all()
+    cash_details = []
+    tot_cash = ZERO_MONEY
+    bals = get_account_balances(db, as_of_date=as_of, store_id=effective_store_id)
+    for ca in cash_accounts:
+        c_amt = bals.get(ca.code, {}).get("normal_balance_amount", ZERO_MONEY)
+        tot_cash += c_amt
+        cash_details.append({
+            "code": ca.code,
+            "name": ca.name,
+            "balance": c_amt
+        })
+
+    # 3. Rincian Utang Usaha (Accounts Payable)
+    ap_q = db.query(
+        func.coalesce(func.sum(AccountsPayable.remaining_amount), Decimal("0.00")).label("total_ap"),
+        func.count(AccountsPayable.id).label("total_invoices")
+    ).filter(
+        AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+    )
+    if effective_store_id:
+        ap_q = ap_q.filter(AccountsPayable.store_id == effective_store_id)
+    ap_stat = ap_q.first()
+
+    # 4. Rincian Piutang Usaha (Accounts Receivable)
+    ar_q = db.query(
+        func.coalesce(func.sum(AccountsReceivable.remaining_amount), Decimal("0.00")).label("total_ar"),
+        func.count(AccountsReceivable.id).label("total_invoices")
+    ).filter(
+        AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+    )
+    if effective_store_id:
+        ar_q = ar_q.filter(AccountsReceivable.store_id == effective_store_id)
+    ar_stat = ar_q.first()
+
+    # 5. Daftar Jurnal Penyesuaian / Koreksi (MANUAL_ADJUSTMENT)
+    adj_entries_q = db.query(JournalEntry).filter(
+        JournalEntry.is_adjustment == True,
+        JournalEntry.period_year == year,
+        JournalEntry.status == JournalEntryStatusEnum.POSTED
+    )
+    if effective_store_id:
+        adj_entries_q = adj_entries_q.filter(JournalEntry.store_id == effective_store_id)
+    adj_entries = adj_entries_q.order_by(JournalEntry.entry_date.asc()).all()
+
+    adj_list = [
+        {
+            "entry_no": je.entry_no,
+            "entry_date": je.entry_date,
+            "description": je.description,
+            "amount": je.total_debit
+        }
+        for je in adj_entries
+    ]
+
+    # 6. Uji Integritas Keuangan
+    bs = get_balance_sheet(db, as_of_date=as_of, store_id=effective_store_id, consolidated=consolidated)
+    cf = get_cash_flow_statement(db, start_date=date(year, 1, 1), end_date=as_of, store_id=effective_store_id, consolidated=consolidated)
+    eq = get_equity_statement(db, year=year, store_id=effective_store_id, consolidated=consolidated)
+
+    integrity_checks = {
+        "balance_sheet_balanced": bs["is_balanced"],
+        "balance_sheet_discrepancy": bs["discrepancy"],
+        "cash_flow_reconciled": abs(cf["ending_cash"] - tot_cash) <= Decimal("0.01"),
+        "equity_reconciled": abs(eq["ending_equity"] - bs["equity"]["total_equity"]) <= Decimal("0.01")
+    }
+
+    return {
+        "year": year,
+        "as_of_date": as_of,
+        "store_id": effective_store_id,
+        "consolidated": consolidated,
+        "policies": policies,
+        "cash_and_equivalents": {
+            "items": cash_details,
+            "total": quantize_money(tot_cash)
+        },
+        "accounts_payable": {
+            "total_amount": quantize_money(to_decimal(ap_stat.total_ap if ap_stat else 0.0)),
+            "open_invoices_count": ap_stat.total_invoices if ap_stat else 0
+        },
+        "accounts_receivable": {
+            "total_amount": quantize_money(to_decimal(ar_stat.total_ar if ar_stat else 0.0)),
+            "open_invoices_count": ar_stat.total_invoices if ar_stat else 0
+        },
+        "inventory_valuation": {
+            "method": "Perpetual Moving Average",
+            "gl_inventory_balance": bals.get("1301", {}).get("normal_balance_amount", ZERO_MONEY)
+        },
+        "adjustments_and_corrections": adj_list,
+        "integrity_checks": integrity_checks
+    }

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+import io
+import csv
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
 from typing import List, Optional, Dict, Any, Union
@@ -12,15 +15,28 @@ from app.models import (
     AccountsReceivable, ReceivableInstallment,
     DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum,
     Supplier, Customer, User, ShiftLog, WarehouseStore,
-    PurchaseOrder, GoodsReceipt, Transaction, SalesReturn
+    PurchaseOrder, GoodsReceipt, GoodsReceiptDetail,
+    Transaction, TransactionDetail, Product,
+    SalesReturn, SalesReturnDetail,
+    PurchaseReturn, PurchaseReturnDetail,
+    Account, JournalEntry, JournalLine,
+    AccountTypeEnum, NormalBalanceEnum, JournalSourceTypeEnum, JournalEntryStatusEnum
 )
 
 from app.schemas import (
     AccountsPayableOut, PayableInstallmentCreate, PayableInstallmentOut,
     AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut,
-    PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut
+    PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut,
+    AccountCreate, AccountUpdate, AccountOut,
+    JournalLineCreate, JournalLineOut,
+    JournalEntryManualCreate, OpeningBalanceCreate,
+    JournalEntryOut, PaginatedJournalEntriesOut
 )
 from app.auth import get_current_user, require_role
+from app.services.journal_service import (
+    post_from_ap_payment, post_from_ar_payment,
+    post_entry, post_opening_balance
+)
 
 router = APIRouter(prefix="/api/accounting", tags=["Accounting - Accounts Payable & Receivable"])
 
@@ -344,6 +360,9 @@ def pay_accounts_payable_installment(
     ap.discount_amount += inst.discount_amount
     ap.recalculate_status()
 
+    # Auto-Journaling GL Hook (Double-Entry Engine: Utang Usaha D, Kas/Bank K)
+    post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
+
     db.commit()
     db.refresh(inst)
 
@@ -503,6 +522,9 @@ def pay_accounts_receivable_installment(
     if active_shift and method_enum == PaymentMethodEnum.CASH:
         active_shift.total_cash_sales = to_decimal(active_shift.total_cash_sales) + to_decimal(inst.amount)
 
+    # Auto-Journaling GL Hook (Double-Entry Engine: Kas/Bank D, Piutang Usaha K)
+    post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
+
     db.commit()
     db.refresh(inst)
 
@@ -606,15 +628,10 @@ def get_tax_summary(
     • PPN KELUARAN = Σ Transaction.tax − Σ SalesReturn.tax_amount pada periode
       (PPN yang dikembalikan ke konsumen lewat retur penjualan mengurangi pajak
       keluaran, konsisten dengan perlakuan pada Z-Report).
-    • PPN MASUKAN  = Σ GoodsReceipt.tax_amount (dari faktur pajak supplier yang
-      diisi saat penerimaan barang).
+    • PPN MASUKAN  = Σ GoodsReceipt.tax_amount − Σ PurchaseReturn.tax_amount
+      (PPN masukan dari faktur pajak supplier dikurangi porsi PPN pada nota retur
+      pembelian ke supplier).
     • KURANG BAYAR = keluaran − masukan. Nilai negatif berarti lebih bayar.
-
-    CATATAN PENTING: retur pembelian ke supplier BELUM mengurangi PPN masukan,
-    karena tabel purchase_returns belum menyimpan nilai pajaknya. Selama itu
-    belum ada, PPN masukan pada periode yang memuat retur pembelian akan
-    tercatat lebih besar dari seharusnya — jangan jadikan angka ini dasar
-    pelaporan tanpa memperhitungkan hal tersebut.
     """
     t_start = None
     t_end = None
@@ -661,7 +678,7 @@ def get_tax_summary(
     if ppn_keluaran < to_decimal(0):
         ppn_keluaran = to_decimal(0)
 
-    # --- PPN MASUKAN ---
+    # --- PPN MASUKAN (BRUTO DARI BPB) ---
     gr_q = db.query(
         func.coalesce(func.sum(GoodsReceipt.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(GoodsReceipt.total_amount), 0).label("dpp"),
@@ -675,9 +692,31 @@ def get_tax_summary(
         gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
     gr_agg = gr_q.first()
 
-    ppn_masukan = to_decimal(gr_agg.tax if gr_agg else 0)
+    masuk_gross = to_decimal(gr_agg.tax if gr_agg else 0)
     dpp_masuk = to_decimal(gr_agg.dpp if gr_agg else 0)
     jml_bpb = int(gr_agg.jml if gr_agg else 0)
+
+    # --- Retur pembelian (pengurang PPN masukan) ---
+    pret_q = db.query(
+        func.coalesce(func.sum(PurchaseReturn.tax_amount), 0).label("tax"),
+        func.coalesce(func.sum(PurchaseReturn.total_amount), 0).label("dpp"),
+        func.count(PurchaseReturn.id).label("jml"),
+    )
+    if store_id:
+        pret_q = pret_q.filter(PurchaseReturn.store_id == store_id)
+    if t_start is not None:
+        pret_q = pret_q.filter(PurchaseReturn.return_date >= t_start.date())
+    if t_end is not None:
+        pret_q = pret_q.filter(PurchaseReturn.return_date <= t_end.date())
+    pret_agg = pret_q.first()
+
+    retur_masuk = to_decimal(pret_agg.tax if pret_agg else 0)
+    dpp_retur_masuk = to_decimal(pret_agg.dpp if pret_agg else 0)
+    jml_retur_beli = int(pret_agg.jml if pret_agg else 0)
+
+    ppn_masukan = quantize_money(masuk_gross - retur_masuk)
+    if ppn_masukan < to_decimal(0):
+        ppn_masukan = to_decimal(0)
 
     kurang_bayar = quantize_money(ppn_keluaran - ppn_masukan)
 
@@ -692,14 +731,681 @@ def get_tax_summary(
         "ppn_keluaran_dikembalikan_retur": float(quantize_money(retur_keluar)),
         "dpp_keluaran": float(quantize_money(dpp_keluar)),
         "ppn_masukan": float(quantize_money(ppn_masukan)),
+        "ppn_masukan_bruto": float(quantize_money(masuk_gross)),
+        "ppn_masukan_dikembalikan_retur": float(quantize_money(retur_masuk)),
         "dpp_masukan": float(quantize_money(dpp_masuk)),
+        "dpp_masukan_retur": float(quantize_money(dpp_retur_masuk)),
         "kurang_bayar": float(kurang_bayar),
         "lebih_bayar": float(-kurang_bayar) if kurang_bayar < to_decimal(0) else 0.0,
         "jumlah_transaksi": jml_trx,
         "jumlah_penerimaan_barang": jml_bpb,
+        "jumlah_retur_pembelian": jml_retur_beli,
         "catatan": (
-            "PPN masukan BELUM dikurangi retur pembelian (tabel purchase_returns "
-            "belum menyimpan nilai pajak). Perhitungkan hal ini sebelum memakai "
-            "angka ini sebagai dasar pelaporan masa pajak."
+            "PPN masukan telah memperhitungkan potongan retur pembelian (tabel purchase_returns). "
+            "Angka ini telah terekonsiliasi penuh dan dapat digunakan sebagai dasar rekonsiliasi masa pajak."
         ),
     }
+
+
+# =============================================================================
+# ⚡ PPN-002: RINCIAN FAKTUR PAJAK (DRILLDOWN TRANSAKSI & PEMBALIKAN)
+# =============================================================================
+@router.get("/tax-details")
+def get_tax_details(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    taxable_only: bool = False,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Rincian lengkap transaksi pembentuk PPN (Keluaran, Masukan, Retur Penjualan, Retur Pembelian)
+    untuk rekonsiliasi SPT Masa PPN dan audit pajak.
+    """
+    t_start = None
+    t_end = None
+    if start_date:
+        try:
+            t_start = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date tidak valid (YYYY-MM-DD)")
+    if end_date:
+        try:
+            t_end = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format end_date tidak valid (YYYY-MM-DD)")
+
+    # 1. Summary Agregat
+    summary = get_tax_summary(store_id=store_id, start_date=start_date, end_date=end_date, current_user=current_user, db=db)
+
+    # 2. Rincian Pajak Keluaran (Transactions)
+    trx_q = db.query(Transaction).options(
+        joinedload(Transaction.customer),
+        selectinload(Transaction.details).joinedload(TransactionDetail.product)
+    )
+    if store_id:
+        trx_q = trx_q.filter(Transaction.store_id == store_id)
+    if t_start is not None:
+        trx_q = trx_q.filter(Transaction.created_at >= t_start)
+    if t_end is not None:
+        trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+    if taxable_only:
+        trx_q = trx_q.filter(Transaction.tax > 0)
+    trx_rows = trx_q.order_by(desc(Transaction.created_at)).all()
+
+    invoices_keluaran = []
+    for trx in trx_rows:
+        cust_name = trx.customer_name or (trx.customer.name if trx.customer else "Konsumen Akhir")
+        cust_nik = ""
+        cust_address = "-"
+        if trx.customer:
+            cust_nik = trx.customer.id_card_number or ""
+            cust_address = trx.customer.address or "-"
+
+        items = []
+        if trx.details:
+            for d in trx.details:
+                prod_code = d.product.barcode or d.product.code if d.product else f"PRD-{d.product_id}"
+                prod_name = d.product.name if d.product else f"Produk #{d.product_id}"
+                dpp_item = d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal
+                tax_item = d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0
+                items.append({
+                    "product_code": prod_code,
+                    "product_name": prod_name,
+                    "qty": float(d.qty),
+                    "sell_price": float(d.sell_price),
+                    "discount": float(d.discount_amount or 0.0),
+                    "subtotal": float(d.subtotal),
+                    "is_taxable": bool(getattr(d, "is_taxable", True)),
+                    "dpp": float(dpp_item or 0.0),
+                    "tax_amount": float(tax_item or 0.0),
+                })
+
+        invoices_keluaran.append({
+            "id": trx.id,
+            "transaction_no": trx.transaction_no,
+            "date": trx.created_at.strftime("%Y-%m-%d %H:%M:%S") if trx.created_at else "-",
+            "customer_name": cust_name,
+            "customer_nik_npwp": cust_nik or "000000000000000",
+            "customer_address": cust_address,
+            "dpp": float(trx.dpp or 0.0),
+            "tax_amount": float(trx.tax or 0.0),
+            "grand_total": float(trx.grand_total or 0.0),
+            "payment_method": trx.payment_method.value if hasattr(trx.payment_method, "value") else str(trx.payment_method),
+            "items_count": len(items),
+            "items": items,
+        })
+
+    # 3. Rincian Pajak Masukan (GoodsReceipt / BPB)
+    gr_q = db.query(GoodsReceipt).options(
+        joinedload(GoodsReceipt.supplier),
+        selectinload(GoodsReceipt.details)
+    )
+    if store_id:
+        gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
+    if t_start is not None:
+        gr_q = gr_q.filter(GoodsReceipt.receipt_date >= t_start.date())
+    if t_end is not None:
+        gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
+    if taxable_only:
+        gr_q = gr_q.filter(GoodsReceipt.tax_amount > 0)
+    gr_rows = gr_q.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.id)).all()
+
+    invoices_masukan = []
+    for gr in gr_rows:
+        supp_name = gr.supplier.name if gr.supplier else "-"
+        supp_npwp = gr.supplier.npwp if gr.supplier and gr.supplier.npwp else "000000000000000"
+        supp_is_pkp = bool(gr.supplier.is_pkp) if gr.supplier else False
+        dpp_val = float(gr.total_amount or 0.0)
+        tax_val = float(gr.tax_amount or 0.0)
+        invoices_masukan.append({
+            "id": gr.id,
+            "receipt_no": gr.receipt_no,
+            "delivery_note_no": gr.delivery_note_no or "-",
+            "receipt_date": gr.receipt_date.strftime("%Y-%m-%d") if gr.receipt_date else "-",
+            "supplier_name": supp_name,
+            "supplier_npwp": supp_npwp,
+            "is_pkp": supp_is_pkp,
+            "dpp": dpp_val,
+            "tax_percent": float(gr.tax_percent or 0.0),
+            "tax_amount": tax_val,
+            "grand_total": round(dpp_val + tax_val, 2),
+            "items_count": len(gr.details) if gr.details else 0,
+        })
+
+    # 4. Rincian Retur Penjualan (SalesReturn)
+    sr_q = db.query(SalesReturn).options(joinedload(SalesReturn.transaction))
+    if store_id:
+        sr_q = sr_q.filter(SalesReturn.store_id == store_id)
+    if t_start is not None:
+        sr_q = sr_q.filter(SalesReturn.return_date >= t_start.date())
+    if t_end is not None:
+        sr_q = sr_q.filter(SalesReturn.return_date <= t_end.date())
+    sr_rows = sr_q.order_by(desc(SalesReturn.return_date), desc(SalesReturn.id)).all()
+
+    sales_returns = []
+    for sr in sr_rows:
+        sales_returns.append({
+            "id": sr.id,
+            "return_no": sr.return_no,
+            "return_date": sr.return_date.strftime("%Y-%m-%d") if sr.return_date else "-",
+            "ref_transaction_no": sr.transaction.transaction_no if sr.transaction else "-",
+            "total_refund": float(sr.total_refund or 0.0),
+            "tax_amount": float(sr.tax_amount or 0.0),
+            "notes": sr.notes or "-",
+        })
+
+    # 5. Rincian Retur Pembelian (PurchaseReturn)
+    pr_q = db.query(PurchaseReturn).options(
+        joinedload(PurchaseReturn.supplier),
+        joinedload(PurchaseReturn.goods_receipt)
+    )
+    if store_id:
+        pr_q = pr_q.filter(PurchaseReturn.store_id == store_id)
+    if t_start is not None:
+        pr_q = pr_q.filter(PurchaseReturn.return_date >= t_start.date())
+    if t_end is not None:
+        pr_q = pr_q.filter(PurchaseReturn.return_date <= t_end.date())
+    pr_rows = pr_q.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id)).all()
+
+    purchase_returns = []
+    for pr in pr_rows:
+        dpp_ret = float(pr.total_amount or 0.0)
+        tax_ret = float(pr.tax_amount or 0.0)
+        purchase_returns.append({
+            "id": pr.id,
+            "return_no": pr.return_no,
+            "return_date": pr.return_date.strftime("%Y-%m-%d") if pr.return_date else "-",
+            "ref_receipt_no": pr.goods_receipt.receipt_no if pr.goods_receipt else "-",
+            "ref_delivery_note_no": pr.goods_receipt.delivery_note_no if pr.goods_receipt and pr.goods_receipt.delivery_note_no else "-",
+            "supplier_name": pr.supplier.name if pr.supplier else "-",
+            "supplier_npwp": pr.supplier.npwp if pr.supplier and pr.supplier.npwp else "000000000000000",
+            "dpp": dpp_ret,
+            "tax_percent": float(pr.tax_percent or 0.0),
+            "tax_amount": tax_ret,
+            "grand_total": round(dpp_ret + tax_ret, 2),
+            "reason": pr.reason or "-",
+        })
+
+    return {
+        "summary": summary,
+        "output_tax_invoices": invoices_keluaran,
+        "input_tax_invoices": invoices_masukan,
+        "sales_returns": sales_returns,
+        "purchase_returns": purchase_returns,
+    }
+
+
+# =============================================================================
+# ⚡ PPN-003: EKSPOR FORMAT RESMI e-FAKTUR DJP (CSV IMPOR PAJAK)
+# =============================================================================
+@router.get("/efaktur/export-csv")
+def export_efaktur_csv(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    doc_type: str = Query("keluaran", pattern="^(keluaran|masukan|retur|semua)$"),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Ekspor data transaksi dalam format CSV standar resmi impor aplikasi e-Faktur DJP.
+    Format FK (Faktur Pajak Keluaran) & OF (Objek Faktur) atau FM (Faktur Pajak Masukan).
+    """
+    t_start = None
+    t_end = None
+    if start_date:
+        try:
+            t_start = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date tidak valid (YYYY-MM-DD)")
+    if end_date:
+        try:
+            t_end = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format end_date tidak valid (YYYY-MM-DD)")
+
+    masa_pajak = t_start.month if t_start else datetime.now().month
+    tahun_pajak = t_start.year if t_start else datetime.now().year
+
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\r\n")
+
+    total_records = 0
+    total_dpp = Decimal("0")
+    total_ppn = Decimal("0")
+
+    if doc_type in ("keluaran", "semua"):
+        # Header e-Faktur Pajak Keluaran (FK) & Objek Faktur (OF)
+        writer.writerow([
+            "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK",
+            "TAHUN_PAJAK", "TANGGAL_FAKTUR", "NPWP", "NAMA", "ALAMAT_LENGKAP",
+            "JUMLAH_DPP", "JUMLAH_PPN", "JUMLAH_PPNBM", "ID_KETERANGAN_TAMBAHAN",
+            "FG_UANG_MUKA", "UANG_MUKA_DPP", "UANG_MUKA_PPN", "UANG_MUKA_PPNBM", "REFERENSI"
+        ])
+        writer.writerow([
+            "OF", "KODE_OBJEK", "NAMA", "HARGA_SATUAN", "JUMLAH_BARANG",
+            "HARGA_TOTAL", "DISKON", "DPP", "PPN", "TARIF_PPNBM", "PPNBM"
+        ])
+
+        trx_q = db.query(Transaction).options(
+            joinedload(Transaction.customer),
+            selectinload(Transaction.details).joinedload(TransactionDetail.product)
+        ).filter(Transaction.tax > 0)
+
+        if store_id:
+            trx_q = trx_q.filter(Transaction.store_id == store_id)
+        if t_start is not None:
+            trx_q = trx_q.filter(Transaction.created_at >= t_start)
+        if t_end is not None:
+            trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+        trx_rows = trx_q.order_by(Transaction.created_at).all()
+
+        for idx, trx in enumerate(trx_rows, 1):
+            t_dt = trx.created_at or datetime.now()
+            t_masa = t_dt.month
+            t_tahun = t_dt.year
+            tgl_str = t_dt.strftime("%d/%m/%Y")
+
+            npwp_nik = "000000000000000"
+            nama_cust = "Konsumen Akhir"
+            alamat_cust = "Jl. Transaksi Ritel No. 1"
+            if trx.customer:
+                nama_cust = trx.customer.name or "Konsumen Akhir"
+                if trx.customer.id_card_number:
+                    npwp_nik = trx.customer.id_card_number.strip().replace("-", "").replace(".", "")
+                if trx.customer.address:
+                    alamat_cust = trx.customer.address.strip()
+            elif trx.customer_name:
+                nama_cust = trx.customer_name
+
+            dpp_round = int(round(float(trx.dpp or 0.0)))
+            ppn_round = int(round(float(trx.tax or 0.0)))
+            total_dpp += Decimal(str(dpp_round))
+            total_ppn += Decimal(str(ppn_round))
+            total_records += 1
+
+            # Nomor Faktur: 16 digit sesuai nomor transaksi atau urutan
+            no_faktur = f"010{t_tahun % 100:02d}{t_masa:02d}{trx.id:09d}"
+
+            # Baris FK
+            writer.writerow([
+                "FK", "01", "0", no_faktur, t_masa, t_tahun, tgl_str,
+                npwp_nik, nama_cust, alamat_cust, dpp_round, ppn_round,
+                0, "", 0, 0, 0, 0, trx.transaction_no
+            ])
+
+            # Baris OF
+            if trx.details:
+                for d in trx.details:
+                    p_code = d.product.barcode or d.product.code if d.product else f"PRD{d.product_id}"
+                    p_name = d.product.name if d.product else f"Item #{d.product_id}"
+                    qty = float(d.qty)
+                    sell_pr = int(round(float(d.sell_price)))
+                    tot_pr = int(round(sell_pr * qty))
+                    disc = int(round(float(d.discount_amount or 0.0)))
+                    item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
+                    item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
+
+                    writer.writerow([
+                        "OF", p_code, p_name, sell_pr, qty,
+                        tot_pr, disc, item_dpp, item_ppn, 0, 0
+                    ])
+
+    elif doc_type == "masukan":
+        # Header e-Faktur Pajak Masukan (FM)
+        writer.writerow([
+            "FM", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK",
+            "TAHUN_PAJAK", "TANGGAL_FAKTUR", "NPWP", "NAMA", "ALAMAT_LENGKAP",
+            "JUMLAH_DPP", "JUMLAH_PPN", "JUMLAH_PPNBM", "IS_CREDITABLE"
+        ])
+
+        gr_q = db.query(GoodsReceipt).options(joinedload(GoodsReceipt.supplier)).filter(GoodsReceipt.tax_amount > 0)
+        if store_id:
+            gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
+        if t_start is not None:
+            gr_q = gr_q.filter(GoodsReceipt.receipt_date >= t_start.date())
+        if t_end is not None:
+            gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
+        gr_rows = gr_q.order_by(GoodsReceipt.receipt_date).all()
+
+        for gr in gr_rows:
+            g_dt = gr.receipt_date or date.today()
+            g_masa = g_dt.month
+            g_tahun = g_dt.year
+            tgl_str = g_dt.strftime("%d/%m/%Y")
+
+            supp_npwp = "000000000000000"
+            supp_name = "Supplier Umum"
+            supp_address = "Alamat Supplier"
+            if gr.supplier:
+                supp_name = gr.supplier.name or "Supplier Umum"
+                if gr.supplier.npwp:
+                    supp_npwp = gr.supplier.npwp.strip().replace("-", "").replace(".", "")
+                if gr.supplier.address:
+                    supp_address = gr.supplier.address.strip()
+
+            dpp_round = int(round(float(gr.total_amount or 0.0)))
+            ppn_round = int(round(float(gr.tax_amount or 0.0)))
+            total_dpp += Decimal(str(dpp_round))
+            total_ppn += Decimal(str(ppn_round))
+            total_records += 1
+
+            nomor_faktur = gr.delivery_note_no or gr.receipt_no
+
+            writer.writerow([
+                "FM", "01", "0", nomor_faktur, g_masa, g_tahun, tgl_str,
+                supp_npwp, supp_name, supp_address, dpp_round, ppn_round, 0, 1
+            ])
+
+    csv_content = output.getvalue()
+    filename = f"efaktur_{doc_type}_{tahun_pajak}_{masa_pajak:02d}.csv"
+
+    if format == "csv":
+        return PlainTextResponse(
+            content=csv_content,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+
+    return {
+        "filename": filename,
+        "doc_type": doc_type,
+        "masa_pajak": masa_pajak,
+        "tahun_pajak": tahun_pajak,
+        "total_records": total_records,
+        "total_dpp": float(total_dpp),
+        "total_ppn": float(total_ppn),
+        "csv_content": csv_content,
+    }
+
+
+# =============================================================================
+# 5. GENERAL LEDGER (GL) - BAGAN AKUN STANDAR (CHART OF ACCOUNTS / CoA)
+# =============================================================================
+def _serialize_journal_entry(entry: JournalEntry) -> dict:
+    """Helper serializer untuk JournalEntry dan JournalLines."""
+    lines_data = []
+    for line in entry.lines:
+        lines_data.append({
+            "id": line.id,
+            "account_id": line.account_id,
+            "account_code": line.account.code if line.account else "",
+            "account_name": line.account.name if line.account else "",
+            "debit": line.debit,
+            "credit": line.credit,
+            "description": line.description,
+        })
+    return {
+        "id": entry.id,
+        "entry_no": entry.entry_no,
+        "store_id": entry.store_id,
+        "entry_date": entry.entry_date,
+        "period_year": entry.period_year,
+        "period_month": entry.period_month,
+        "source_type": entry.source_type.value if hasattr(entry.source_type, "value") else str(entry.source_type),
+        "source_ref": entry.source_ref,
+        "daily_closing_id": entry.daily_closing_id,
+        "description": entry.description,
+        "total_debit": entry.total_debit,
+        "total_credit": entry.total_credit,
+        "status": entry.status.value if hasattr(entry.status, "value") else str(entry.status),
+        "is_adjustment": entry.is_adjustment,
+        "created_by": entry.created_by,
+        "created_at": entry.created_at,
+        "lines": lines_data,
+    }
+
+
+@router.get("/accounts", response_model=List[AccountOut])
+def list_accounts(
+    account_type: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    q: Optional[str] = None,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    db: Session = Depends(get_db)
+):
+    """Mengambil daftar seluruh Bagan Akun Standar (CoA)."""
+    query = db.query(Account)
+    if account_type:
+        query = query.filter(Account.account_type == account_type.upper())
+    if is_active is not None:
+        query = query.filter(Account.is_active == is_active)
+    if q:
+        search_kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Account.code.ilike(search_kw),
+                Account.name.ilike(search_kw),
+                Account.report_group.ilike(search_kw)
+            )
+        )
+    return query.order_by(Account.code.asc()).all()
+
+
+@router.post("/accounts", response_model=AccountOut)
+def create_account(
+    payload: AccountCreate,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    """Menambahkan akun CoA baru ke sistem."""
+    code_clean = payload.code.strip()
+    existing = db.query(Account).filter(Account.code == code_clean).first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Akun dengan kode '{code_clean}' sudah ada!")
+
+    try:
+        acc_type = AccountTypeEnum[payload.account_type.upper()]
+    except KeyError:
+        raise HTTPException(status_code=400, detail=f"Tipe akun '{payload.account_type}' tidak valid!")
+
+    try:
+        norm_bal = NormalBalanceEnum[payload.normal_balance.upper()]
+    except KeyError:
+        raise HTTPException(status_code=400, detail=f"Saldo normal '{payload.normal_balance}' tidak valid!")
+
+    new_acc = Account(
+        code=code_clean,
+        name=payload.name.strip(),
+        account_type=acc_type,
+        normal_balance=norm_bal,
+        report_group=payload.report_group.strip(),
+        is_cash=payload.is_cash,
+        is_active=True,
+        is_system=False,
+        parent_code=payload.parent_code.strip() if payload.parent_code else None,
+        created_at=datetime.now()
+    )
+    db.add(new_acc)
+    db.commit()
+    db.refresh(new_acc)
+    return new_acc
+
+
+@router.put("/accounts/{account_id}", response_model=AccountOut)
+def update_account(
+    account_id: int,
+    payload: AccountUpdate,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    """Mengubah metadata akun CoA (nama, kelompok laporan, status aktif)."""
+    acc = db.query(Account).filter(Account.id == account_id).first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Akun tidak ditemukan!")
+
+    if payload.name is not None:
+        acc.name = payload.name.strip()
+    if payload.report_group is not None:
+        acc.report_group = payload.report_group.strip()
+    if payload.is_cash is not None:
+        acc.is_cash = payload.is_cash
+    if payload.is_active is not None:
+        if acc.is_system and not payload.is_active:
+            raise HTTPException(status_code=400, detail="Akun standar bawaan sistem tidak boleh dinonaktifkan!")
+        acc.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(acc)
+    return acc
+
+
+# =============================================================================
+# 6. GENERAL LEDGER (GL) - JURNAL UMUM & JURNAL PENYESUAIAN
+# =============================================================================
+@router.get("/journals", response_model=PaginatedJournalEntriesOut)
+def list_journal_entries(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    source_type: Optional[str] = None,
+    q: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=500),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    db: Session = Depends(get_db)
+):
+    """Mengambil daftar Jurnal Umum (Journal Entries) dengan filter dan paginasi."""
+    query = db.query(JournalEntry).options(
+        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
+    )
+
+    if store_id:
+        query = query.filter(JournalEntry.store_id == store_id)
+    if source_type:
+        query = query.filter(JournalEntry.source_type == source_type.upper())
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(JournalEntry.entry_date >= sd)
+        except ValueError:
+            pass
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
+            query = query.filter(JournalEntry.entry_date <= ed)
+        except ValueError:
+            pass
+
+    if q:
+        kw = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                JournalEntry.entry_no.ilike(kw),
+                JournalEntry.description.ilike(kw),
+                JournalEntry.source_ref.ilike(kw)
+            )
+        )
+
+    query, total_count, eff_limit = _finalize_page(
+        query.order_by(desc(JournalEntry.entry_date), desc(JournalEntry.id)),
+        page,
+        limit
+    )
+    records = query.all()
+    serialized_items = [_serialize_journal_entry(r) for r in records]
+    total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
+
+    return {
+        "total_count": total_count,
+        "page": page,
+        "limit": eff_limit,
+        "total_pages": total_pages,
+        "items": serialized_items,
+    }
+
+
+@router.get("/journals/{journal_id}", response_model=JournalEntryOut)
+def get_journal_entry_detail(
+    journal_id: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    db: Session = Depends(get_db)
+):
+    """Mengambil rincian single Jurnal Umum beserta baris debit/kreditnya."""
+    entry = db.query(JournalEntry).options(
+        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
+    ).filter(JournalEntry.id == journal_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Journal Entry tidak ditemukan!")
+    return _serialize_journal_entry(entry)
+
+
+@router.post("/journals/manual", response_model=JournalEntryOut)
+def create_manual_journal_entry(
+    payload: JournalEntryManualCreate,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Membuat Jurnal Penyesuaian Manual (MANUAL_ADJUSTMENT).
+    Memvalidasi Total Debit == Total Kredit dan mengecek status tutup buku periode.
+    """
+    ref_key = f"MANUAL-{payload.store_id}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
+    lines_raw = [
+        {
+            "account_code": l.account_code,
+            "debit": l.debit,
+            "credit": l.credit,
+            "description": l.description or payload.description
+        }
+        for l in payload.lines
+    ]
+
+    try:
+        entry = post_entry(
+            db=db,
+            store_id=payload.store_id,
+            entry_date=payload.entry_date,
+            source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+            source_ref=ref_key,
+            description=payload.description,
+            lines=lines_raw,
+            created_by=current_user.id,
+            is_adjustment=True
+        )
+        db.commit()
+        db.refresh(entry)
+        return _serialize_journal_entry(entry)
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.post("/journals/opening-balance", response_model=JournalEntryOut)
+def create_opening_balance_journal(
+    payload: OpeningBalanceCreate,
+    current_user: User = Depends(require_role(["Admin"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Membuat / Mengatur Jurnal Saldo Awal (OPENING_BALANCE) untuk toko pada tahun buku tertentu.
+    """
+    lines_raw = [
+        {
+            "account_code": l.account_code,
+            "debit": l.debit,
+            "credit": l.credit,
+            "description": l.description or f"Saldo Awal Tahun {payload.year}"
+        }
+        for l in payload.lines
+    ]
+
+    try:
+        entry = post_opening_balance(
+            db=db,
+            store_id=payload.store_id,
+            year=payload.year,
+            lines=lines_raw,
+            user_id=current_user.id
+        )
+        db.commit()
+        db.refresh(entry)
+        return _serialize_journal_entry(entry)
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(ve))

@@ -4,6 +4,7 @@ from sqlalchemy import or_, and_, desc, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
+from decimal import Decimal
 
 from app.database import get_db
 from app.models import (
@@ -23,6 +24,8 @@ from app.schemas import (
 )
 from app.auth import get_current_user, require_role
 from app.utils.db_retry import retry_on_db_deadlock
+from app.services.moving_average_service import receive_cost, relieve_cost
+from app.services.journal_service import post_from_goods_receipt, post_from_purchase_return
 
 router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
 
@@ -807,6 +810,9 @@ def list_goods_receipts(
             "total_qty": tot_qty,
             "item_count": len(items),
             "total_amount": float(gr.total_amount),
+            "tax_percent": float(getattr(gr, "tax_percent", 0.0) or 0.0),
+            "tax_amount": float(getattr(gr, "tax_amount", 0.0) or 0.0),
+            "grand_total": round(float(gr.total_amount or 0.0) + float(getattr(gr, "tax_amount", 0.0) or 0.0), 2),
             "received_by": gr.user.full_name if gr.user else "-",
             "notes": gr.notes or "-",
             "items": items
@@ -950,7 +956,16 @@ def create_goods_receipt(
             )
             db.add(stock_rec)
 
-        # 2. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
+        # 2. Perbarui rata-rata bergerak (Moving Average Costing)
+        receive_cost(
+            db=db,
+            store_id=payload.store_id,
+            product_id=itm.product_id,
+            qty=itm.received_qty,
+            unit_price=b_price
+        )
+
+        # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
         mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
         db.add(StockMovement(
             movement_no=mov_no,
@@ -958,6 +973,7 @@ def create_goods_receipt(
             to_store_id=payload.store_id,
             to_rack_id=itm.rack_shelf_id,
             qty=itm.received_qty,
+            unit_cost=b_price,
             movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
             reference_no=receipt_no,
             notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {payload.supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
@@ -1031,6 +1047,9 @@ def create_goods_receipt(
             created_by=current_user.id
         )
         db.add(ap_record)
+
+    # 6. Auto-Journaling GL Hook (Double-Entry Engine: Persediaan D, PPN Masukan D, Utang K)
+    post_from_goods_receipt(db=db, receipt=new_gr, user_id=current_user.id)
 
     try:
         db.commit()
@@ -1120,10 +1139,17 @@ def list_purchase_returns(
         tot_amt = db.query(func.coalesce(func.sum(PurchaseReturn.total_amount), 0)).filter(
             PurchaseReturn.id.in_(base_ids)
         ).scalar() if base_ids else 0
+        tot_tax = db.query(func.coalesce(func.sum(PurchaseReturn.tax_amount), 0)).filter(
+            PurchaseReturn.id.in_(base_ids)
+        ).scalar() if base_ids else 0
+        tot_amt_flt = float(tot_amt or 0)
+        tot_tax_flt = float(tot_tax or 0)
         return {
             "total_count": len(base_ids),
             "total_qty": float(tot_qty or 0),
-            "total_amount": float(tot_amt or 0)
+            "total_amount": tot_amt_flt,
+            "total_tax_amount": tot_tax_flt,
+            "grand_total": round(tot_amt_flt + tot_tax_flt, 2)
         }
 
     query = query.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id))
@@ -1150,8 +1176,11 @@ def list_purchase_returns(
                 "return_qty": d.return_qty,
                 "buy_price": float(d.buy_price),
                 "subtotal": float(d.subtotal),
+                "tax_amount": float(getattr(d, "tax_amount", 0.0) or 0.0),
                 "reason": d.reason or "-"
             })
+        ret_tot = float(ret.total_amount or 0.0)
+        ret_tax = float(getattr(ret, "tax_amount", 0.0) or 0.0)
         results.append({
             "id": ret.id,
             "return_no": ret.return_no,
@@ -1163,7 +1192,10 @@ def list_purchase_returns(
             "supplier_name": ret.supplier.name if ret.supplier else "-",
             "supplier_phone": ret.supplier.phone if ret.supplier else "-",
             "return_date": str(ret.return_date),
-            "total_amount": float(ret.total_amount),
+            "total_amount": ret_tot,
+            "tax_percent": float(getattr(ret, "tax_percent", 0.0) or 0.0),
+            "tax_amount": ret_tax,
+            "grand_total": round(ret_tot + ret_tax, 2),
             "reason": ret.reason or "-",
             "notes": ret.notes or "-",
             "processed_by": ret.user.full_name if ret.user else "-",
@@ -1192,10 +1224,15 @@ def create_purchase_return(
     if payload.idempotency_key:
         existing_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
         if existing_ret:
+            ext_total = float(existing_ret.total_amount or 0.0)
+            ext_tax = float(existing_ret.tax_amount or 0.0)
             return {
                 "message": f"Retur Pembelian '{existing_ret.return_no}' telah diproses sebelumnya (Idempotent Resolution).",
                 "id": existing_ret.id,
-                "return_no": existing_ret.return_no
+                "return_no": existing_ret.return_no,
+                "tax_percent": float(existing_ret.tax_percent or 0.0),
+                "tax_amount": ext_tax,
+                "grand_total": round(ext_total + ext_tax, 2)
             }
 
     if not payload.receipt_id:
@@ -1212,11 +1249,24 @@ def create_purchase_return(
     supplier_id = gr.supplier_id
     po_id = gr.po_id
 
+    ret_dt = date.today()
+    if payload.return_date:
+        try:
+            ret_dt = datetime.strptime(payload.return_date.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
+
     today_str = datetime.now().strftime("%Y%m%d")
     count_today = db.query(PurchaseReturn).filter(PurchaseReturn.return_no.like(f"RET-{today_str}-%")).count() + 1
     return_no = f"RET-{today_str}-{count_today:04d}"
 
     total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
+
+    # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
+    # Warisi tarif PPN dari dokumen BPB terkait, atau gunakan override dari payload jika diisi secara eksplisit.
+    ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
+    ret_tax_amount = round(total_amt * ret_tax_percent / 100.0, 2)
+    ret_grand_total = round(total_amt + ret_tax_amount, 2)
 
     ret_product_ids = list({itm.product_id for itm in payload.items})
     ret_products_map = {}
@@ -1231,8 +1281,10 @@ def create_purchase_return(
         store_id=payload.store_id,
         supplier_id=supplier_id,
         user_id=current_user.id,
-        return_date=date.today(),
+        return_date=ret_dt,
         total_amount=total_amt,
+        tax_percent=ret_tax_percent,
+        tax_amount=ret_tax_amount,
         reason=payload.reason,
         notes=payload.notes,
         status="COMPLETED"
@@ -1250,6 +1302,7 @@ def create_purchase_return(
             raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
 
         line_sub = itm.return_qty * itm.buy_price
+        line_tax = round(line_sub * ret_tax_percent / 100.0, 2)
 
         ret_detail = PurchaseReturnDetail(
             return_id=new_ret.id,
@@ -1258,6 +1311,7 @@ def create_purchase_return(
             return_qty=itm.return_qty,
             buy_price=itm.buy_price,
             subtotal=line_sub,
+            tax_amount=line_tax,
             reason=itm.reason or payload.reason
         )
         db.add(ret_detail)
@@ -1285,6 +1339,14 @@ def create_purchase_return(
 
         stock_rec.stock_qty -= itm.return_qty
 
+        # 1.5 Kurangi kuantitas persediaan moving average
+        relieved_cost = relieve_cost(
+            db=db,
+            store_id=payload.store_id,
+            product_id=itm.product_id,
+            qty=itm.return_qty
+        )
+
         # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
         mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
         db.add(StockMovement(
@@ -1293,11 +1355,29 @@ def create_purchase_return(
             from_store_id=payload.store_id,
             from_rack_id=itm.rack_shelf_id,
             qty=-itm.return_qty,
+            unit_cost=relieved_cost,
             movement_type=MovementTypeEnum.SUPPLIER_RETURN,
             reference_no=return_no,
             notes=f"Retur Pembelian #{return_no} ke Supplier ID {payload.supplier_id}. Alasan: {payload.reason or '-'}",
             created_by=current_user.id
         ))
+
+    # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
+    if new_ret.receipt_id:
+        ap_rec = db.query(AccountsPayable).filter(
+            AccountsPayable.goods_receipt_id == new_ret.receipt_id,
+            AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+        ).with_for_update().first()
+        if ap_rec:
+            ap_disc_curr = float(ap_rec.discount_amount or 0.0)
+            ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
+            deduction = min(ap_rem_curr, ret_grand_total)
+            ap_rec.discount_amount = Decimal(str(round(ap_disc_curr + deduction, 2)))
+            ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {deduction:,.2f}"
+            ap_rec.recalculate_status()
+
+    # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D, Persediaan K, PPN Masukan K)
+    post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id)
 
     try:
         db.commit()
@@ -1306,11 +1386,22 @@ def create_purchase_return(
         if payload.idempotency_key and "idempotency_key" in str(ie).lower():
             winning_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
             if winning_ret:
+                win_total = float(winning_ret.total_amount or 0.0)
+                win_tax = float(winning_ret.tax_amount or 0.0)
                 return {
                     "message": f"Retur Pembelian '{winning_ret.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
                     "id": winning_ret.id,
-                    "return_no": winning_ret.return_no
+                    "return_no": winning_ret.return_no,
+                    "tax_percent": float(winning_ret.tax_percent or 0.0),
+                    "tax_amount": win_tax,
+                    "grand_total": round(win_total + win_tax, 2)
                 }
         raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
 
-    return {"message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!", "return_no": return_no}
+    return {
+        "message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!",
+        "return_no": return_no,
+        "tax_percent": ret_tax_percent,
+        "tax_amount": ret_tax_amount,
+        "grand_total": ret_grand_total
+    }

@@ -15,6 +15,7 @@ from app.models import (
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_role
+from app.services.journal_service import post_eod_batch, post_eom_closing
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
 
@@ -240,6 +241,19 @@ def close_the_day(
         db.query(Transaction).filter(Transaction.shift_id.in_(shift_ids)).update(
             {"daily_closing_id": new_closing.id}, synchronize_session=False
         )
+
+        # ⚡ GL-001 (Milestone 2): Posting Batch Jurnal Penjualan EOD secara atomik
+        try:
+            post_eod_batch(
+                db=db,
+                store_id=payload.store_id,
+                closing_date=target_date,
+                daily_closing_id=new_closing.id,
+                user_id=current_user.id
+            )
+        except Exception as je_err:
+            logger.error(f"[GL-EOD ERROR] Gagal membuat jurnal batch EOD: {je_err}")
+            raise HTTPException(status_code=500, detail=f"Gagal posting jurnal EOD ke General Ledger: {je_err}")
 
         # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
         store_name = store.name if store else "-"
@@ -649,6 +663,19 @@ def close_the_month(
         DailyClosing.closing_date >= first_date,
         DailyClosing.closing_date <= last_date
     ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
+
+    # ⚡ GL-002 (Milestone 2): Posting Jurnal Penutupan Bulanan (EOM Closing Entries)
+    try:
+        post_eom_closing(
+            db=db,
+            store_id=payload.store_id,
+            year=payload.period_year,
+            month=payload.period_month,
+            user_id=current_user.id
+        )
+    except Exception as eom_je_err:
+        logger.error(f"[GL-EOM ERROR] Gagal memposting jurnal penutupan buku bulanan: {eom_je_err}")
+        raise HTTPException(status_code=500, detail=f"Gagal memposting jurnal penutupan buku EOM: {eom_je_err}")
 
     # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
     store_name = store.name if store else "-"

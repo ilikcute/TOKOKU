@@ -20,7 +20,8 @@ from main import app  # noqa: E402
 from app.database import get_db  # noqa: E402
 from app.models import (  # noqa: E402
     AccountsPayable, Category, GoodsReceipt, PaymentTermEnum, POStatusEnum,
-    Product, ProductStock, PurchaseOrder, SalesReturn, ShiftLog, ShiftStatusEnum,
+    Product, ProductStock, PurchaseOrder, PurchaseReturn, PurchaseReturnDetail,
+    SalesReturn, ShiftLog, ShiftStatusEnum,
     Supplier, Transaction, TransactionDetail, User, WarehouseStore,
 )
 
@@ -232,6 +233,8 @@ def test_rekap_ppn_menggabungkan_keluaran_dan_masukan(data_rekap):
     # sedangkan DPP masukan menjumlahkan SELURUH penerimaan periode itu
     # (BPB tanpa faktur pajak tetap punya nilai barang 100.000).
     assert body["ppn_masukan"] == 11000.0
+    assert body["ppn_masukan_bruto"] == 11000.0
+    assert body["ppn_masukan_dikembalikan_retur"] == 0.0
     assert body["dpp_masukan"] == 200000.0
 
     # Kurang bayar = keluaran − masukan
@@ -241,6 +244,79 @@ def test_rekap_ppn_menggabungkan_keluaran_dan_masukan(data_rekap):
     # Dua BPB pada tanggal uji: satu tanpa faktur pajak, satu dengan.
     assert body["jumlah_penerimaan_barang"] == 2
     assert "retur pembelian" in body["catatan"].lower()
+
+
+def test_retur_pembelian_mengurangi_ppn_masukan_dan_memperbaiki_kurang_bayar(data_rekap):
+    """
+    ⚡ Menutup Celah PPN-001 (Fase 5):
+    Saat barang dari BPB berfaktur pajak diretur ke supplier:
+    1. PurchaseReturn mencatat tax_percent (11%) & tax_amount (5.500) secara proporsional.
+    2. Tax-summary mengurangkan PPN masukan:
+       PPN Masukan Netto = 11.000 (bruto) - 5.500 (retur) = 5.500.
+    3. Kurang Bayar terhitung akurat: 19.800 - 5.500 = 14.300 (bukan 8.800 semu).
+    """
+    db = next(get_db())
+    gr = db.query(GoodsReceipt).filter(GoodsReceipt.po_id == data_rekap["po_dengan_pajak"].id).first()
+    assert gr is not None, "BPB ber-PPN harus ditemukan"
+
+    # Retur 1 pcs (dari 2 pcs yang diterima) @ 50.000
+    ret_payload = {
+        "idempotency_key": None,
+        "receipt_id": gr.id,
+        "store_id": data_rekap["store_id"],
+        "supplier_id": data_rekap["supplier_id"],
+        "return_date": TGL_UJI.strftime("%Y-%m-%d"),
+        "reason": "Barang Cacat Produksi",
+        "notes": "Nota retur pajak masukan",
+        "items": [{
+            "product_id": int(data_rekap["produk"].id),
+            "return_qty": 1,
+            "buy_price": 50000.0,
+            "reason": "Cacat",
+        }],
+    }
+    ret_res = client.post("/api/procurement/returns", json=ret_payload, headers=data_rekap["headers"])
+    assert ret_res.status_code == 200, ret_res.text
+    ret_body = ret_res.json()
+
+    # Verifikasi payload respons retur
+    assert ret_body["tax_percent"] == 11.0
+    assert ret_body["tax_amount"] == 5500.0     # 11% x 50.000
+    assert ret_body["grand_total"] == 55500.0
+
+    # Verifikasi record database
+    db_check = next(get_db())
+    pret = db_check.query(PurchaseReturn).filter(PurchaseReturn.return_no == ret_body["return_no"]).first()
+    assert pret is not None
+    assert float(pret.tax_percent) == 11.0
+    assert float(pret.tax_amount) == 5500.0
+    assert float(pret.total_amount) == 50000.0
+
+    # Verifikasi saldo utang usaha (Accounts Payable) berkurang sebesar nilai barang + PPN retur
+    ap_check = db_check.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr.id).first()
+    assert ap_check is not None
+    assert float(ap_check.remaining_amount) == 55500.0   # 111.000 - 55.500
+
+    # Verifikasi endpoint tax-summary sekarang mengakumulasi retur pembelian sebagai pengurang masukan
+    params = {
+        "store_id": data_rekap["store_id"],
+        "start_date": TGL_UJI.strftime("%Y-%m-%d"),
+        "end_date": TGL_UJI.strftime("%Y-%m-%d"),
+    }
+    res = client.get("/api/accounting/tax-summary", params=params, headers=data_rekap["headers"])
+    assert res.status_code == 200, res.text
+    body = res.json()
+
+    assert body["ppn_masukan_bruto"] == 11000.0
+    assert body["ppn_masukan_dikembalikan_retur"] == 5500.0
+    assert body["ppn_masukan"] == 5500.0            # Netto setelah dikurangi retur
+    assert body["jumlah_retur_pembelian"] == 1
+
+    # Celah tertutup: kurang bayar tidak lagi tampak lebih kecil dari kewajiban sebenarnya!
+    # Keluaran netto (19.800) - Masukan netto (5.500) = Kurang Bayar (14.300)
+    assert body["kurang_bayar"] == 14300.0
+    assert body["lebih_bayar"] == 0.0
+    assert "telah memperhitungkan potongan retur pembelian" in body["catatan"].lower()
 
 
 def test_rekap_ppn_butuh_autentikasi():
@@ -296,3 +372,33 @@ def test_strip_ppn_muncul_hanya_saat_ada_pajak():
 
     view.destroy()
     root.destroy()
+
+
+def test_list_goods_receipts_memuat_pajak(data_rekap):
+    """Memastikan GET /api/procurement/receipts memuat tax_percent, tax_amount, dan grand_total."""
+    params = {"store_id": data_rekap["store_id"]}
+    res = client.get("/api/procurement/receipts", params=params, headers=data_rekap["headers"])
+    assert res.status_code == 200, res.text
+    data = res.json()
+    items = data.get("items") if isinstance(data, dict) else data
+    assert len(items) >= 1
+    sample = next((x for x in items if float(x.get("tax_percent", 0.0) or 0.0) > 0), None)
+    assert sample is not None, "Harus ada BPB ber-PPN pada hasil endpoint"
+    assert sample["tax_percent"] == 11.0
+    assert sample["tax_amount"] > 0
+    assert sample["grand_total"] == round(sample["total_amount"] + sample["tax_amount"], 2)
+
+
+def test_api_client_get_tax_summary():
+    """Memastikan metode desktop api_client.get_tax_summary memanggil path /api/accounting/tax-summary."""
+    from unittest.mock import patch
+    from desktop.api_client import api_client
+
+    with patch.object(api_client, "request", return_value={"ppn_masukan_dikembalikan_retur": 5500.0, "kurang_bayar": 14300.0}) as mock_req:
+        res = api_client.get_tax_summary(store_id=1, start_date="2026-10-12", end_date="2026-10-12")
+        mock_req.assert_called_once_with(
+            "GET", "/api/accounting/tax-summary",
+            params={"store_id": 1, "start_date": "2026-10-12", "end_date": "2026-10-12"}
+        )
+        assert res["ppn_masukan_dikembalikan_retur"] == 5500.0
+        assert res["kurang_bayar"] == 14300.0

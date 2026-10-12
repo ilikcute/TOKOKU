@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional, Any
+from typing import List, Optional, Any, Dict
 from datetime import datetime, date
+from decimal import Decimal
 from app.models import (
     MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum,
     ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum, CustomerTierEnum
@@ -942,8 +943,10 @@ class PurchaseReturnCreateSchema(BaseModel):
     po_id: Optional[int] = None
     store_id: int
     supplier_id: int
+    return_date: Optional[str] = Field(None, description="Tanggal retur pembelian (YYYY-MM-DD, default hari ini)")
     reason: Optional[str] = None
     notes: Optional[str] = None
+    tax_percent: Optional[float] = Field(None, ge=0.0, le=100.0, description="Tarif PPN masukan retur (jika None, otomatis mewarisi dari BPB)")
     items: List[ReturnItemSchema] = Field(..., min_length=1, description="Daftar item retur pembelian (wajib minimal 1 item)")
 
 # -----------------------------------------------------------------------------
@@ -1218,5 +1221,209 @@ class PaginatedAccountsReceivableOut(BaseModel):
         from_attributes = True
 
 
+# =============================================================================
+# GENERAL LEDGER & DOUBLE-ENTRY SCHEMAS (CoA & JURNAL UMUM)
+# =============================================================================
+class AccountCreate(BaseModel):
+    code: str
+    name: str
+    account_type: str
+    normal_balance: str
+    report_group: str
+    is_cash: bool = False
+    parent_code: Optional[str] = None
 
+
+class AccountUpdate(BaseModel):
+    name: Optional[str] = None
+    report_group: Optional[str] = None
+    is_cash: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class AccountOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    account_type: str
+    normal_balance: str
+    report_group: str
+    is_cash: bool
+    is_active: bool
+    is_system: bool
+    parent_code: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class JournalLineCreate(BaseModel):
+    account_code: str
+    debit: Decimal = Decimal("0.00")
+    credit: Decimal = Decimal("0.00")
+    description: Optional[str] = None
+
+
+class JournalLineOut(BaseModel):
+    id: int
+    account_id: int
+    account_code: str
+    account_name: str
+    debit: Decimal
+    credit: Decimal
+    description: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class JournalEntryManualCreate(BaseModel):
+    store_id: int
+    entry_date: date
+    description: str
+    lines: List[JournalLineCreate]
+
+
+class OpeningBalanceCreate(BaseModel):
+    store_id: int
+    year: int
+    lines: List[JournalLineCreate]
+
+
+class JournalEntryOut(BaseModel):
+    id: int
+    entry_no: str
+    store_id: int
+    entry_date: date
+    period_year: int
+    period_month: int
+    source_type: str
+    source_ref: str
+    daily_closing_id: Optional[int] = None
+    description: str
+    total_debit: Decimal
+    total_credit: Decimal
+    status: str
+    is_adjustment: bool
+    created_by: int
+    created_at: Optional[datetime] = None
+    lines: List[JournalLineOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class PaginatedJournalEntriesOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[JournalEntryOut]
+
+    class Config:
+        from_attributes = True
+
+
+# =============================================================================
+# FINANCIAL REPORTING SCHEMAS (LAPORAN KEUANGAN BACKOFFICE)
+# =============================================================================
+class TrialBalanceRowOut(BaseModel):
+    code: str
+    name: str
+    account_type: str
+    report_group: str
+    debit_mutation: Decimal
+    credit_mutation: Decimal
+    normal_balance: str
+    ending_balance: Decimal
+    ending_debit: Decimal
+    ending_credit: Decimal
+
+    class Config:
+        from_attributes = True
+
+
+class TrialBalanceOut(BaseModel):
+    as_of_date: date
+    store_id: Optional[int] = None
+    total_debit_mutation: Decimal
+    total_credit_mutation: Decimal
+    total_ending_debit: Decimal
+    total_ending_credit: Decimal
+    is_balanced: bool
+    rows: List[TrialBalanceRowOut]
+
+
+class ReportItemOut(BaseModel):
+    code: str
+    name: str
+    amount: Decimal
+
+
+class IncomeStatementOut(BaseModel):
+    start_date: date
+    end_date: date
+    store_id: Optional[int] = None
+    consolidated: bool = False
+    gross_sales: Decimal
+    sales_deductions: Dict[str, Any]
+    net_sales: Decimal
+    cogs: Decimal
+    gross_profit: Decimal
+    operating_expenses: Dict[str, Any]
+    operating_income: Decimal
+    other_income: Dict[str, Any]
+    other_expenses: Dict[str, Any]
+    net_income: Decimal
+
+
+class BalanceSheetOut(BaseModel):
+    as_of_date: date
+    store_id: Optional[int] = None
+    consolidated: bool = False
+    assets: Dict[str, Any]
+    liabilities: Dict[str, Any]
+    equity: Dict[str, Any]
+    total_liabilities_and_equity: Decimal
+    discrepancy: Decimal
+    is_balanced: bool
+
+
+class EquityStatementOut(BaseModel):
+    year: int
+    store_id: Optional[int] = None
+    consolidated: bool = False
+    beginning_equity: Decimal
+    additional_capital: Decimal
+    net_income: Decimal
+    withdrawals: Decimal
+    ending_equity: Decimal
+
+
+class CashFlowStatementOut(BaseModel):
+    start_date: date
+    end_date: date
+    store_id: Optional[int] = None
+    consolidated: bool = False
+    beginning_cash: Decimal
+    operating_activities: Dict[str, Any]
+    investing_activities: Dict[str, Any]
+    financing_activities: Dict[str, Any]
+    net_change_in_cash: Decimal
+    ending_cash: Decimal
+
+
+class NotesToFinancialStatementsOut(BaseModel):
+    year: int
+    as_of_date: date
+    store_id: Optional[int] = None
+    consolidated: bool = False
+    policies: Dict[str, Any]
+    cash_and_equivalents: Dict[str, Any]
+    accounts_payable: Dict[str, Any]
+    accounts_receivable: Dict[str, Any]
+    inventory_valuation: Dict[str, Any]
+    adjustments_and_corrections: List[Dict[str, Any]]
+    integrity_checks: Dict[str, Any]
 

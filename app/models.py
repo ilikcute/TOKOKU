@@ -79,6 +79,34 @@ class DebtStatusEnum(str, Enum):
     PAID = "LUNAS"            # Sudah lunas penuh
     CANCELLED = "DIBATALKAN"  # Dibatalkan / Dihapuskan (Write-off)
 
+class AccountTypeEnum(str, Enum):
+    ASET = "ASET"
+    KEWAJIBAN = "KEWAJIBAN"
+    EKUITAS = "EKUITAS"
+    PENDAPATAN = "PENDAPATAN"
+    BEBAN = "BEBAN"
+
+class NormalBalanceEnum(str, Enum):
+    DEBIT = "DEBIT"
+    KREDIT = "KREDIT"
+
+class JournalSourceTypeEnum(str, Enum):
+    EOD_SALES = "EOD_SALES"
+    PURCHASE_RECEIPT = "PURCHASE_RECEIPT"
+    PURCHASE_RETURN = "PURCHASE_RETURN"
+    SALES_RETURN = "SALES_RETURN"
+    AP_PAYMENT = "AP_PAYMENT"
+    AR_PAYMENT = "AR_PAYMENT"
+    CASH_MOVEMENT = "CASH_MOVEMENT"
+    STOCK_OPNAME = "STOCK_OPNAME"
+    OPENING_BALANCE = "OPENING_BALANCE"
+    MANUAL_ADJUSTMENT = "MANUAL_ADJUSTMENT"
+    EOM_CLOSING = "EOM_CLOSING"
+
+class JournalEntryStatusEnum(str, Enum):
+    POSTED = "POSTED"
+    REVERSED = "REVERSED"
+
 
 # -----------------------------------------------------------------------------
 # MASTER MODELS
@@ -330,6 +358,28 @@ class ProductStock(Base):
     store = relationship("WarehouseStore", back_populates="stocks")
     rack = relationship("RackShelf", back_populates="stocks")
 
+# -----------------------------------------------------------------------------
+# ⚡ HPP-001 (Milestone 1): MOVING AVERAGE COSTING (HPP & VALUASI PERSEDIAAN)
+# -----------------------------------------------------------------------------
+class ProductAvgCost(Base):
+    __tablename__ = "product_avg_costs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    qty_on_hand = Column(Integer, default=0, nullable=False)
+    avg_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
+    total_value = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    store = relationship("WarehouseStore")
+    product = relationship("Product")
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", name="uq_pac_store_product"),
+        Index("idx_pac_store_prod", "store_id", "product_id"),
+    )
+
 class StockMovement(Base):
     __tablename__ = "stock_movements"
     id = Column(Integer, primary_key=True, index=True)
@@ -340,6 +390,8 @@ class StockMovement(Base):
     to_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     to_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
     qty = Column(Integer, nullable=False)
+    # ⚡ HPP-001: Biaya per unit mutasi stok untuk audit trail & valuasi historis
+    unit_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
     movement_type = Column(SQLEnum(MovementTypeEnum), nullable=False)
     reference_no = Column(String(100), nullable=True)
     notes = Column(Text, nullable=True)
@@ -651,6 +703,9 @@ class TransactionDetail(Base):
     tax_rate = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
     tax_base = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    # ⚡ HPP-001 (Milestone 1): Snapshot harga pokok (Cost of Goods Sold) saat kejadian.
+    unit_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
+    line_cost = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
 
     transaction = relationship("Transaction", back_populates="details")
     product = relationship("Product", back_populates="transaction_details")
@@ -942,6 +997,9 @@ class PurchaseReturn(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
     return_date = Column(Date, default=date.today)
     total_amount = Column(Numeric(15, 2), default=0.00)
+    # ⚡ PPN-001 (FASE 5): Nilai PPN masukan yang dikurangkan/dibatalkan lewat retur pembelian (Nota Retur Pajak).
+    tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     reason = Column(String(255), nullable=True) # Rusak / Expired / Salah Kirim
     notes = Column(Text, nullable=True)
     status = Column(String(30), default="COMPLETED") # COMPLETED, PENDING_SUPPLIER_REPLACEMENT
@@ -963,6 +1021,7 @@ class PurchaseReturnDetail(Base):
     return_qty = Column(Integer, nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     reason = Column(String(255), nullable=True)
 
     purchase_return = relationship("PurchaseReturn", back_populates="details")
@@ -1148,5 +1207,77 @@ class ReceivableInstallment(Base):
     receivable = relationship("AccountsReceivable", back_populates="installments")
     user = relationship("User", foreign_keys=[created_by])
     shift = relationship("ShiftLog")
+
+
+# =============================================================================
+# GENERAL LEDGER & DOUBLE-ENTRY ACCOUNTING (BUKU BESAR & JURNAL UMUM)
+# =============================================================================
+class Account(Base):
+    __tablename__ = "accounts"
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(20), unique=True, nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    account_type = Column(SQLEnum(AccountTypeEnum), nullable=False)
+    normal_balance = Column(SQLEnum(NormalBalanceEnum), nullable=False)
+    report_group = Column(String(60), nullable=False)
+    is_cash = Column(Boolean, default=False, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_system = Column(Boolean, default=True, nullable=False)
+    parent_code = Column(String(20), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    lines = relationship("JournalLine", back_populates="account")
+
+
+class JournalEntry(Base):
+    __tablename__ = "journal_entries"
+    id = Column(Integer, primary_key=True, index=True)
+    entry_no = Column(String(50), unique=True, nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    entry_date = Column(Date, nullable=False, index=True)
+    period_year = Column(Integer, nullable=False, index=True)
+    period_month = Column(Integer, nullable=False, index=True)
+    source_type = Column(SQLEnum(JournalSourceTypeEnum), nullable=False)
+    source_ref = Column(String(60), nullable=False)
+    daily_closing_id = Column(Integer, ForeignKey("daily_closings.id"), nullable=True)
+    description = Column(String(255), nullable=False)
+    total_debit = Column(Numeric(15, 2), default=0.00, nullable=False)
+    total_credit = Column(Numeric(15, 2), default=0.00, nullable=False)
+    status = Column(SQLEnum(JournalEntryStatusEnum), default=JournalEntryStatusEnum.POSTED, nullable=False)
+    is_adjustment = Column(Boolean, default=False, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "source_type", "source_ref", name="uq_je_store_source"),
+        Index("idx_je_period", "store_id", "period_year", "period_month"),
+        Index("idx_je_date", "store_id", "entry_date"),
+    )
+
+    store = relationship("WarehouseStore")
+    daily_closing = relationship("DailyClosing")
+    creator = relationship("User", foreign_keys=[created_by])
+    lines = relationship("JournalLine", back_populates="entry", cascade="all, delete-orphan")
+
+
+class JournalLine(Base):
+    __tablename__ = "journal_lines"
+    id = Column(Integer, primary_key=True, index=True)
+    journal_entry_id = Column(Integer, ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    debit = Column(Numeric(15, 2), default=0.00, nullable=False)
+    credit = Column(Numeric(15, 2), default=0.00, nullable=False)
+    description = Column(String(255), nullable=True)
+
+    __table_args__ = (
+        Index("idx_jl_entry", "journal_entry_id"),
+        Index("idx_jl_account", "account_id", "store_id"),
+    )
+
+    entry = relationship("JournalEntry", back_populates="lines")
+    account = relationship("Account", back_populates="lines")
+    store = relationship("WarehouseStore")
+
 
 

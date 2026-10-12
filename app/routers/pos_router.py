@@ -19,6 +19,8 @@ from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings
 from app.utils.money import to_decimal, quantize_money, money_to_float, ZERO_MONEY
+from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
+from app.services.journal_service import post_from_sales_return
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 
@@ -742,6 +744,15 @@ def pos_checkout(
             for item in sorted_items:
                 prod = item["product"]
 
+                # ⚡ HPP-001: Ambil snapshot biaya pokok rata-rata bergerak (Moving Average)
+                item_unit_cost = relieve_cost(
+                    db=db,
+                    store_id=payload.store_id,
+                    product_id=item["product_id"],
+                    qty=item["qty"]
+                )
+                item_line_cost = quantize_money(to_decimal(item["qty"]) * item_unit_cost)
+
                 detail = TransactionDetail(
                     transaction_id=transaction.id,
                     product_id=item["product_id"],
@@ -750,6 +761,8 @@ def pos_checkout(
                     sell_price=item["sell_price"],
                     discount_amount=item["discount_amount"],
                     subtotal=item["subtotal"],
+                    unit_cost=item_unit_cost,
+                    line_cost=item_line_cost,
                     # ⚡ PPN-001: snapshot pajak per baris — dibaca ulang saat cetak
                     # ulang struk & retur, sehingga tetap benar walau status PPN
                     # atau tarif produk berubah di kemudian hari.
@@ -794,6 +807,7 @@ def pos_checkout(
                     from_store_id=payload.store_id,
                     from_rack_id=item["rack_shelf_id"] or (stock_record.rack_shelf_id if stock_record else None),
                     qty=-item["qty"],
+                    unit_cost=item_unit_cost,
                     movement_type=MovementTypeEnum.CASHIER_SALE,
                     reference_no=trx_no,
                     notes=f"Penjualan Kasir No. {trx_no}",
@@ -1182,7 +1196,7 @@ def get_transactions_summary(
     agg = query.with_entities(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("tot_sales"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("tot_discount"),
-        func.coalesce(func.sum(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)), 0).label("tot_cogs"),
+        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
         func.count(func.distinct(Transaction.id)).label("tot_trxs"),
         func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust"),
@@ -1422,7 +1436,8 @@ def get_sales_by_items_summary(
         func.sum(TransactionDetail.qty).label("total_qty"),
         func.count(func.distinct(Transaction.id)).label("total_trxs"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0.0).label("total_discount"),
-        func.coalesce(func.sum(TransactionDetail.subtotal), 0.0).label("total_sales")
+        func.coalesce(func.sum(TransactionDetail.subtotal), 0.0).label("total_sales"),
+        func.coalesce(func.sum(TransactionDetail.line_cost), 0.0).label("raw_line_cost")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -1475,6 +1490,11 @@ def get_sales_by_items_summary(
     # Buat subquery agregasi (CTE style)
     item_sales = sub_query.group_by(TransactionDetail.product_id).subquery("item_sales")
 
+    c_cogs = case(
+        (item_sales.c.raw_line_cost > 0, item_sales.c.raw_line_cost),
+        else_=item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)
+    )
+
     # TAHAP 2: Join hasil agregasi ringan dengan master Product & Category
     query = db.query(
         item_sales.c.product_id,
@@ -1487,7 +1507,7 @@ def get_sales_by_items_summary(
         item_sales.c.total_trxs,
         item_sales.c.total_discount,
         item_sales.c.total_sales,
-        (item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)).label("total_cogs")
+        c_cogs.label("total_cogs")
     ).join(
         Product, item_sales.c.product_id == Product.id
     ).outerjoin(
@@ -1518,7 +1538,6 @@ def get_sales_by_items_summary(
     s_col = (sort_by or "qty").lower()
     c_qty = func.coalesce(item_sales.c.total_qty, 0)
     c_sales = func.coalesce(item_sales.c.total_sales, 0.0)
-    c_cogs = item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)
     c_margin = c_sales - c_cogs
     c_margin_pct = case((c_sales > 0, (c_margin / c_sales) * 100.0), else_=0.0)
 
@@ -1561,7 +1580,7 @@ def get_sales_by_items_summary(
         func.sum(item_sales.c.total_sales).over().label("w_sales"),
         func.sum(item_sales.c.total_discount).over().label("w_discount"),
         func.sum(item_sales.c.total_qty).over().label("w_qty"),
-        func.sum(item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)).over().label("w_cogs"),
+        func.sum(c_cogs).over().label("w_cogs"),
     ).order_by(*order_exprs)
 
     if eff_limit is not None:
@@ -1586,7 +1605,7 @@ def get_sales_by_items_summary(
             func.coalesce(func.sum(item_sales.c.total_discount), 0.0).label("t_discount"),
             func.coalesce(func.sum(item_sales.c.total_qty), 0).label("t_qty"),
             func.coalesce(
-                func.sum(item_sales.c.total_qty * func.coalesce(Product.buy_price, 0.0)), 0.0
+                func.sum(c_cogs), 0.0
             ).label("t_cogs"),
         ).one()
         total_count = int(totals_row.t_rows or 0)
@@ -1919,6 +1938,15 @@ def pos_sales_return(
         ))
 
         # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
+        ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, payload.store_id, itm.product_id)
+        receive_cost(
+            db=db,
+            store_id=payload.store_id,
+            product_id=itm.product_id,
+            qty=itm.qty,
+            unit_price=ret_unit_cost
+        )
+
         mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
         movement = StockMovement(
             movement_no=mov_no,
@@ -1926,6 +1954,7 @@ def pos_sales_return(
             to_store_id=payload.store_id,
             to_rack_id=itm.rack_shelf_id,
             qty=itm.qty,
+            unit_cost=ret_unit_cost,
             movement_type=MovementTypeEnum.SALES_RETURN,
             reference_no=return_no,
             notes=f"Retur Penjualan #{return_no} (Nota #{payload.transaction_no}). Alasan: {itm.reason or payload.notes or '-'}",
@@ -1953,6 +1982,9 @@ def pos_sales_return(
         shift.total_debit_sales = max(ZERO_MONEY, to_decimal(shift.total_debit_sales) - total_refund_amount)
     elif refund_method == PaymentMethodEnum.CREDIT:
         shift.total_credit_sales = max(ZERO_MONEY, to_decimal(shift.total_credit_sales) - total_refund_amount)
+
+    # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, Kas/Refund K, Persediaan D, HPP K)
+    post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id)
 
     try:
         db.commit()
