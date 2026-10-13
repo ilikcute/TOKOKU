@@ -6,7 +6,8 @@ from sqlalchemy import func, and_, or_, case
 
 from app.models import (
     Product, ProductStock, StockMovement, MovementTypeEnum,
-    DailyStockBalance, MonthlyStockBalance, WarehouseStore, User
+    DailyStockBalance, MonthlyStockBalance, WarehouseStore, User,
+    ProductAvgCost
 )
 
 logger = logging.getLogger(__name__)
@@ -262,9 +263,14 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     existing_rec_map = {r.product_id: r for r in existing_records}
     new_daily_records = []
 
+    # ⚡ HPP Moving Average: Pre-fetch cost map untuk efisiensi O(1) & valuasi akuntansi
+    avg_costs = db.query(ProductAvgCost).filter(ProductAvgCost.store_id == store_id).all()
+    avg_cost_map = {pac.product_id: float(pac.avg_cost) for pac in avg_costs if pac.avg_cost and pac.avg_cost > 0}
+
     for p in products:
         p_id = p.id
-        buy_p = float(p.buy_price or 0.0)
+        avg_c = avg_cost_map.get(p_id)
+        buy_p = avg_c if avg_c is not None else float(p.buy_price or 0.0)
 
         # Saldo awal (O(1) memory lookup)
         if p_id in prev_map:
@@ -434,9 +440,14 @@ def generate_monthly_stock_snapshot(
     existing_monthly_map = {r.product_id: r for r in existing_monthly_records}
     new_monthly_records = []
 
+    # ⚡ HPP Moving Average: Pre-fetch cost map untuk efisiensi O(1) & valuasi akuntansi bulanan
+    avg_costs = db.query(ProductAvgCost).filter(ProductAvgCost.store_id == store_id).all()
+    avg_cost_map = {pac.product_id: float(pac.avg_cost) for pac in avg_costs if pac.avg_cost and pac.avg_cost > 0}
+
     for p in products:
         p_id = p.id
-        buy_p = float(p.buy_price or 0.0)
+        avg_c = avg_cost_map.get(p_id)
+        buy_p = avg_c if avg_c is not None else float(p.buy_price or 0.0)
 
         # O(1) memory lookups
         first_day_bal = first_day_map.get(p_id)
@@ -765,6 +776,11 @@ def get_stock_card_report(
         "total_in": total_in,
         "total_out": total_out,
         "closing_balance": max(0, running_qty),
-        "total_cost_value": max(0, running_qty) * float(product.buy_price or 0.0),
+        "total_cost_value": max(0, running_qty) * float(
+            (db.query(ProductAvgCost.avg_cost).filter(
+                ProductAvgCost.store_id == store_id,
+                ProductAvgCost.product_id == product.id
+            ).scalar() or 0.0) or (product.buy_price or 0.0)
+        ),
         "movements": entries
     }

@@ -945,18 +945,21 @@ class LegacyMigrationRunner:
                 sts_jual_val = str(row.get("sts_jual", "T")).strip().upper()
                 pay_method = "CREDIT" if sts_jual_val == "K" else "CASH"
 
+                # ⚡ PPN-001: Dasar Pengenaan Pajak (DPP) tingkat nota
+                dpp = max(0.0, subtotal - dskn) if tax > 0 else 0.0
+
                 batch.append((
                     kd_jual, shift_id, store_id, user_id, cust_id, c_name,
-                    subtotal, dskn, tax, gtot, pay_method, pay, change, "COMPLETED", created_at
+                    subtotal, dskn, tax, dpp, gtot, pay_method, pay, change, "COMPLETED", created_at
                 ))
 
                 if len(batch) >= self.batch_size:
                     tgt_cur.executemany("""
                         INSERT INTO transactions (
                             transaction_no, shift_id, store_id, user_id, customer_id, customer_name,
-                            subtotal, discount_promo, tax, grand_total, payment_method, pay_amount,
+                            subtotal, discount_promo, tax, dpp, grand_total, payment_method, pay_amount,
                             change_amount, status, created_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON DUPLICATE KEY UPDATE transaction_no=transaction_no;
                     """, batch)
                     batch = []
@@ -965,9 +968,9 @@ class LegacyMigrationRunner:
                 tgt_cur.executemany("""
                     INSERT INTO transactions (
                         transaction_no, shift_id, store_id, user_id, customer_id, customer_name,
-                        subtotal, discount_promo, tax, grand_total, payment_method, pay_amount,
+                        subtotal, discount_promo, tax, dpp, grand_total, payment_method, pay_amount,
                         change_amount, status, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE transaction_no=transaction_no;
                 """, batch)
 
@@ -1842,6 +1845,10 @@ class LegacyMigrationRunner:
                   COALESCE(SUM(CASE WHEN payment_method = 'QRIS' THEN grand_total ELSE 0 END),0) AS qris,
                   COALESCE(SUM(CASE WHEN payment_method = 'DEBIT' THEN grand_total ELSE 0 END),0) AS debit,
                   COALESCE(SUM(CASE WHEN payment_method = 'CREDIT' THEN grand_total ELSE 0 END),0) AS credit,
+                  COALESCE(SUM(tax), 0) AS total_tax,
+                  COALESCE(SUM(CASE WHEN dpp > 0 THEN dpp WHEN tax > 0 THEN (subtotal - discount_promo) ELSE 0 END), 0) AS total_dpp,
+                  COALESCE(SUM(CASE WHEN tax > 0 THEN (subtotal - discount_promo) ELSE 0 END), 0) AS total_taxable_net_sales,
+                  COALESCE(SUM(CASE WHEN tax = 0 THEN (subtotal - discount_promo) ELSE 0 END), 0) AS total_non_taxable_sales,
                   COUNT(*) AS trxs
                 FROM transactions
                 WHERE shift_id IN ({placeholders});
@@ -1851,6 +1858,10 @@ class LegacyMigrationRunner:
             g_qris = float(txs["qris"] or 0)
             g_debit = float(txs["debit"] or 0)
             g_credit = float(txs["credit"] or 0)
+            g_tax = float(txs["total_tax"] or 0)
+            g_dpp = float(txs["total_dpp"] or 0)
+            g_taxable_net = float(txs["total_taxable_net_sales"] or 0)
+            g_non_taxable = float(txs["total_non_taxable_sales"] or 0)
             grand_sales = g_cash + g_qris + g_debit + g_credit
             total_trxs = int(txs["trxs"] or 0)
             # Shift CLOSED tanpa transaksi -> tetap dicatat dengan total penjualan 0
@@ -1880,13 +1891,17 @@ class LegacyMigrationRunner:
                     closing_no, store_id, closing_date, total_shifts, total_transactions,
                     grand_total_sales, total_cash, total_qris, total_debit, total_credit,
                     total_cash_float, total_other_income, total_expenses, total_cash_drops,
-                    total_float_adds, total_discrepancy, closed_by, status, is_synced, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'LOCKED', 1, NOW());
+                    total_float_adds, total_discrepancy,
+                    total_dpp, total_tax, total_taxable_net_sales, total_non_taxable_sales,
+                    closed_by, status, is_synced, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'LOCKED', 1, NOW());
             """, (
                 closing_no, cstore, cdate.strftime('%Y-%m-%d'), total_shift_count, total_trxs,
                 grand_sales, g_cash, g_qris, g_debit, g_credit,
                 total_cash_float, other_in, expenses, cash_drops, float_adds,
-                total_discrepancy, admin_id
+                total_discrepancy,
+                g_dpp, g_tax, g_taxable_net, g_non_taxable,
+                admin_id
             ))
             daily_id = tgt_cur.lastrowid
             daily_created += 1
@@ -1941,7 +1956,11 @@ class LegacyMigrationRunner:
                   COALESCE(SUM(grand_total_sales),0) AS g_sales,
                   COALESCE(SUM(total_cash),0) AS cash, COALESCE(SUM(total_qris),0) AS qris,
                   COALESCE(SUM(total_debit),0) AS debit, COALESCE(SUM(total_credit),0) AS credit,
-                  COALESCE(SUM(total_discrepancy),0) AS disc
+                  COALESCE(SUM(total_discrepancy),0) AS disc,
+                  COALESCE(SUM(total_dpp),0) AS m_dpp,
+                  COALESCE(SUM(total_tax),0) AS m_tax,
+                  COALESCE(SUM(total_taxable_net_sales),0) AS m_taxable,
+                  COALESCE(SUM(total_non_taxable_sales),0) AS m_nontaxable
                 FROM daily_closings
                 WHERE store_id = %s AND YEAR(closing_date) = %s AND MONTH(closing_date) = %s;
             """, (cstore, pyear, pmonth))
@@ -1956,6 +1975,10 @@ class LegacyMigrationRunner:
             debit = float(m_agg["debit"] or 0)
             credit = float(m_agg["credit"] or 0)
             disc = float(m_agg["disc"] or 0)
+            m_dpp = float(m_agg["m_dpp"] or 0)
+            m_tax = float(m_agg["m_tax"] or 0)
+            m_taxable = float(m_agg["m_taxable"] or 0)
+            m_nontaxable = float(m_agg["m_nontaxable"] or 0)
 
             # ---- Nilai aset inventori bulanan dari monthly_stock_balances yang ada ----
             tgt_cur.execute("""
@@ -1972,12 +1995,16 @@ class LegacyMigrationRunner:
                     closing_no, store_id, period_year, period_month, total_days_operated,
                     total_shifts, total_transactions, grand_total_sales, total_cash, total_qris,
                     total_debit, total_credit, total_discrepancy, total_inventory_items,
-                    total_inventory_cost_value, closed_by, status, created_at
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'LOCKED',NOW());
+                    total_inventory_cost_value,
+                    total_dpp, total_tax, total_taxable_net_sales, total_non_taxable_sales,
+                    closed_by, status, created_at
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'LOCKED',NOW());
             """, (
                 closing_no, cstore, pyear, pmonth, days, shifts, trxs,
                 g_sales, cash, qris, debit, credit, disc,
-                inv_items, inv_val, admin_id
+                inv_items, inv_val,
+                m_dpp, m_tax, m_taxable, m_nontaxable,
+                admin_id
             ))
             monthly_id = tgt_cur.lastrowid
             monthly_created += 1

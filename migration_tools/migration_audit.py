@@ -123,7 +123,7 @@ def run_audit(source_cfg, target_cfg, export_csv=False, progress_callback=None):
                    w.name AS store_name, w.code AS store_code,
                    COALESCE(x.item_count,0) AS item_count,
                    COALESCE(x.items_subtotal_sum,0) AS items_subtotal_sum,
-                   (t.grand_total - COALESCE(x.items_subtotal_sum,0)) AS discrepancy,
+                   (t.grand_total - (COALESCE(x.items_subtotal_sum,0) - COALESCE(t.discount_promo,0) + COALESCE(t.tax,0))) AS discrepancy,
                    COALESCE(lg.legacy_subtotal,0) AS legacy_subtotal,
                    COALESCE(lg.legacy_qty,0)      AS legacy_qty,
                    COALESCE(rg.reg_subtotal,0)    AS non_legacy_subtotal
@@ -138,7 +138,7 @@ def run_audit(source_cfg, target_cfg, export_csv=False, progress_callback=None):
                        WHERE p.name NOT LIKE 'Item Terhapus%' GROUP BY transaction_id) rg ON rg.transaction_id = t.id
             JOIN users u             ON u.id = t.user_id
             JOIN warehouses_stores w ON w.id = t.store_id
-            WHERE t.status = 'COMPLETED' AND ABS(t.grand_total - x.items_subtotal_sum) > 0.01
+            WHERE t.status = 'COMPLETED' AND ABS(t.grand_total - (x.items_subtotal_sum - COALESCE(t.discount_promo,0) + COALESCE(t.tax,0))) > 0.01
             ORDER BY t.created_at ASC
         """)
         mismatch = tc.fetchall()
@@ -185,9 +185,13 @@ def run_audit(source_cfg, target_cfg, export_csv=False, progress_callback=None):
         src_detail_count = {}
         for c in _chunks(all_nos, 500):
             ph = ",".join(["%s"] * len(c))
-            sc.execute(f"SELECT kd_jual, ttl_jual FROM t_jual WHERE kd_jual IN ({ph})", c)
+            sc.execute(f"SELECT kd_jual, ttl_jual, tot_dskn, dskn_nota_rp, ppn_jual FROM t_jual WHERE kd_jual IN ({ph})", c)
             for r in sc.fetchall():
-                src_headers[r["kd_jual"]] = _dec(r["ttl_jual"])
+                src_headers[r["kd_jual"]] = {
+                    "ttl_jual": _dec(r["ttl_jual"]),
+                    "disc": _dec(r.get("tot_dskn")) + _dec(r.get("dskn_nota_rp")),
+                    "tax": _dec(r.get("ppn_jual"))
+                }
             sc.execute(f"SELECT kd_jual, SUM(total_detail) s, COUNT(*) c FROM t_jual_detail WHERE kd_jual IN ({ph}) GROUP BY kd_jual", c)
             for r in sc.fetchall():
                 src_detail_sum[r["kd_jual"]] = _dec(r["s"])
@@ -196,15 +200,19 @@ def run_audit(source_cfg, target_cfg, export_csv=False, progress_callback=None):
         reconcile_rows = []
 
         def _reconcile(no, tgt_disc, target_id):
-            src_ttl = src_headers.get(no)
+            src_info = src_headers.get(no)
+            src_ttl = src_info["ttl_jual"] if src_info else None
+            src_disc_val = src_info["disc"] if src_info else 0.0
+            src_tax_val = src_info["tax"] if src_info else 0.0
             src_sum = src_detail_sum.get(no, 0.0)
             src_cnt = src_detail_count.get(no, 0)
-            src_disc = (src_ttl - src_sum) if src_ttl is not None else None
+            src_expected = (src_sum - src_disc_val + src_tax_val) if src_ttl is not None else None
+            src_disc = (src_ttl - src_expected) if src_ttl is not None else None
             if src_ttl is None:
                 status = "SUMBER_TIDAK_ADA" if src_cnt == 0 else "DETAIL_AZIMUT"
             elif src_ttl is not None and src_cnt == 0:
                 status = "HEADER_SUMBER_TANPA_DETAIL"
-            elif src_disc is not None and abs(src_disc - tgt_disc) < 1:
+            elif src_disc is not None and abs(src_disc - (tgt_disc or 0.0)) < 1:
                 status = "SUDAH_ADA_DI_SUMBER"
             else:
                 status = "DIBUAT_OLEH_MIGRASI"
