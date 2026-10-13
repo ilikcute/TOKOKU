@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Union, Dict
 from datetime import datetime
 
@@ -12,9 +13,17 @@ from app.models import (
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
-from app.schemas import CategoryCreate, CategoryUpdate, CategoryOut, UnitCreate, UnitUpdate, UnitOut, ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate, PriceTagQueueOut
+from app.schemas import (
+    CategoryCreate, CategoryUpdate, CategoryOut,
+    UnitCreate, UnitUpdate, UnitOut,
+    ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate,
+    PriceTagQueueCreate, PriceTagMarkPrintedRequest, PriceTagQueueOut,
+    PromotionCreate, PromotionUpdate, PromotionOut, PromoSimulationRequest, PromotionSimulateRequest,
+    BulkImportProductItem, BulkImportProductsRequest
+)
 from app.auth import get_current_user, require_role
 from app.routers.pos_router import invalidate_promo_cache
+from app.services.document_number_service import generate_promotion_code
 
 router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
 
@@ -302,17 +311,16 @@ def get_price_tag_queue(
 
 @router.post("/price-tags/queue")
 def add_to_price_tag_queue(
-    payload: dict,
+    payload: PriceTagQueueCreate,
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
     db: Session = Depends(get_db)
 ):
-    product_id = payload.get("product_id")
-    prod = db.query(Product).filter(Product.id == product_id).first()
+    prod = db.query(Product).filter(Product.id == payload.product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     
-    new_price = float(payload.get("new_price", prod.sell_price))
-    old_price = float(payload.get("old_price", prod.sell_price))
+    new_price = float(payload.new_price if payload.new_price is not None else prod.sell_price)
+    old_price = float(payload.old_price if payload.old_price is not None else prod.sell_price)
 
     queue_item = PriceTagQueue(
         product_id=prod.id,
@@ -327,12 +335,14 @@ def add_to_price_tag_queue(
 
 @router.post("/price-tags/mark-printed")
 def mark_price_tags_printed(
-    payload: Any = Body(...),
+    payload: Union[PriceTagMarkPrintedRequest, List[int]] = Body(...),
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     if isinstance(payload, list):
         ids = payload
+    elif isinstance(payload, PriceTagMarkPrintedRequest):
+        ids = payload.ids
     elif isinstance(payload, dict):
         ids = payload.get("ids", [])
     else:
@@ -460,20 +470,20 @@ def list_promotions(
 
 @router.post("/promotions/simulate")
 def simulate_promotion(
-    payload: dict,
+    payload: PromoSimulationRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    product_id = payload.get("product_id")
-    category_id = payload.get("category_id")
-    promo_type = payload.get("promo_type", "DIRECT_DISCOUNT")
-    discount_percent = float(payload.get("discount_percent") or 0.0)
-    discount_amount = float(payload.get("discount_amount") or 0.0)
-    min_purchase_qty = int(payload.get("min_purchase_qty") or 1)
-    reward_product_id = payload.get("reward_product_id")
-    reward_qty = int(payload.get("reward_qty") or 1)
-    is_stackable = bool(payload.get("is_stackable", False))
-    customer_tier = str(payload.get("customer_tier", "REGULAR")).upper()
+    product_id = payload.product_id
+    category_id = payload.category_id
+    promo_type = payload.promo_type or "DIRECT_DISCOUNT"
+    discount_percent = float(payload.discount_percent or 0.0)
+    discount_amount = float(payload.discount_amount or 0.0)
+    min_purchase_qty = int(payload.min_purchase_qty or 1)
+    reward_product_id = payload.reward_product_id
+    reward_qty = int(payload.reward_qty or 1)
+    is_stackable = bool(payload.is_stackable or False)
+    customer_tier = str(payload.customer_tier or "REGULAR").upper()
 
     target_products = []
     if product_id:
@@ -594,53 +604,36 @@ def simulate_promotion(
 
 @router.post("/promotions")
 def create_promotion(
-    payload: dict,
+    payload: PromotionCreate,
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
-    code = payload.get("code")
-    name = payload.get("name")
+    name = (payload.name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Nama promo wajib diisi!")
 
-    if not code or not code.strip():
-        # Auto generate code
-        last_pr = db.query(Promotion).order_by(Promotion.id.desc()).first()
-        next_num = (last_pr.id + 1) if last_pr else 1
-        code = f"PRM-{next_num:04d}"
+    raw_code = payload.code
+    is_auto_code = not raw_code or not raw_code.strip()
+    if is_auto_code:
+        code = generate_promotion_code(db)
+    else:
+        code = raw_code.strip().upper()
+        if db.query(Promotion).filter(Promotion.code == code).first():
+            raise HTTPException(status_code=400, detail=f"Kode promo '{code}' sudah digunakan!")
 
-    if db.query(Promotion).filter(Promotion.code == code).first():
-        raise HTTPException(status_code=400, detail=f"Kode promo '{code}' sudah digunakan!")
-
-    promo_type_str = payload.get("promo_type", "DIRECT_DISCOUNT")
+    promo_type_str = payload.promo_type or "DIRECT_DISCOUNT"
     try:
         promo_type_enum = PromotionTypeEnum(promo_type_str)
     except Exception:
         promo_type_enum = PromotionTypeEnum.DIRECT_DISCOUNT
 
-    from datetime import date
-    start_d = payload.get("start_date")
-    end_d = payload.get("end_date")
-    if isinstance(start_d, str) and start_d.strip() and start_d != "-":
-        try:
-            start_d = datetime.strptime(start_d.strip()[:10], "%Y-%m-%d").date()
-        except Exception:
-            start_d = None
-    else:
-        start_d = None
+    start_d = payload.start_date
+    end_d = payload.end_date
 
-    if isinstance(end_d, str) and end_d.strip() and end_d != "-":
-        try:
-            end_d = datetime.strptime(end_d.strip()[:10], "%Y-%m-%d").date()
-        except Exception:
-            end_d = None
-    else:
-        end_d = None
-
-    auto_pt = bool(payload.get("auto_price_tag", True))
-    prod_id = payload.get("product_id") or None
-    cat_id = payload.get("category_id") or None
-    reward_prod_id = payload.get("reward_product_id") or None
+    auto_pt = bool(payload.auto_price_tag) if payload.auto_price_tag is not None else True
+    prod_id = payload.product_id
+    cat_id = payload.category_id
+    reward_prod_id = payload.reward_product_id
 
     new_promo = Promotion(
         code=code.upper(),
@@ -649,22 +642,34 @@ def create_promotion(
         product_id=prod_id,
         category_id=cat_id,
         reward_product_id=reward_prod_id,
-        reward_qty=int(payload.get("reward_qty") or 1),
-        discount_percent=float(payload.get("discount_percent") or 0),
-        discount_amount=float(payload.get("discount_amount") or 0),
-        min_purchase_qty=int(payload.get("min_purchase_qty") or 1),
-        min_purchase_amount=float(payload.get("min_purchase_amount") or 0),
-        is_stackable=bool(payload.get("is_stackable", False)),
-        floor_price_protection=bool(payload.get("floor_price_protection", True)),
-        target_tier=str(payload.get("target_tier", "ALL")),
+        reward_qty=int(payload.reward_qty or 1),
+        discount_percent=float(payload.discount_percent or 0),
+        discount_amount=float(payload.discount_amount or 0),
+        min_purchase_qty=int(payload.min_purchase_qty or 1),
+        min_purchase_amount=float(payload.min_purchase_amount or 0),
+        is_stackable=bool(payload.is_stackable or False),
+        floor_price_protection=bool(payload.floor_price_protection if payload.floor_price_protection is not None else True),
+        target_tier=str(payload.target_tier or "ALL"),
         auto_price_tag=auto_pt,
         start_date=start_d,
         end_date=end_d,
-        is_active=True
+        is_active=payload.is_active if payload.is_active is not None else True
     )
-    db.add(new_promo)
-    db.commit()
-    db.refresh(new_promo)
+
+    # ⚡ CONCURRENCY RESILIENCE: Retry otomatis jika terjadi race condition pada auto-generate code
+    max_attempts = 5
+    for attempt in range(max_attempts):
+        try:
+            db.add(new_promo)
+            db.commit()
+            db.refresh(new_promo)
+            break
+        except IntegrityError:
+            db.rollback()
+            if is_auto_code and attempt < max_attempts - 1:
+                new_promo.code = generate_promotion_code(db)
+                continue
+            raise HTTPException(status_code=400, detail=f"Kode promo '{new_promo.code}' sudah digunakan!")
 
     # Otomatis Masukkan ke Price Tag Queue jika auto_price_tag aktif
     if auto_pt and prod_id:
@@ -693,7 +698,7 @@ def create_promotion(
 @router.put("/promotions/{promo_id}")
 def update_promotion(
     promo_id: int,
-    payload: dict,
+    payload: PromotionUpdate,
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
@@ -701,60 +706,47 @@ def update_promotion(
     if not pr:
         raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
 
-    if "name" in payload and payload["name"]:
-        pr.name = payload["name"]
-    if "promo_type" in payload:
+    data = payload.model_dump(exclude_unset=True)
+    if "name" in data and data["name"]:
+        pr.name = data["name"]
+    if "promo_type" in data and data["promo_type"]:
         try:
-            pr.promo_type = PromotionTypeEnum(payload["promo_type"])
+            pr.promo_type = PromotionTypeEnum(data["promo_type"])
         except Exception:
             pass
-    if "product_id" in payload:
-        pr.product_id = payload["product_id"] or None
-    if "category_id" in payload:
-        pr.category_id = payload["category_id"] or None
-    if "reward_product_id" in payload:
-        pr.reward_product_id = payload["reward_product_id"] or None
-    if "reward_qty" in payload:
-        pr.reward_qty = int(payload["reward_qty"] or 1)
-    if "discount_percent" in payload:
-        pr.discount_percent = float(payload["discount_percent"] or 0)
-    if "discount_amount" in payload:
-        pr.discount_amount = float(payload["discount_amount"] or 0)
-    if "min_purchase_qty" in payload:
-        pr.min_purchase_qty = int(payload["min_purchase_qty"] or 1)
-    if "min_purchase_amount" in payload:
-        pr.min_purchase_amount = float(payload["min_purchase_amount"] or 0)
-    if "is_stackable" in payload:
-        pr.is_stackable = bool(payload["is_stackable"])
-    if "floor_price_protection" in payload:
-        pr.floor_price_protection = bool(payload["floor_price_protection"])
-    if "target_tier" in payload:
-        pr.target_tier = str(payload["target_tier"])
-    if "auto_price_tag" in payload:
-        pr.auto_price_tag = bool(payload["auto_price_tag"])
+    if "product_id" in data:
+        pr.product_id = data["product_id"] or None
+    if "category_id" in data:
+        pr.category_id = data["category_id"] or None
+    if "reward_product_id" in data:
+        pr.reward_product_id = data["reward_product_id"] or None
+    if "reward_qty" in data and data["reward_qty"] is not None:
+        pr.reward_qty = int(data["reward_qty"])
+    if "discount_percent" in data and data["discount_percent"] is not None:
+        pr.discount_percent = float(data["discount_percent"])
+    if "discount_amount" in data and data["discount_amount"] is not None:
+        pr.discount_amount = float(data["discount_amount"])
+    if "min_purchase_qty" in data and data["min_purchase_qty"] is not None:
+        pr.min_purchase_qty = int(data["min_purchase_qty"])
+    if "min_purchase_amount" in data and data["min_purchase_amount"] is not None:
+        pr.min_purchase_amount = float(data["min_purchase_amount"])
+    if "is_stackable" in data and data["is_stackable"] is not None:
+        pr.is_stackable = bool(data["is_stackable"])
+    if "floor_price_protection" in data and data["floor_price_protection"] is not None:
+        pr.floor_price_protection = bool(data["floor_price_protection"])
+    if "target_tier" in data and data["target_tier"] is not None:
+        pr.target_tier = str(data["target_tier"])
+    if "auto_price_tag" in data and data["auto_price_tag"] is not None:
+        pr.auto_price_tag = bool(data["auto_price_tag"])
 
-    if "start_date" in payload:
-        sd = payload["start_date"]
-        if isinstance(sd, str) and sd.strip() and sd != "-":
-            try:
-                pr.start_date = datetime.strptime(sd.strip()[:10], "%Y-%m-%d").date()
-            except Exception:
-                pr.start_date = None
-        else:
-            pr.start_date = None
+    if "start_date" in data:
+        pr.start_date = data["start_date"]
 
-    if "end_date" in payload:
-        ed = payload["end_date"]
-        if isinstance(ed, str) and ed.strip() and ed != "-":
-            try:
-                pr.end_date = datetime.strptime(ed.strip()[:10], "%Y-%m-%d").date()
-            except Exception:
-                pr.end_date = None
-        else:
-            pr.end_date = None
+    if "end_date" in data:
+        pr.end_date = data["end_date"]
 
-    if "is_active" in payload:
-        pr.is_active = bool(payload["is_active"])
+    if "is_active" in data and data["is_active"] is not None:
+        pr.is_active = bool(data["is_active"])
 
     pr.updated_at = datetime.now()
     db.commit()
@@ -1541,12 +1533,12 @@ def bulk_set_product_taxable(
 
 @router.post("/bulk-import")
 def bulk_import_products(
-    payload: dict,
+    payload: BulkImportProductsRequest,
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
-    items = payload.get("items", [])
-    store_id = payload.get("store_id", 1)
+    items = [item.model_dump(exclude_unset=True) for item in payload.items]
+    store_id = payload.store_id or 1
     
     if not items:
         raise HTTPException(status_code=400, detail="Data produk untuk diimport tidak boleh kosong!")
@@ -1573,9 +1565,9 @@ def bulk_import_products(
             suppliers_cache[s.code.strip().lower()] = s
 
     for idx, row in enumerate(items):
-        barcode = str(row.get("barcode", "")).strip()
-        sku = str(row.get("sku", "")).strip()
-        name = str(row.get("name", "")).strip()
+        barcode = str(row.get("barcode") or "").strip()
+        sku = str(row.get("sku") or "").strip()
+        name = str(row.get("name") or "").strip()
 
         if not barcode or not name:
             errors.append(f"Baris {idx + 1}: Barcode dan Nama Produk wajib diisi!")
@@ -1584,233 +1576,260 @@ def bulk_import_products(
         if not sku:
             sku = barcode
 
-        code = str(row.get("code", "")).strip() or None
+        raw_code = row.get("code")
+        code = str(raw_code).strip() if (raw_code is not None and str(raw_code).strip() != "") else None
 
-        cat_name = str(row.get("category_name", "")).strip()
-        category_id = None
-        if cat_name and cat_name != "-":
-            c_key = cat_name.lower()
-            if c_key in cats:
-                category_id = cats[c_key].id
-            else:
-                # Auto-create new category
-                new_cat = Category(name=cat_name, description=f"Kategori dibuat otomatis dari Import: {cat_name}")
-                db.add(new_cat)
-                db.flush()
-                cats[c_key] = new_cat
-                category_id = new_cat.id
-
-        unit_str = str(row.get("unit", "PCS")).strip().upper() or "PCS"
-        unit_id = None
-        if unit_str in units_cache:
-            unit_obj = units_cache[unit_str]
-            unit_id = unit_obj.id
-            unit_str = unit_obj.code
-        elif unit_str.lower() in units_cache:
-            unit_obj = units_cache[unit_str.lower()]
-            unit_id = unit_obj.id
-            unit_str = unit_obj.code
-        else:
-            # Auto-create new Unit
-            new_unit = Unit(
-                code=unit_str,
-                name=unit_str,
-                symbol=unit_str.lower(),
-                description=f"Satuan otomatis dari Import: {unit_str}"
-            )
-            db.add(new_unit)
-            db.flush()
-            units_cache[unit_str] = new_unit
-            units_cache[unit_str.lower()] = new_unit
-            unit_id = new_unit.id
-
-        # Resolve Rack
-        rack_str = str(row.get("rack_code") or row.get("rack_name") or row.get("rack") or "").strip()
-        rack_id = None
-        if rack_str and rack_str != "-" and store_id:
-            clean_rack_code = rack_str.split(" (")[0].strip().lower()
-            if clean_rack_code in racks_cache:
-                rack_id = racks_cache[clean_rack_code].id
-            elif rack_str.lower() in racks_cache:
-                rack_id = racks_cache[rack_str.lower()].id
-            else:
-                r_code = clean_rack_code[:30].upper()
-                new_rack = RackShelf(
-                    warehouse_store_id=store_id,
-                    code=r_code,
-                    name=rack_str[:100],
-                    is_display_rack=True,
-                    description=f"Rak otomatis dari Import: {rack_str}"
-                )
-                db.add(new_rack)
-                db.flush()
-                racks_cache[r_code.lower()] = new_rack
-                racks_cache[rack_str.lower()] = new_rack
-                rack_id = new_rack.id
-
-        # Resolve Supplier
-        supp_str = str(row.get("supplier_name") or row.get("supplier") or "").strip()
-        supplier_id = None
-        if supp_str and supp_str != "-":
-            s_key = supp_str.lower()
-            if s_key in suppliers_cache:
-                supplier_id = suppliers_cache[s_key].id
-            else:
-                last_s = db.query(Supplier).order_by(Supplier.id.desc()).first()
-                next_num = (last_s.id + 1) if last_s else 1
-                new_supp = Supplier(
-                    code=f"SUP-{next_num:04d}",
-                    name=supp_str,
-                    lead_time_days=int(row.get("lead_time_days") or 3),
-                    notes=f"Supplier otomatis dari Import: {supp_str}"
-                )
-                db.add(new_supp)
-                db.flush()
-                suppliers_cache[s_key] = new_supp
-                supplier_id = new_supp.id
-
+        # ⚡ SAVEPOINT PER-ROW: Mencegah kegagalan satu baris membatalkan seluruh batch import
+        pending_cache = []
         try:
-            buy_price = float(row.get("buy_price", 0) or 0)
-            sell_price = float(row.get("sell_price", 0) or 0)
-            min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
-            max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
-            min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
-            max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
-            initial_stock = int(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+            with db.begin_nested():
+                cat_name = str(row.get("category_name") or "").strip()
+                category_id = None
+                if cat_name and cat_name != "-":
+                    c_key = cat_name.lower()
+                    if c_key in cats:
+                        category_id = cats[c_key].id
+                    else:
+                        # Auto-create new category
+                        new_cat = Category(name=cat_name, description=f"Kategori dibuat otomatis dari Import: {cat_name}")
+                        db.add(new_cat)
+                        db.flush()
+                        pending_cache.append((cats, c_key, new_cat))
+                        category_id = new_cat.id
 
-            order_fraction = max(1, int(row.get("order_fraction") or 1))
-            min_order_qty = max(1, int(row.get("min_order_qty") or 1))
-            lead_time_days = max(1, int(row.get("lead_time_days") or 3))
-            safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
-            target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
-        except (ValueError, TypeError) as e:
-            errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
+                unit_str = str(row.get("unit") or "PCS").strip().upper() or "PCS"
+                unit_id = None
+                if unit_str in units_cache:
+                    unit_obj = units_cache[unit_str]
+                    unit_id = unit_obj.id
+                    unit_str = unit_obj.code
+                elif unit_str.lower() in units_cache:
+                    unit_obj = units_cache[unit_str.lower()]
+                    unit_id = unit_obj.id
+                    unit_str = unit_obj.code
+                else:
+                    # Auto-create new Unit
+                    new_unit = Unit(
+                        code=unit_str,
+                        name=unit_str,
+                        symbol=unit_str.lower(),
+                        description=f"Satuan otomatis dari Import: {unit_str}"
+                    )
+                    db.add(new_unit)
+                    db.flush()
+                    pending_cache.append((units_cache, unit_str, new_unit))
+                    pending_cache.append((units_cache, unit_str.lower(), new_unit))
+                    unit_id = new_unit.id
+
+                # Resolve Rack
+                rack_str = str(row.get("rack_code") or row.get("rack_name") or row.get("rack") or "").strip()
+                rack_id = None
+                if rack_str and rack_str != "-" and store_id:
+                    clean_rack_code = rack_str.split(" (")[0].strip().lower()
+                    if clean_rack_code in racks_cache:
+                        rack_id = racks_cache[clean_rack_code].id
+                    elif rack_str.lower() in racks_cache:
+                        rack_id = racks_cache[rack_str.lower()].id
+                    else:
+                        r_code = clean_rack_code[:30].upper()
+                        new_rack = RackShelf(
+                            warehouse_store_id=store_id,
+                            code=r_code,
+                            name=rack_str[:100],
+                            is_display_rack=True,
+                            description=f"Rak otomatis dari Import: {rack_str}"
+                        )
+                        db.add(new_rack)
+                        db.flush()
+                        pending_cache.append((racks_cache, r_code.lower(), new_rack))
+                        pending_cache.append((racks_cache, rack_str.lower(), new_rack))
+                        rack_id = new_rack.id
+
+                # Resolve Supplier
+                supp_str = str(row.get("supplier_name") or row.get("supplier") or "").strip()
+                supplier_id = None
+                if supp_str and supp_str != "-":
+                    s_key = supp_str.lower()
+                    if s_key in suppliers_cache:
+                        supplier_id = suppliers_cache[s_key].id
+                    else:
+                        last_s = db.query(Supplier).order_by(Supplier.id.desc()).first()
+                        next_num = (last_s.id + 1) if last_s else 1
+                        new_supp = Supplier(
+                            code=f"SUP-{next_num:04d}",
+                            name=supp_str,
+                            lead_time_days=int(row.get("lead_time_days") or 3),
+                            notes=f"Supplier otomatis dari Import: {supp_str}"
+                        )
+                        db.add(new_supp)
+                        db.flush()
+                        pending_cache.append((suppliers_cache, s_key, new_supp))
+                        supplier_id = new_supp.id
+
+                try:
+                    buy_price = float(row.get("buy_price", 0) or 0)
+                    sell_price = float(row.get("sell_price", 0) or 0)
+                    min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
+                    max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
+                    min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
+                    max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
+                    initial_stock = int(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+
+                    order_fraction = max(1, int(row.get("order_fraction") or 1))
+                    min_order_qty = max(1, int(row.get("min_order_qty") or 1))
+                    lead_time_days = max(1, int(row.get("lead_time_days") or 3))
+                    safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
+                    target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
+                except (ValueError, TypeError):
+                    errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
+                    continue
+
+                desc_val = row.get("description")
+                description = str(desc_val).strip() if (desc_val is not None and str(desc_val).strip() != "") else None
+
+                is_active = True
+                if "is_active" in row:
+                    val_act = row["is_active"]
+                    if isinstance(val_act, bool):
+                        is_active = val_act
+                    elif isinstance(val_act, str):
+                        is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
+
+                # ⚡ PPN-001: status kena PPN
+                row_taxable = None
+                if "is_taxable" in row:
+                    raw_tax = row["is_taxable"]
+                    if isinstance(raw_tax, bool):
+                        row_taxable = raw_tax
+                    elif isinstance(raw_tax, str):
+                        row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
+
+                # Check if product exists by barcode or SKU
+                existing_prod = db.query(Product).filter(
+                    or_(Product.barcode == barcode, Product.sku == sku)
+                ).first()
+
+                if existing_prod:
+                    # Update existing product (Upsert)
+                    existing_prod.name = name
+                    existing_prod.sku = sku
+                    existing_prod.barcode = barcode
+                    if code:
+                        existing_prod.code = code
+                    if category_id:
+                        existing_prod.category_id = category_id
+                    existing_prod.unit_id = unit_id
+                    existing_prod.unit = unit_str
+                    if rack_id:
+                        existing_prod.rack_id = rack_id
+                    if supplier_id:
+                        existing_prod.supplier_id = supplier_id
+
+                    existing_prod.buy_price = buy_price
+                    existing_prod.sell_price = sell_price
+                    existing_prod.min_warehouse_stock = min_wh
+                    existing_prod.min_display_stock = min_disp
+                    existing_prod.max_warehouse_stock = max_wh
+                    existing_prod.max_display_stock = max_disp
+
+                    existing_prod.order_fraction = order_fraction
+                    existing_prod.min_order_qty = min_order_qty
+                    existing_prod.lead_time_days = lead_time_days
+                    existing_prod.safety_stock_days = safety_stock_days
+                    existing_prod.target_coverage_days = target_coverage_days
+                    if description is not None:
+                        existing_prod.description = description
+                    existing_prod.is_active = is_active
+                    if row_taxable is not None:
+                        existing_prod.is_taxable = row_taxable
+
+                    db.flush()
+                    updated_count += 1
+                else:
+                    # Create new product
+                    if row_taxable is not None:
+                        new_is_taxable = row_taxable
+                    elif category_id:
+                        _cat_obj = db.query(Category).filter(Category.id == category_id).first()
+                        new_is_taxable = bool(_cat_obj.default_is_taxable) if _cat_obj else True
+                    else:
+                        new_is_taxable = True
+
+                    new_prod = Product(
+                        code=code,
+                        sku=sku,
+                        barcode=barcode,
+                        name=name,
+                        description=description,
+                        category_id=category_id,
+                        unit_id=unit_id,
+                        rack_id=rack_id,
+                        supplier_id=supplier_id,
+                        unit=unit_str,
+                        buy_price=buy_price,
+                        sell_price=sell_price,
+                        is_taxable=new_is_taxable,
+                        min_warehouse_stock=min_wh,
+                        min_display_stock=min_disp,
+                        max_warehouse_stock=max_wh,
+                        max_display_stock=max_disp,
+                        order_fraction=order_fraction,
+                        min_order_qty=min_order_qty,
+                        lead_time_days=lead_time_days,
+                        safety_stock_days=safety_stock_days,
+                        target_coverage_days=target_coverage_days,
+                        is_active=is_active
+                    )
+                    db.add(new_prod)
+                    db.flush()
+
+                    if initial_stock > 0 and store_id:
+                        imp_cost = float(new_prod.buy_price or 0.0)
+                        receive_cost(db, store_id, new_prod.id, initial_stock, imp_cost)
+                        stock_rec = ProductStock(
+                            product_id=new_prod.id,
+                            warehouse_store_id=store_id,
+                            rack_shelf_id=rack_id,
+                            stock_qty=initial_stock
+                        )
+                        db.add(stock_rec)
+                        db.add(StockMovement(
+                            movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}",
+                            product_id=new_prod.id,
+                            to_store_id=store_id,
+                            qty=initial_stock,
+                            unit_cost=imp_cost,
+                            movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                            reference_no="BULK-IMPORT",
+                            notes="Saldo Stok Awal Hasil Import Excel/CSV",
+                            created_by=current_user.id
+                        ))
+                    created_count += 1
+
+                # Flush akhir baris dalam savepoint untuk menangkap constraint violation
+                db.flush()
+
+            # Savepoint commit: Update cache in-memory
+            for c_dict, c_k, c_obj in pending_cache:
+                c_dict[c_k] = c_obj
+
+        except Exception as e:
+            err_msg = str(e)
+            if "UNIQUE constraint failed" in err_msg or "Duplicate entry" in err_msg or "uq_" in err_msg.lower():
+                friendly_err = f"Benturan data unik (Barcode '{barcode}' atau SKU '{sku}' sudah digunakan)"
+            else:
+                friendly_err = err_msg.split("\n")[0]
+            errors.append(f"Baris {idx + 1} ({name or barcode or 'Item'}): Gagal diimpor - {friendly_err}")
             continue
 
-        description = str(row.get("description", "")).strip() or None
-
-        is_active = True
-        if "is_active" in row:
-            val_act = row["is_active"]
-            if isinstance(val_act, bool):
-                is_active = val_act
-            elif isinstance(val_act, str):
-                is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
-
-        # ⚡ PPN-001: status kena PPN. Bila berkas import memuat kolom eksplisit
-        # (is_taxable / kena_ppn) maka nilai itu dipakai; jika tidak, produk BARU
-        # mewarisi default_is_taxable kategorinya (konsisten dengan form produk).
-        row_taxable = None
-        if "is_taxable" in row:
-            raw_tax = row["is_taxable"]
-            if isinstance(raw_tax, bool):
-                row_taxable = raw_tax
-            elif isinstance(raw_tax, str):
-                row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
-
-        # Check if product exists by barcode or SKU
-        existing_prod = db.query(Product).filter(
-            or_(Product.barcode == barcode, Product.sku == sku)
-        ).first()
-
-        if existing_prod:
-            # Update existing product (Upsert)
-            existing_prod.name = name
-            existing_prod.sku = sku
-            existing_prod.barcode = barcode
-            if code:
-                existing_prod.code = code
-            if category_id:
-                existing_prod.category_id = category_id
-            existing_prod.unit_id = unit_id
-            existing_prod.unit = unit_str
-            if rack_id:
-                existing_prod.rack_id = rack_id
-            if supplier_id:
-                existing_prod.supplier_id = supplier_id
-
-            existing_prod.buy_price = buy_price
-            existing_prod.sell_price = sell_price
-            existing_prod.min_warehouse_stock = min_wh
-            existing_prod.min_display_stock = min_disp
-            existing_prod.max_warehouse_stock = max_wh
-            existing_prod.max_display_stock = max_disp
-
-            existing_prod.order_fraction = order_fraction
-            existing_prod.min_order_qty = min_order_qty
-            existing_prod.lead_time_days = lead_time_days
-            existing_prod.safety_stock_days = safety_stock_days
-            existing_prod.target_coverage_days = target_coverage_days
-            if description is not None:
-                existing_prod.description = description
-            existing_prod.is_active = is_active
-            # Upsert TIDAK boleh menimpa status PPN yang sudah ditata manual,
-            # kecuali berkas import memang memuat kolom eksplisit untuk itu.
-            if row_taxable is not None:
-                existing_prod.is_taxable = row_taxable
-            updated_count += 1
-        else:
-            # Create new product
-            if row_taxable is not None:
-                new_is_taxable = row_taxable
-            elif category_id:
-                _cat_obj = db.query(Category).filter(Category.id == category_id).first()
-                new_is_taxable = bool(_cat_obj.default_is_taxable) if _cat_obj else True
-            else:
-                new_is_taxable = True
-
-            new_prod = Product(
-                code=code,
-                sku=sku,
-                barcode=barcode,
-                name=name,
-                description=description,
-                category_id=category_id,
-                unit_id=unit_id,
-                rack_id=rack_id,
-                supplier_id=supplier_id,
-                unit=unit_str,
-                buy_price=buy_price,
-                sell_price=sell_price,
-                is_taxable=new_is_taxable,
-                min_warehouse_stock=min_wh,
-                min_display_stock=min_disp,
-                max_warehouse_stock=max_wh,
-                max_display_stock=max_disp,
-                order_fraction=order_fraction,
-                min_order_qty=min_order_qty,
-                lead_time_days=lead_time_days,
-                safety_stock_days=safety_stock_days,
-                target_coverage_days=target_coverage_days,
-                is_active=is_active
-            )
-            db.add(new_prod)
-            db.flush()
-
-            if initial_stock > 0 and store_id:
-                imp_cost = float(new_prod.buy_price or 0.0)
-                receive_cost(db, store_id, new_prod.id, initial_stock, imp_cost)
-                stock_rec = ProductStock(
-                    product_id=new_prod.id,
-                    warehouse_store_id=store_id,
-                    rack_shelf_id=rack_id,
-                    stock_qty=initial_stock
-                )
-                db.add(stock_rec)
-                db.add(StockMovement(
-                    movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}",
-                    product_id=new_prod.id,
-                    to_store_id=store_id,
-                    qty=initial_stock,
-                    unit_cost=imp_cost,
-                    movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
-                    reference_no="BULK-IMPORT",
-                    notes="Saldo Stok Awal Hasil Import Excel/CSV",
-                    created_by=current_user.id
-                ))
-            created_count += 1
-
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Gagal melakukan commit akhir import produk: {str(e)}"
+        )
 
     return {
         "message": f"Proses import selesai: {created_count} produk baru ditambahkan, {updated_count} produk diperbarui.",

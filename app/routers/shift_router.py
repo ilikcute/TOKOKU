@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, contains_eager
 from sqlalchemy import func, case
 from typing import List, Optional
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timedelta
 import time as time_mod
 import uuid
 from decimal import Decimal
@@ -291,17 +291,18 @@ def record_cash_movement(
     prefix = prefix_map.get(payload.movement_type, "KM")
     today_str = datetime.now().strftime("%Y%m%d")
 
+    from app.services.document_number_service import generate_voucher_number
+
     # ⚡ CONC-006: Skema Nomor Bukti Kas Bebas Benturan & Bounded Retry
     max_retries = 3
     movement = None
     for attempt in range(max_retries):
         try:
-            count_today = db.query(CashMovement).filter(
-                func.date(CashMovement.created_at) == date.today()
-            ).count() + 1
-            time_ms = int(time_mod.time() * 1000) % 1000
-            salt = uuid.uuid4().hex[:4].upper()
-            voucher_no = f"{prefix}-{today_str}-{shift.store_id}-{count_today:04d}-{time_ms:03d}-{salt}"
+            voucher_no = generate_voucher_number(
+                db=db,
+                movement_type=payload.movement_type,
+                store_id=shift.store_id
+            )
 
             movement = CashMovement(
                 shift_id=payload.shift_id,
@@ -319,7 +320,7 @@ def record_cash_movement(
             break
         except IntegrityError as ie:
             db.rollback()
-            if "voucher_no" in str(ie).lower() and attempt < max_retries - 1:
+            if attempt < max_retries - 1:
                 time_mod.sleep(0.05 * (attempt + 1))
                 continue
             raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
@@ -358,7 +359,13 @@ def get_shift_cash_movements(
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
-    movs = db.query(CashMovement).filter(CashMovement.shift_id == shift_id).order_by(CashMovement.id.desc()).all()
+    movs = (
+        db.query(CashMovement)
+        .options(joinedload(CashMovement.user))
+        .filter(CashMovement.shift_id == shift_id)
+        .order_by(CashMovement.id.desc())
+        .all()
+    )
     results = []
     for m in movs:
         results.append({
@@ -387,7 +394,14 @@ def list_cash_movements_history(
     db: Session = Depends(get_db)
 ):
     """Riwayat mutasi kas masuk dan keluar seluruh toko dengan filter tanggal dan jenis mutasi."""
-    query = db.query(CashMovement).join(ShiftLog)
+    query = (
+        db.query(CashMovement)
+        .join(ShiftLog)
+        .options(
+            contains_eager(CashMovement.shift),
+            joinedload(CashMovement.user),
+        )
+    )
     if store_id:
         query = query.filter(ShiftLog.store_id == store_id)
     if movement_type:
@@ -490,23 +504,44 @@ def close_shift(
     discrepancy = actual_counted - expected_cash
 
     # ⚡ Penyesuaian tanggal dan waktu penutupan shift sesuai pilihan / hari shift berjalan
-    closing_time = datetime.now()
-    if payload.closing_date:
+    now = datetime.now()
+    closing_time = now
+    if payload.closing_date and payload.closing_date.strip():
+        date_str = payload.closing_date.strip()
         try:
-            date_str = payload.closing_date.strip()
             if " " in date_str:
                 closing_time = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
             else:
                 c_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-                if c_date == shift_start_dt:
+                if c_date == today_dt:
+                    closing_time = now
+                elif c_date <= shift_start_dt:
                     closing_time = datetime.combine(c_date, time(23, 59, 59))
-                elif c_date == today_dt:
-                    closing_time = datetime.now()
                 else:
                     closing_time = datetime.combine(c_date, time(23, 59, 59))
         except ValueError:
-            logger.warning(f"Format closing_date '{payload.closing_date}' tidak valid, fallback ke waktu sekarang.")
-            closing_time = datetime.now()
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Format closing_date '{payload.closing_date}' tidak valid. Gunakan format 'YYYY-MM-DD' atau 'YYYY-MM-DD HH:MM:SS'."
+            )
+
+        # ⚡ SEC-005: Validasi Batas Wajar closing_date (wajib antara start_time dan sekarang)
+        if shift.start_time and closing_time < shift.start_time:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tanggal/waktu penutupan shift ({closing_time.strftime('%Y-%m-%d %H:%M:%S')}) tidak boleh lebih awal dari waktu mulai shift ({shift.start_time.strftime('%Y-%m-%d %H:%M:%S')})!"
+            )
+
+        # Toleransi 5 menit untuk clock skew server/klien jika format datetime dikirim
+        tolerance = timedelta(minutes=5)
+        if closing_time > now + tolerance:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tanggal/waktu penutupan shift ({closing_time.strftime('%Y-%m-%d %H:%M:%S')}) tidak boleh di masa depan (maksimal waktu sekarang: {now.strftime('%Y-%m-%d %H:%M:%S')})!"
+            )
 
     shift.end_time = closing_time
     shift.expected_cash_end = quantize_money(expected_cash)
@@ -735,7 +770,15 @@ def get_shift_detail(
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian detail dan kalkulasi agregat kas laci untuk suatu shift tertentu."""
-    shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+    shift = (
+        db.query(ShiftLog)
+        .options(
+            joinedload(ShiftLog.store),
+            joinedload(ShiftLog.user),
+        )
+        .filter(ShiftLog.id == shift_id)
+        .first()
+    )
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
@@ -815,7 +858,10 @@ def list_shifts(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(ShiftLog)
+    query = db.query(ShiftLog).options(
+        joinedload(ShiftLog.store),
+        joinedload(ShiftLog.user),
+    )
     if store_id:
         query = query.filter(ShiftLog.store_id == store_id)
     if status and status.strip():

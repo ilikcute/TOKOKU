@@ -274,7 +274,13 @@ def test_cash_flow_statement_direct_method(rep_db):
 
 def test_notes_to_financial_statements(rep_db):
     """Catatan Atas Laporan Keuangan (CALK) harus memuat rincian dan hasil uji integritas."""
-    notes = get_notes_to_financial_statements(rep_db, year=2026, store_id=1)
+    from unittest.mock import patch
+    import app.services.financial_report_service as frs
+
+    with patch.object(frs, "get_income_statement", wraps=frs.get_income_statement) as spy_income:
+        notes = get_notes_to_financial_statements(rep_db, year=2026, store_id=1)
+        # Memastikan get_income_statement hanya dieksekusi 1 kali (bukan ganda/berulang)
+        assert spy_income.call_count == 1
 
     assert "policies" in notes
     assert "Moving Average" in notes["policies"]["costing_method"]
@@ -349,6 +355,22 @@ def test_financial_api_endpoints(rep_db):
     assert data_nt["costing_bootstrap_note"] is not None
     assert "MIG-127" in data_nt["costing_bootstrap_note"]
 
+    # 8. POST /api/accounting/journals/manual (Delegasi konsisten ke financial_router)
+    r_acct_manual = client.post(
+        "/api/accounting/journals/manual",
+        json={
+            "store_id": 1,
+            "entry_date": "2026-01-20",
+            "description": "Uji Konsistensi Delegasi Manual Jurnal",
+            "lines": [
+                {"account_code": "1101", "debit": 50000.0, "credit": 0.0},
+                {"account_code": "4101", "debit": 0.0, "credit": 50000.0}
+            ]
+        }
+    )
+    assert r_acct_manual.status_code == 200
+    assert r_acct_manual.json()["entry_no"].startswith("JE-1-")
+
     # Bersihkan dependency overrides
     app.dependency_overrides.clear()
 
@@ -409,4 +431,28 @@ def test_costing_estimation_disclaimer_and_cutover(rep_db):
     assert notes["costing_cutover_date"] == date(2026, 6, 15)
     assert "15/06/2026" in notes["costing_bootstrap_note"]
     assert "MIG-127" in notes["policies"]["costing_bootstrap_note"]
+
+
+def test_cash_flow_statement_eager_loading_no_n_plus_one(rep_db):
+    """Memastikan JournalEntry.lines dan JournalLine.account di-eager-load tanpa N+1 query."""
+    from sqlalchemy import event
+    queries = []
+
+    def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    event.listen(rep_db.bind, "before_cursor_execute", before_cursor_execute)
+    try:
+        cf = get_cash_flow_statement(
+            db=rep_db,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 31),
+            store_id=1
+        )
+        assert cf["ending_cash"] == Decimal("160500000.00")
+        # Tanpa eager loading, setiap journal entry dan setiap barisnya akan memicu lazy query terpisah.
+        # Dengan selectinload + joinedload, jumlah query tetap konstan (<= 6 query).
+        assert len(queries) <= 6, f"Terjadi {len(queries)} query, kemungkinan N+1 belum teratasi!"
+    finally:
+        event.remove(rep_db.bind, "before_cursor_execute", before_cursor_execute)
 

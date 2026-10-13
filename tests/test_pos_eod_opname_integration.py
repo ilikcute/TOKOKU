@@ -871,10 +871,12 @@ def test_opname_finalize_rejects_uncounted_items(client_and_token):
 
 def test_mobile_opname_unauthenticated_flow(client_and_token):
     """
-    Memverifikasi alur Mobile Web KKSO lewat HP (LAN / Wi-Fi tanpa JWT token login):
-    1. HP dapat submit hitungan fisik (POST /count) tanpa Authorization header saat sesi IN_PROGRESS.
-    2. HP dapat menambahkan item baru (POST /add-item) tanpa Authorization header saat sesi IN_PROGRESS.
-    3. HP DITOLAK (HTTP 401) jika mencoba lock draft atau finalize tanpa role Admin/Supervisor.
+    Memverifikasi keamanan alur Mobile Web KKSO lewat HP (LAN / Wi-Fi):
+    1. Akses tanpa login & tanpa token sesi KKSO DITOLAK (HTTP 401).
+    2. Akses dengan token yang salah DITOLAK (HTTP 403).
+    3. Akses dengan token sesi sah (dari QR Code kasir) DIIZINKAN (HTTP 200) dan mencatat nama operator.
+    4. Endpoint audit/manajerial (sessions list, revisions, reconciliation, lock-draft, finalize)
+       tetap membutuhkan otentikasi login akun (HTTP 401 jika tanpa JWT).
     """
     client, headers = client_and_token
 
@@ -886,29 +888,60 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
         barcode = prod.barcode or prod.sku
         _cancel_active_opname(db, store_id)
 
-    # 1. Desktop Admin memulai sesi KKSO
+    # 1. Desktop Admin memulai sesi KKSO dan mendapatkan session_token
     res = client.post("/api/inventory/opname/start",
                       json={"store_id": store_id, "opname_type": "FULL_STORE"},
                       headers=headers)
     assert res.status_code == 200, res.text
-    session_id = res.json()["id"]
+    session_data = res.json()
+    session_id = session_data["id"]
+    session_token = session_data.get("session_token")
+    assert session_token is not None and len(session_token) > 0
 
-    # 2. HP Petugas (NO HEADERS / NO TOKEN) submit hitungan fisik
-    mobile_count_res = client.post(
+    # 2. Tamu asing di Wi-Fi (NO LOGIN & NO TOKEN) DITOLAK (HTTP 401)
+    unauth_detail = client.get(f"/api/inventory/opname/{session_id}")
+    assert unauth_detail.status_code == 401, unauth_detail.text
+
+    unauth_count = client.post(
         f"/api/inventory/opname/{session_id}/count",
+        json={"items": [{"product_id": prod_id, "physical_qty_display": 10, "physical_qty_warehouse": 0}]}
+    )
+    assert unauth_count.status_code == 401, unauth_count.text
+
+    unauth_add = client.post(f"/api/inventory/opname/{session_id}/add-item?barcode_or_sku={barcode}")
+    assert unauth_add.status_code == 401, unauth_add.text
+
+    # 3. Tamu dengan token palsu / tidak valid DITOLAK (HTTP 403)
+    wrong_count = client.post(
+        f"/api/inventory/opname/{session_id}/count?token=invalid_token_12345",
+        json={"items": [{"product_id": prod_id, "physical_qty_display": 10, "physical_qty_warehouse": 0}]}
+    )
+    assert wrong_count.status_code == 403, wrong_count.text
+
+    # 4. HP Petugas yang men-scan QR Code sah (membawa token sesi) BERHASIL (HTTP 200)
+    # A. Detail KKSO via query param ?token=...
+    valid_detail = client.get(f"/api/inventory/opname/{session_id}?token={session_token}")
+    assert valid_detail.status_code == 200, valid_detail.text
+    assert valid_detail.json()["session"]["id"] == session_id
+
+    # B. Input hitungan fisik via token & catat nama operator
+    valid_count = client.post(
+        f"/api/inventory/opname/{session_id}/count?token={session_token}",
         json={
+            "counted_by": "Budi Handphone",
             "items": [{
                 "product_id": prod_id,
                 "physical_qty_display": 12,
                 "physical_qty_warehouse": 3,
-                "notes": "Input Mobile Web via HP"
+                "notes": "Input Fisik Rak A"
             }]
         }
     )
-    assert mobile_count_res.status_code == 200, mobile_count_res.text
-    assert mobile_count_res.json()["updated_items"] == 1
+    assert valid_count.status_code == 200, valid_count.text
+    assert valid_count.json()["updated_items"] == 1
+    assert valid_count.json()["counted_by"] == "Budi Handphone"
 
-    # Verifikasi database terupdate dengan benar
+    # Verifikasi database terupdate dan mencatat operator
     with TestingSessionLocal() as db:
         op_item = db.query(StockOpnameItem).filter(
             StockOpnameItem.session_id == session_id,
@@ -919,17 +952,23 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
         assert op_item.physical_qty_display == 12
         assert op_item.physical_qty_warehouse == 3
         assert op_item.total_physical_qty == 15
-        assert op_item.notes == "Input Mobile Web via HP"
+        assert "Budi Handphone" in op_item.notes
 
-    # 3. HP Petugas menambahkan produk via scan barcode tanpa token
-    mobile_add_res = client.post(
-        f"/api/inventory/opname/{session_id}/add-item?barcode_or_sku={barcode}"
+    # C. Menambahkan produk via header X-Opname-Token & X-Opname-Operator
+    valid_add = client.post(
+        f"/api/inventory/opname/{session_id}/add-item?barcode_or_sku={barcode}",
+        headers={
+            "X-Opname-Token": session_token,
+            "X-Opname-Operator": "Budi Handphone"
+        }
     )
-    assert mobile_add_res.status_code == 200, mobile_add_res.text
+    assert valid_add.status_code == 200, valid_add.text
 
-    # 4. HP Petugas DITOLAK saat mencoba aksi manajerial (lock-draft / finalize) tanpa token
-    unauth_lock = client.post(f"/api/inventory/opname/{session_id}/lock-draft")
-    assert unauth_lock.status_code == 401
-
-    unauth_fin = client.post(f"/api/inventory/opname/{session_id}/finalize", json={})
-    assert unauth_fin.status_code == 401
+    # 5. Endpoint backoffice/manajerial DITOLAK jika tanpa login akun (HTTP 401)
+    assert client.get("/api/inventory/opname/sessions").status_code == 401
+    assert client.get(f"/api/inventory/opname/{session_id}/revisions").status_code == 401
+    assert client.get(f"/api/inventory/opname/{session_id}/reconciliation").status_code == 401
+    assert client.get("/api/inventory/stock-card?product_id=1").status_code == 401
+    assert client.get("/api/inventory/daily-balances").status_code == 401
+    assert client.post(f"/api/inventory/opname/{session_id}/lock-draft").status_code == 401
+    assert client.post(f"/api/inventory/opname/{session_id}/finalize", json={}).status_code == 401

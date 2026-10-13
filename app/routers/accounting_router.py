@@ -37,6 +37,11 @@ from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
     post_entry, post_opening_balance
 )
+from app.routers.financial_router import (
+    _serialize_journal as _serialize_journal_entry,
+    create_manual_journal,
+    set_opening_balance,
+)
 
 router = APIRouter(prefix="/api/accounting", tags=["Accounting - Accounts Payable & Receivable"])
 
@@ -58,6 +63,7 @@ def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
         total_amount=float(ap.total_amount),
         paid_amount=float(ap.paid_amount),
         discount_amount=float(ap.discount_amount),
+        return_deduction_amount=float(getattr(ap, "return_deduction_amount", 0.0) or 0.0),
         remaining_amount=float(ap.remaining_amount),
         status=ap.status.value,
         notes=ap.notes,
@@ -204,11 +210,9 @@ def _finalize_page(query, page, limit, default_limit=50):
 
 
 def _new_installment_number(db, model, prefix, today_str=None):
-    today_str = today_str or datetime.now().strftime("%Y%m%d")
-    count_today = db.query(model).filter(
-        model.installment_no.like(f"{prefix}-{today_str}-%")
-    ).count() + 1
-    return f"{prefix}-{today_str}-{count_today:04d}"
+    from app.services.document_number_service import generate_installment_number
+    date_val = datetime.strptime(today_str, "%Y%m%d").date() if today_str else None
+    return generate_installment_number(db, model, prefix, date_obj=date_val)
 
 # =============================================================================
 # 1. ACCOUNTS PAYABLE (UTANG USAHA KE SUPPLIER)
@@ -361,12 +365,14 @@ def pay_accounts_payable_installment(
     ap.recalculate_status()
 
     # Auto-Journaling GL Hook (Double-Entry Engine: Utang Usaha D, Kas/Bank K)
-    post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
-
-    db.commit()
-    db.refresh(inst)
-
-    return _serialize_ap_installment(inst)
+    try:
+        post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
+        db.commit()
+        db.refresh(inst)
+        return _serialize_ap_installment(inst)
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(ve))
 
 
 # =============================================================================
@@ -523,12 +529,14 @@ def pay_accounts_receivable_installment(
         active_shift.total_cash_sales = to_decimal(active_shift.total_cash_sales) + to_decimal(inst.amount)
 
     # Auto-Journaling GL Hook (Double-Entry Engine: Kas/Bank D, Piutang Usaha K)
-    post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
-
-    db.commit()
-    db.refresh(inst)
-
-    return _serialize_ar_installment(inst)
+    try:
+        post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
+        db.commit()
+        db.refresh(inst)
+        return _serialize_ar_installment(inst)
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(ve))
 
 
 # =============================================================================
@@ -1125,38 +1133,8 @@ def export_efaktur_csv(
 # =============================================================================
 # 5. GENERAL LEDGER (GL) - BAGAN AKUN STANDAR (CHART OF ACCOUNTS / CoA)
 # =============================================================================
-def _serialize_journal_entry(entry: JournalEntry) -> dict:
-    """Helper serializer untuk JournalEntry dan JournalLines."""
-    lines_data = []
-    for line in entry.lines:
-        lines_data.append({
-            "id": line.id,
-            "account_id": line.account_id,
-            "account_code": line.account.code if line.account else "",
-            "account_name": line.account.name if line.account else "",
-            "debit": line.debit,
-            "credit": line.credit,
-            "description": line.description,
-        })
-    return {
-        "id": entry.id,
-        "entry_no": entry.entry_no,
-        "store_id": entry.store_id,
-        "entry_date": entry.entry_date,
-        "period_year": entry.period_year,
-        "period_month": entry.period_month,
-        "source_type": entry.source_type.value if hasattr(entry.source_type, "value") else str(entry.source_type),
-        "source_ref": entry.source_ref,
-        "daily_closing_id": entry.daily_closing_id,
-        "description": entry.description,
-        "total_debit": entry.total_debit,
-        "total_credit": entry.total_credit,
-        "status": entry.status.value if hasattr(entry.status, "value") else str(entry.status),
-        "is_adjustment": entry.is_adjustment,
-        "created_by": entry.created_by,
-        "created_at": entry.created_at,
-        "lines": lines_data,
-    }
+# Catatan Arsitektur: Serializer dan fungsi jurnal manual didelegasikan ke financial_router
+# sebagai Single Source of Truth untuk menghindari divergensi perilaku GL/CoA.
 
 
 @router.get("/accounts", response_model=List[AccountOut])
@@ -1335,7 +1313,7 @@ def get_journal_entry_detail(
     return _serialize_journal_entry(entry)
 
 
-@router.post("/journals/manual", response_model=JournalEntryOut)
+@router.post("/journals/manual", response_model=JournalEntryOut, summary="Manual Journal Entry (Forwarded to financial_router)")
 def create_manual_journal_entry(
     payload: JournalEntryManualCreate,
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
@@ -1343,40 +1321,12 @@ def create_manual_journal_entry(
 ):
     """
     Membuat Jurnal Penyesuaian Manual (MANUAL_ADJUSTMENT).
-    Memvalidasi Total Debit == Total Kredit dan mengecek status tutup buku periode.
+    Mendelegasikan langsung ke create_manual_journal pada financial_router untuk menjamin konsistensi logika (Single Source of Truth).
     """
-    ref_key = f"MANUAL-{payload.store_id}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
-    lines_raw = [
-        {
-            "account_code": l.account_code,
-            "debit": l.debit,
-            "credit": l.credit,
-            "description": l.description or payload.description
-        }
-        for l in payload.lines
-    ]
-
-    try:
-        entry = post_entry(
-            db=db,
-            store_id=payload.store_id,
-            entry_date=payload.entry_date,
-            source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
-            source_ref=ref_key,
-            description=payload.description,
-            lines=lines_raw,
-            created_by=current_user.id,
-            is_adjustment=True
-        )
-        db.commit()
-        db.refresh(entry)
-        return _serialize_journal_entry(entry)
-    except ValueError as ve:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(ve))
+    return create_manual_journal(payload=payload, current_user=current_user, db=db)
 
 
-@router.post("/journals/opening-balance", response_model=JournalEntryOut)
+@router.post("/journals/opening-balance", response_model=JournalEntryOut, summary="Opening Balance Journal (Forwarded to financial_router)")
 def create_opening_balance_journal(
     payload: OpeningBalanceCreate,
     current_user: User = Depends(require_role(["Admin"])),
@@ -1384,28 +1334,6 @@ def create_opening_balance_journal(
 ):
     """
     Membuat / Mengatur Jurnal Saldo Awal (OPENING_BALANCE) untuk toko pada tahun buku tertentu.
+    Mendelegasikan langsung ke set_opening_balance pada financial_router untuk menjamin konsistensi logika (Single Source of Truth).
     """
-    lines_raw = [
-        {
-            "account_code": l.account_code,
-            "debit": l.debit,
-            "credit": l.credit,
-            "description": l.description or f"Saldo Awal Tahun {payload.year}"
-        }
-        for l in payload.lines
-    ]
-
-    try:
-        entry = post_opening_balance(
-            db=db,
-            store_id=payload.store_id,
-            year=payload.year,
-            lines=lines_raw,
-            user_id=current_user.id
-        )
-        db.commit()
-        db.refresh(entry)
-        return _serialize_journal_entry(entry)
-    except ValueError as ve:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(ve))
+    return set_opening_balance(payload=payload, current_user=current_user, db=db)

@@ -520,6 +520,7 @@ class StockOpnameSession(Base):
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     finalized_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    session_token = Column(String(64), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -883,6 +884,7 @@ class PurchaseRequest(Base):
     __tablename__ = "purchase_requests"
     id = Column(Integer, primary_key=True, index=True)
     request_no = Column(String(50), unique=True, nullable=False, index=True) # PR-YYYYMMDD-XXXX
+    idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True) # Target / Rekomendasi Supplier PR
     requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
@@ -916,6 +918,7 @@ class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
     id = Column(Integer, primary_key=True, index=True)
     po_no = Column(String(50), unique=True, nullable=False, index=True) # PO-YYYYMMDD-XXXX
+    idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     request_id = Column(Integer, ForeignKey("purchase_requests.id"), nullable=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
@@ -1099,6 +1102,7 @@ class AccountsPayable(Base):
     total_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    return_deduction_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     remaining_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
     notes = Column(Text, nullable=True)
@@ -1114,15 +1118,16 @@ class AccountsPayable(Base):
     installments = relationship("PayableInstallment", back_populates="payable", cascade="all, delete-orphan")
 
     def recalculate_status(self):
-        """Menghitung ulang remaining_amount dan status berdasarkan cicilan"""
+        """Menghitung ulang remaining_amount dan status berdasarkan cicilan, diskon, dan retur"""
         total = float(self.total_amount or 0.0)
         paid = float(self.paid_amount or 0.0)
         disc = float(self.discount_amount or 0.0)
-        rem = max(0.0, total - paid - disc)
+        ret_deduct = float(self.return_deduction_amount or 0.0)
+        rem = max(0.0, total - paid - disc - ret_deduct)
         self.remaining_amount = rem
         if rem <= 0.0:
             self.status = DebtStatusEnum.PAID
-        elif paid > 0.0 or disc > 0.0:
+        elif paid > 0.0 or disc > 0.0 or ret_deduct > 0.0:
             self.status = DebtStatusEnum.PARTIAL
         else:
             self.status = DebtStatusEnum.UNPAID

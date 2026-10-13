@@ -1,9 +1,12 @@
 import re
+import logging
 from datetime import datetime, date
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from collections import defaultdict
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_, desc
+from sqlalchemy import or_, and_, desc, func
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.models import Customer, CustomerTierEnum, Transaction, User
@@ -11,6 +14,9 @@ from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
 )
 from app.auth import get_current_user, require_role
+from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
+
+logger = logging.getLogger("tokoku.customer")
 
 router = APIRouter(prefix="/api/customers", tags=["Customer & Loyalty Management"])
 
@@ -26,23 +32,8 @@ def normalize_phone(phone_str: str) -> str:
     return cleaned
 
 def generate_customer_code(db: Session) -> str:
-    """Generate next unique customer code in format CUST-XXXX (4 digits)."""
-    prefix = "CUST-"
-    last_code_row = db.query(Customer.code).filter(Customer.code.like(f"{prefix}%")).order_by(Customer.id.desc()).first()
-    if last_code_row and last_code_row[0]:
-        try:
-            seq = int(str(last_code_row[0]).split("-")[-1]) + 1
-        except Exception:
-            seq = db.query(Customer.id).count() + 1
-    else:
-        seq = 1
-    
-    while True:
-        code_candidate = f"{prefix}{seq:04d}"
-        exists = db.query(Customer.id).filter(Customer.code == code_candidate).first()
-        if not exists:
-            return code_candidate
-        seq += 1
+    """Generate next unique customer code in format CUST-XXXX (4 digits) via centralized document number service."""
+    return svc_generate_customer_code(db)
 
 
 # =============================================================================
@@ -192,10 +183,12 @@ def create_customer(
         )
 
     # 2. Resolve code
-    code_clean = payload.code.strip().upper() if payload.code and payload.code.strip() else generate_customer_code(db)
-    existing_code = db.query(Customer).filter(Customer.code == code_clean).first()
-    if existing_code:
-        raise HTTPException(status_code=400, detail=f"Kode/Nomor member '{code_clean}' sudah digunakan!")
+    is_auto_code = not (payload.code and payload.code.strip())
+    code_clean = payload.code.strip().upper() if not is_auto_code else generate_customer_code(db)
+    if not is_auto_code:
+        existing_code = db.query(Customer).filter(Customer.code == code_clean).first()
+        if existing_code:
+            raise HTTPException(status_code=400, detail=f"Kode/Nomor member '{code_clean}' sudah digunakan!")
 
     # 3. Check duplicate NIK if provided
     nik_clean = payload.id_card_number.strip() if payload.id_card_number and payload.id_card_number.strip() else None
@@ -241,10 +234,48 @@ def create_customer(
         notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
         is_active=True
     )
-    db.add(cust)
-    db.commit()
-    db.refresh(cust)
-    return cust
+
+    # ⚡ CONCURRENCY RESILIENCE: Retry otomatis jika terjadi race condition pada auto-generate code & penanganan human-friendly IntegrityError
+    max_attempts = 5
+    for attempt in range(max_attempts):
+        try:
+            db.add(cust)
+            db.commit()
+            db.refresh(cust)
+            return cust
+        except IntegrityError as ie:
+            db.rollback()
+            err_str = str(ie).lower()
+
+            # Benturan nomor telepon (race condition)
+            if "phone" in err_str:
+                existing_p = db.query(Customer).filter(Customer.phone == phone_clean).first()
+                p_name = existing_p.name if existing_p else "pelanggan lain"
+                p_code = f" ({existing_p.code})" if existing_p else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Nomor HP '{phone_clean}' sudah terdaftar atas nama '{p_name}'{p_code}!"
+                )
+
+            # Benturan NIK / KTP (race condition)
+            if nik_clean and ("id_card_number" in err_str or "nik" in err_str):
+                existing_n = db.query(Customer).filter(Customer.id_card_number == nik_clean).first()
+                n_name = existing_n.name if existing_n else "pelanggan lain"
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Nomor KTP/NIK '{nik_clean}' sudah terdaftar atas nama '{n_name}'!"
+                )
+
+            # Benturan kode pelanggan: jika auto-code, lakukan retry dengan sequence baru
+            if is_auto_code and attempt < max_attempts - 1:
+                cust.code = generate_customer_code(db)
+                continue
+
+            # Jika kode manual bentrok atau seluruh retry habis
+            raise HTTPException(
+                status_code=400,
+                detail=f"Kode/Nomor member '{cust.code}' sudah digunakan!"
+            )
 
 
 @router.put("/{customer_id}", response_model=CustomerOut)
@@ -329,9 +360,20 @@ def update_customer(
         cust.is_active = payload.is_active
 
     cust.updated_at = datetime.now()
-    db.commit()
-    db.refresh(cust)
-    return cust
+    try:
+        db.commit()
+        db.refresh(cust)
+        return cust
+    except IntegrityError as ie:
+        db.rollback()
+        err_str = str(ie).lower()
+        if "phone" in err_str:
+            raise HTTPException(status_code=400, detail="Nomor HP yang dimasukkan sudah digunakan oleh pelanggan lain!")
+        if "id_card_number" in err_str or "nik" in err_str:
+            raise HTTPException(status_code=400, detail="Nomor KTP/NIK yang dimasukkan sudah terdaftar!")
+        if "code" in err_str:
+            raise HTTPException(status_code=400, detail="Kode member yang dimasukkan sudah digunakan!")
+        raise HTTPException(status_code=400, detail="Gagal memperbarui data pelanggan karena benturan data duplikat.")
 
 
 @router.delete("/{customer_id}")
@@ -359,7 +401,7 @@ def adjust_customer_points(
     db: Session = Depends(get_db)
 ):
     """Adjust customer loyalty points balance with audit reason."""
-    cust = db.query(Customer).filter(Customer.id == customer_id).first()
+    cust = db.query(Customer).filter(Customer.id == customer_id).with_for_update().first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
 
@@ -444,18 +486,137 @@ def recalculate_customer_stats(
     return cust
 
 
+def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) -> int:
+    """
+    Eksekusi batch rekalkulasi statistik belanja dan poin seluruh member terdaftar.
+    Menggunakan Single SQL Batch Aggregate & Chunked Processing (Mencegah N+1 Query).
+    """
+    from app.models import Transaction, CustomerTierEnum
+    from app.utils.money import to_decimal, ZERO_MONEY
+
+    # 1. Single SQL Aggregate untuk ringkasan belanja seluruh transaksi COMPLETED
+    agg_rows = db.query(
+        Transaction.customer_id,
+        func.coalesce(func.sum(Transaction.grand_total), 0).label("total_spent"),
+        func.count(Transaction.id).label("total_transactions"),
+        func.max(Transaction.created_at).label("last_transaction_date")
+    ).filter(
+        Transaction.status == "COMPLETED",
+        Transaction.customer_id.isnot(None)
+    ).group_by(Transaction.customer_id).all()
+
+    agg_map = {
+        row[0]: {
+            "total_spent": to_decimal(row[1]),
+            "total_transactions": int(row[2]),
+            "last_transaction_date": row[3]
+        }
+        for row in agg_rows if row[0] is not None
+    }
+
+    # 2. Query batch ringan untuk nilai grand_total transaksi COMPLETED guna kalkulasi tier multiplier points
+    raw_trx_rows = db.query(
+        Transaction.customer_id,
+        Transaction.grand_total
+    ).filter(
+        Transaction.status == "COMPLETED",
+        Transaction.customer_id.isnot(None)
+    ).all()
+
+    cust_trxs_totals = defaultdict(list)
+    for c_id, g_total in raw_trx_rows:
+        if c_id is not None:
+            cust_trxs_totals[c_id].append(to_decimal(g_total))
+
+    tier_mult_map = {
+        CustomerTierEnum.REGULAR: 1.0,
+        CustomerTierEnum.SILVER: 1.2,
+        CustomerTierEnum.GOLD: 1.5,
+        CustomerTierEnum.PLATINUM: 2.0,
+    }
+
+    # 3. Ambil seluruh pelanggan aktif (ID != 1 / non-placeholder)
+    customers = db.query(Customer).filter(Customer.id != 1, Customer.is_active == True).all()
+    total_processed = 0
+    now = datetime.now()
+
+    for cust in customers:
+        stats = agg_map.get(cust.id)
+        if stats:
+            cust.total_spent = stats["total_spent"]
+            cust.total_transactions = stats["total_transactions"]
+            cust.last_transaction_date = stats["last_transaction_date"]
+        else:
+            cust.total_spent = ZERO_MONEY
+            cust.total_transactions = 0
+            cust.last_transaction_date = None
+
+        tier_mult = tier_mult_map.get(cust.tier, 1.0)
+        trx_points = 0
+        for g_tot in cust_trxs_totals.get(cust.id, []):
+            trx_points += int((float(g_tot) // 10000) * tier_mult)
+
+        if (cust.points_balance or 0) == 0 and trx_points > 0:
+            cust.points_balance = trx_points
+            cust.lifetime_points = max(cust.lifetime_points or 0, trx_points)
+        elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
+            pts_diff = trx_points - (cust.lifetime_points or 0)
+            cust.points_balance = (cust.points_balance or 0) + pts_diff
+            cust.lifetime_points = (cust.lifetime_points or 0) + pts_diff
+
+        cust.updated_at = now
+        total_processed += 1
+
+        # Commit bertahap per chunk_size untuk efisiensi memori & I/O
+        if total_processed % max(1, chunk_size) == 0:
+            db.commit()
+
+    db.commit()
+    return total_processed
+
+
+def run_background_customer_recalculate(chunk_size: int = 200):
+    """Worker fungsi background task dengan database session independen."""
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        count = recalculate_customers_batch_optimized(db, chunk_size=chunk_size)
+        logger.info(f"Background recalculate customer stats selesai untuk {count} pelanggan.")
+    except Exception as e:
+        logger.error(f"Gagal mengeksekusi background customer recalculate: {e}")
+    finally:
+        db.close()
+
+
 @router.post("/recalculate-all")
 def recalculate_all_customers_stats(
+    background_tasks: BackgroundTasks,
+    async_mode: bool = Query(False, description="Jika true, jalankan pemrosesan di background task tanpa memblokir request"),
+    chunk_size: int = Query(200, ge=1, le=5000, description="Ukuran batch chunk commit bertahap"),
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
-    """Sinkronisasi ulang statistik belanja dan poin seluruh pelanggan terdaftar."""
-    # Hanya sinkronkan member toko non-dummy (ID != 1 / migrasi placeholder)
-    customers = db.query(Customer).filter(Customer.id != 1, Customer.is_active == True).all()
-    count = 0
-    for cust in customers:
-        sync_single_customer_stats(db, cust)
-        count += 1
-    db.commit()
-    return {"message": f"Berhasil menyinkronkan statistik belanja & poin untuk {count} pelanggan."}
+    """
+    Sinkronisasi ulang statistik belanja dan poin seluruh pelanggan terdaftar.
+
+    OPTIMASI ENTERPRISE (Audit Low):
+    1. Single SQL Batch Aggregate: Mengeliminasi N+1 query transaksi menjadi 1 agregasi SQL tunggal.
+    2. Chunked Processing: Commit berkala per chunk_size untuk menjaga konsumsi memori dan lock DB.
+    3. Asynchronous Background Task: Opsi async_mode=true untuk database skala enterprise dengan riwayat transaksi masif.
+    """
+    if async_mode:
+        background_tasks.add_task(run_background_customer_recalculate, chunk_size=chunk_size)
+        return {
+            "message": "Proses sinkronisasi ulang statistik belanja & poin pelanggan telah dijadwalkan di latar belakang (Background Task).",
+            "status": "PROCESSING",
+            "async_mode": True
+        }
+
+    # Mode synchronous (default untuk kompatibilitas penuh dengan desktop client & testing)
+    count = recalculate_customers_batch_optimized(db, chunk_size=chunk_size)
+    return {
+        "message": f"Berhasil menyinkronkan statistik belanja & poin untuk {count} pelanggan.",
+        "count": count
+    }
+
 

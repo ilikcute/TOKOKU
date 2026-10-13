@@ -149,6 +149,23 @@ def test_journal_balance_invariant(gl_db):
             created_by=1
         )
 
+    # 1b. Selisih 1 sen / Rp 0.01 pun harus ditolak (mutlak seimbang)
+    diff_one_cent = [
+        {"account_code": "1101", "debit": Decimal("100.00"), "credit": Decimal("0.00")},
+        {"account_code": "4101", "debit": Decimal("0.00"), "credit": Decimal("100.01")},
+    ]
+    with pytest.raises(ValueError, match="Keseimbangan Jurnal Gagal"):
+        post_entry(
+            db=gl_db,
+            store_id=1,
+            entry_date=date(2026, 10, 1),
+            source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+            source_ref="UNBALANCED-CENT",
+            description="Uji Jurnal Selisih 0.01",
+            lines=diff_one_cent,
+            created_by=1
+        )
+
     # 2. Kurang dari 2 baris -> Error
     single_line = [
         {"account_code": "1101", "debit": Decimal("100000.00"), "credit": Decimal("0.00")},
@@ -219,6 +236,68 @@ def test_journal_idempotency(gl_db):
     # Baris tidak menduplikasi
     count_lines = gl_db.query(JournalLine).filter(JournalLine.journal_entry_id == entry1.id).count()
     assert count_lines == 2
+
+
+def test_journal_concurrent_race_idempotency(gl_db):
+    """
+    ⚡ CONC-005: Simulasi race condition saat dua request serentak memposting jurnal dengan source_ref sama.
+    Jika request kedua mengalami IntegrityError pada flush(), sistem harus menangkapnya
+    dan mengembalikan entry pertama secara mulus tanpa melempar HTTP 500 / exception mentah.
+    """
+    from unittest.mock import patch
+
+    lines = [
+        {"account_code": "1101", "debit": Decimal("300000.00"), "credit": Decimal("0.00")},
+        {"account_code": "3101", "debit": Decimal("0.00"), "credit": Decimal("300000.00")},
+    ]
+
+    # Entry pertama berhasil diposting
+    entry1 = post_entry(
+        db=gl_db,
+        store_id=1,
+        entry_date=date(2026, 10, 1),
+        source_type=JournalSourceTypeEnum.OPENING_BALANCE,
+        source_ref="CONC-RACE-001",
+        description="Modal Awal Pemenang",
+        lines=lines,
+        created_by=1
+    )
+    gl_db.commit()
+
+    # Simulasi request kedua di mana pre-check (step 1) melewatkan existing (SELECT awal mengembalikan None)
+    # Ini memaksa post_entry masuk ke blok `except IntegrityError:`
+    orig_query = gl_db.query
+    check_done = [False]
+
+    def mock_query(*entities, **kwargs):
+        q = orig_query(*entities, **kwargs)
+        if entities and entities[0] is JournalEntry and not check_done[0]:
+            def fake_first():
+                check_done[0] = True
+                return None
+            q.first = fake_first
+        return q
+
+    gl_db.query = mock_query
+    try:
+        entry2 = post_entry(
+            db=gl_db,
+            store_id=1,
+            entry_date=date(2026, 10, 1),
+            source_type=JournalSourceTypeEnum.OPENING_BALANCE,
+            source_ref="CONC-RACE-001",
+            description="Modal Awal Runner-Up",
+            lines=lines,
+            created_by=1
+        )
+    finally:
+        gl_db.query = orig_query
+
+    # Verifikasi bahwa step 1 pre-check dipalsukan mengembalikan None dan recovery mengembalikan entry1
+    assert check_done[0] is True
+    # Keduanya harus mengembalikan entry yang sama
+    assert entry1.id == entry2.id
+    assert entry1.entry_no == entry2.entry_no
 
 
 def test_post_from_goods_receipt_with_vat(gl_db):

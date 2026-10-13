@@ -1,15 +1,20 @@
 import os
 import socket
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+import secrets
+import hmac
+import hashlib
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Header
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, func, case
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 
 logger = logging.getLogger("tokoku.inventory")
 
+from app.config import settings
 from app.database import get_db
 from app.models import (
     Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum,
@@ -29,6 +34,51 @@ from app.services.journal_service import post_from_stock_opname
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
+# --- TOKEN AUTHENTICATION HELPER UNTUK MOBILE KKSO ---
+
+def get_session_token_for_opname(session: StockOpnameSession) -> str:
+    """
+    Mengambil session_token dari sesi KKSO.
+    Jika sesi legacy belum memiliki session_token (NULL), hasilkan token deterministik
+    berdasarkan SECRET_KEY agar sesi tetap kompatibel dan tidak putus di tengah jalan.
+    """
+    if getattr(session, "session_token", None):
+        return session.session_token
+    secret = getattr(settings, "SECRET_KEY", "tokoku-enterprise-secret-key-2026")
+    msg = f"tokoku-opname-session:{session.id}:{session.opname_no}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
+
+def verify_session_token_for_opname(session: StockOpnameSession, token_candidate: Optional[str]) -> bool:
+    if not token_candidate:
+        return False
+    valid_token = get_session_token_for_opname(session)
+    return hmac.compare_digest(str(token_candidate).strip(), str(valid_token).strip())
+
+def authenticate_opname_session_access(
+    session: StockOpnameSession,
+    current_user: Optional[User],
+    token_param: Optional[str],
+    token_header: Optional[str]
+):
+    """
+    Memvalidasi akses ke sesi KKSO:
+    1. Jika user terotentikasi (JWT Bearer login dari Desktop/Web), akses diizinkan.
+    2. Jika anonim (Mobile Web LAN di HP petugas), WAJIB menyertakan token sesi KKSO yang sah.
+    """
+    if current_user:
+        return
+    token_candidate = token_header or token_param
+    if not token_candidate:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autentikasi diperlukan. Akses sesi KKSO memerlukan login akun atau token sesi dari QR Code yang sah."
+        )
+    if not verify_session_token_for_opname(session, token_candidate):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Token sesi KKSO tidak valid atau sesi telah berakhir."
+        )
+
 # --- KERTAS KERJA STOCK OPNAME (KKSO) SISTEM ENTERPRISE ---
 
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
@@ -37,10 +87,15 @@ def start_stock_opname_session(
     current_user: User = Depends(require_role(["Admin", "Supervisor"])),
     db: Session = Depends(get_db)
 ):
-    # Cek apakah ada sesi yang masih aktif (IN_PROGRESS) untuk toko ini
+    # ⚡ CONC-007: Kunci baris toko dengan with_for_update() untuk mencegah benturan start sesi KKSO paralel
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
+    if not store:
+        raise HTTPException(status_code=404, detail="Toko / Gudang tidak ditemukan.")
+
+    # Cek apakah ada sesi yang masih aktif (IN_PROGRESS atau DRAFT_RECONCILED) untuk toko ini
     active_session = db.query(StockOpnameSession).filter(
         StockOpnameSession.store_id == payload.store_id,
-        StockOpnameSession.status == OpnameStatusEnum.IN_PROGRESS
+        StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
     ).first()
 
     if active_session:
@@ -49,25 +104,38 @@ def start_stock_opname_session(
             detail=f"Masih terdapat sesi Stock Opname aktif ({active_session.opname_no}). Selesaikan (Finalize) atau batalkan (Cancel) sesi tersebut terlebih dahulu."
         )
 
-    # Generate Nomor KKSO Unik (Format: KKSO-YYYYMMDD-XXX)
-    today_str = datetime.now().strftime("%Y%m%d")
-    today_count = db.query(StockOpnameSession).filter(
-        StockOpnameSession.opname_no.like(f"KKSO-{today_str}-%")
-    ).count() + 1
-    opname_no = f"KKSO-{today_str}-{today_count:03d}"
+    # ⚡ STANDAR GENERATOR NOMOR DOKUMEN AMAN-KONKURENSI (app.services.document_number_service)
+    from app.services.document_number_service import generate_kkso_number
+    max_retries = 3
+    session = None
 
-    session = StockOpnameSession(
-        opname_no=opname_no,
-        store_id=payload.store_id,
-        opname_type=OpnameTypeEnum(payload.opname_type),
-        target_rack_id=payload.target_rack_id if payload.opname_type == "BY_RACK" else None,
-        status=OpnameStatusEnum.IN_PROGRESS,
-        start_time=datetime.now(),
-        notes=payload.notes,
-        created_by=current_user.id
-    )
-    db.add(session)
-    db.flush() # Mendapatkan session.id
+    for attempt in range(max_retries):
+        try:
+            opname_no = generate_kkso_number(db, store_id=payload.store_id)
+            session_token = secrets.token_hex(16)
+
+            session = StockOpnameSession(
+                opname_no=opname_no,
+                session_token=session_token,
+                store_id=payload.store_id,
+                opname_type=OpnameTypeEnum(payload.opname_type),
+                target_rack_id=payload.target_rack_id if payload.opname_type == "BY_RACK" else None,
+                status=OpnameStatusEnum.IN_PROGRESS,
+                start_time=datetime.now(),
+                notes=payload.notes,
+                created_by=current_user.id
+            )
+            db.add(session)
+            db.flush() # Mendapatkan session.id
+            break
+        except IntegrityError as ie:
+            db.rollback()
+            if attempt < max_retries - 1:
+                continue
+            raise HTTPException(
+                status_code=409,
+                detail=f"Terjadi benturan nomor KKSO pada database. Silakan coba kembali: {str(ie)}"
+            )
 
     # Query produk target untuk pencatatan saldo awal (Capture Saldo On-Hand)
     if payload.opname_type == "BY_RACK" and payload.target_rack_id:
@@ -135,6 +203,7 @@ def start_stock_opname_session(
     return StockOpnameSessionOut(
         id=session.id,
         opname_no=session.opname_no,
+        session_token=session.session_token,
         store_id=session.store_id,
         store_name=session.store.name if session.store else "-",
         opname_type=session.opname_type.value,
@@ -155,6 +224,8 @@ def start_stock_opname_session(
 @router.get("/opname/active")
 def get_active_stock_opname_session(
     store_id: Optional[int] = Query(None, description="ID Toko yang diaudit (opsional)"),
+    token: Optional[str] = Query(None, description="Token Sesi KKSO"),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -173,6 +244,9 @@ def get_active_stock_opname_session(
     if not session:
         return {"active_session": None}
 
+    # Jika pemanggil adalah user anonim (HP di jaringan Wi-Fi), validasi token sesi KKSO
+    authenticate_opname_session_access(session, current_user, token, x_opname_token)
+
     item_stats = db.query(
         func.count(StockOpnameItem.id).label("tot"),
         func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
@@ -184,6 +258,7 @@ def get_active_stock_opname_session(
         "active_session": {
             "id": session.id,
             "opname_no": session.opname_no,
+            "session_token": get_session_token_for_opname(session),
             "store_id": session.store_id,
             "store_name": session.store.name if session.store else "-",
             "opname_type": session.opname_type.value,
@@ -204,7 +279,7 @@ def list_stock_opname_sessions(
     store_id: Optional[int] = None,
     status_filter: Optional[str] = None,
     limit: int = 100,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(StockOpnameSession).options(
@@ -262,6 +337,8 @@ def list_stock_opname_sessions(
 @router.get("/opname/{session_id}")
 def get_stock_opname_detail(
     session_id: int,
+    token: Optional[str] = Query(None, description="Token Sesi KKSO"),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -273,6 +350,8 @@ def get_stock_opname_detail(
     ).filter(StockOpnameSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+
+    authenticate_opname_session_access(session, current_user, token, x_opname_token)
 
     items = db.query(StockOpnameItem).options(
         joinedload(StockOpnameItem.product).joinedload(Product.category),
@@ -311,6 +390,7 @@ def get_stock_opname_detail(
         "session": {
             "id": session.id,
             "opname_no": session.opname_no,
+            "session_token": get_session_token_for_opname(session),
             "store_id": session.store_id,
             "store_name": session.store.name if session.store else "-",
             "opname_type": session.opname_type.value,
@@ -333,6 +413,9 @@ def get_stock_opname_detail(
 def submit_stock_opname_counts(
     session_id: int,
     payload: StockOpnameCountBatchRequest,
+    token: Optional[str] = Query(None, description="Token Sesi KKSO"),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -341,6 +424,10 @@ def submit_stock_opname_counts(
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menerima input hitungan fisik.")
+
+    authenticate_opname_session_access(session, current_user, token, x_opname_token)
+
+    actor_name = current_user.full_name if current_user else (payload.counted_by or x_opname_operator or "Mobile Web LAN (Petugas HP)").strip()
 
     updated_count = 0
     now_time = datetime.now()
@@ -358,23 +445,28 @@ def submit_stock_opname_counts(
             op_item.is_counted = True
             op_item.counted_at = now_time
             if item_input.notes:
-                op_item.notes = item_input.notes
+                op_item.notes = f"{item_input.notes} ({actor_name})" if not current_user else item_input.notes
+            elif not current_user:
+                op_item.notes = f"Dihitung oleh: {actor_name}"
             updated_count += 1
 
     db.commit()
 
-    actor_name = current_user.full_name if current_user else "Mobile Web LAN (Petugas HP)"
     logger.info(f"[STOCK_OPNAME] Hitungan fisik {updated_count} item tersimpan untuk sesi {session.opname_no} (Aktor: {actor_name})")
 
     return {
         "message": f"Berhasil memperbarui {updated_count} hitungan fisik produk.",
-        "updated_items": updated_count
+        "updated_items": updated_count,
+        "counted_by": actor_name
     }
 
 @router.post("/opname/{session_id}/add-item")
 def add_product_to_stock_opname(
     session_id: int,
     barcode_or_sku: str = Query(..., description="Barcode, SKU, atau Nama Produk"),
+    token: Optional[str] = Query(None, description="Token Sesi KKSO"),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -383,6 +475,8 @@ def add_product_to_stock_opname(
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
+
+    authenticate_opname_session_access(session, current_user, token, x_opname_token)
 
     raw = barcode_or_sku.strip()
     product = db.query(Product).filter(
@@ -428,7 +522,7 @@ def add_product_to_stock_opname(
         db.refresh(op_item)
 
     p = op_item.product
-    actor_name = current_user.full_name if current_user else "Mobile Web LAN (Petugas HP)"
+    actor_name = current_user.full_name if current_user else (x_opname_operator or "Mobile Web LAN (Petugas HP)").strip()
     logger.info(f"[STOCK_OPNAME] Menambahkan produk '{p.name if p else raw}' ke KKSO {session.opname_no} (Aktor: {actor_name})")
 
     return {
@@ -590,7 +684,7 @@ def submit_stock_opname_revision(
 @router.get("/opname/{session_id}/revisions", response_model=List[StockOpnameRevisionOut])
 def get_stock_opname_revisions(
     session_id: int,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
     db: Session = Depends(get_db)
 ):
     revisions = db.query(StockOpnameRevision).options(
@@ -631,7 +725,7 @@ def get_stock_opname_revisions(
 @router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
 def get_stock_opname_reconciliation(
     session_id: int,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).options(
@@ -1170,7 +1264,7 @@ def get_low_stock_alerts(
 
 # --- 6. MOBILE WEB STOCK OPNAME & LAN NETWORK DISCOVERY ---
 @router.get("/mobile/opname", response_class=HTMLResponse)
-def get_mobile_opname_page(current_user: User = Depends(get_current_user)):
+def get_mobile_opname_page():
     template_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates", "mobile_opname.html")
     if os.path.exists(template_path):
         with open(template_path, "r", encoding="utf-8") as f:
@@ -1213,7 +1307,7 @@ def get_stock_card(
     store_id: int = 1,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager", "Kasir", "Cashier"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1246,7 +1340,7 @@ def get_daily_stock_balances_api(
     date_to: Optional[str] = None,
     product_id: Optional[int] = None,
     limit: int = 200,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
     db: Session = Depends(get_db)
 ):
     """

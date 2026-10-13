@@ -632,6 +632,28 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_movements_voucher_no ON cash_movements (voucher_no);",
             dialect="sqlite"
         ),
+        # 28. ⚡ KKSO-SECURITY: Temporary session token for Mobile LAN Opname
+        MigrationStep("MIG-138", "Add stock_opname_sessions.session_token", "ALTER TABLE stock_opname_sessions ADD COLUMN session_token VARCHAR(64) NULL;"),
+        # 29. ⚡ KKSO-UNIQUE: Unique index pada nomor KKSO (opname_no)
+        MigrationStep(
+            "MIG-139",
+            "Add unique index to stock_opname_sessions.opname_no (MySQL)",
+            "ALTER TABLE stock_opname_sessions ADD UNIQUE INDEX uq_stock_opname_sessions_opname_no (opname_no);",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-139-SQLITE",
+            "Add unique index to stock_opname_sessions.opname_no (SQLite)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_opname_sessions_opname_no ON stock_opname_sessions (opname_no);",
+            dialect="sqlite"
+        ),
+        # 30. ⚡ PR-PO-IDEMPOTENCY: Idempotency keys untuk Purchase Request dan Purchase Order
+        MigrationStep("MIG-140", "Add purchase_requests.idempotency_key", "ALTER TABLE purchase_requests ADD COLUMN idempotency_key VARCHAR(64) NULL;"),
+        MigrationStep("MIG-141", "Create unique index uq_pr_idempotency", "CREATE UNIQUE INDEX uq_pr_idempotency ON purchase_requests (idempotency_key);"),
+        MigrationStep("MIG-142", "Add purchase_orders.idempotency_key", "ALTER TABLE purchase_orders ADD COLUMN idempotency_key VARCHAR(64) NULL;"),
+        MigrationStep("MIG-143", "Create unique index uq_po_idempotency", "CREATE UNIQUE INDEX uq_po_idempotency ON purchase_orders (idempotency_key);"),
+        # 31. ⚡ AP-RETURN-DEDUCTION: Field terpisah pemotongan retur pada Utang Usaha (Accounts Payable)
+        MigrationStep("MIG-144", "Add accounts_payable.return_deduction_amount", "ALTER TABLE accounts_payable ADD COLUMN return_deduction_amount NUMERIC(15, 2) DEFAULT 0.00 NOT NULL;"),
     ]
     return steps
 

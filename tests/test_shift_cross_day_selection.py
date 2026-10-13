@@ -1,9 +1,10 @@
 import pytest
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, time
 from fastapi.testclient import TestClient
 
 from main import app
-from app.database import get_db
+from app.database import get_db, engine
+from sqlalchemy import event
 from app.models import (
     ShiftLog, ShiftStatusEnum, User, Role, WarehouseStore,
     CashMovement, CashMovementEnum
@@ -325,3 +326,179 @@ def test_close_other_cashier_shift_requires_supervisor_password(setup_shift_test
     res3 = client.post("/api/shifts/close", json=payload_valid, headers=c2_headers)
     assert res3.status_code == 200
     assert res3.json()["x_report"]["shift_id"] == shift.id
+
+
+def test_shift_listing_eager_loading_no_n_plus_one(setup_shift_test_data):
+    """
+    Memastikan endpoint /api/shifts dan cash movements tidak memicu N+1 query.
+    Semua relasi ShiftLog.store, ShiftLog.user, CashMovement.user, CashMovement.shift
+    harus dimuat secara eager dalam query awal.
+    """
+    data = setup_shift_test_data
+    headers = data["sup_headers"]
+    db = next(get_db())
+
+    # Pastikan terdapat setidaknya 2 shift dan 1 cash movement untuk menguji eager loading
+    s1 = db.query(ShiftLog).filter(ShiftLog.store_id == data["store_id"]).first()
+    if not s1:
+        s1 = ShiftLog(
+            shift_number="S-EAGER-1",
+            register_no="POS-01",
+            store_id=data["store_id"],
+            user_id=data["c1_id"],
+            start_time=datetime.now(),
+            initial_cash_float=100000.0,
+            status=ShiftStatusEnum.OPEN
+        )
+        s2 = ShiftLog(
+            shift_number="S-EAGER-2",
+            register_no="POS-02",
+            store_id=data["store_id"],
+            user_id=data["c2_id"],
+            start_time=datetime.now(),
+            initial_cash_float=150000.0,
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add_all([s1, s2])
+        db.commit()
+        db.refresh(s1)
+
+    cm = db.query(CashMovement).filter(CashMovement.shift_id == s1.id).first()
+    if not cm:
+        cm = CashMovement(
+            shift_id=s1.id,
+            movement_type=CashMovementEnum.EXPENSE,
+            amount=25000.0,
+            category="Operasional",
+            voucher_no=f"VCH-EAGER-{s1.id}",
+            person_in_charge="Budi",
+            notes="Beli pulsa",
+            created_by=data["c1_id"]
+        )
+        db.add(cm)
+        db.commit()
+
+    # 1. Test /api/shifts listing query count
+    queries = []
+    def _query_listener(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _query_listener)
+    try:
+        res = client.get("/api/shifts?limit=50", headers=headers)
+        assert res.status_code == 200
+        data = res.json()
+        assert len(data) >= 1
+        # Pastikan data terisi lengkap dari relasi
+        for item in data:
+            assert "store_name" in item
+            assert "cashier_name" in item
+            assert "cashier_username" in item
+
+        # Hitung query yang mengakses shift_logs
+        shift_queries = [q for q in queries if "shift_logs" in q.lower()]
+        # Eager loading: HANYA 1 query SELECT shift_logs dengan LEFT OUTER JOIN
+        assert len(shift_queries) == 1, f"Terjadi N+1 query! Shift queries: {len(shift_queries)}"
+    finally:
+        event.remove(engine, "before_cursor_execute", _query_listener)
+
+    # 2. Test /api/shifts/cash-movements/history listing query count
+    cm_queries = []
+    def _cm_listener(conn, cursor, statement, parameters, context, executemany):
+        cm_queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _cm_listener)
+    try:
+        res_cm = client.get("/api/shifts/cash-movements/history?limit=50", headers=headers)
+        assert res_cm.status_code == 200
+        cm_data = res_cm.json()
+        if cm_data:
+            for item in cm_data:
+                assert "shift_number" in item
+                assert "register_no" in item
+                assert "user_name" in item
+        # Cash movement queries harus 1 query dengan contains_eager / joinedload
+        target_cm_queries = [q for q in cm_queries if "cash_movements" in q.lower()]
+        assert len(target_cm_queries) <= 1, f"Terjadi N+1 query pada cash movements! Queries: {len(target_cm_queries)}"
+    finally:
+        event.remove(engine, "before_cursor_execute", _cm_listener)
+
+
+def test_close_shift_closing_date_boundary_validation(setup_shift_test_data):
+    """
+    Memastikan endpoint /api/shifts/close memvalidasi batas wajar closing_date:
+    1. Tidak boleh lebih awal dari start_time
+    2. Tidak boleh di masa depan (future date)
+    3. Format harus valid
+    """
+    data = setup_shift_test_data
+    db = next(get_db())
+    headers = data["c1_headers"]
+
+    # Buat shift yang dimulai 2 hari lalu
+    shift_date = date.today() - timedelta(days=2)
+    shift = ShiftLog(
+        shift_number="S-TEST-BOUNDS",
+        register_no="POS-01",
+        store_id=data["store_id"],
+        user_id=data["c1_id"],
+        start_time=datetime.combine(shift_date, time(8, 0, 0)),
+        initial_cash_float=100000.0,
+        status=ShiftStatusEnum.OPEN
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
+
+    # 1. Closing date lebih awal dari waktu mulai shift (3 hari lalu vs mulai 2 hari lalu) -> 400
+    earlier_date = (date.today() - timedelta(days=3)).strftime("%Y-%m-%d")
+    payload_earlier = {
+        "shift_id": shift.id,
+        "actual_cash_counted": 100000.0,
+        "closing_date": earlier_date,
+        "supervisor_username": "supervisor_hist_test",
+        "supervisor_password": "SupPassword123!"
+    }
+    res1 = client.post("/api/shifts/close", json=payload_earlier, headers=headers)
+    assert res1.status_code == 400
+    assert "tidak boleh lebih awal dari waktu mulai shift" in get_err_msg(res1)
+
+    # 2. Closing date di masa depan (besok) -> 400
+    future_date = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
+    payload_future = {
+        "shift_id": shift.id,
+        "actual_cash_counted": 100000.0,
+        "closing_date": future_date,
+        "supervisor_username": "supervisor_hist_test",
+        "supervisor_password": "SupPassword123!"
+    }
+    res2 = client.post("/api/shifts/close", json=payload_future, headers=headers)
+    assert res2.status_code == 400
+    assert "tidak boleh di masa depan" in get_err_msg(res2)
+
+    # 3. Format tanggal ngawur -> 400
+    payload_invalid = {
+        "shift_id": shift.id,
+        "actual_cash_counted": 100000.0,
+        "closing_date": "bukan-tanggal-valid",
+        "supervisor_username": "supervisor_hist_test",
+        "supervisor_password": "SupPassword123!"
+    }
+    res3 = client.post("/api/shifts/close", json=payload_invalid, headers=headers)
+    assert res3.status_code == 400
+    assert "Format closing_date" in get_err_msg(res3)
+
+    # 4. Tanggal valid (tepat pada tanggal shift berlangsung) -> 200
+    valid_date = shift_date.strftime("%Y-%m-%d")
+    payload_valid = {
+        "shift_id": shift.id,
+        "actual_cash_counted": 100000.0,
+        "closing_date": valid_date,
+        "supervisor_username": "supervisor_hist_test",
+        "supervisor_password": "SupPassword123!"
+    }
+    res4 = client.post("/api/shifts/close", json=payload_valid, headers=headers)
+    assert res4.status_code == 200
+    assert res4.json()["x_report"]["shift_id"] == shift.id
+
+

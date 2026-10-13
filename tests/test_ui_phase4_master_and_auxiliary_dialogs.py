@@ -16,6 +16,7 @@ from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.recalculation_dialog import InventoryRecalculationDialog
 from desktop.views.payment_dialog import PaymentDialog
+from desktop.views.shift_view import ShiftView
 
 @pytest.fixture(scope="module")
 def root_tk():
@@ -443,5 +444,40 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
 
             dlg.destroy()
         view.destroy()
+
+
+def test_shift_view_reconcile_dialog_structure(root_tk):
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    app_mock = MagicMock()
+    view = ShiftView(root_tk, app_mock)
+
+    dummy_shift = {
+        "id": 99,
+        "shift_number": 1,
+        "register_no": "POS-01",
+        "cashier_name": "Kasir Test",
+        "expected_cash_drawer": 150000,
+        "actual_cash_counted": 150000,
+        "reconciliation_note": "Semua cocok"
+    }
+
+    # Should open modal cleanly without NameError or AttributeError
+    view.open_reconcile_dialog(dummy_shift)
+
+    # Find the opened StandardModal child
+    modals = [w for w in view.winfo_children() if isinstance(w, StandardModal)]
+    assert len(modals) >= 1
+    dlg = modals[-1]
+
+    # Verify buttons are in dlg.bottom_bar
+    assert hasattr(dlg, "bottom_bar")
+    assert hasattr(dlg, "btn_cancel")
+    assert dlg.btn_cancel.winfo_parent() == str(dlg.bottom_bar)
+
+    # Clean up
+    dlg.destroy()
+    view.destroy()
 
 

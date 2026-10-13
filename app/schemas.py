@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional, Any, Dict
+from pydantic import BaseModel, Field, field_validator, ConfigDict
+from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date
 from decimal import Decimal
 from app.models import (
@@ -296,6 +296,49 @@ class ProductTaxableBulkUpdate(BaseModel):
         False, description="Jika True, default_is_taxable kategori ikut disetel (produk baru mewarisi)"
     )
 
+class BulkImportProductItem(BaseModel):
+    """Skema data untuk satu baris item produk pada bulk import Excel/CSV.
+    
+    Menggunakan extra="allow" agar fleksibel terhadap kolom tambahan non-standar
+    dari file spreadsheet pengguna tanpa menyebabkan penolakan 422.
+    """
+    model_config = ConfigDict(extra="allow")
+
+    barcode: Optional[Union[str, int]] = Field(None, description="Barcode produk")
+    sku: Optional[Union[str, int]] = Field(None, description="SKU produk")
+    name: Optional[str] = Field(None, description="Nama produk")
+    code: Optional[str] = Field(None, description="Kode produk internal (opsional)")
+    category_name: Optional[str] = Field(None, description="Nama kategori produk")
+    unit: Optional[str] = Field("PCS", description="Nama/kode satuan produk")
+    rack_code: Optional[str] = Field(None, description="Kode rak display")
+    rack_name: Optional[str] = Field(None, description="Nama rak display")
+    rack: Optional[str] = Field(None, description="Kode/nama rak alternatif")
+    supplier_name: Optional[str] = Field(None, description="Nama supplier")
+    supplier: Optional[str] = Field(None, description="Nama supplier alternatif")
+    buy_price: Optional[Union[float, int, str]] = Field(0.0, description="Harga beli modal HPP")
+    sell_price: Optional[Union[float, int, str]] = Field(0.0, description="Harga jual")
+    min_stock: Optional[Union[int, str]] = Field(None, description="Stok minimum")
+    max_stock: Optional[Union[int, str]] = Field(None, description="Stok maksimum")
+    min_display_stock: Optional[Union[int, str]] = Field(None, description="Stok minimum display")
+    max_display_stock: Optional[Union[int, str]] = Field(None, description="Stok maksimum display")
+    min_warehouse_stock: Optional[Union[int, str]] = Field(None, description="Stok minimum gudang")
+    max_warehouse_stock: Optional[Union[int, str]] = Field(None, description="Stok maksimum gudang")
+    initial_stock: Optional[Union[int, str]] = Field(None, description="Stok awal")
+    total_stock: Optional[Union[int, str]] = Field(None, description="Total stok alternatif")
+    order_fraction: Optional[Union[int, str]] = Field(None, description="Kelipatan order")
+    min_order_qty: Optional[Union[int, str]] = Field(None, description="Minimal order PO")
+    lead_time_days: Optional[Union[int, str]] = Field(None, description="Lead time pemesanan (hari)")
+    safety_stock_days: Optional[Union[int, str]] = Field(None, description="Safety stock (hari)")
+    target_coverage_days: Optional[Union[int, str]] = Field(None, description="Target coverage (hari)")
+    description: Optional[str] = Field(None, description="Deskripsi/keterangan produk")
+    is_active: Optional[Union[bool, str, int]] = Field(None, description="Status keaktifan produk")
+    is_taxable: Optional[Union[bool, str, int]] = Field(None, description="Status kena PPN")
+
+class BulkImportProductsRequest(BaseModel):
+    """Payload pembungkus untuk bulk import produk."""
+    items: List[BulkImportProductItem] = Field(default_factory=list, description="Daftar produk yang akan diimport")
+    store_id: Optional[int] = Field(1, description="ID store/warehouse tujuan penempatan rak & stok")
+
 class ProductStockDetail(BaseModel):
     rack_id: Optional[int] = None
     rack_name: Optional[str] = None
@@ -392,6 +435,7 @@ class StockOpnameCountItemInput(BaseModel):
 
 class StockOpnameCountBatchRequest(BaseModel):
     items: List[StockOpnameCountItemInput]
+    counted_by: Optional[str] = None
 
 class StockOpnameFinalizeRequest(BaseModel):
     notes: Optional[str] = None
@@ -474,6 +518,7 @@ class StockOpnameSessionOut(BaseModel):
     counted_items: int = 0
     total_diff_qty: int = 0
     total_diff_amount: float = 0.0
+    session_token: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -485,6 +530,14 @@ class StockOpnameReconciliationOut(BaseModel):
     summary: dict
     revisions: List[StockOpnameRevisionOut] = []
     accuracy_analysis: dict = {}
+
+class PriceTagQueueCreate(BaseModel):
+    product_id: int = Field(..., gt=0, description="ID produk yang akan dicetak labelnya")
+    new_price: Optional[float] = Field(None, ge=0, description="Harga jual baru")
+    old_price: Optional[float] = Field(None, ge=0, description="Harga jual lama")
+
+class PriceTagMarkPrintedRequest(BaseModel):
+    ids: List[int] = Field(default_factory=list, description="Daftar ID antrean price tag yang sudah dicetak")
 
 class PriceTagQueueOut(BaseModel):
     id: int
@@ -885,6 +938,7 @@ class PRItemSchema(BaseModel):
     notes: Optional[str] = None
 
 class PRCreateSchema(BaseModel):
+    idempotency_key: Optional[str] = None
     store_id: int
     supplier_id: Optional[int] = None
     required_date: Optional[str] = None # YYYY-MM-DD
@@ -903,6 +957,7 @@ class POItemSchema(BaseModel):
     buy_price: float = Field(..., ge=0, description="Harga beli satuan (wajib >= 0)")
 
 class POCreateSchema(BaseModel):
+    idempotency_key: Optional[str] = None
     request_id: Optional[int] = None
     store_id: int
     supplier_id: int
@@ -1071,6 +1126,9 @@ class PromoSimulationRequest(BaseModel):
     is_stackable: Optional[bool] = False
     customer_tier: Optional[str] = "REGULAR" # REGULAR, SILVER, GOLD, PLATINUM
 
+# Alias untuk standardisasi penamaan schema
+PromotionSimulateRequest = PromoSimulationRequest
+
 class PromoSimulationItemResult(BaseModel):
     product_id: int
     product_code: str
@@ -1141,6 +1199,7 @@ class AccountsPayableOut(BaseModel):
     total_amount: float
     paid_amount: float
     discount_amount: float
+    return_deduction_amount: float = 0.0
     remaining_amount: float
     status: str
     notes: Optional[str] = None

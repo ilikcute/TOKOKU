@@ -30,7 +30,8 @@ from app.models import (
     ProductAvgCost
 )
 from app.services.moving_average_service import (
-    receive_cost, relieve_cost, get_avg_cost, get_or_create_avg_cost, quantize_cost
+    receive_cost, relieve_cost, get_avg_cost, get_or_create_avg_cost, quantize_cost,
+    bootstrap_all_costs
 )
 from app.utils.money import quantize_money, to_decimal
 from app.auth import create_access_token
@@ -396,4 +397,18 @@ def test_concurrent_relieve_cost_no_lost_update(setup_m1_data):
         assert pac_final.qty_on_hand == 42, f"Expected 42, got {pac_final.qty_on_hand} (Lost update terdeteksi!)"
     finally:
         db_verify.close()
+
+
+def test_bootstrap_all_costs_batch(setup_m1_data):
+    """Memverifikasi bootstrap_all_costs berjalan dalam query batch dan idempotent."""
+    db = next(get_db())
+    try:
+        # Jalankan bootstrap; harus berhasil tanpa error dan mengembalikan integer count
+        count = bootstrap_all_costs(db)
+        assert isinstance(count, int)
+        # Jika dijalankan kedua kali, count harus 0 karena semua sudah ada di database (idempotent)
+        count_second = bootstrap_all_costs(db)
+        assert count_second == 0
+    finally:
+        db.close()
 

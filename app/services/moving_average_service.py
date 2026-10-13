@@ -220,42 +220,62 @@ def relieve_cost(
 def bootstrap_all_costs(db: Session, store_id: Optional[int] = None) -> int:
     """
     Mengisi data awal tabel `product_avg_costs` dari seluruh kombinasi
-    store dan produk yang ada di sistem jika belum terdaftar.
+    store dan produk yang ada di sistem jika belum terdaftar secara batch.
     """
     stores_q = db.query(WarehouseStore.id)
     if store_id:
         stores_q = stores_q.filter(WarehouseStore.id == store_id)
     store_ids = [s[0] for s in stores_q.all()]
+    if not store_ids:
+        return 0
 
     products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    if not products:
+        return 0
 
-    count = 0
+    # 1. Ambil seluruh pasangan (store_id, product_id) yang sudah ada dalam 1 query batch
+    existing_pairs = set(
+        db.query(ProductAvgCost.store_id, ProductAvgCost.product_id)
+        .filter(ProductAvgCost.store_id.in_(store_ids))
+        .all()
+    )
+
+    # 2. Ambil seluruh total stok per (store_id, product_id) dalam 1 query teragregasi
+    stock_rows = (
+        db.query(
+            ProductStock.warehouse_store_id,
+            ProductStock.product_id,
+            func.coalesce(func.sum(ProductStock.stock_qty), 0)
+        )
+        .filter(ProductStock.warehouse_store_id.in_(store_ids))
+        .group_by(ProductStock.warehouse_store_id, ProductStock.product_id)
+        .all()
+    )
+    stock_map = {(r[0], r[1]): max(0, int(r[2] or 0)) for r in stock_rows}
+
+    # 3. Rakit record baru di memori
+    now = datetime.now()
+    new_records = []
     for s_id in store_ids:
         for p_id, b_price in products:
-            existing = db.query(ProductAvgCost.id).filter(
-                ProductAvgCost.store_id == s_id,
-                ProductAvgCost.product_id == p_id
-            ).first()
-            if not existing:
-                stock_sum = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
-                    ProductStock.warehouse_store_id == s_id,
-                    ProductStock.product_id == p_id
-                ).scalar()
-                qty_val = max(0, int(stock_sum or 0))
-                bp = to_decimal(b_price or 0.0)
-                tot_val = quantize_money(to_decimal(qty_val) * bp)
-                pac = ProductAvgCost(
-                    store_id=s_id,
-                    product_id=p_id,
-                    qty_on_hand=qty_val,
-                    avg_cost=quantize_cost(bp),
-                    total_value=tot_val,
-                    updated_at=datetime.now()
-                )
-                db.add(pac)
-                count += 1
+            if (s_id, p_id) in existing_pairs:
+                continue
+            qty_val = stock_map.get((s_id, p_id), 0)
+            bp = to_decimal(b_price or 0.0)
+            tot_val = quantize_money(to_decimal(qty_val) * bp)
+            pac = ProductAvgCost(
+                store_id=s_id,
+                product_id=p_id,
+                qty_on_hand=qty_val,
+                avg_cost=quantize_cost(bp),
+                total_value=tot_val,
+                updated_at=now
+            )
+            new_records.append(pac)
 
+    count = len(new_records)
     if count > 0:
+        db.add_all(new_records)
         db.commit()
-        logger.info(f"Bootstrap moving average costing selesai: {count} baris product_avg_costs dibuat.")
+        logger.info(f"Bootstrap moving average costing selesai: {count} baris product_avg_costs dibuat secara batch.")
     return count

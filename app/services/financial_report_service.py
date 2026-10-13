@@ -19,7 +19,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, List, Any, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import func, and_, or_, case, text
 
 from app.models import (
@@ -362,7 +362,8 @@ def get_balance_sheet(
     db: Session,
     as_of_date: Optional[date] = None,
     store_id: Optional[int] = None,
-    consolidated: bool = False
+    consolidated: bool = False,
+    income_statement: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Posisi Keuangan (Neraca) per tanggal tertentu:
@@ -478,14 +479,17 @@ def get_balance_sheet(
     # 5. Hitung Laba/Rugi Berjalan (Unclosed Net Income)
     # Jika akun nominal pendapatan & beban belum ditutup ke Ikhtisar LR / Laba Ditahan,
     # masukkan laba bersih berjalan ke dalam ekuitas agar Neraca seimbang sempurna!
-    year_start = date(as_of.year, 1, 1)
-    income_stmt = get_income_statement(
-        db=db,
-        start_date=year_start,
-        end_date=as_of,
-        store_id=effective_store_id,
-        consolidated=consolidated
-    )
+    if income_statement is not None:
+        income_stmt = income_statement
+    else:
+        year_start = date(as_of.year, 1, 1)
+        income_stmt = get_income_statement(
+            db=db,
+            start_date=year_start,
+            end_date=as_of,
+            store_id=effective_store_id,
+            consolidated=consolidated
+        )
     current_year_earnings = income_stmt["net_income"]
 
     # Cek apakah akun 3201 Ikhtisar Laba Rugi sudah menampung ini (jika sudah EOM ditutup)
@@ -543,7 +547,8 @@ def get_equity_statement(
     db: Session,
     year: int,
     store_id: Optional[int] = None,
-    consolidated: bool = False
+    consolidated: bool = False,
+    income_statement: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Perubahan Ekuitas untuk tahun buku tertentu:
@@ -615,13 +620,16 @@ def get_equity_statement(
     additional_capital = quantize_money(to_decimal(additional_capital_q.scalar() or 0.0))
 
     # 3. Laba/Rugi Bersih Tahun Berjalan
-    income_stmt = get_income_statement(
-        db=db,
-        start_date=current_year_start,
-        end_date=current_year_end,
-        store_id=effective_store_id,
-        consolidated=consolidated
-    )
+    if income_statement is not None:
+        income_stmt = income_statement
+    else:
+        income_stmt = get_income_statement(
+            db=db,
+            start_date=current_year_start,
+            end_date=current_year_end,
+            store_id=effective_store_id,
+            consolidated=consolidated
+        )
     net_income = income_stmt["net_income"]
 
     # 4. Prive / Dividen Pemilik (3401 & 3402) selama tahun Y
@@ -715,7 +723,9 @@ def get_cash_flow_statement(
     )
 
     # 2. Query transaksi kas periode berjalan (di luar OPENING_BALANCE)
-    cash_entries_q = db.query(JournalEntry).join(
+    cash_entries_q = db.query(JournalEntry).options(
+        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
+    ).join(
         JournalLine, JournalLine.journal_entry_id == JournalEntry.id
     ).filter(
         JournalLine.account_id.in_(list(cash_account_ids)),
@@ -917,9 +927,35 @@ def get_notes_to_financial_statements(
     ]
 
     # 6. Uji Integritas Keuangan
-    bs = get_balance_sheet(db, as_of_date=as_of, store_id=effective_store_id, consolidated=consolidated)
-    cf = get_cash_flow_statement(db, start_date=date(year, 1, 1), end_date=as_of, store_id=effective_store_id, consolidated=consolidated)
-    eq = get_equity_statement(db, year=year, store_id=effective_store_id, consolidated=consolidated)
+    # Optimasi: Hitung Laba Rugi 1x untuk dibagikan ke Neraca dan Perubahan Ekuitas (mencegah evaluasi ganda yang redundan)
+    shared_income_stmt = get_income_statement(
+        db=db,
+        start_date=date(year, 1, 1),
+        end_date=as_of,
+        store_id=effective_store_id,
+        consolidated=consolidated
+    )
+    bs = get_balance_sheet(
+        db,
+        as_of_date=as_of,
+        store_id=effective_store_id,
+        consolidated=consolidated,
+        income_statement=shared_income_stmt
+    )
+    cf = get_cash_flow_statement(
+        db,
+        start_date=date(year, 1, 1),
+        end_date=as_of,
+        store_id=effective_store_id,
+        consolidated=consolidated
+    )
+    eq = get_equity_statement(
+        db,
+        year=year,
+        store_id=effective_store_id,
+        consolidated=consolidated,
+        income_statement=shared_income_stmt
+    )
 
     integrity_checks = {
         "balance_sheet_balanced": bs["is_balanced"],

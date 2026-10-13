@@ -340,3 +340,175 @@ def test_pos_checkout_cash_and_non_credit_does_not_create_accounts_receivable(cl
         # Jumlah baris AR harus PERSIS sama (nol pertambahan)
         assert ar_count_after == ar_count_before, f"Jumlah AR bertambah dari {ar_count_before} menjadi {ar_count_after}!"
 
+
+def test_ap_ar_payment_journal_value_error_handling(client_and_token):
+    """
+    Memastikan ValueError dari hook auto-journaling saat pembayaran AP/AR
+    ditangkap dengan baik dan menghasilkan HTTP 400 ramah pengguna (bukan HTTP 500),
+    serta rollback database dieksekusi dengan bersih.
+    """
+    from unittest.mock import patch
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        supplier = db.query(Supplier).first()
+        if not supplier:
+            supplier = Supplier(code="SUP-TEST-VALERR", name="Supplier Test", phone="0811111111", address="-")
+            db.add(supplier)
+            db.flush()
+        customer = db.query(Customer).first()
+        if not customer:
+            customer = Customer(code="CUST-TEST-VALERR", name="Customer Test", phone="0822222222", address="-")
+            db.add(customer)
+            db.flush()
+        user = db.query(User).filter(User.username == "admin").first()
+
+        # Siapkan AccountsPayable dummy
+        ap = AccountsPayable(
+            payable_no=f"AP-VALERR-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+            store_id=store.id,
+            supplier_id=supplier.id,
+            total_amount=Decimal("100000.00"),
+            paid_amount=Decimal("0.00"),
+            remaining_amount=Decimal("100000.00"),
+            discount_amount=Decimal("0.00"),
+            due_date=date.today(),
+            status=DebtStatusEnum.UNPAID,
+            created_by=user.id
+        )
+        # Siapkan AccountsReceivable dummy
+        ar = AccountsReceivable(
+            receivable_no=f"AR-VALERR-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+            store_id=store.id,
+            customer_id=customer.id,
+            total_amount=Decimal("100000.00"),
+            paid_amount=Decimal("0.00"),
+            remaining_amount=Decimal("100000.00"),
+            discount_amount=Decimal("0.00"),
+            due_date=date.today(),
+            status=DebtStatusEnum.UNPAID,
+            created_by=user.id
+        )
+        db.add_all([ap, ar])
+        db.commit()
+        db.refresh(ap)
+        db.refresh(ar)
+        ap_id = ap.id
+        ar_id = ar.id
+
+    # 1. Uji AP: Hook GL melempar ValueError (misal EOM Locked / CoA Inactive)
+    with patch("app.routers.accounting_router.post_from_ap_payment", side_effect=ValueError("Akun CoA Kas Utama sedang non-aktif!")):
+        res_ap = client.post(
+            f"/api/accounting/payables/{ap_id}/installments",
+            json={"amount": 50000.0, "payment_method": "CASH"},
+            headers=headers
+        )
+        assert res_ap.status_code == 400
+        data_ap = res_ap.json()
+        err_msg_ap = data_ap.get("detail") or data_ap.get("error", {}).get("message", "")
+        assert "Akun CoA Kas Utama sedang non-aktif!" in err_msg_ap
+
+    # Pastikan data AP di-rollback dan tidak terpotong
+    with TestingSessionLocal() as db:
+        ap_check = db.query(AccountsPayable).filter(AccountsPayable.id == ap_id).first()
+        assert ap_check.paid_amount == Decimal("0.00")
+        assert ap_check.status == DebtStatusEnum.UNPAID
+
+    # 2. Uji AR: Hook GL melempar ValueError
+    with patch("app.routers.accounting_router.post_from_ar_payment", side_effect=ValueError("Periode akuntansi telah ditutup buku (EOM LOCKED)!")):
+        res_ar = client.post(
+            f"/api/accounting/receivables/{ar_id}/installments",
+            json={"amount": 50000.0, "payment_method": "CASH"},
+            headers=headers
+        )
+        assert res_ar.status_code == 400
+        data_ar = res_ar.json()
+        err_msg_ar = data_ar.get("detail") or data_ar.get("error", {}).get("message", "")
+        assert "Periode akuntansi telah ditutup buku (EOM LOCKED)!" in err_msg_ar
+
+    # Pastikan data AR di-rollback dan tidak terpotong
+    with TestingSessionLocal() as db:
+        ar_check = db.query(AccountsReceivable).filter(AccountsReceivable.id == ar_id).first()
+        assert ar_check.paid_amount == Decimal("0.00")
+        assert ar_check.status == DebtStatusEnum.UNPAID
+
+
+def test_purchase_return_deducts_ap_return_deduction_amount_cleanly(client_and_token):
+    """
+    Memverifikasi pemotongan AP via retur pembelian masuk ke field return_deduction_amount
+    (bukan discount_amount), dan serializer API menyajikan nilai tersebut secara terpisah.
+    """
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        supp = db.query(Supplier).first()
+        prod = db.query(Product).first()
+
+        store_id = store.id
+        supp_id = supp.id
+        prod_id = prod.id
+
+    # 1. PO Tempo
+    po_res = client.post("/api/procurement/orders", json={
+        "store_id": store_id,
+        "supplier_id": supp_id,
+        "expected_delivery_date": str(date.today() + timedelta(days=5)),
+        "payment_term": "TEMPO",
+        "tax_percent": 0.0,
+        "items": [{"product_id": prod_id, "ordered_qty": 20, "buy_price": 10000.0}]
+    }, headers=headers)
+    assert po_res.status_code == 200, po_res.text
+    po_id = po_res.json()["id"]
+
+    # 2. BPB Penerimaan 20 unit (Total AP = 200.000)
+    gr_res = client.post("/api/procurement/receipts", json={
+        "po_id": po_id,
+        "store_id": store_id,
+        "supplier_id": supp_id,
+        "receipt_date": str(date.today()),
+        "delivery_note_no": "SJ-RET-AP-01",
+        "items": [{"product_id": prod_id, "received_qty": 20, "buy_price": 10000.0}]
+    }, headers=headers)
+    assert gr_res.status_code == 200, gr_res.text
+    gr_id = gr_res.json()["id"]
+    receipt_no = gr_res.json()["receipt_no"]
+
+    with TestingSessionLocal() as db:
+        ap = db.query(AccountsPayable).filter(AccountsPayable.payable_no == f"AP-{receipt_no}").first()
+        assert ap is not None
+        assert ap.total_amount == Decimal("200000.00")
+        assert ap.return_deduction_amount == Decimal("0.00")
+        assert ap.discount_amount == Decimal("0.00")
+        assert ap.remaining_amount == Decimal("200000.00")
+        ap_id = ap.id
+
+    # 3. Retur 5 unit (Nominal retur = 50.000)
+    ret_res = client.post("/api/procurement/returns", json={
+        "store_id": store_id,
+        "supplier_id": supp_id,
+        "receipt_id": gr_id,
+        "reason": "Kemasan Rusak",
+        "items": [{"product_id": prod_id, "return_qty": 5, "buy_price": 10000.0, "reason": "Rusak"}]
+    }, headers=headers)
+    assert ret_res.status_code == 200, ret_res.text
+
+    # 4. Verifikasi di DB: return_deduction_amount bertambah, discount_amount tetap 0.00, remaining_amount terpotong 50.000
+    with TestingSessionLocal() as db:
+        ap_after = db.query(AccountsPayable).filter(AccountsPayable.id == ap_id).first()
+        assert ap_after.return_deduction_amount == Decimal("50000.00")
+        assert ap_after.discount_amount == Decimal("0.00")
+        assert ap_after.remaining_amount == Decimal("150000.00")
+        assert ap_after.status == DebtStatusEnum.PARTIAL
+
+    # 5. Verifikasi via API GET /api/accounting/payables
+    get_ap_res = client.get(f"/api/accounting/payables/{ap_id}", headers=headers)
+    assert get_ap_res.status_code == 200
+    ap_data = get_ap_res.json()
+    assert ap_data["return_deduction_amount"] == 50000.0
+    assert ap_data["discount_amount"] == 0.0
+    assert ap_data["remaining_amount"] == 150000.0
+
+
+

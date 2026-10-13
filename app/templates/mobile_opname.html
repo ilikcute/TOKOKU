@@ -381,22 +381,106 @@
             gap: 4px;
             margin-top: 6px;
             justify-content: center;
+            flex-wrap: wrap;
         }
 
         .btn-step {
             background: #e2e8f0;
             border: none;
-            padding: 5px 8px;
+            padding: 6px 10px;
             border-radius: 6px;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 700;
             color: #334155;
             cursor: pointer;
+            touch-action: manipulation;
         }
 
         .btn-step:active {
             background: #cbd5e1;
             transform: scale(0.95);
+        }
+
+        .btn-step-sub {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .btn-step-reset {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        /* Operator Identity & LAN Status Bar */
+        .operator-bar {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 8px 12px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+        }
+
+        .operator-info {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .op-text {
+            font-size: 12px;
+            color: var(--text-main);
+        }
+
+        .op-label {
+            color: var(--text-muted);
+            margin-right: 2px;
+        }
+
+        .btn-op-edit {
+            background: #f0fdfa;
+            border: 1px solid #99f6e4;
+            color: #0f766e;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .lan-status-badge {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #15803d;
+            background: #f0fdf4;
+            padding: 3px 8px;
+            border-radius: 12px;
+            border: 1px solid #bbf7d0;
+        }
+
+        .lan-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            animation: pulseLan 2s infinite;
+        }
+
+        @keyframes pulseLan {
+            0% { opacity: 1; }
+            50% { opacity: 0.3; }
+            100% { opacity: 1; }
+        }
+
+        .auth-error-card {
+            border-color: #fca5a5 !important;
+            background: #fff5f5 !important;
         }
 
         .total-phys-banner {
@@ -771,6 +855,20 @@
     </header>
 
     <div class="container">
+        <!-- Unauthorized / Missing Token Alert Card -->
+        <div id="unauthorizedSection" class="alert-card auth-error-card" style="display: none;">
+            <div style="font-size: 44px; margin-bottom: 8px;">🔒</div>
+            <h3 style="color: #b91c1c;">Akses Ditolak — Perlu Token KKSO Sah</h3>
+            <p style="font-size: 13px; color: #475569; line-height: 1.5; margin-bottom: 14px;">
+                Demi integritas data stok toko dan pencegahan manipulasi di jaringan Wi-Fi, lembar hitung fisik ini memerlukan <b>Token Sesi KKSO</b> yang sah.<br><br>
+                Silakan scan ulang <b>QR Code KKSO</b> langsung dari layar monitor kasir Tokoku.
+            </p>
+            <div style="display: flex; gap: 8px; max-width: 400px; margin: 0 auto;">
+                <input type="text" id="manualTokenInput" class="search-input" placeholder="Tempel token sesi KKSO..." style="padding: 10px; font-size: 13px; flex: 1;">
+                <button class="btn-action-primary" onclick="applyManualToken()" style="white-space: nowrap;">Buka Sesi</button>
+            </div>
+        </div>
+
         <!-- Empty / No Active Session Card -->
         <div id="noActiveSection" class="alert-card" style="display: none;">
             <div style="font-size: 38px; margin-bottom: 8px;">⏳</div>
@@ -825,6 +923,21 @@
 
         <!-- Main Worksheet Workspace -->
         <div id="mainWorksheetSection">
+            <!-- Operator Identity & Network Status Bar -->
+            <div class="operator-bar">
+                <div class="operator-info">
+                    <span style="font-size: 16px;">👤</span>
+                    <div class="op-text">
+                        <span class="op-label">Petugas:</span>
+                        <strong id="lblOperatorName">Petugas HP</strong>
+                    </div>
+                    <button class="btn-op-edit" onclick="promptOperatorName()" title="Ganti Nama Petugas">✏️ Ubah</button>
+                </div>
+                <div class="lan-status-badge" id="lanStatusBadge">
+                    <span class="lan-dot"></span> <span id="lblLanStatus">LAN Aktif</span>
+                </div>
+            </div>
+
             <!-- Draft Reconciled Locked Banner -->
             <div id="draftLockedBanner" class="alert-card" style="display: none; background: #fffbeb; border-color: #fde68a; text-align: left; padding: 14px 16px; margin-bottom: 12px;">
                 <div style="display: flex; align-items: center; gap: 8px; font-weight: bold; color: #b45309; margin-bottom: 4px;">
@@ -886,10 +999,12 @@
                             <div class="loc-title">🏬 Fisik Toko / Rak</div>
                             <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
                             <div class="quick-steppers">
-                                <button class="btn-step" onclick="stepQty('actQtyDisplay', -1)">-1</button>
+                                <button class="btn-step btn-step-sub" onclick="stepQty('actQtyDisplay', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 50)">+50</button>
+                                <button class="btn-step btn-step-reset" onclick="setQty('actQtyDisplay', 0)">0</button>
                             </div>
                         </div>
 
@@ -898,10 +1013,12 @@
                             <div class="loc-title">📦 Fisik Gudang</div>
                             <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
                             <div class="quick-steppers">
-                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
+                                <button class="btn-step btn-step-sub" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 5)">+5</button>
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 10)">+10</button>
+                                <button class="btn-step" onclick="stepQty('actQtyWarehouse', 50)">+50</button>
+                                <button class="btn-step btn-step-reset" onclick="setQty('actQtyWarehouse', 0)">0</button>
                             </div>
                         </div>
                     </div>
@@ -912,7 +1029,7 @@
                     </div>
 
                     <button class="btn-save-count" onclick="submitCurrentItemCount()">
-                        💾 <span>Simpan Hitungan Produk</span>
+                        💾 <span>Simpan Hitungan (Lanjut ➡️)</span>
                     </button>
                 </div>
             </div>
@@ -946,10 +1063,17 @@
     <div id="toast" class="toast">✅ Data tersimpan</div>
 
     <script>
-        // State
+        // State & Auth Token
         const urlParams = new URLSearchParams(window.location.search);
         let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
         let storeId = urlParams.get('store_id') ? parseInt(urlParams.get('store_id'), 10) : null;
+        let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_opname_token') || localStorage.getItem('tokoku_opname_token') || '';
+        if (urlParams.get('token')) {
+            sessionStorage.setItem('tokoku_opname_token', urlParams.get('token'));
+            localStorage.setItem('tokoku_opname_token', urlParams.get('token'));
+        }
+
+        let opnameOperator = localStorage.getItem('tokoku_opname_operator') || '';
         let sessionData = null;
         let items = [];
         let activeItem = null;
@@ -960,6 +1084,64 @@
         let isTorchOn = false;
         let lastDecoded = '';
         let lastDecodedAt = 0;
+
+        // Operator Name Helper
+        function updateOperatorDisplay() {
+            const el = document.getElementById('lblOperatorName');
+            if (el) {
+                el.textContent = opnameOperator || "Petugas HP";
+            }
+        }
+
+        function promptOperatorName() {
+            const current = opnameOperator || "";
+            const input = prompt("Masukkan Nama Petugas Hitung (tercatat di audit KKSO):", current);
+            if (input !== null && input.trim()) {
+                opnameOperator = input.trim();
+                localStorage.setItem('tokoku_opname_operator', opnameOperator);
+                updateOperatorDisplay();
+                showToast(`👤 Nama petugas disetel: ${opnameOperator}`);
+            }
+        }
+
+        function applyManualToken() {
+            const input = document.getElementById('manualTokenInput');
+            if (!input || !input.value.trim()) {
+                showToast("Silakan masukkan token sesi KKSO!", true);
+                return;
+            }
+            opnameToken = input.value.trim();
+            sessionStorage.setItem('tokoku_opname_token', opnameToken);
+            localStorage.setItem('tokoku_opname_token', opnameToken);
+            showToast("🔑 Mencoba menghubungkan sesi dengan token...");
+            initSessionData(true);
+        }
+
+        function setQty(inputId, val) {
+            const input = document.getElementById(inputId);
+            input.value = Math.max(0, val);
+            updateTotalSum();
+            vibratePhone(20);
+        }
+
+        // Authenticated Network Fetcher for LAN Mobile
+        async function opnameFetch(url, options = {}) {
+            const headers = options.headers ? { ...options.headers } : {};
+            if (opnameToken) {
+                headers['X-Opname-Token'] = opnameToken;
+            }
+            if (opnameOperator) {
+                headers['X-Opname-Operator'] = opnameOperator;
+            }
+
+            let targetUrl = url;
+            if (opnameToken && !targetUrl.includes('token=')) {
+                const sep = targetUrl.includes('?') ? '&' : '?';
+                targetUrl = `${targetUrl}${sep}token=${encodeURIComponent(opnameToken)}`;
+            }
+
+            return fetch(targetUrl, { ...options, headers });
+        }
 
         // Audio Beep Generator (Web Audio API)
         function playBeep(freq = 880, type = 'sine', duration = 0.12) {
@@ -995,15 +1177,33 @@
         }
 
         async function initSessionData(isManualRefresh = false) {
+            updateOperatorDisplay();
             try {
-                // Check active session on server
-                const activeRes = await fetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
+                // Check active session on server with token header/param
+                const activeRes = await opnameFetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
+                
+                // If unauthorized (token invalid or missing)
+                if (activeRes.status === 401 || activeRes.status === 403) {
+                    stopCameraScanner();
+                    document.getElementById('lblOpnameNo').textContent = "Akses Terkunci";
+                    document.getElementById('lblStoreName').textContent = "Token Tidak Sah";
+                    document.getElementById('mainWorksheetSection').style.display = 'none';
+                    document.getElementById('noActiveSection').style.display = 'none';
+                    document.getElementById('completedSection').style.display = 'none';
+                    document.getElementById('unauthorizedSection').style.display = 'block';
+                    if (isManualRefresh) showToast("🔒 Token KKSO tidak sah atau belum di-scan dari QR Code kasir", true);
+                    return;
+                }
+
                 if (!activeRes.ok) {
                     if (isManualRefresh) showToast("Gagal terhubung ke server kasir", true);
                     return;
                 }
                 const activeJson = await activeRes.json();
                 
+                // Hide unauthorized alert if successful
+                document.getElementById('unauthorizedSection').style.display = 'none';
+
                 // If no active session on server (e.g. finalized / closed on desktop):
                 if (!activeJson || !activeJson.active_session) {
                     stopCameraScanner();
@@ -1036,8 +1236,20 @@
                 // Active session found on server!
                 sessionId = activeJson.active_session.id;
 
-                const res = await fetch(`/api/inventory/opname/${sessionId}`);
+                // Sync session token if returned by active session
+                if (activeJson.active_session.session_token && !opnameToken) {
+                    opnameToken = activeJson.active_session.session_token;
+                    sessionStorage.setItem('tokoku_opname_token', opnameToken);
+                    localStorage.setItem('tokoku_opname_token', opnameToken);
+                }
+
+                const res = await opnameFetch(`/api/inventory/opname/${sessionId}`);
                 if (!res.ok) {
+                    if (res.status === 401 || res.status === 403) {
+                        document.getElementById('mainWorksheetSection').style.display = 'none';
+                        document.getElementById('unauthorizedSection').style.display = 'block';
+                        return;
+                    }
                     const err = await res.json().catch(() => ({}));
                     const errMsg = (err.error && err.error.message) || err.detail || "Gagal memuat detail sesi KKSO";
                     if (isManualRefresh) showToast(errMsg, true);
@@ -1072,6 +1284,7 @@
                 // Active session in progress or draft reconciled
                 document.getElementById('noActiveSection').style.display = 'none';
                 document.getElementById('completedSection').style.display = 'none';
+                document.getElementById('unauthorizedSection').style.display = 'none';
                 document.getElementById('mainWorksheetSection').style.display = 'block';
 
                 const isLocked = (sessionData.status === 'DRAFT_RECONCILED');
@@ -1139,7 +1352,7 @@
                     if (sessionId) {
                         showToast('🔍 Mencari di Master Produk...', false);
                         try {
-                            const res = await fetch(`/api/inventory/opname/${sessionId}/add-item?barcode_or_sku=${encodeURIComponent(q)}`, {
+                            const res = await opnameFetch(`/api/inventory/opname/${sessionId}/add-item?barcode_or_sku=${encodeURIComponent(q)}`, {
                                 method: 'POST'
                             });
                             if (res.ok) {
@@ -1158,6 +1371,11 @@
                                     return;
                                 }
                             } else {
+                                if (res.status === 401 || res.status === 403) {
+                                    document.getElementById('mainWorksheetSection').style.display = 'none';
+                                    document.getElementById('unauthorizedSection').style.display = 'block';
+                                    return;
+                                }
                                 const err = await res.json().catch(() => ({}));
                                 const errMsg = (err.error && err.error.message) || err.detail;
                                 if (errMsg) {
@@ -1293,22 +1511,28 @@
             }
 
             const payload = {
+                counted_by: opnameOperator || undefined,
                 items: [{
                     product_id: activeItem.product_id,
                     physical_qty_display: disp,
                     physical_qty_warehouse: wh,
-                    notes: "Input Mobile Web"
+                    notes: opnameOperator ? `Hitungan fisik oleh ${opnameOperator}` : "Input Mobile Web"
                 }]
             };
 
             try {
-                const res = await fetch(`/api/inventory/opname/${sessionId}/count`, {
+                const res = await opnameFetch(`/api/inventory/opname/${sessionId}/count`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
 
                 if (!res.ok) {
+                    if (res.status === 401 || res.status === 403) {
+                        document.getElementById('mainWorksheetSection').style.display = 'none';
+                        document.getElementById('unauthorizedSection').style.display = 'block';
+                        throw new Error('Sesi KKSO memerlukan token yang sah');
+                    }
                     const err = await res.json().catch(() => ({}));
                     const errMsg = (err.error && err.error.message) || err.detail || 'Gagal menyimpan hitungan';
                     throw new Error(errMsg);

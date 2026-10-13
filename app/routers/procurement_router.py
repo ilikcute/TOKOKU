@@ -403,20 +403,19 @@ def create_purchase_request(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
     db: Session = Depends(get_db)
 ):
+    # ⚡ CONC-004: Idempotency Protection for Purchase Request
+    if payload.idempotency_key:
+        existing_pr = db.query(PurchaseRequest).filter(PurchaseRequest.idempotency_key == payload.idempotency_key).first()
+        if existing_pr:
+            return {
+                "message": f"Pengajuan Pembelian '{existing_pr.request_no}' telah diproses sebelumnya (Idempotent Resolution).",
+                "id": existing_pr.id,
+                "request_no": existing_pr.request_no,
+                "supplier_id": existing_pr.supplier_id
+            }
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar item pengajuan tidak boleh kosong!")
-
-    today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(PurchaseRequest).filter(PurchaseRequest.request_no.like(f"PR-{today_str}-%")).count() + 1
-    req_no = f"PR-{today_str}-{count_today:04d}"
-
-    req_date = date.today()
-    req_due = None
-    if payload.required_date:
-        try:
-            req_due = datetime.strptime(payload.required_date, "%Y-%m-%d").date()
-        except Exception:
-            pass
 
     # Auto-infer supplier if not given
     supp_id = payload.supplier_id
@@ -427,32 +426,70 @@ def create_purchase_request(
         if len(supp_set) == 1:
             supp_id = next(iter(supp_set))
 
-    new_pr = PurchaseRequest(
-        request_no=req_no,
-        store_id=payload.store_id,
-        supplier_id=supp_id,
-        requester_id=current_user.id,
-        request_date=req_date,
-        required_date=req_due,
-        notes=payload.notes,
-        status=PRStatusEnum.PENDING
-    )
-    db.add(new_pr)
-    db.commit()
-    db.refresh(new_pr)
+    req_date = date.today()
+    req_due = None
+    if payload.required_date:
+        try:
+            req_due = datetime.strptime(payload.required_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
 
-    for itm in payload.items:
-        det = PurchaseRequestDetail(
-            request_id=new_pr.id,
-            product_id=itm.product_id,
-            requested_qty=itm.requested_qty,
-            approved_qty=itm.requested_qty, # Default approved sama dengan request
-            notes=itm.notes
-        )
-        db.add(det)
+    from app.services.document_number_service import generate_procurement_number
+    max_retries = 3
 
-    db.commit()
-    return {"message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan", "id": new_pr.id, "request_no": req_no, "supplier_id": supp_id}
+    for attempt in range(max_retries):
+        try:
+            req_no = generate_procurement_number(db, "PR")
+
+            new_pr = PurchaseRequest(
+                request_no=req_no,
+                idempotency_key=payload.idempotency_key,
+                store_id=payload.store_id,
+                supplier_id=supp_id,
+                requester_id=current_user.id,
+                request_date=req_date,
+                required_date=req_due,
+                notes=payload.notes,
+                status=PRStatusEnum.PENDING
+            )
+            db.add(new_pr)
+            db.flush()
+
+            for itm in payload.items:
+                det = PurchaseRequestDetail(
+                    request_id=new_pr.id,
+                    product_id=itm.product_id,
+                    requested_qty=itm.requested_qty,
+                    approved_qty=itm.requested_qty, # Default approved sama dengan request
+                    notes=itm.notes
+                )
+                db.add(det)
+
+            db.commit()
+            db.refresh(new_pr)
+            return {
+                "message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan",
+                "id": new_pr.id,
+                "request_no": req_no,
+                "supplier_id": supp_id
+            }
+        except IntegrityError as ie:
+            db.rollback()
+            if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+                winning_pr = db.query(PurchaseRequest).filter(PurchaseRequest.idempotency_key == payload.idempotency_key).first()
+                if winning_pr:
+                    return {
+                        "message": f"Pengajuan Pembelian '{winning_pr.request_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                        "id": winning_pr.id,
+                        "request_no": winning_pr.request_no,
+                        "supplier_id": winning_pr.supplier_id
+                    }
+            if attempt < max_retries - 1 and ("request_no" in str(ie).lower() or "unique" in str(ie).lower()):
+                continue
+            raise HTTPException(
+                status_code=409,
+                detail=f"Terjadi benturan data / nomor PR pada database: {str(ie)}"
+            )
 
 @router.put("/requests/{request_id}/approve")
 def approve_purchase_request(
@@ -628,16 +665,22 @@ def create_purchase_order(
     current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
     db: Session = Depends(get_db)
 ):
+    # ⚡ CONC-005: Idempotency Protection for Purchase Order
+    if payload.idempotency_key:
+        existing_po = db.query(PurchaseOrder).filter(PurchaseOrder.idempotency_key == payload.idempotency_key).first()
+        if existing_po:
+            return {
+                "message": f"Purchase Order '{existing_po.po_no}' telah diproses sebelumnya (Idempotent Resolution).",
+                "id": existing_po.id,
+                "po_no": existing_po.po_no
+            }
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang dalam PO tidak boleh kosong!")
 
     supp = db.query(Supplier).filter(Supplier.id == payload.supplier_id).first()
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
-
-    today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(PurchaseOrder).filter(PurchaseOrder.po_no.like(f"PO-{today_str}-%")).count() + 1
-    po_no = f"PO-{today_str}-{count_today:04d}"
 
     exp_date = None
     if payload.expected_delivery_date:
@@ -672,46 +715,70 @@ def create_purchase_order(
     tax_amt = subtotal * (tax_rate / 100.0)
     grand_tot = subtotal + tax_amt
 
-    new_po = PurchaseOrder(
-        po_no=po_no,
-        request_id=payload.request_id,
-        store_id=payload.store_id,
-        supplier_id=payload.supplier_id,
-        user_id=current_user.id,
-        order_date=date.today(),
-        expected_delivery_date=exp_date,
-        payment_term=p_term,
-        payment_due_date=due_date,
-        subtotal=subtotal,
-        tax_amount=tax_amt,
-        grand_total=grand_tot,
-        status=POStatusEnum.ORDERED,
-        notes=payload.notes
-    )
-    db.add(new_po)
-    db.commit()
-    db.refresh(new_po)
+    from app.services.document_number_service import generate_procurement_number
+    max_retries = 3
 
-    for itm in payload.items:
-        line_sub = itm.ordered_qty * itm.buy_price
-        det = PurchaseOrderDetail(
-            po_id=new_po.id,
-            product_id=itm.product_id,
-            ordered_qty=itm.ordered_qty,
-            received_qty=0,
-            buy_price=itm.buy_price,
-            subtotal=line_sub
-        )
-        db.add(det)
+    for attempt in range(max_retries):
+        try:
+            po_no = generate_procurement_number(db, "PO")
 
-    # Update status PR jika ada
-    if payload.request_id:
-        pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
-        if pr:
-            pr.status = PRStatusEnum.CONVERTED_TO_PO
+            new_po = PurchaseOrder(
+                po_no=po_no,
+                idempotency_key=payload.idempotency_key,
+                request_id=payload.request_id,
+                store_id=payload.store_id,
+                supplier_id=payload.supplier_id,
+                user_id=current_user.id,
+                order_date=date.today(),
+                expected_delivery_date=exp_date,
+                payment_term=p_term,
+                payment_due_date=due_date,
+                subtotal=subtotal,
+                tax_amount=tax_amt,
+                grand_total=grand_tot,
+                status=POStatusEnum.ORDERED,
+                notes=payload.notes
+            )
+            db.add(new_po)
+            db.flush()
 
-    db.commit()
-    return {"message": f"Purchase Order '{po_no}' berhasil diterbitkan", "id": new_po.id, "po_no": po_no}
+            for itm in payload.items:
+                line_sub = itm.ordered_qty * itm.buy_price
+                det = PurchaseOrderDetail(
+                    po_id=new_po.id,
+                    product_id=itm.product_id,
+                    ordered_qty=itm.ordered_qty,
+                    received_qty=0,
+                    buy_price=itm.buy_price,
+                    subtotal=line_sub
+                )
+                db.add(det)
+
+            # Update status PR jika ada
+            if payload.request_id:
+                pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
+                if pr:
+                    pr.status = PRStatusEnum.CONVERTED_TO_PO
+
+            db.commit()
+            db.refresh(new_po)
+            return {"message": f"Purchase Order '{po_no}' berhasil diterbitkan", "id": new_po.id, "po_no": po_no}
+        except IntegrityError as ie:
+            db.rollback()
+            if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+                winning_po = db.query(PurchaseOrder).filter(PurchaseOrder.idempotency_key == payload.idempotency_key).first()
+                if winning_po:
+                    return {
+                        "message": f"Purchase Order '{winning_po.po_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                        "id": winning_po.id,
+                        "po_no": winning_po.po_no
+                    }
+            if attempt < max_retries - 1 and ("po_no" in str(ie).lower() or "unique" in str(ie).lower()):
+                continue
+            raise HTTPException(
+                status_code=409,
+                detail=f"Terjadi benturan data / nomor PO pada database: {str(ie)}"
+            )
 
 
 # =============================================================================
@@ -849,7 +916,7 @@ def create_goods_receipt(
     if not payload.po_id:
         raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
 
-    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
     if not po:
         raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
     if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
@@ -861,9 +928,8 @@ def create_goods_receipt(
     # Supplier wajib mengikuti PO yang diterbitkan
     supplier_id = po.supplier_id
 
-    today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(GoodsReceipt).filter(GoodsReceipt.receipt_no.like(f"BPB-{today_str}-%")).count() + 1
-    receipt_no = f"BPB-{today_str}-{count_today:04d}"
+    from app.services.document_number_service import generate_procurement_number
+    receipt_no = generate_procurement_number(db, "BPB")
 
     rec_date = date.today()
     if payload.receipt_date:
@@ -985,14 +1051,14 @@ def create_goods_receipt(
             po_det = db.query(PurchaseOrderDetail).filter(
                 PurchaseOrderDetail.po_id == payload.po_id,
                 PurchaseOrderDetail.product_id == itm.product_id
-            ).first()
+            ).with_for_update().first()
             if po_det:
                 po_det.received_qty += itm.received_qty
 
-    # 4. Update status PO jika seluruh item telah diterima
+    # 4. Update status PO jika seluruh item telah diterima dengan Pessimistic Lock
     po = None
     if payload.po_id:
-        po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+        po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
 
         if po:
             all_received = True
@@ -1256,9 +1322,8 @@ def create_purchase_return(
         except ValueError:
             raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
 
-    today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(PurchaseReturn).filter(PurchaseReturn.return_no.like(f"RET-{today_str}-%")).count() + 1
-    return_no = f"RET-{today_str}-{count_today:04d}"
+    from app.services.document_number_service import generate_procurement_number
+    return_no = generate_procurement_number(db, "RET")
 
     total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
 
@@ -1369,10 +1434,10 @@ def create_purchase_return(
             AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
         ).with_for_update().first()
         if ap_rec:
-            ap_disc_curr = float(ap_rec.discount_amount or 0.0)
+            ap_ret_curr = float(ap_rec.return_deduction_amount or 0.0)
             ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
             deduction = min(ap_rem_curr, ret_grand_total)
-            ap_rec.discount_amount = Decimal(str(round(ap_disc_curr + deduction, 2)))
+            ap_rec.return_deduction_amount = Decimal(str(round(ap_ret_curr + deduction, 2)))
             ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {deduction:,.2f}"
             ap_rec.recalculate_status()
 

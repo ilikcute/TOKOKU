@@ -93,7 +93,7 @@ _AP_VIEW_CFG = {
     "export_warn_msg": "Tidak ada data utang untuk diekspor!",
     "export_filename": "Laporan_Utang_Supplier",
     "export_sheet": "Utang Supplier",
-    "export_headers": ["No", "No. Bukti AP", "Tgl Faktur", "Supplier", "Jatuh Tempo", "Total Utang (Rp)", "Sudah Dibayar (Rp)", "Sisa Utang (Rp)", "Status", "Catatan"],
+    "export_headers": ["No", "No. Bukti AP", "Tgl Faktur", "Supplier", "Jatuh Tempo", "Total Utang (Rp)", "Sudah Dibayar (Rp)", "Potongan Retur (Rp)", "Diskon (Rp)", "Sisa Utang (Rp)", "Status", "Catatan"],
     "excel_row": lambda rec, idx: [
         idx + 1,
         rec.get("payable_no", "-"),
@@ -102,6 +102,8 @@ _AP_VIEW_CFG = {
         str(rec.get("due_date", "-")),
         float(rec.get("total_amount", 0)),
         float(rec.get("paid_amount", 0)),
+        float(rec.get("return_deduction_amount", 0)),
+        float(rec.get("discount_amount", 0)),
         float(rec.get("remaining_amount", 0)),
         rec.get("status", "-"),
         rec.get("notes", "-"),

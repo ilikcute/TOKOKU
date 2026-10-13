@@ -798,6 +798,9 @@ class KKSOQRCodeDialog(StandardModal):
                 return
             base_url = res.get("mobile_opname_url") or f"http://{res.get('server_ip', '127.0.0.1')}:8000/mobile/opname"
             full_url = f"{base_url}?session_id={self.session_data.get('id')}&store_id={self.session_data.get('store_id', 1)}"
+            token = self.session_data.get("session_token")
+            if token:
+                full_url += f"&token={token}"
 
             self.ent_url.delete(0, "end")
             self.ent_url.insert(0, full_url)

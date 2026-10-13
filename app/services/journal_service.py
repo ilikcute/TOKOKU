@@ -20,6 +20,7 @@ from typing import List, Dict, Any, Optional
 
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, case
+from sqlalchemy.exc import IntegrityError
 
 from app.models import (
     Account, JournalEntry, JournalLine,
@@ -133,7 +134,7 @@ def post_entry(
         raise ValueError(f"Jurnal harus memiliki minimal 2 baris akun! Terdeteksi: {len(active_lines)} baris.")
 
     diff = abs(tot_debit - tot_credit)
-    if diff > Decimal("0.01"):
+    if diff > ZERO_MONEY:
         raise ValueError(
             f"Keseimbangan Jurnal Gagal! Total Debit (Rp {tot_debit:,.2f}) tidak sama dengan "
             f"Total Kredit (Rp {tot_credit:,.2f}). Selisih: Rp {diff:,.2f}"
@@ -169,21 +170,39 @@ def post_entry(
         created_by=created_by,
         created_at=datetime.now()
     )
-    db.add(new_entry)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(new_entry)
+            db.flush()
 
-    for l_data in active_lines:
-        jl = JournalLine(
-            journal_entry_id=new_entry.id,
-            account_id=l_data["account_id"],
-            store_id=store_id,
-            debit=l_data["debit"],
-            credit=l_data["credit"],
-            description=l_data["description"]
-        )
-        db.add(jl)
+            for l_data in active_lines:
+                jl = JournalLine(
+                    journal_entry_id=new_entry.id,
+                    account_id=l_data["account_id"],
+                    store_id=store_id,
+                    debit=l_data["debit"],
+                    credit=l_data["credit"],
+                    description=l_data["description"]
+                )
+                db.add(jl)
 
-    db.flush()
+            db.flush()
+    except IntegrityError as ie:
+        # ⚡ CONC-005: Idempotensi race-safe jika dua request simultan memposting dengan source_ref sama
+        existing = db.query(JournalEntry).filter(
+            JournalEntry.store_id == store_id,
+            JournalEntry.source_type == source_type,
+            JournalEntry.source_ref == source_ref
+        ).first()
+        if existing:
+            logger.info(
+                f"Concurrent journal posting collision terdeteksi untuk ({store_id}, {source_type.value}, {source_ref}). "
+                f"Mengembalikan entry pemenang yang sudah ada: {existing.entry_no} (Idempotent Resolution)."
+            )
+            return existing
+        logger.error(f"IntegrityError pada persistensi JournalEntry {entry_no}: {ie}")
+        raise
+
     logger.info(f"Berhasil posting JournalEntry {entry_no} ({source_type.value}): Debit={tot_debit:,.2f}, Kredit={tot_credit:,.2f}")
     return new_entry
 

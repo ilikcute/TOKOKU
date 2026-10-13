@@ -209,8 +209,106 @@ def test_recalculate_customer_stats_endpoints():
     assert "total_spent" in res_recalc.json()
     assert "points_balance" in res_recalc.json()
 
-    # 3. Test bulk recalculate endpoint
-    res_bulk = client.post("/api/customers/recalculate-all")
+    # 3. Test bulk recalculate endpoint (synchronous & chunked batch mode)
+    res_bulk = client.post("/api/customers/recalculate-all?chunk_size=5")
     assert res_bulk.status_code == 200
     assert "Berhasil" in res_bulk.json()["message"]
+    assert "count" in res_bulk.json()
+
+    # 4. Test bulk recalculate async background task mode
+    res_async = client.post("/api/customers/recalculate-all?async_mode=true")
+    assert res_async.status_code == 200
+    assert res_async.json()["status"] == "PROCESSING"
+    assert res_async.json()["async_mode"] is True
+    assert "dijadwalkan" in res_async.json()["message"].lower()
+
+
+def test_adjust_customer_points_row_lock(monkeypatch):
+    """
+    Memverifikasi bahwa endpoint adjust_customer_points menggunakan pessimistic row locking (.with_for_update())
+    saat mengambil objek Customer untuk mencegah race condition / lost update,
+    konsisten dengan recalculate_customer_stats.
+    """
+    from sqlalchemy.orm import Query
+
+    with_for_update_called = []
+    original_with_for_update = Query.with_for_update
+
+    def mocked_with_for_update(self, *args, **kwargs):
+        with_for_update_called.append(True)
+        return original_with_for_update(self, *args, **kwargs)
+
+    monkeypatch.setattr(Query, "with_for_update", mocked_with_for_update)
+
+    res = client.get("/api/customers?q=budi")
+    assert res.status_code == 200
+    cust_id = res.json()[0]["id"]
+
+    res_adj = client.post(f"/api/customers/{cust_id}/adjust-points", json={
+        "points_delta": 10,
+        "reason": "Verifikasi pessimistic row lock"
+    })
+    assert res_adj.status_code == 200
+    assert len(with_for_update_called) >= 1
+
+
+def test_create_customer_auto_code_retry_on_integrity_error(monkeypatch):
+    """
+    Memverifikasi ketahanan create_customer saat terjadi benturan kode unik (IntegrityError):
+    - Loop retry otomatis meng-generate kode CUST-XXXX baru
+    - Request berhasil (200 OK) alih-alih melempar HTTP 500 mentah ke kasir.
+    """
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    orig_commit = Session.commit
+    commit_calls = {"count": 0}
+
+    def flaky_commit(self):
+        commit_calls["count"] += 1
+        # Simulasi 1x benturan IntegrityError akibat race condition kode duplikat
+        if commit_calls["count"] == 1:
+            raise IntegrityError("INSERT INTO customers ... duplicate key error 'code'", orig=Exception("code conflict"), params={})
+        return orig_commit(self)
+
+    monkeypatch.setattr(Session, "commit", flaky_commit)
+
+    ts = int(datetime.now().timestamp() * 1000)
+    payload = {
+        "name": f"Member Resilience {ts}",
+        "phone": f"0877{ts % 100000000:08d}",
+        "tier": "REGULAR"
+    }
+    res = client.post("/api/customers", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["name"] == payload["name"]
+    assert data["code"].startswith("CUST-")
+    assert commit_calls["count"] >= 2
+
+
+def test_create_customer_phone_integrity_error_handled_cleanly(monkeypatch):
+    """
+    Memverifikasi bahwa IntegrityError pada nomor HP akibat race insert
+    ditangkap dan dikembalikan sebagai HTTP 400 ramah pengguna, bukan 500 mentah.
+    """
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    def mock_commit(self):
+        raise IntegrityError("Duplicate entry '0812345' for key 'customers.phone'", orig=Exception("Duplicate phone"), params={})
+
+    monkeypatch.setattr(Session, "commit", mock_commit)
+
+    payload = {
+        "name": "Member Race Phone",
+        "phone": "081234567890",
+        "tier": "REGULAR"
+    }
+    res = client.post("/api/customers", json=payload)
+    assert res.status_code == 400
+    assert "nomor hp" in get_error_msg(res).lower()
+
+
+
 

@@ -1569,14 +1569,9 @@ class ShiftView(tk.Frame):
         lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         lbl_status.pack(anchor="w", pady=(SP_0, SP_8))
 
-        btn_row = tk.Frame(dlg.footer_container, bg=BG_MODAL_FOOTER)
-        btn_row.pack(side="right")
-
-        btn_cancel = create_btn_outline(btn_row, text="Batal", size="md", command=dlg.destroy)
-        btn_cancel.pack(side="right", padx=(SP_8, 0))
-
-        btn_save = create_btn_success(btn_row, text="💾 Simpan Rekonsiliasi Kas", size="md")
-        btn_save.pack(side="right")
+        btn_save = create_btn_success(dlg.bottom_bar, text="💾 Simpan Rekonsiliasi Kas", size="sm")
+        btn_save.pack(side="right", padx=(SP_0, SP_8))
+        btn_cancel = dlg.btn_cancel
 
         def _do_submit():
             txt = ent_cash.get().strip().replace(".", "").replace(",", "")

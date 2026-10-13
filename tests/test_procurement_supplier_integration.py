@@ -55,6 +55,22 @@ def setup_db():
     app.dependency_overrides[get_current_user] = override_get_current_user
 
     db = TestingSessionLocal()
+    # Seed Role and User for Foreign Key integrity
+    r_admin = Role(id=1, name="Admin", description="Admin")
+    db.add(r_admin)
+    db.commit()
+
+    user_admin = User(
+        id=1,
+        username="admin_proc",
+        password_hash="dummy_hash",
+        full_name="Admin Procurement",
+        role_id=r_admin.id,
+        is_active=True
+    )
+    db.add(user_admin)
+    db.commit()
+
     # Seed Store
     st = WarehouseStore(id=1, code="STR-01", name="Toko Utama", type=StoreTypeEnum.STORE, is_active=True)
     db.add(st)
