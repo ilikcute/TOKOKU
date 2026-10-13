@@ -184,6 +184,63 @@ def test_pos_checkout_idempotency_key_replay_returns_same_receipt(client_and_tok
         assert count_after == 1, "Idempotency key replay harusnya tidak menambah transaksi baru!"
 
 
+def test_pos_checkout_idempotency_key_with_different_cart_returns_409(client_and_token):
+    """Memverifikasi bahwa penggunaan ulang idempotency_key dengan isi keranjang berbeda ditolak dengan HTTP 409."""
+    client, headers = client_and_token
+    idem_key = str(uuid.uuid4())
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        shift = _ensure_open_shift(db, user.id, store.id)
+
+        stock = db.query(ProductStock).filter(
+            ProductStock.product_id == prod.id,
+            ProductStock.warehouse_store_id == store.id
+        ).first()
+        if not stock:
+            stock = ProductStock(warehouse_store_id=store.id, product_id=prod.id, stock_qty=50)
+            db.add(stock)
+        stock.stock_qty = 50
+        db.commit()
+
+        store_id, shift_id, prod_id = store.id, shift.id, prod.id
+        sell_price = float(prod.sell_price)
+
+    # 1. Checkout pertama dengan 1 item
+    payload1 = {
+        "store_id": store_id,
+        "shift_id": shift_id,
+        "payment_method": "CASH",
+        "pay_amount": sell_price,
+        "idempotency_key": idem_key,
+        "items": [
+            {"product_id": prod_id, "qty": 1, "sell_price": sell_price,
+             "discount_amount": 0.0, "subtotal": sell_price}
+        ]
+    }
+    r1 = _run_checkout(client, headers, payload1)
+    assert r1.status_code == 200
+
+    # 2. Checkout kedua memakai idempotency_key yang sama tapi qty berbeda (2 item)
+    payload2 = {
+        "store_id": store_id,
+        "shift_id": shift_id,
+        "payment_method": "CASH",
+        "pay_amount": sell_price * 2,
+        "idempotency_key": idem_key,
+        "items": [
+            {"product_id": prod_id, "qty": 2, "sell_price": sell_price,
+             "discount_amount": 0.0, "subtotal": sell_price * 2}
+        ]
+    }
+    r2 = _run_checkout(client, headers, payload2)
+    assert r2.status_code == 409, f"Harusnya ditolak 409 Conflict saat keranjang beda: {r2.text}"
+    assert "isi keranjang belanja yang berbeda" in r2.text
+
+
+
 def test_pos_checkout_insufficient_stock_rolls_back_atomically(client_and_token):
     """Memverifikasi atomicity: checkout melebihi stok ditolak dan tidak membuat transaksi/mutasi stok."""
     client, headers = client_and_token

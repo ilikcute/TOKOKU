@@ -626,10 +626,35 @@ def pos_checkout(
         # Pre-check existing idempotency di database
         existing_trx = db.query(Transaction).filter(Transaction.idempotency_key == payload.idempotency_key).first()
         if existing_trx:
-            if existing_trx.store_id != payload.store_id or existing_trx.customer_name != (payload.customer_name or "Umum"):
+            expected_cust = (payload.customer_name or "").strip() or "Umum"
+            actual_cust = (existing_trx.customer_name or "").strip() or "Umum"
+
+            # ⚡ CONC-004: Bandingkan signature isi keranjang belanja [(product_id, qty), ...]
+            existing_items_canonical = sorted(
+                [(d.product_id, int(d.qty)) for d in existing_trx.details],
+                key=lambda x: (x[0], x[1])
+            )
+            payload_items_canonical = sorted(
+                [(it.product_id, int(it.qty)) for it in (payload.items or [])],
+                key=lambda x: (x[0], x[1])
+            )
+
+            p_method_existing = existing_trx.payment_method.value if hasattr(existing_trx.payment_method, "value") else str(existing_trx.payment_method)
+            p_method_payload = payload.payment_method.value if hasattr(payload.payment_method, "value") else str(payload.payment_method)
+
+            if (
+                existing_trx.store_id != payload.store_id
+                or actual_cust.lower() != expected_cust.lower()
+                or p_method_existing != p_method_payload
+                or existing_items_canonical != payload_items_canonical
+            ):
                 raise HTTPException(
                     status_code=409,
-                    detail="Idempotency key telah digunakan pada transaksi dengan parameter atau cabang toko yang berbeda!"
+                    detail=(
+                        "Idempotency key telah digunakan pada transaksi lain dengan parameter, "
+                        "metode pembayaran, atau isi keranjang belanja yang berbeda! "
+                        "Harap gunakan Idempotency-Key baru untuk transaksi yang berbeda."
+                    )
                 )
 
             # Return receipt transaksi pemenang eksisting
@@ -973,6 +998,30 @@ def pos_checkout(
             if payload.idempotency_key and "idempotency_key" in str(ie).lower():
                 winning_trx = db.query(Transaction).filter(Transaction.idempotency_key == payload.idempotency_key).first()
                 if winning_trx:
+                    expected_cust = (payload.customer_name or "").strip() or "Umum"
+                    actual_cust = (winning_trx.customer_name or "").strip() or "Umum"
+                    winning_items_canonical = sorted(
+                        [(d.product_id, int(d.qty)) for d in winning_trx.details],
+                        key=lambda x: (x[0], x[1])
+                    )
+                    payload_items_canonical = sorted(
+                        [(it.product_id, int(it.qty)) for it in (payload.items or [])],
+                        key=lambda x: (x[0], x[1])
+                    )
+                    p_method_winning = winning_trx.payment_method.value if hasattr(winning_trx.payment_method, "value") else str(winning_trx.payment_method)
+                    p_method_payload = payload.payment_method.value if hasattr(payload.payment_method, "value") else str(payload.payment_method)
+
+                    if (
+                        winning_trx.store_id != payload.store_id
+                        or actual_cust.lower() != expected_cust.lower()
+                        or p_method_winning != p_method_payload
+                        or winning_items_canonical != payload_items_canonical
+                    ):
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Idempotency key telah digunakan pada transaksi lain dengan parameter atau isi keranjang yang berbeda!"
+                        )
+
                     detail_records = [{
                         "name": d.product.name if d.product else "-",
                         "qty": d.qty,
