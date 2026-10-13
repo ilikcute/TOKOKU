@@ -619,6 +619,19 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-134", "Add shift_logs.reconciled_by", "ALTER TABLE shift_logs ADD COLUMN reconciled_by INT NULL;"),
         MigrationStep("MIG-135", "Add shift_logs.reconciled_at", "ALTER TABLE shift_logs ADD COLUMN reconciled_at DATETIME NULL;"),
         MigrationStep("MIG-136", "Add shift_logs.reconciliation_note", "ALTER TABLE shift_logs ADD COLUMN reconciliation_note TEXT NULL;"),
+        # 27. ⚡ VOUCHER-UNIQUE: Unique index pada nomor bukti kas (voucher_no)
+        MigrationStep(
+            "MIG-137",
+            "Add unique index to cash_movements.voucher_no (MySQL)",
+            "ALTER TABLE cash_movements ADD UNIQUE INDEX uq_cash_movements_voucher_no (voucher_no);",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-137-SQLITE",
+            "Add unique index to cash_movements.voucher_no (SQLite)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_movements_voucher_no ON cash_movements (voucher_no);",
+            dialect="sqlite"
+        ),
     ]
     return steps
 

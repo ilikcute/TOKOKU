@@ -3,7 +3,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from typing import List, Optional
 from datetime import datetime, date, time
+import time as time_mod
+import uuid
 from decimal import Decimal
+from sqlalchemy.exc import IntegrityError
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
 
 from app.database import get_db
@@ -287,24 +290,42 @@ def record_cash_movement(
     }
     prefix = prefix_map.get(payload.movement_type, "KM")
     today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(CashMovement).filter(
-        func.date(CashMovement.created_at) == date.today()
-    ).count() + 1
-    voucher_no = f"{prefix}-{today_str}-{count_today:04d}"
 
-    movement = CashMovement(
-        shift_id=payload.shift_id,
-        movement_type=payload.movement_type,
-        amount=payload.amount,
-        category=payload.category,
-        voucher_no=voucher_no,
-        person_in_charge=payload.person_in_charge,
-        notes=payload.notes,
-        created_by=current_user.id
-    )
-    db.add(movement)
-    db.commit()
-    db.refresh(movement)
+    # ⚡ CONC-006: Skema Nomor Bukti Kas Bebas Benturan & Bounded Retry
+    max_retries = 3
+    movement = None
+    for attempt in range(max_retries):
+        try:
+            count_today = db.query(CashMovement).filter(
+                func.date(CashMovement.created_at) == date.today()
+            ).count() + 1
+            time_ms = int(time_mod.time() * 1000) % 1000
+            salt = uuid.uuid4().hex[:4].upper()
+            voucher_no = f"{prefix}-{today_str}-{shift.store_id}-{count_today:04d}-{time_ms:03d}-{salt}"
+
+            movement = CashMovement(
+                shift_id=payload.shift_id,
+                movement_type=payload.movement_type,
+                amount=payload.amount,
+                category=payload.category,
+                voucher_no=voucher_no,
+                person_in_charge=payload.person_in_charge,
+                notes=payload.notes,
+                created_by=current_user.id
+            )
+            db.add(movement)
+            db.commit()
+            db.refresh(movement)
+            break
+        except IntegrityError as ie:
+            db.rollback()
+            if "voucher_no" in str(ie).lower() and attempt < max_retries - 1:
+                time_mod.sleep(0.05 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+        except Exception:
+            db.rollback()
+            raise
 
     label_map = {
         CashMovementEnum.EXPENSE: "Pengeluaran Beban Operasional",

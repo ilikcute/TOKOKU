@@ -177,3 +177,144 @@ def test_cash_movement_reconciliation_flow():
 
     finally:
         db.close()
+
+
+def test_concurrent_cash_movements_generate_unique_voucher_no():
+    """
+    ⚡ CONC-006: Memverifikasi bahwa pencatatan mutasi kas yang terjadi bersamaan
+    menghasilkan nomor bukti voucher_no yang unik dan bebas race condition.
+    """
+    import concurrent.futures
+    import time
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+
+    client = TestClient(app)
+    db: Session = SessionLocal()
+    try:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+        token = create_access_token(data={"sub": user.username})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        shift = ShiftLog(
+            shift_number=f"S-VCH-{int(time.time()*1000)%100000}",
+            register_no="POS-CONC",
+            store_id=store.id,
+            user_id=user.id,
+            start_time=datetime.now(),
+            initial_cash_float=Decimal("200000.00"),
+            total_cash_sales=Decimal("0.00"),
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add(shift)
+        db.commit()
+        db.refresh(shift)
+
+        payload_1 = {
+            "shift_id": shift.id,
+            "movement_type": "EXPENSE",
+            "amount": 15000.0,
+            "category": "Perlengkapan & ATK Toko",
+            "person_in_charge": "Kasir 1",
+            "notes": "Pembelian lakban coklat"
+        }
+        payload_2 = {
+            "shift_id": shift.id,
+            "movement_type": "EXPENSE",
+            "amount": 20000.0,
+            "category": "Pembelian Plastik Kresek, Lakban & Kertas Thermal",
+            "person_in_charge": "Kasir 2",
+            "notes": "Pembelian kertas thermal"
+        }
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            f1 = executor.submit(client.post, "/api/shifts/cash-movement", json=payload_1, headers=headers)
+            f2 = executor.submit(client.post, "/api/shifts/cash-movement", json=payload_2, headers=headers)
+            res1 = f1.result()
+            res2 = f2.result()
+
+        assert res1.status_code == 200, res1.text
+        assert res2.status_code == 200, res2.text
+
+        data1 = res1.json()
+        data2 = res2.json()
+
+        v1 = data1["voucher_no"]
+        v2 = data2["voucher_no"]
+
+        assert v1 != v2, f"Voucher no bertabrakan! {v1} == {v2}"
+        assert v1.startswith("KK-"), f"Voucher 1 harus berawalan KK-: {v1}"
+        assert v2.startswith("KK-"), f"Voucher 2 harus berawalan KK-: {v2}"
+
+        # Bersihkan shift uji
+        db.query(CashMovement).filter(CashMovement.shift_id == shift.id).delete()
+        db.query(ShiftLog).filter(ShiftLog.id == shift.id).delete()
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_cash_movement_voucher_unique_constraint():
+    """
+    ⚡ VOUCHER-UNIQUE: Memverifikasi bahwa database menolak insert voucher_no yang duplikat.
+    """
+    from sqlalchemy.exc import IntegrityError
+    import time
+
+    db: Session = SessionLocal()
+    try:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+
+        shift = ShiftLog(
+            shift_number=f"S-UQ-{int(time.time()*1000)%100000}",
+            register_no="POS-UQ",
+            store_id=store.id,
+            user_id=user.id,
+            start_time=datetime.now(),
+            initial_cash_float=Decimal("100000.00"),
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add(shift)
+        db.commit()
+        db.refresh(shift)
+
+        dup_voucher_no = f"KK-TEST-DUPLICATE-{int(datetime.now().timestamp()*1000)%100000}"
+
+        m1 = CashMovement(
+            shift_id=shift.id,
+            movement_type=CashMovementEnum.EXPENSE,
+            amount=Decimal("10000.00"),
+            category="ATK",
+            voucher_no=dup_voucher_no,
+            person_in_charge="Kasir A",
+            created_by=user.id
+        )
+        db.add(m1)
+        db.commit()
+
+        # Insert record kedua dengan voucher_no yang sama persis
+        m2 = CashMovement(
+            shift_id=shift.id,
+            movement_type=CashMovementEnum.EXPENSE,
+            amount=Decimal("20000.00"),
+            category="ATK",
+            voucher_no=dup_voucher_no,
+            person_in_charge="Kasir B",
+            created_by=user.id
+        )
+        db.add(m2)
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+        db.rollback()
+
+        # Bersihkan
+        db.query(CashMovement).filter(CashMovement.shift_id == shift.id).delete()
+        db.query(ShiftLog).filter(ShiftLog.id == shift.id).delete()
+        db.commit()
+    finally:
+        db.close()
+

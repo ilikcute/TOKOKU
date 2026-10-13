@@ -641,7 +641,7 @@ class CashMovement(Base):
     movement_type = Column(SQLEnum(CashMovementEnum), nullable=False)
     amount = Column(Numeric(15, 2), nullable=False)
     category = Column(String(100), nullable=True) # Listrik & Air, Internet, ATK, Sewa Teras, Jual Kardus, dll
-    voucher_no = Column(String(50), nullable=True, index=True) # KK-YYYYMMDD-XXXX atau KM-YYYYMMDD-XXXX
+    voucher_no = Column(String(50), unique=True, nullable=True, index=True) # KK-YYYYMMDD-STORE-XXXX-MS-SALT
     person_in_charge = Column(String(100), nullable=True) # Penerima / Penyetor Uang Kas
     notes = Column(Text, nullable=True)
     is_synced = Column(Boolean, default=True, index=True)
