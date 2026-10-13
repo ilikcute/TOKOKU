@@ -233,3 +233,92 @@ def test_pos_sales_return_view_gui():
     finally:
         root.destroy()
 
+
+def test_concurrent_sales_returns_generate_unique_return_no(db_session):
+    """
+    ⚡ CONC-005: Memverifikasi bahwa dua kasir yang memproses retur penjualan secara bersamaan
+    tidak mengalami race-condition Duplicate entry pada return_no dan kedua nomor retur unik.
+    """
+    import concurrent.futures
+    import time
+    token = get_auth_token(db_session)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    user = db_session.query(User).filter(User.username == "admin").first()
+    store = db_session.query(WarehouseStore).first()
+    shift = ShiftLog(
+        user_id=user.id,
+        store_id=store.id,
+        register_no="REG-RETUR-CONC",
+        shift_number=f"SHIFT-CONC-{int(time.time()*1000)%100000}",
+        initial_cash_float=200000.0,
+        total_cash_sales=0.0,
+        total_qris_sales=0.0,
+        total_debit_sales=0.0,
+        status=ShiftStatusEnum.OPEN
+    )
+    db_session.add(shift)
+    db_session.commit()
+    db_session.refresh(shift)
+
+    # Siapkan produk untuk 2 retur
+    stock_rec = db_session.query(ProductStock).filter(
+        ProductStock.warehouse_store_id == store.id,
+        ProductStock.stock_qty >= 10
+    ).first()
+    product = db_session.query(Product).filter(Product.id == stock_rec.product_id).first()
+
+    # Checkout 4 unit
+    checkout_payload = {
+        "shift_id": shift.id,
+        "store_id": store.id,
+        "customer_name": "Pembeli Bersamaan",
+        "payment_method": "CASH",
+        "pay_amount": float(product.sell_price * 4),
+        "items": [{
+            "product_id": product.id,
+            "rack_shelf_id": stock_rec.rack_shelf_id,
+            "qty": 4,
+            "sell_price": float(product.sell_price),
+            "discount_amount": 0.0
+        }]
+    }
+    res_co = client.post("/api/pos/checkout", json=checkout_payload, headers=headers)
+    assert res_co.status_code == 200, res_co.text
+    trx_no = res_co.json().get("receipt", {}).get("transaction_no") or res_co.json().get("transaction_no")
+
+    # Jalankan 2 request retur konkuren (masing-masing 1 unit)
+    ret_payload_1 = {
+        "transaction_no": trx_no,
+        "shift_id": shift.id,
+        "store_id": store.id,
+        "refund_method": "CASH",
+        "notes": "Retur kasir 1",
+        "items": [{"product_id": product.id, "rack_shelf_id": stock_rec.rack_shelf_id, "qty": 1, "reason": "Cacat 1"}]
+    }
+    ret_payload_2 = {
+        "transaction_no": trx_no,
+        "shift_id": shift.id,
+        "store_id": store.id,
+        "refund_method": "CASH",
+        "notes": "Retur kasir 2",
+        "items": [{"product_id": product.id, "rack_shelf_id": stock_rec.rack_shelf_id, "qty": 1, "reason": "Cacat 2"}]
+    }
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(client.post, "/api/pos/return", json=ret_payload_1, headers=headers)
+        f2 = executor.submit(client.post, "/api/pos/return", json=ret_payload_2, headers=headers)
+        res1 = f1.result()
+        res2 = f2.result()
+
+    assert res1.status_code == 200, f"Retur 1 gagal: {res1.text}"
+    assert res2.status_code == 200, f"Retur 2 gagal: {res2.text}"
+
+    data1 = res1.json()
+    data2 = res2.json()
+
+    assert data1["return_no"] != data2["return_no"], f"Nomor retur bertabrakan! {data1['return_no']} == {data2['return_no']}"
+    assert data1["return_no"].startswith("SRET-")
+    assert data2["return_no"].startswith("SRET-")
+
+

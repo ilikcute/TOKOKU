@@ -4,6 +4,8 @@ from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date, timedelta
+import time
+import uuid
 
 from app.database import get_db
 from app.models import (
@@ -392,6 +394,7 @@ def calculate_cart_pricing_and_stock(
             "product": prod,
             "product_id": prod.id,
             "rack_shelf_id": shelf_id,
+            "has_explicit_rack": "rack_shelf_id" in getattr(item, "model_fields_set", getattr(item, "__fields_set__", set())),
             "qty": item.qty,
             "sell_price": canonical_price,
             "discount_amount": line_discount,
@@ -836,13 +839,31 @@ def pos_checkout(
                     )
 
                 # Prioritaskan alokasi stok:
-                # 1. Rak Display toko yang memiliki stok > 0 (tempat barang dipajang di toko fisik)
-                # 2. Gudang toko yang memiliki stok > 0 (buffer stock di gudang belakang)
-                # 3. Sisa baris lainnya
+                # 1. Rak yang diminta secara eksplisit (jika ada dan memiliki stok)
+                # 2. Rak Display toko yang memiliki stok > 0 (tempat barang dipajang di toko fisik)
+                # 3. Gudang toko yang memiliki stok > 0 (buffer stock di gudang belakang)
+                # 4. Sisa baris lainnya
+                req_rack = item.get("rack_shelf_id")
+                has_explicit_rack = bool(item.get("has_explicit_rack"))
+
                 def _stock_priority_key(s):
-                    is_disp = 1 if s.rack_shelf_id is not None else 0
+                    matches_req = 1 if (has_explicit_rack and s.rack_shelf_id == req_rack) else 0
+                    has_full = 1 if s.stock_qty >= item["qty"] else 0
                     has_some = 1 if s.stock_qty > 0 else 0
-                    tier = 2 if (is_disp and has_some) else (1 if has_some else 0)
+                    is_disp = 1 if s.rack_shelf_id is not None else 0
+
+                    if matches_req and has_full:
+                        tier = 5
+                    elif matches_req and has_some:
+                        tier = 4
+                    elif is_disp and has_full:
+                        tier = 3
+                    elif is_disp and has_some:
+                        tier = 2
+                    elif has_some:
+                        tier = 1
+                    else:
+                        tier = 0
                     return (-tier, -s.stock_qty, s.rack_shelf_id or 0, s.id)
 
                 prioritized_stocks = sorted(store_stocks, key=_stock_priority_key)
@@ -1999,44 +2020,7 @@ def pos_sales_return(
     # Pemetaan kuantitas barang yang pernah dibeli pada transaksi ini
     purchased_map = {d.product_id: d for d in trx.details}
 
-    # 2. Validasi shift kasir aktif
-    shift = db.query(ShiftLog).filter(
-        ShiftLog.id == payload.shift_id,
-        ShiftLog.status == ShiftStatusEnum.OPEN
-    ).with_for_update().first()
-    if not shift:
-        raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
-
-    # 3. Urutkan item untuk deterministic locking
-    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
-
-    # 4. Nomor dokumen retur + header sales_returns (SSOT)
-    today_str = datetime.now().strftime("%Y%m%d")
-    count_today = db.query(SalesReturn).filter(SalesReturn.return_no.like(f"SRET-{today_str}-%")).count() + 1
-    return_no = f"SRET-{today_str}-{count_today:04d}"
-
-    main_reason = "; ".join(sorted({itm.reason for itm in payload.items if itm and itm.reason})) or payload.notes or None
-
-    new_sr = SalesReturn(
-        return_no=return_no,
-        idempotency_key=payload.idempotency_key,
-        transaction_id=trx.id,
-        store_id=payload.store_id,
-        customer_id=trx.customer_id,
-        user_id=current_user.id,
-        return_date=date.today(),
-        total_amount=0.00,
-        reason=main_reason,
-        notes=payload.notes or None,
-        status="COMPLETED"
-    )
-    db.add(new_sr)
-    db.flush()
-
-    total_refund_amount = ZERO_MONEY
-    returned_records = []
-
-    for itm in sorted_items:
+    for itm in payload.items:
         if itm.qty <= 0:
             raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
 
@@ -2047,121 +2031,176 @@ def pos_sales_return(
         if itm.qty > detail_rec.qty:
             raise HTTPException(status_code=400, detail=f"Jumlah retur ({itm.qty}) melebihi kuantitas pembelian ({detail_rec.qty}) untuk produk ID #{itm.product_id}!")
 
-        # Kunci baris stok toko
-        stock_q = db.query(ProductStock).filter(
-            ProductStock.product_id == itm.product_id,
-            ProductStock.warehouse_store_id == payload.store_id
-        )
-        if itm.rack_shelf_id is not None:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
-        else:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+    # Urutkan item untuk deterministic locking
+    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+    main_reason = "; ".join(sorted({itm.reason for itm in payload.items if itm and itm.reason})) or payload.notes or None
 
-        stock_rec = stock_q.with_for_update().first()
-        if stock_rec:
-            stock_rec.stock_qty += itm.qty
-            stock_rec.updated_at = datetime.now()
-        else:
-            stock_rec = ProductStock(
-                product_id=itm.product_id,
-                warehouse_store_id=payload.store_id,
-                rack_shelf_id=itm.rack_shelf_id,
-                stock_qty=itm.qty
+    # ⚡ CONC-005: UNIT-OF-WORK WITH BOUNDED RETRY UNTUK ELIMINASI RACE CONDITION RETURN_NO
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            # 2. Validasi & Lock shift kasir aktif
+            shift = db.query(ShiftLog).filter(
+                ShiftLog.id == payload.shift_id,
+                ShiftLog.status == ShiftStatusEnum.OPEN
+            ).with_for_update().first()
+            if not shift:
+                db.rollback()
+                raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
+
+            # ⚡ CONC-005: Nomor Dokumen Retur Unik Bebas Benturan (Collision-Free)
+            # Timestamp presisi milidetik + store_id + user_id + salt (sama dengan arsitektur trx_no)
+            time_ms = int(time.time() * 1000) % 1000
+            salt = uuid.uuid4().hex[:4].upper()
+            return_no = f"SRET-{datetime.now().strftime('%Y%m%d%H%M%S')}-{payload.store_id}-{current_user.id}-{time_ms:03d}-{salt}"
+
+            new_sr = SalesReturn(
+                return_no=return_no,
+                idempotency_key=payload.idempotency_key,
+                transaction_id=trx.id,
+                store_id=payload.store_id,
+                customer_id=trx.customer_id,
+                user_id=current_user.id,
+                return_date=date.today(),
+                total_amount=0.00,
+                reason=main_reason,
+                notes=payload.notes or None,
+                status="COMPLETED"
             )
-            db.add(stock_rec)
+            db.add(new_sr)
+            db.flush()
 
-        # Hitung nilai refund proporsional
-        unit_price = to_decimal(detail_rec.sell_price)
-        line_refund = quantize_money(Decimal(itm.qty) * unit_price)
-        total_refund_amount += line_refund
+            total_refund_amount = ZERO_MONEY
+            returned_records = []
 
-        # Detail dokumen SalesReturn (SSOT retur penjualan)
-        db.add(SalesReturnDetail(
-            return_id=new_sr.id,
-            product_id=itm.product_id,
-            rack_shelf_id=itm.rack_shelf_id,
-            return_qty=itm.qty,
-            sell_price=unit_price,
-            subtotal=line_refund,
-            reason=itm.reason or main_reason
-        ))
+            for itm in sorted_items:
+                detail_rec = purchased_map[itm.product_id]
 
-        # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
-        ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, payload.store_id, itm.product_id)
-        receive_cost(
-            db=db,
-            store_id=payload.store_id,
-            product_id=itm.product_id,
-            qty=itm.qty,
-            unit_price=ret_unit_cost
-        )
+                # Kunci baris stok toko
+                stock_q = db.query(ProductStock).filter(
+                    ProductStock.product_id == itm.product_id,
+                    ProductStock.warehouse_store_id == payload.store_id
+                )
+                if itm.rack_shelf_id is not None:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+                else:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
 
-        mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
-        movement = StockMovement(
-            movement_no=mov_no,
-            product_id=itm.product_id,
-            to_store_id=payload.store_id,
-            to_rack_id=itm.rack_shelf_id,
-            qty=itm.qty,
-            unit_cost=ret_unit_cost,
-            movement_type=MovementTypeEnum.SALES_RETURN,
-            reference_no=return_no,
-            notes=f"Retur Penjualan #{return_no} (Nota #{payload.transaction_no}). Alasan: {itm.reason or payload.notes or '-'}",
-            created_by=current_user.id
-        )
-        db.add(movement)
+                stock_rec = stock_q.with_for_update().first()
+                if stock_rec:
+                    stock_rec.stock_qty += itm.qty
+                    stock_rec.updated_at = datetime.now()
+                else:
+                    stock_rec = ProductStock(
+                        product_id=itm.product_id,
+                        warehouse_store_id=payload.store_id,
+                        rack_shelf_id=itm.rack_shelf_id,
+                        stock_qty=itm.qty
+                    )
+                    db.add(stock_rec)
 
-        returned_records.append({
-            "product_id": itm.product_id,
-            "product_name": detail_rec.product.name if detail_rec.product else f"Produk #{itm.product_id}",
-            "returned_qty": itm.qty,
-            "unit_price": unit_price,
-            "refund_subtotal": line_refund
-        })
+                # Hitung nilai refund proporsional
+                unit_price = to_decimal(detail_rec.sell_price)
+                line_refund = quantize_money(Decimal(itm.qty) * unit_price)
+                total_refund_amount += line_refund
 
-    new_sr.total_amount = total_refund_amount
+                # Detail dokumen SalesReturn (SSOT retur penjualan)
+                db.add(SalesReturnDetail(
+                    return_id=new_sr.id,
+                    product_id=itm.product_id,
+                    rack_shelf_id=itm.rack_shelf_id,
+                    return_qty=itm.qty,
+                    sell_price=unit_price,
+                    subtotal=line_refund,
+                    reason=itm.reason or main_reason
+                ))
 
-    # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
-    refund_method = payload.refund_method or PaymentMethodEnum.CASH
-    if refund_method == PaymentMethodEnum.CASH:
-        shift.total_cash_sales = max(ZERO_MONEY, to_decimal(shift.total_cash_sales) - total_refund_amount)
-    elif refund_method == PaymentMethodEnum.QRIS:
-        shift.total_qris_sales = max(ZERO_MONEY, to_decimal(shift.total_qris_sales) - total_refund_amount)
-    elif refund_method == PaymentMethodEnum.DEBIT:
-        shift.total_debit_sales = max(ZERO_MONEY, to_decimal(shift.total_debit_sales) - total_refund_amount)
-    elif refund_method == PaymentMethodEnum.CREDIT:
-        shift.total_credit_sales = max(ZERO_MONEY, to_decimal(shift.total_credit_sales) - total_refund_amount)
+                # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
+                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, payload.store_id, itm.product_id)
+                receive_cost(
+                    db=db,
+                    store_id=payload.store_id,
+                    product_id=itm.product_id,
+                    qty=itm.qty,
+                    unit_price=ret_unit_cost
+                )
 
-    # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, Kas/Refund K, Persediaan D, HPP K)
-    post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id)
+                mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}"
+                movement = StockMovement(
+                    movement_no=mov_no,
+                    product_id=itm.product_id,
+                    to_store_id=payload.store_id,
+                    to_rack_id=itm.rack_shelf_id,
+                    qty=itm.qty,
+                    unit_cost=ret_unit_cost,
+                    movement_type=MovementTypeEnum.SALES_RETURN,
+                    reference_no=return_no,
+                    notes=f"Retur Penjualan #{return_no} (Nota #{payload.transaction_no}). Alasan: {itm.reason or payload.notes or '-'}",
+                    created_by=current_user.id
+                )
+                db.add(movement)
 
-    try:
-        db.commit()
-    except IntegrityError as ie:
-        db.rollback()
-        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
-            winning_sr = db.query(SalesReturn).filter(SalesReturn.idempotency_key == payload.idempotency_key).first()
-            if winning_sr:
-                return {
-                    "message": f"Retur Penjualan '{winning_sr.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
-                    "id": winning_sr.id,
-                    "return_no": winning_sr.return_no
+                returned_records.append({
+                    "product_id": itm.product_id,
+                    "product_name": detail_rec.product.name if detail_rec.product else f"Produk #{itm.product_id}",
+                    "returned_qty": itm.qty,
+                    "unit_price": unit_price,
+                    "refund_subtotal": line_refund
+                })
+
+            new_sr.total_amount = total_refund_amount
+
+            # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
+            refund_method = payload.refund_method or PaymentMethodEnum.CASH
+            if refund_method == PaymentMethodEnum.CASH:
+                shift.total_cash_sales = max(ZERO_MONEY, to_decimal(shift.total_cash_sales) - total_refund_amount)
+            elif refund_method == PaymentMethodEnum.QRIS:
+                shift.total_qris_sales = max(ZERO_MONEY, to_decimal(shift.total_qris_sales) - total_refund_amount)
+            elif refund_method == PaymentMethodEnum.DEBIT:
+                shift.total_debit_sales = max(ZERO_MONEY, to_decimal(shift.total_debit_sales) - total_refund_amount)
+            elif refund_method == PaymentMethodEnum.CREDIT:
+                shift.total_credit_sales = max(ZERO_MONEY, to_decimal(shift.total_credit_sales) - total_refund_amount)
+
+            # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, Kas/Refund K, Persediaan D, HPP K)
+            post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id)
+
+            db.commit()
+
+            return {
+                "message": f"Retur penjualan ({len(returned_records)} items) berhasil diproses.",
+                "id": new_sr.id,
+                "return_no": return_no,
+                "return_summary": {
+                    "original_transaction_no": payload.transaction_no,
+                    "returned_items": returned_records,
+                    "total_refund_amount": float(total_refund_amount),
+                    "refund_method": refund_method.value,
+                    "processed_by": current_user.full_name,
+                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 }
-        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+            }
 
-    return {
-        "message": f"Retur penjualan ({len(returned_records)} items) berhasil diproses.",
-        "id": new_sr.id,
-        "return_no": return_no,
-        "return_summary": {
-            "original_transaction_no": payload.transaction_no,
-            "returned_items": returned_records,
-            "total_refund_amount": float(total_refund_amount),
-            "refund_method": refund_method.value,
-            "processed_by": current_user.full_name,
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        }
-    }
+        except IntegrityError as ie:
+            db.rollback()
+            # 1. Resolusi Idempotency Race Condition
+            if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+                winning_sr = db.query(SalesReturn).filter(SalesReturn.idempotency_key == payload.idempotency_key).first()
+                if winning_sr:
+                    return {
+                        "message": f"Retur Penjualan '{winning_sr.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                        "id": winning_sr.id,
+                        "return_no": winning_sr.return_no
+                    }
+
+            # 2. Bounded Retry jika terjadi benturan pada return_no atau entry_no dokumen
+            if ("return_no" in str(ie).lower() or "entry_no" in str(ie).lower() or "journal_entries" in str(ie).lower()) and attempt < max_retries - 1:
+                time.sleep(0.05 * (attempt + 1))
+                continue
+
+            raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+        except Exception:
+            db.rollback()
+            raise
 
 
 @router.get("/returns")

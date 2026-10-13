@@ -70,6 +70,23 @@ def gl_db():
         full_name="Admin Akuntansi"
     )
     session.add(user)
+
+    # Buat Supplier Uji (id=1)
+    supplier = Supplier(
+        name="Supplier Uji GL",
+        code="SUPP-GL01"
+    )
+    session.add(supplier)
+
+    # Buat Product Uji (id=1)
+    product = Product(
+        name="Produk Uji GL",
+        sku="PRD-GL01",
+        barcode="8991234567890",
+        buy_price=Decimal("70000.00"),
+        sell_price=Decimal("110000.00")
+    )
+    session.add(product)
     session.commit()
 
     yield session

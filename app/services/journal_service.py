@@ -12,6 +12,8 @@ Mengimplementasikan sistem akuntansi pembukuan berpasangan (Double-Entry):
 """
 
 import logging
+import time
+import uuid
 from datetime import datetime, date
 from decimal import Decimal
 from typing import List, Dict, Any, Optional
@@ -137,7 +139,7 @@ def post_entry(
             f"Total Kredit (Rp {tot_credit:,.2f}). Selisih: Rp {diff:,.2f}"
         )
 
-    # 4. Generate Nomor Dokumen Jurnal
+    # 4. Generate Nomor Dokumen Jurnal Bebas Benturan (Collision-Free)
     today_str = entry_date.strftime("%Y%m%d")
     seq_count = db.query(JournalEntry).filter(
         JournalEntry.store_id == store_id,
@@ -145,7 +147,9 @@ def post_entry(
     ).count() + 1
 
     s_code = source_type.value[:3]
-    entry_no = f"JE-{store_id}-{today_str}-{s_code}-{seq_count:04d}"
+    time_ms = int(time.time() * 1000) % 1000
+    salt = uuid.uuid4().hex[:4].upper()
+    entry_no = f"JE-{store_id}-{today_str}-{s_code}-{seq_count:04d}-{time_ms:03d}-{salt}"
 
     # 5. Persistensi Header & Lines
     new_entry = JournalEntry(
