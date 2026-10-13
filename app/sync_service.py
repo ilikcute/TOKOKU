@@ -21,8 +21,18 @@ SYNC_METADATA_FILE = os.path.abspath("sync_metadata.json")
 
 from sqlalchemy.pool import NullPool
 
-def get_sqlite_engine():
-    return create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 30}, poolclass=NullPool)
+def get_sqlite_engine(enable_fk: bool = True):
+    eng = create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 30}, poolclass=NullPool)
+    if not enable_fk:
+        from sqlalchemy import event
+        import sqlite3
+        @event.listens_for(eng, "connect")
+        def _disable_fk(dbapi_connection, connection_record):
+            if isinstance(dbapi_connection, sqlite3.Connection):
+                cursor = dbapi_connection.cursor()
+                cursor.execute("PRAGMA foreign_keys=OFF;")
+                cursor.close()
+    return eng
 
 
 def get_mysql_engine():
@@ -147,7 +157,7 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
     if not mysql_session and not mysql_engine:
         return {"success": False, "message": "URL Database MySQL tidak dikonfigurasi."}
 
-    sqlite_engine = get_sqlite_engine()
+    sqlite_engine = get_sqlite_engine(enable_fk=False)
 
     try:
         # 1. Buat seluruh tabel di SQLite jika belum ada & migrasikan kolom baru
@@ -165,6 +175,9 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         SQLiteSession = sessionmaker(bind=sqlite_engine)
         sqlite_db = SQLiteSession()
 
+        # Nonaktifkan Foreign Key checks pada sesi SQLite selama proses mirror sync
+        sqlite_db.execute(text("PRAGMA foreign_keys = OFF;"))
+        sqlite_db.commit()
 
         synced_counts = {}
 
@@ -184,12 +197,14 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             (PriceTagQueue, "price_tag_queues"),
         ]
 
-        for model_cls, table_name in master_models:
-            # Ambil semua data dari MySQL
-            src_rows = mysql_db.query(model_cls).all()
-            
-            # Bersihkan tabel SQLite lama untuk master data agar 100% konsisten
+        # 3. Bersihkan tabel SQLite lama dengan urutan TERBALIK (Reverse Dependency Order: child dulu baru parent)
+        for model_cls, table_name in reversed(master_models):
             sqlite_db.query(model_cls).delete(synchronize_session=False)
+        sqlite_db.commit()
+
+        # 4. Masukkan data master baru dari MySQL ke SQLite secara Dependency Order (parent ke child)
+        for model_cls, table_name in master_models:
+            src_rows = mysql_db.query(model_cls).all()
 
             bulk_dicts = []
             for row in src_rows:
@@ -205,6 +220,10 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             sqlite_db.commit()
             synced_counts[table_name] = len(src_rows)
             logger.info(f"Synced {len(src_rows)} records into SQLite `{table_name}`.")
+
+        # 5. Aktifkan kembali Foreign Key checks setelah seluruh data master terpasang
+        sqlite_db.execute(text("PRAGMA foreign_keys = ON;"))
+        sqlite_db.commit()
 
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         total_records = sum(synced_counts.values())
@@ -226,6 +245,11 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         }
 
     except Exception as e:
+        if sqlite_db:
+            try:
+                sqlite_db.rollback()
+            except Exception:
+                pass
         logger.error(f"Error during MySQL to SQLite sync: {e}")
         return {"success": False, "message": f"Terjadi kesalahan saat sinkronisasi: {e}"}
     finally:
