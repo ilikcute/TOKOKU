@@ -516,6 +516,11 @@ class CloseShiftSchema(BaseModel):
     supervisor_username: Optional[str] = Field(None, description="Username Supervisor/Admin untuk otorisasi penutupan shift")
     supervisor_password: Optional[str] = Field(None, description="Password Supervisor/Admin untuk otorisasi penutupan shift")
 
+class ReconcileShiftSchema(BaseModel):
+    actual_cash_counted: float = Field(..., ge=0, description="Hitungan fisik kas akhir yang diverifikasi Supervisor (wajib >= 0)")
+    notes: Optional[str] = Field(None, max_length=500, description="Catatan rekonsiliasi kas / alasan selisih")
+    supervisor_password: Optional[str] = Field(None, description="Password otorisasi Supervisor jika diperlukan")
+
 class CashMovementSchema(BaseModel):
     shift_id: int
     movement_type: CashMovementEnum

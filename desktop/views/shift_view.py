@@ -159,6 +159,11 @@ class ShiftView(tk.Frame):
         )
         self.btn_close_selected.pack(side="left", padx=(SP_0, SP_8))
 
+        self.btn_reconcile_selected = create_btn_warning(
+            btn_box, text="⚖️ Rekonsiliasi Kas (Supervisor)", size="sm", command=self._reconcile_selected_shift
+        )
+        self.btn_reconcile_selected.pack(side="left", padx=(SP_0, SP_8))
+
         btn_view_x = create_btn_secondary(
             btn_box, text="📑 Cetak X-Report Shift", size="sm", command=self._view_selected_x_report
         )
@@ -349,6 +354,13 @@ class ShiftView(tk.Frame):
                 if s.get("id") == shift_id:
                     if s.get("status") == "OPEN":
                         self.btn_close_selected.configure(state="normal")
+                    else:
+                        self.btn_close_selected.configure(state="disabled")
+
+                    if s.get("is_auto_closed") or s.get("status") == "CLOSED":
+                        self.btn_reconcile_selected.configure(state="normal")
+                    else:
+                        self.btn_reconcile_selected.configure(state="disabled")
                     break
         except Exception:
             pass
@@ -417,6 +429,13 @@ class ShiftView(tk.Frame):
         page_items, start_idx = self.paginator.get_slice(self.shift_history)
 
         for idx, s in enumerate(page_items):
+            status_display = s["status"]
+            if s.get("is_auto_closed"):
+                if not s.get("is_reconciled"):
+                    status_display = "⚠️ AUTO (Unreconciled)"
+                else:
+                    status_display = "CLOSED (Reconciled)"
+
             self.tree_history.insert("", "end", iid=str(s["id"]), values=(
                 start_idx + idx + 1,
                 s["shift_number"],
@@ -425,7 +444,7 @@ class ShiftView(tk.Frame):
                 s["start_time"],
                 s["end_time"],
                 format_rupiah(s["grand_total_sales"]),
-                s["status"]
+                status_display
             ), tags=(get_zebra_tag(idx),))
 
         if getattr(self, "_auto_select_open_on_load", False):
@@ -1444,3 +1463,169 @@ class ShiftView(tk.Frame):
             ReceiptDialog(self, f"X-Report Shift #{shift_id}", x_txt)
         except Exception as e:
             messagebox.showerror("Error", str(e), parent=self)
+
+    def _reconcile_selected_shift(self):
+        selected = self.tree_history.selection()
+        if not selected:
+            messagebox.showinfo("Pilih Data", "Pilih baris riwayat shift yang ingin direkonsiliasi!", parent=self)
+            return
+
+        shift_id = int(selected[0])
+        target_shift_summary = None
+        for s in self.shift_history:
+            if s.get("id") == shift_id:
+                target_shift_summary = s
+                break
+
+        if not target_shift_summary:
+            messagebox.showerror("Error", "Data shift terpilih tidak ditemukan!", parent=self)
+            return
+
+        def _fetch():
+            return api_client.get_shift_detail(shift_id)
+
+        def _on_done(detail):
+            if not self.winfo_exists():
+                return
+            self.open_reconcile_dialog(target_shift=detail)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal", f"Tidak dapat mengambil rincian shift #{shift_id}: {err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+
+    def open_reconcile_dialog(self, target_shift):
+        if not target_shift:
+            return
+
+        shift_id = target_shift["id"]
+        shift_num = target_shift.get("shift_number", "-")
+        register_no = target_shift.get("register_no", "-")
+        cashier_name = target_shift.get("cashier_name") or target_shift.get("user_name") or "-"
+        expected_cash = float(target_shift.get("expected_cash_drawer", 0) or target_shift.get("expected_cash_end", 0))
+
+        dlg = StandardModal(
+            self,
+            title=f"Rekonsiliasi Fisik Kas Shift #{shift_num} ({register_no})",
+            subtitle=f"Kasir: {cashier_name} | Verifikasi Fisik Uang Kas Laci oleh Supervisor",
+            width=580,
+            height=540,
+            icon_symbol="⚖️",
+            resizable=True
+        )
+
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card.pack(fill="both", expand=True)
+
+        # Ringkasan Kas Sistem
+        box_exp = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        box_exp.pack(fill="x", pady=(SP_0, SP_12))
+
+        tk.Label(box_exp, text="EKSPEKTASI KAS SISTEM DI LACI (EXPECTED CASH):", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=COLOR_YELLOW_HOVER, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_2, SP_0))
+
+        # Input Hitungan Fisik Kas
+        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
+        ent_cash = tk.Entry(card, font=FONT_SECTION, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
+        ent_cash.pack(fill="x", pady=(SP_0, SP_8), ipady=4)
+        existing_actual = target_shift.get("actual_cash_counted")
+        if existing_actual is not None:
+            ent_cash.insert(0, str(int(float(existing_actual))))
+        ent_cash.focus()
+
+        # Selisih Indikator
+        lbl_diff = tk.Label(card, text="Selisih: Menunggu input fisik...", font=FONT_EMPHASIS, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_diff.pack(anchor="w", pady=(SP_0, SP_12))
+
+        def _calc_diff(*_):
+            txt = ent_cash.get().strip().replace(".", "").replace(",", "")
+            if not txt:
+                lbl_diff.configure(text="Selisih: Rp 0", fg=TEXT_MUTED)
+                return
+            try:
+                val = float(txt)
+                diff = val - expected_cash
+                if diff > 0:
+                    lbl_diff.configure(text=f"🟢 LEBIH: +{format_rupiah(diff)} (Uang kas laci berlebih)", fg=COLOR_SUCCESS)
+                elif diff < 0:
+                    lbl_diff.configure(text=f"🔴 KURANG: -{format_rupiah(abs(diff))} (Uang kas laci defisit)", fg=COLOR_DANGER)
+                else:
+                    lbl_diff.configure(text="✅ COCOK: Rp 0 (Hitungan fisik presisi sesuai sistem)", fg=COLOR_GREEN)
+            except ValueError:
+                lbl_diff.configure(text="⚠️ Format nominal tidak valid", fg=COLOR_DANGER)
+
+        ent_cash.bind("<KeyRelease>", _calc_diff)
+        _calc_diff()
+
+        # Catatan Rekonsiliasi
+        tk.Label(card, text="Catatan Rekonsiliasi Supervisor:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
+        ent_notes = tk.Entry(card, font=FONT_REGULAR, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
+        ent_notes.pack(fill="x", pady=(SP_0, SP_12), ipady=3)
+        if target_shift.get("reconciliation_note"):
+            ent_notes.insert(0, target_shift.get("reconciliation_note"))
+
+        lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_status.pack(anchor="w", pady=(SP_0, SP_8))
+
+        btn_row = tk.Frame(dlg.footer_container, bg=BG_MODAL_FOOTER)
+        btn_row.pack(side="right")
+
+        btn_cancel = create_btn_outline(btn_row, text="Batal", size="md", command=dlg.destroy)
+        btn_cancel.pack(side="right", padx=(SP_8, 0))
+
+        btn_save = create_btn_success(btn_row, text="💾 Simpan Rekonsiliasi Kas", size="md")
+        btn_save.pack(side="right")
+
+        def _do_submit():
+            txt = ent_cash.get().strip().replace(".", "").replace(",", "")
+            if not txt:
+                messagebox.showwarning("Perhatian", "Nominal fisik uang kas wajib diisi!", parent=dlg)
+                return
+            try:
+                counted_val = float(txt)
+                if counted_val < 0:
+                    raise ValueError()
+            except ValueError:
+                messagebox.showwarning("Perhatian", "Nominal fisik uang kas harus berupa angka positif >= 0!", parent=dlg)
+                return
+
+            notes_val = ent_notes.get().strip()
+
+            btn_save.configure(state="disabled", text="Menyimpan...")
+            btn_cancel.configure(state="disabled")
+            lbl_status.configure(text="Menghubungi server...", fg=COLOR_YELLOW)
+
+            def _task():
+                return api_client.reconcile_shift(
+                    shift_id=shift_id,
+                    actual_cash_counted=counted_val,
+                    notes=notes_val
+                )
+
+            def _on_success(res):
+                if not dlg.winfo_exists():
+                    return
+                dlg.destroy()
+                messagebox.showinfo(
+                    "Sukses",
+                    f"Rekonsiliasi shift #{shift_num} berhasil disimpan!\n"
+                    f"Ekspektasi: {format_rupiah(res.get('expected_cash_end', 0))}\n"
+                    f"Fisik Kas: {format_rupiah(res.get('actual_cash_counted', 0))}\n"
+                    f"Selisih Kas: {format_rupiah(res.get('discrepancy_amount', 0))}",
+                    parent=self
+                )
+                self.load_history()
+
+            def _on_failure(err):
+                if not dlg.winfo_exists():
+                    return
+                btn_save.configure(state="normal", text="💾 Simpan Rekonsiliasi Kas")
+                btn_cancel.configure(state="normal")
+                lbl_status.configure(text=f"Gagal: {err}", fg=COLOR_DANGER)
+                messagebox.showerror("Gagal", str(err), parent=dlg)
+
+            run_in_background(_task, on_done=_on_success, on_error=_on_failure, root=dlg)
+
+        btn_save.configure(command=_do_submit)

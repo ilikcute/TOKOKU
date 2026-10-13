@@ -613,6 +613,12 @@ def get_all_migration_steps() -> List[MigrationStep]:
             dialect="sqlite"
         ),
         MigrationStep("MIG-131", "Seed Default Chart of Accounts", _seed_chart_of_accounts_action),
+        # 26. ⚡ SHIFT-RECON: Auto-Close & Supervisor Reconciliation Tracking
+        MigrationStep("MIG-132", "Add shift_logs.is_auto_closed", "ALTER TABLE shift_logs ADD COLUMN is_auto_closed TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-133", "Add shift_logs.is_reconciled", "ALTER TABLE shift_logs ADD COLUMN is_reconciled TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-134", "Add shift_logs.reconciled_by", "ALTER TABLE shift_logs ADD COLUMN reconciled_by INT NULL;"),
+        MigrationStep("MIG-135", "Add shift_logs.reconciled_at", "ALTER TABLE shift_logs ADD COLUMN reconciled_at DATETIME NULL;"),
+        MigrationStep("MIG-136", "Add shift_logs.reconciliation_note", "ALTER TABLE shift_logs ADD COLUMN reconciliation_note TEXT NULL;"),
     ]
     return steps
 

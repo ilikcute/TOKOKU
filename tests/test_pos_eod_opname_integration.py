@@ -15,7 +15,7 @@ from app.models import (
     RackShelf, Transaction, TransactionDetail, StockMovement,
     DailyClosing, MonthlyClosing, StockOpnameSession, StockOpnameItem,
     ShiftStatusEnum, ClosingStatusEnum, OpnameStatusEnum,
-    MovementTypeEnum
+    MovementTypeEnum, JournalEntry, JournalLine
 )
 from app.auth import get_password_hash
 from app.seed_data import seed_initial_data
@@ -577,7 +577,50 @@ def test_open_shift_auto_closes_cross_day_stale(client_and_token):
         assert s.status == ShiftStatusEnum.CLOSED
         assert s.end_time == datetime.combine(date.today() - timedelta(days=1), time(23, 59, 59))
         assert float(s.expected_cash_end) == 125000.0
+        # ⚡ Verifikasi flag auto-close dan tidak ada asumsi selisih = 0
+        assert s.is_auto_closed is True
+        assert s.is_reconciled is False
+        assert s.actual_cash_counted is None
+        assert s.discrepancy_amount is None
         assert "otomatis" in (s.discrepancy_note or "")
+
+    # ⚡ EOD-RECON-GUARD: Tutup Hari (EOD) untuk tanggal kemarin harus DITOLAK karena ada shift auto-closed belum direkonsiliasi
+    stale_date_str = (date.today() - timedelta(days=1)).strftime("%Y-%m-%d")
+    res_eod_blocked = client.post(
+        "/api/eod/close-day",
+        json={"store_id": store_id, "closing_date": stale_date_str},
+        headers=headers
+    )
+    assert res_eod_blocked.status_code == 400, res_eod_blocked.text
+    eod_err = res_eod_blocked.json().get("error", {}).get("message") or res_eod_blocked.json().get("detail", "")
+    assert "DITOLAK" in eod_err
+    assert "Auto-Closed" in eod_err or "direkonsiliasi" in eod_err
+
+    # ⚡ SUPERVISOR RECONCILIATION: Supervisor merekonsiliasi fisik kas laci
+    res_recon = client.post(
+        f"/api/shifts/{stale_id}/reconcile",
+        json={
+            "actual_cash_counted": 120000.0,
+            "notes": "Kas fisik dihitung oleh SPV, selisih kurang Rp 5.000 karena selisih kembalian",
+            "supervisor_password": "admin123"
+        },
+        headers=headers
+    )
+    assert res_recon.status_code == 200, res_recon.text
+    recon_data = res_recon.json()
+    assert recon_data["is_auto_closed"] is True
+    assert recon_data["is_reconciled"] is True
+    assert recon_data["actual_cash_counted"] == 120000.0
+    assert recon_data["discrepancy_amount"] == -5000.0
+
+    # Setelah rekonsiliasi selesai, EOD tanggal kemarin dapat diproses dengan benar
+    res_eod_ok = client.post(
+        "/api/eod/close-day",
+        json={"store_id": store_id, "closing_date": stale_date_str},
+        headers=headers
+    )
+    assert res_eod_ok.status_code == 200, res_eod_ok.text
+    assert res_eod_ok.json()["z_report"]["total_shifts_processed"] >= 1
 
     # Shift OPEN pada hari yang sama tetap ditolak (wajib tutup manual / via EOD)
     with TestingSessionLocal() as db:
@@ -596,8 +639,14 @@ def test_open_shift_auto_closes_cross_day_stale(client_and_token):
     )
     assert res2.status_code == 400, res2.text
 
-    # Bersihkan shift uji agar tidak mengganggu test lain
+    # Bersihkan shift & closing uji agar tidak mengganggu test lain
     with TestingSessionLocal() as db:
+        db.query(JournalLine).delete()
+        db.query(JournalEntry).delete()
+        db.query(DailyClosing).filter(
+            DailyClosing.store_id == store_id,
+            DailyClosing.closing_date == date.today() - timedelta(days=1)
+        ).delete()
         db.query(ShiftLog).filter(ShiftLog.id.in_([stale_id, s_same_id, new_id])).delete()
         db.commit()
 

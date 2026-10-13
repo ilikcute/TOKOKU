@@ -155,7 +155,7 @@ class User(Base):
 
     role = relationship("Role", back_populates="users")
     store = relationship("WarehouseStore", back_populates="users")
-    shifts = relationship("ShiftLog", back_populates="user")
+    shifts = relationship("ShiftLog", back_populates="user", foreign_keys="[ShiftLog.user_id]")
     transactions = relationship("Transaction", back_populates="user")
 
 class RackShelf(Base):
@@ -615,14 +615,22 @@ class ShiftLog(Base):
     total_credit_sales = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(ShiftStatusEnum), default=ShiftStatusEnum.OPEN)
     is_synced = Column(Boolean, default=True, index=True)
+    # ⚡ SHIFT-RECON: Pelacakan shift yang ditutup otomatis oleh sistem lintas hari
+    is_auto_closed = Column(Boolean, default=False, server_default="0", nullable=False, index=True)
+    is_reconciled = Column(Boolean, default=False, server_default="0", nullable=False, index=True)
+    reconciled_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reconciled_at = Column(DateTime, nullable=True)
+    reconciliation_note = Column(Text, nullable=True)
 
     __table_args__ = (
         Index("idx_shift_user_status", "user_id", "status"),
         Index("idx_shift_store_status_date", "store_id", "status", "start_time"),
+        Index("idx_shift_auto_closed_reconciled", "is_auto_closed", "is_reconciled"),
     )
 
     store = relationship("WarehouseStore", back_populates="shifts")
-    user = relationship("User", back_populates="shifts")
+    user = relationship("User", back_populates="shifts", foreign_keys=[user_id])
+    reconciler = relationship("User", foreign_keys=[reconciled_by])
     cash_movements = relationship("CashMovement", back_populates="shift")
     transactions = relationship("Transaction", back_populates="shift")
 

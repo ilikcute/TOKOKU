@@ -640,6 +640,15 @@ class APIClient:
     def get_x_report(self, shift_id):
         return self.request("GET", f"/api/shifts/{shift_id}/x-report")
 
+    def reconcile_shift(self, shift_id, actual_cash_counted, notes="", supervisor_password=None):
+        payload = {
+            "actual_cash_counted": float(actual_cash_counted),
+            "notes": str(notes or "")
+        }
+        if supervisor_password:
+            payload["supervisor_password"] = supervisor_password
+        return self.request("POST", f"/api/shifts/{shift_id}/reconcile", data=payload)
+
     def get_shift_history(self, store_id=None, status=None, start_date=None, end_date=None, limit=200):
         params = {"limit": limit}
         if store_id is not None:

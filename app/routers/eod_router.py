@@ -82,6 +82,31 @@ def close_the_day(
             )
         )
 
+    # ⚡ SEC-EOD-002: Shift kasir yang AUTO-CLOSED lintas hari dan BELUM direkonsiliasi DITOLAK KERAS!
+    unreconciled_shifts = [
+        s for s in all_shifts
+        if bool(s.is_auto_closed) and not bool(s.is_reconciled)
+    ]
+    if unreconciled_shifts:
+        db.rollback()
+        shift_lines = []
+        for s in unreconciled_shifts:
+            kasir = s.user.full_name if (s.user and s.user.full_name) else (s.user.username if s.user else "Kasir")
+            shift_lines.append(f"• Shift #{s.shift_number} ({s.register_no or 'POS'}) - Kasir: {kasir}")
+        shifts_summary = "\n".join(shift_lines)
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Tutup Hari (EOD) untuk tanggal {payload.closing_date} DITOLAK!\n\n"
+                f"Ditemukan {len(unreconciled_shifts)} sesi shift yang ditutup otomatis oleh sistem (Auto-Closed) "
+                f"dan BELUM direkonsiliasi fisik uang kasnya oleh Supervisor:\n"
+                f"{shifts_summary}\n\n"
+                f"Demi mencegah celah menutupi kehilangan/kelebihan kas laci, "
+                f"seluruh shift auto-closed pada tanggal tersebut WAJIB direkonsiliasi terlebih dahulu "
+                f"oleh Supervisor melalui menu Rekonsiliasi Shift sebelum Tutup Hari (EOD) dapat diproses."
+            )
+        )
+
     closed_shifts = [s for s in all_shifts if s.status == ShiftStatusEnum.CLOSED]
     if not closed_shifts:
         db.rollback()
@@ -428,12 +453,21 @@ def get_pending_eod_status(
         func.date(ShiftLog.start_time) < today_dt
     ).all()
 
+    # 6. Cek shift auto-closed yang belum direkonsiliasi oleh supervisor
+    unreconciled_stale = db.query(ShiftLog).filter(
+        ShiftLog.store_id == target_store_id,
+        ShiftLog.is_auto_closed == True,
+        ShiftLog.is_reconciled == False
+    ).all()
+
     # Tanggal-tanggal lampau yang belum ditutup (untuk popup login di main_window)
     unclosed_past_dates = [p["date"] for p in pending_dates if p["is_past"]]
 
-    has_pending = bool(pending_dates or stale_shifts)
+    has_pending = bool(pending_dates or stale_shifts or unreconciled_stale)
     if unclosed_past_dates:
         message = f"Ditemukan {len(unclosed_past_dates)} tanggal operasional lampau yang belum Tutup Hari (EOD): {', '.join(unclosed_past_dates[:3])}..."
+    elif unreconciled_stale:
+        message = f"Ditemukan {len(unreconciled_stale)} sesi shift yang ditutup otomatis dan belum direkonsiliasi oleh Supervisor!"
     elif stale_shifts:
         message = f"Ditemukan {len(stale_shifts)} sesi shift kasir dari hari sebelumnya yang belum ditutup!"
     elif pending_dates:
@@ -444,6 +478,7 @@ def get_pending_eod_status(
     return {
         "has_pending_eod": has_pending,
         "stale_shifts_count": len(stale_shifts),
+        "unreconciled_shifts_count": len(unreconciled_stale),
         "unclosed_dates": unclosed_past_dates,
         "message": message,
         "pending_dates": pending_dates

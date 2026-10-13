@@ -11,7 +11,7 @@ from app.models import (
     ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User,
     DailyClosing, ClosingStatusEnum, WarehouseStore, SalesReturn
 )
-from app.schemas import OpenShiftSchema, CloseShiftSchema, CashMovementSchema, CashMovementOut
+from app.schemas import OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut
 from app.auth import get_current_user, require_role, verify_password
 from app.logger import get_logger
 
@@ -197,11 +197,16 @@ def open_shift(
         )
         active_shift.end_time = stale_end
         active_shift.expected_cash_end = quantize_money(expected_cash)
-        active_shift.actual_cash_counted = quantize_money(expected_cash)
-        active_shift.discrepancy_amount = ZERO_MONEY
+        active_shift.actual_cash_counted = None
+        active_shift.discrepancy_amount = None
+        active_shift.is_auto_closed = True
+        active_shift.is_reconciled = False
+        active_shift.reconciled_by = None
+        active_shift.reconciled_at = None
         active_shift.discrepancy_note = (
             f"Shift lintas hari: ditutup otomatis pada {today_dt} karena kasir membuka "
-            f"shift baru tanpa menutup shift {active_shift.shift_number} ({active_shift.register_no})."
+            f"shift baru tanpa menutup shift {active_shift.shift_number} ({active_shift.register_no}). "
+            f"Status: PENDING REKONSILIASI KAS OLEH SUPERVISOR."
         )
         active_shift.status = ShiftStatusEnum.CLOSED
 
@@ -522,6 +527,85 @@ def close_shift(
         }
     }
 
+@router.post("/{shift_id}/reconcile")
+def reconcile_shift(
+    shift_id: int,
+    payload: ReconcileShiftSchema,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ SHIFT-RECON: Rekonsiliasi fisik kas untuk shift yang ditutup otomatis oleh sistem
+    (Auto-Closed) atau yang memerlukan intervensi evaluasi fisik kas oleh Supervisor / Admin.
+    """
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == shift_id
+    ).with_for_update().first()
+
+    if not shift:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data shift kasir tidak ditemukan!")
+
+    if shift.status != ShiftStatusEnum.CLOSED:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Hanya shift berstatus CLOSED yang dapat direkonsiliasi. Shift yang masih OPEN harus ditutup terlebih dahulu."
+        )
+
+    # Periksa apakah tanggal operasional shift ini sudah dikunci permanen oleh Tutup Hari (EOD)
+    shift_date = shift.start_time.date() if shift.start_time else date.today()
+    locked_eod = db.query(DailyClosing).filter(
+        DailyClosing.store_id == shift.store_id,
+        DailyClosing.closing_date == shift_date,
+        DailyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+    ).first()
+
+    if locked_eod:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tanggal operasional shift ({shift_date}) sudah dilakukan Tutup Hari (EOD No: {locked_eod.closing_no}) dan dikunci permanen. Rekonsiliasi tidak dapat diubah lagi."
+        )
+
+    # Verifikasi password supervisor jika dikirimkan
+    if payload.supervisor_password:
+        if not verify_password(payload.supervisor_password, current_user.password_hash):
+            db.rollback()
+            raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
+
+    expected_cash = Decimal(str(shift.expected_cash_end or 0))
+    actual_counted = Decimal(str(payload.actual_cash_counted or 0))
+    discrepancy = actual_counted - expected_cash
+
+    shift.actual_cash_counted = quantize_money(actual_counted)
+    shift.discrepancy_amount = quantize_money(discrepancy)
+    shift.is_reconciled = True
+    shift.reconciled_by = current_user.id
+    shift.reconciled_at = datetime.now()
+    shift.reconciliation_note = payload.notes or ""
+    shift.discrepancy_note = (
+        f"[REKONSILIASI SUPERVISOR - {current_user.full_name or current_user.username}]: "
+        f"{payload.notes or 'Hitungan kas fisik diverifikasi'}"
+    )
+
+    db.commit()
+    db.refresh(shift)
+
+    return {
+        "message": f"Rekonsiliasi shift #{shift.shift_number} berhasil disimpan.",
+        "shift_id": shift.id,
+        "shift_number": shift.shift_number,
+        "is_auto_closed": bool(shift.is_auto_closed),
+        "is_reconciled": bool(shift.is_reconciled),
+        "expected_cash_end": float(expected_cash),
+        "actual_cash_counted": float(actual_counted),
+        "discrepancy_amount": float(discrepancy),
+        "reconciled_by": current_user.full_name or current_user.username,
+        "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
+        "reconciliation_note": shift.reconciliation_note
+    }
+
 @router.get("/{shift_id}/x-report")
 def get_x_report(
     shift_id: int,
@@ -577,7 +661,12 @@ def get_x_report(
         "expected_cash_in_drawer": _safe_float(shift.expected_cash_end),
         "actual_cash_counted": _safe_float(shift.actual_cash_counted),
         "discrepancy": _safe_float(shift.discrepancy_amount),
-        "discrepancy_note": shift.discrepancy_note
+        "discrepancy_note": shift.discrepancy_note,
+        "is_auto_closed": bool(shift.is_auto_closed),
+        "is_reconciled": bool(shift.is_reconciled),
+        "reconciled_by": shift.reconciled_by,
+        "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
+        "reconciliation_note": shift.reconciliation_note or ""
     }
 
 def _get_shift_tax_aggregates(db: Session, shift: ShiftLog) -> dict:
@@ -687,7 +776,12 @@ def get_shift_detail(
         "expected_cash_in_drawer": float(expected_cash),
         "actual_cash_counted": _safe_float(shift.actual_cash_counted),
         "discrepancy": _safe_float(shift.discrepancy_amount),
-        "discrepancy_note": shift.discrepancy_note or ""
+        "discrepancy_note": shift.discrepancy_note or "",
+        "is_auto_closed": bool(shift.is_auto_closed),
+        "is_reconciled": bool(shift.is_reconciled),
+        "reconciled_by": shift.reconciled_by,
+        "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
+        "reconciliation_note": shift.reconciliation_note or ""
     }
 
 @router.get("")
@@ -741,6 +835,11 @@ def list_shifts(
             "discrepancy": _safe_float(s.discrepancy_amount),
             "status": s.status.value,
             "is_cross_day": is_cross_day,
-            "days_open": days_open
+            "days_open": days_open,
+            "is_auto_closed": bool(s.is_auto_closed),
+            "is_reconciled": bool(s.is_reconciled),
+            "reconciled_by": s.reconciled_by,
+            "reconciled_at": s.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if s.reconciled_at else None,
+            "reconciliation_note": s.reconciliation_note or ""
         })
     return results
