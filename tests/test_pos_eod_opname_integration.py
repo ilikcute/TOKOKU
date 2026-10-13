@@ -12,7 +12,7 @@ from main import app
 from app.database import Base, get_db
 from app.models import (
     WarehouseStore, User, Customer, Product, ProductStock, ShiftLog,
-    Transaction, TransactionDetail, StockMovement,
+    RackShelf, Transaction, TransactionDetail, StockMovement,
     DailyClosing, MonthlyClosing, StockOpnameSession, StockOpnameItem,
     ShiftStatusEnum, ClosingStatusEnum, OpnameStatusEnum,
     MovementTypeEnum
@@ -238,6 +238,100 @@ def test_pos_checkout_idempotency_key_with_different_cart_returns_409(client_and
     r2 = _run_checkout(client, headers, payload2)
     assert r2.status_code == 409, f"Harusnya ditolak 409 Conflict saat keranjang beda: {r2.text}"
     assert "isi keranjang belanja yang berbeda" in r2.text
+
+
+def test_pos_checkout_store_aggregate_rack_allocation_and_ledger_sync(client_and_token):
+    """
+    ⚡ RACK-001: Memverifikasi bahwa penjualan POS kasir dialokasikan secara deterministik
+    dari agregat stok toko (prioritas Display Rack berstok -> Gudang), dan nomor rak
+    yang disimpan di TransactionDetail serta StockMovement SELALU sinkron 100% dengan
+    baris ProductStock fisik yang benar-benar didepresiasi.
+    """
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+        shift = _ensure_open_shift(db, user.id, store.id)
+
+        # Buat display rack khusus untuk pengujian
+        rack = db.query(RackShelf).filter(RackShelf.warehouse_store_id == store.id).first()
+        if not rack:
+            rack = RackShelf(warehouse_store_id=store.id, code="RAK-TEST-01", name="Rak Uji Display", is_display_rack=True)
+            db.add(rack)
+            db.commit()
+            db.refresh(rack)
+
+        # Buat produk khusus uji alokasi rak
+        tag = f"{int(datetime.now().timestamp())}"
+        prod = Product(
+            sku=f"SKU-RACK-{tag}",
+            barcode=f"BAR-RACK-{tag}",
+            name=f"Produk Uji Alokasi Rak {tag}",
+            unit="PCS",
+            buy_price=5000.0,
+            sell_price=10000.0,
+            is_active=True
+        )
+        db.add(prod)
+        db.flush()
+
+        # Alokasikan: Display Rack ada 2 pcs, Gudang (rack_shelf_id=None) ada 10 pcs. Total toko: 12 pcs.
+        disp_stock = ProductStock(warehouse_store_id=store.id, product_id=prod.id, rack_shelf_id=rack.id, stock_qty=2)
+        wh_stock = ProductStock(warehouse_store_id=store.id, product_id=prod.id, rack_shelf_id=None, stock_qty=10)
+        db.add(disp_stock)
+        db.add(wh_stock)
+        db.commit()
+
+        store_id, shift_id, prod_id, rack_id = store.id, shift.id, prod.id, rack.id
+
+    # Kasir menjual 5 pcs (melebihi display rack 2 pcs, tapi toko punya 12 pcs)
+    payload = {
+        "store_id": store_id,
+        "shift_id": shift_id,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": prod_id, "qty": 5, "sell_price": 10000.0,
+             "discount_amount": 0.0, "subtotal": 50000.0}
+        ]
+    }
+    res = _run_checkout(client, headers, payload)
+    assert res.status_code == 200, f"Checkout harusnya berhasil dengan alokasi agregat: {res.text}"
+
+    # Verifikasi database state
+    with TestingSessionLocal() as db:
+        # 1. Display rack (2 pcs) harus habis menjadi 0
+        disp_after = db.query(ProductStock).filter(
+            ProductStock.product_id == prod_id,
+            ProductStock.warehouse_store_id == store_id,
+            ProductStock.rack_shelf_id == rack_id
+        ).first()
+        assert disp_after.stock_qty == 0, f"Display rack harusnya 0, dapat: {disp_after.stock_qty}"
+
+        # 2. Gudang (10 pcs) harus terpotong 3 menjadi 7
+        wh_after = db.query(ProductStock).filter(
+            ProductStock.product_id == prod_id,
+            ProductStock.warehouse_store_id == store_id,
+            ProductStock.rack_shelf_id.is_(None)
+        ).first()
+        assert wh_after.stock_qty == 7, f"Gudang harusnya tersisa 7, dapat: {wh_after.stock_qty}"
+
+        # 3. StockMovement harus mencatat kedua mutasi secara jujur
+        movements = db.query(StockMovement).filter(
+            StockMovement.product_id == prod_id,
+            StockMovement.from_store_id == store_id
+        ).order_by(StockMovement.id.asc()).all()
+
+        assert len(movements) == 2, f"Harusnya ada 2 baris StockMovement, dapat: {len(movements)}"
+        # Mutasi 1: -2 dari display rack
+        assert movements[0].qty == -2
+        assert movements[0].from_rack_id == rack_id
+        # Mutasi 2: -3 dari gudang
+        assert movements[1].qty == -3
+        assert movements[1].from_rack_id is None
+
+
 
 
 

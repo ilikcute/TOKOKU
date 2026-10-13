@@ -102,7 +102,10 @@ def scan_product(
     ).all()
 
     total_qty = sum(s.stock_qty for s in store_stocks)
-    preferred_rack_id = store_stocks[0].rack_shelf_id if store_stocks else None
+    active_disp_stock = next((s for s in store_stocks if s.rack_shelf_id is not None and s.stock_qty > 0), None)
+    active_wh_stock = next((s for s in store_stocks if s.stock_qty > 0), None)
+    best_stock_rec = active_disp_stock or active_wh_stock or (store_stocks[0] if store_stocks else None)
+    preferred_rack_id = best_stock_rec.rack_shelf_id if best_stock_rec else None
 
     p_code = prod.code or prod.sku or f"{prod.id:08d}"
 
@@ -369,12 +372,9 @@ def calculate_cart_pricing_and_stock(
         canonical_subtotal += line_gross
         total_line_discounts += line_discount
 
-        # Cek ketersediaan stok saat ini
         shelf_id = getattr(item, "rack_shelf_id", None)
-        if shelf_id and (prod.id, shelf_id) in rack_stock_map:
-            current_avail = rack_stock_map[(prod.id, shelf_id)]
-        else:
-            current_avail = store_total_stock_map.get(prod.id, 0)
+        # ⚡ RACK-001: Ketersediaan stok POS berbasis total stok cabang toko (store-level aggregate)
+        current_avail = store_total_stock_map.get(prod.id, 0)
 
         is_sufficient = (current_avail >= item.qty)
         if not is_sufficient:
@@ -801,10 +801,10 @@ def pos_checkout(
             db.flush()
 
             # ⚡ DETERMINISTIC MULTI-RESOURCE LOCK ORDERING
-            # Sort items canonically by (store_id, product_id, rack_shelf_id or 0, is_reward)
+            # Sort items canonically by (store_id, product_id, is_reward)
             sorted_items = sorted(
                 validated_items,
-                key=lambda x: (payload.store_id, x["product_id"], x["rack_shelf_id"] or 0, bool(x.get("is_reward", False)))
+                key=lambda x: (payload.store_id, x["product_id"], bool(x.get("is_reward", False)))
             )
 
             detail_records = []
@@ -820,66 +820,121 @@ def pos_checkout(
                 )
                 item_line_cost = quantize_money(to_decimal(item["qty"]) * item_unit_cost)
 
+                # ⚡ RACK-001: Alokasi stok POS berbasis store-level aggregate dengan row-lock deterministik (SELECT ... FOR UPDATE)
+                store_stocks = db.query(ProductStock).filter(
+                    ProductStock.product_id == item["product_id"],
+                    ProductStock.warehouse_store_id == payload.store_id
+                ).order_by(ProductStock.id.asc()).with_for_update().all()
+
+                total_store_avail = sum(s.stock_qty for s in store_stocks) if store_stocks else 0
+                if total_store_avail < item["qty"]:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Stok tidak mencukupi untuk '{prod.name}' ({prod.barcode})! "
+                               f"Tersedia di toko: {total_store_avail} {prod.unit}, diminta: {item['qty']} {prod.unit}."
+                    )
+
+                # Prioritaskan alokasi stok:
+                # 1. Rak Display toko yang memiliki stok > 0 (tempat barang dipajang di toko fisik)
+                # 2. Gudang toko yang memiliki stok > 0 (buffer stock di gudang belakang)
+                # 3. Sisa baris lainnya
+                def _stock_priority_key(s):
+                    is_disp = 1 if s.rack_shelf_id is not None else 0
+                    has_some = 1 if s.stock_qty > 0 else 0
+                    tier = 2 if (is_disp and has_some) else (1 if has_some else 0)
+                    return (-tier, -s.stock_qty, s.rack_shelf_id or 0, s.id)
+
+                prioritized_stocks = sorted(store_stocks, key=_stock_priority_key)
+
+                # Jika baris prioritas pertama memiliki stok cukup untuk memenuhi seluruh item qty:
+                if prioritized_stocks[0].stock_qty >= item["qty"]:
+                    target_stock = prioritized_stocks[0]
+                    target_stock.stock_qty -= item["qty"]
+                    allocated_rack_id = target_stock.rack_shelf_id
+
+                    db.add(StockMovement(
+                        movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}",
+                        product_id=prod.id,
+                        from_store_id=payload.store_id,
+                        from_rack_id=allocated_rack_id,
+                        qty=-item["qty"],
+                        unit_cost=item_unit_cost,
+                        movement_type=MovementTypeEnum.CASHIER_SALE,
+                        reference_no=trx_no,
+                        notes=f"Penjualan Kasir No. {trx_no}",
+                        created_by=current_user.id
+                    ))
+                else:
+                    # Cascading allocation across rows (stok terpecah di beberapa rak)
+                    remaining_qty = item["qty"]
+                    allocated_rack_id = None
+                    max_deducted = -1
+                    mov_idx = 0
+
+                    for st in prioritized_stocks:
+                        if remaining_qty <= 0:
+                            break
+                        avail_in_row = max(0, st.stock_qty)
+                        deduct_qty = min(remaining_qty, avail_in_row)
+                        if deduct_qty <= 0:
+                            continue
+                        st.stock_qty -= deduct_qty
+                        remaining_qty -= deduct_qty
+
+                        if deduct_qty > max_deducted:
+                            max_deducted = deduct_qty
+                            allocated_rack_id = st.rack_shelf_id
+
+                        mov_idx += 1
+                        db.add(StockMovement(
+                            movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{mov_idx}",
+                            product_id=prod.id,
+                            from_store_id=payload.store_id,
+                            from_rack_id=st.rack_shelf_id,
+                            qty=-deduct_qty,
+                            unit_cost=item_unit_cost,
+                            movement_type=MovementTypeEnum.CASHIER_SALE,
+                            reference_no=trx_no,
+                            notes=f"Penjualan Kasir No. {trx_no}",
+                            created_by=current_user.id
+                        ))
+
+                    if remaining_qty > 0 and prioritized_stocks:
+                        fallback_st = prioritized_stocks[0]
+                        fallback_st.stock_qty -= remaining_qty
+                        if allocated_rack_id is None:
+                            allocated_rack_id = fallback_st.rack_shelf_id
+                        db.add(StockMovement(
+                            movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-rem",
+                            product_id=prod.id,
+                            from_store_id=payload.store_id,
+                            from_rack_id=fallback_st.rack_shelf_id,
+                            qty=-remaining_qty,
+                            unit_cost=item_unit_cost,
+                            movement_type=MovementTypeEnum.CASHIER_SALE,
+                            reference_no=trx_no,
+                            notes=f"Penjualan Kasir No. {trx_no}",
+                            created_by=current_user.id
+                        ))
+
+                # Catat TransactionDetail dengan rack_shelf_id yang benar-benar dialokasikan
                 detail = TransactionDetail(
                     transaction_id=transaction.id,
                     product_id=item["product_id"],
-                    rack_shelf_id=item["rack_shelf_id"],
+                    rack_shelf_id=allocated_rack_id,
                     qty=item["qty"],
                     sell_price=item["sell_price"],
                     discount_amount=item["discount_amount"],
                     subtotal=item["subtotal"],
                     unit_cost=item_unit_cost,
                     line_cost=item_line_cost,
-                    # ⚡ PPN-001: snapshot pajak per baris — dibaca ulang saat cetak
-                    # ulang struk & retur, sehingga tetap benar walau status PPN
-                    # atau tarif produk berubah di kemudian hari.
                     is_taxable=bool(item.get("is_taxable", False)),
                     tax_rate=to_decimal(item.get("tax_rate", 0)),
                     tax_base=to_decimal(item.get("tax_base", 0)),
                     tax_amount=to_decimal(item.get("tax_amount", 0))
                 )
                 db.add(detail)
-
-                # Cari dan KUNCI baris stok menggunakan Pessimistic Row Lock (SELECT ... FOR UPDATE)
-                stock_query = db.query(ProductStock).filter(
-                    ProductStock.product_id == item["product_id"],
-                    ProductStock.warehouse_store_id == payload.store_id
-                )
-                if item.get("rack_shelf_id"):
-                    stock_record = stock_query.filter(ProductStock.rack_shelf_id == item["rack_shelf_id"]).with_for_update().first()
-                else:
-                    stock_record = None
-
-                if not stock_record:
-                    stock_record = stock_query.with_for_update().first()
-
-                current_avail = stock_record.stock_qty if stock_record else 0
-
-                # Strict validation: Tidak boleh overselling
-                if current_avail < item["qty"]:
-                    db.rollback()
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Stok tidak mencukupi untuk '{prod.name}' ({prod.barcode})! "
-                               f"Tersedia di toko: {current_avail} {prod.unit}, diminta: {item['qty']} {prod.unit}."
-                    )
-
-                # Mutasi stok
-                stock_record.stock_qty -= item["qty"]
-
-                # Log Movement CASHIER_SALE (Audit Ledger Invariant)
-                db.add(StockMovement(
-                    movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}",
-                    product_id=prod.id,
-                    from_store_id=payload.store_id,
-                    from_rack_id=item["rack_shelf_id"] or (stock_record.rack_shelf_id if stock_record else None),
-                    qty=-item["qty"],
-                    unit_cost=item_unit_cost,
-                    movement_type=MovementTypeEnum.CASHIER_SALE,
-                    reference_no=trx_no,
-                    notes=f"Penjualan Kasir No. {trx_no}",
-                    created_by=current_user.id
-                ))
 
                 item_name = f"🎁 [HADIAH] {prod.name}" if item.get("is_reward") else prod.name
                 detail_records.append({
