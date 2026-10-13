@@ -5,10 +5,7 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CARD,
     BG_STATUS_BAR,
-    BG_TEAL_TINT,
-    BORDER_DEFAULT,
     BORDER_FOCUS,
-    COLOR_PRIMARY,
     FONT_BOLD,
     FONT_NAME,
     FONT_REGULAR,
@@ -18,18 +15,18 @@ from desktop.styles import (
     TEXT_MUTED,
     TEXT_PRIMARY,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_add
+from desktop.views.button_helper import create_btn_save, create_btn_add
 
 
 class StoreProfileDialog(StandardModal):
     """
     ⚡ Modern StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin)
-    Desain Modern, 2-Kolom Simetris, Proporsional, dan Bebas Area Kosong Melompong.
+    Desain Lega 1-Kolom Penuh, Nama & Alamat Bebas Terpotong, Jarak Tombol Proporsional.
     """
     def __init__(self, parent, current_user=None, on_saved=None):
         # 1. SECURITY & ACCESS CONTROL CHECK
@@ -46,10 +43,9 @@ class StoreProfileDialog(StandardModal):
         super().__init__(
             parent,
             title="Pengaturan Profil Toko & Cabang",
-            width=680,
-            height=465,
+            width=700,
+            height=440,
             icon_symbol="🏪",
-            subtitle="Konfigurasi Identitas Toko, Cabang, dan Alamat Struk Kasir",
             resizable=True
         )
         self.current_user = current_user
@@ -62,119 +58,106 @@ class StoreProfileDialog(StandardModal):
         self._load_stores_data()
 
     def _build_ui(self):
-        # MAIN CARD CONTAINER (Simetris & Terisi Proporsional)
-        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
+        # MAIN CARD CONTAINER (Lega 1-Kolom Penuh & Jarak Bawah Proporsional)
+        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
         card_container.pack(fill="both", expand=True)
 
-        # 0. Selector Toko / Cabang (Header Card Bar)
-        top_sel_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        top_sel_box.pack(fill="x", pady=(0, SP_6))
-        top_sel_box.columnconfigure(1, weight=1)
+        # Grid configuration for fluid responsive width
+        card_container.columnconfigure(0, weight=0, minsize=170)
+        card_container.columnconfigure(1, weight=1)
 
+        # 0. Selector Toko / Cabang
         tk.Label(
-            top_sel_box, text="Pilih Cabang / Toko", font=FONT_EMPHASIS,
+            card_container, text="Pilih Cabang / Toko", font=FONT_EMPHASIS,
             fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=0, column=0, sticky="w", padx=(0, SP_8))
+        ).grid(row=0, column=0, sticky="w", pady=(SP_2, SP_6))
 
-        self.cb_store_select = ttk.Combobox(top_sel_box, state="readonly", font=FONT_CAPTION)
-        self.cb_store_select.grid(row=0, column=1, sticky="ew", padx=(0, SP_8), ipady=2)
+        sel_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        sel_box.grid(row=0, column=1, sticky="ew", pady=(SP_2, SP_6))
+        sel_box.columnconfigure(0, weight=1)
+
+        self.cb_store_select = ttk.Combobox(sel_box, state="readonly", font=FONT_CAPTION)
+        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8), ipady=2)
         self.cb_store_select.bind("<<ComboboxSelected>>", self._on_store_selected)
 
         btn_new_branch = create_btn_add(
-            top_sel_box, text="Cabang Baru", size="sm", command=self._reset_to_new_store
+            sel_box, text="+ Cabang Baru", size="sm", command=self._reset_to_new_store
         )
-        btn_new_branch.grid(row=0, column=2, sticky="e")
+        btn_new_branch.grid(row=0, column=1, sticky="e")
 
-        # Divider Halus
-        tk.Frame(card_container, bg=BG_STATUS_BAR, height=1).pack(fill="x", pady=(0, SP_8))
+        # Divider
+        div = tk.Frame(card_container, bg=BG_STATUS_BAR, height=1)
+        div.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_4, SP_8))
 
-        # --- FORM GRID 2-KOLOM SIMETRIS & SEIMBANG ---
-        form_grid = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        form_grid.pack(fill="x", pady=(0, SP_6))
-        form_grid.columnconfigure(0, weight=1, uniform="store_col")
-        form_grid.columnconfigure(1, weight=1, uniform="store_col")
-
-        # --- KOLOM KIRI ---
-        col_left = tk.Frame(form_grid, bg=BG_MODAL_CARD)
-        col_left.grid(row=0, column=0, sticky="nsew", padx=(0, SP_8))
-        col_left.columnconfigure(0, weight=0, minsize=125)
-        col_left.columnconfigure(1, weight=1)
-
-        # Row 0 Kolom Kiri: Kode Cabang / Toko
-        tk.Label(col_left, text="Kode Cabang / Toko", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
+        # 1. Kode Toko
+        tk.Label(
+            card_container, text="Kode Cabang / Toko", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=2, column=0, sticky="w", pady=SP_4)
         self.ent_code = tk.Entry(
-            col_left, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_code.grid(row=0, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.ent_code.grid(row=2, column=1, sticky="ew", pady=SP_4, ipady=3)
 
-        # Row 1 Kolom Kiri: Nama Toko / Usaha
-        tk.Label(col_left, text="Nama Toko / Usaha", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
+        # 2. Nama Toko
+        tk.Label(
+            card_container, text="Nama Toko / Usaha", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=3, column=0, sticky="w", pady=SP_4)
         self.ent_name = tk.Entry(
-            col_left, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+            card_container, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
-        self.ent_name.grid(row=1, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.ent_name.grid(row=3, column=1, sticky="ew", pady=SP_4, ipady=3)
 
-        # Row 2 Kolom Kiri: No. Telepon / WhatsApp
-        tk.Label(col_left, text="No. Telepon / WA", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_4)
-        self.ent_phone = tk.Entry(
-            col_left, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
-        )
-        self.ent_phone.grid(row=2, column=1, sticky="ew", pady=SP_4, ipady=3)
-
-        # --- KOLOM KANAN ---
-        col_right = tk.Frame(form_grid, bg=BG_MODAL_CARD)
-        col_right.grid(row=0, column=1, sticky="nsew", padx=(SP_8, 0))
-        col_right.columnconfigure(0, weight=0, minsize=120)
-        col_right.columnconfigure(1, weight=1)
-
-        # Row 0 Kolom Kanan: Tipe Entitas
-        tk.Label(col_right, text="Tipe Entitas", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
+        # 3. Tipe Entitas
+        tk.Label(
+            card_container, text="Tipe Entitas", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=4, column=0, sticky="w", pady=SP_4)
         self.cb_type = ttk.Combobox(
-            col_right, state="readonly", font=FONT_CAPTION,
+            card_container, state="readonly", font=FONT_CAPTION,
             values=["STORE (Toko Retail)", "WAREHOUSE (Gudang Pusat / DC)"]
         )
-        self.cb_type.grid(row=0, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.cb_type.grid(row=4, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_type.current(0)
 
-        # Row 1 Kolom Kanan: Status Operasional
-        tk.Label(col_right, text="Status Operasional", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
+        # 4. Alamat Lengkap Toko
+        tk.Label(
+            card_container, text="Alamat Lengkap Toko", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=5, column=0, sticky="w", pady=SP_4)
+        self.ent_address = tk.Entry(
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_address.grid(row=5, column=1, sticky="ew", pady=SP_4, ipady=3)
+
+        # 5. Nomor Telepon / WA
+        tk.Label(
+            card_container, text="No. Telepon / WhatsApp", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=6, column=0, sticky="w", pady=SP_4)
+        self.ent_phone = tk.Entry(
+            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_phone.grid(row=6, column=1, sticky="ew", pady=SP_4, ipady=3)
+
+        # 6. Status Cabang
+        tk.Label(
+            card_container, text="Status Operasional", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=7, column=0, sticky="w", pady=SP_4)
         self.cb_status = ttk.Combobox(
-            col_right, state="readonly", font=FONT_CAPTION,
+            card_container, state="readonly", font=FONT_CAPTION,
             values=["Aktif (Beroperasi)", "Nonaktif (Tutup)"]
         )
-        self.cb_status.grid(row=1, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
 
-        # --- BARIS ALAMAT LENGKAP TOKO (FULL WIDTH) ---
-        addr_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        addr_box.pack(fill="x", pady=(SP_2, SP_6))
-        addr_box.columnconfigure(0, weight=0, minsize=125)
-        addr_box.columnconfigure(1, weight=1)
-
-        tk.Label(
-            addr_box, text="Alamat Lengkap Toko", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=0, column=0, sticky="w", pady=SP_2)
-        self.ent_address = tk.Entry(
-            addr_box, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
-        )
-        self.ent_address.grid(row=0, column=1, sticky="ew", pady=SP_2, ipady=3)
-
-        # --- INFO BANNER STRUK (PENGISI RUANG YANG BERMAKNA & SIMETRIS) ---
-        info_banner = tk.Frame(card_container, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_10, pady=SP_6)
-        info_banner.pack(fill="x", pady=(SP_4, 0))
-
-        tk.Label(
-            info_banner,
-            text="💡 Info: Nama toko, alamat, dan nomor telepon ini otomatis dicetak pada kepala struk kasir thermal [F1] & nota faktur penjualan.",
-            font=FONT_MICRO, fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, justify="left", anchor="w"
-        ).pack(anchor="w")
-
-        # ACTION BUTTON IN BOTTOM BAR (Di kanan bawah)
+        # ACTION BUTTON IN BOTTOM BAR
         btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Profil Toko", size="sm", command=self._do_save
         )
