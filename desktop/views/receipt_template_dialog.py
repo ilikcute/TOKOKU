@@ -104,9 +104,9 @@ class ReceiptTemplateDialog(StandardModal):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
-        # Ukuran proporsional & lega: form kiri luas tanpa scroll, preview pas seukuran kertas struk kasir
-        dlg_w = min(1120, max(960, screen_w - 50))
-        dlg_h = min(660, max(540, screen_h - 90))
+        # Ukuran proporsional & presisi: preview nota pas tanpa terpotong, form kiri lega tanpa scroll
+        dlg_w = min(1200, max(1040, screen_w - 40))
+        dlg_h = min(710, max(600, screen_h - 60))
 
         super().__init__(
             parent,
@@ -145,24 +145,34 @@ class ReceiptTemplateDialog(StandardModal):
         left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_8))
 
-        # Canvas & Scrollbar for left form (sebagai pengaman responsif di layar mini)
+        # Canvas & Scrollbar for left form (auto-hide jika konten muat penuh)
         form_canvas = tk.Canvas(left_card, bg=BG_SURFACE_CARD, highlightthickness=0)
-        form_scrollbar = ttk.Scrollbar(left_card, orient="vertical", command=form_canvas.yview)
+        self.form_scrollbar = ttk.Scrollbar(left_card, orient="vertical", command=form_canvas.yview)
         form_content = tk.Frame(form_canvas, bg=BG_SURFACE_CARD)
 
-        form_content.bind(
-            "<Configure>",
-            lambda e: [form_canvas.configure(scrollregion=form_canvas.bbox("all")), form_canvas.yview_moveto(0.0)]
-        )
+        def _update_canvas_scroll(event=None):
+            form_canvas.configure(scrollregion=form_canvas.bbox("all"))
+            bbox = form_canvas.bbox("all")
+            c_h = form_canvas.winfo_height()
+            if bbox and c_h > 1:
+                content_h = bbox[3] - bbox[1]
+                if content_h <= c_h:
+                    self.form_scrollbar.pack_forget()
+                    form_canvas.yview_moveto(0.0)
+                else:
+                    self.form_scrollbar.pack(side="right", fill="y")
+
+        form_content.bind("<Configure>", _update_canvas_scroll)
         form_window = form_canvas.create_window((0, 0), window=form_content, anchor="nw")
 
         def _on_c_config(event):
             form_canvas.itemconfig(form_window, width=event.width)
+            _update_canvas_scroll(event)
 
         form_canvas.bind("<Configure>", _on_c_config)
-        form_canvas.configure(yscrollcommand=form_scrollbar.set)
+        form_canvas.configure(yscrollcommand=self.form_scrollbar.set)
 
-        # Smooth mousewheel scroll support
+        # Smooth mousewheel scroll support jika jendela diperkecil
         def _on_mousewheel(event):
             form_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
@@ -170,7 +180,6 @@ class ReceiptTemplateDialog(StandardModal):
         form_canvas.bind("<Leave>", lambda e: form_canvas.unbind_all("<MouseWheel>"))
 
         form_canvas.pack(side="left", fill="both", expand=True)
-        form_scrollbar.pack(side="right", fill="y")
         self.after(60, lambda: form_canvas.yview_moveto(0.0))
 
         # Top Control: Ukuran Kertas & Format Kolom
@@ -179,9 +188,10 @@ class ReceiptTemplateDialog(StandardModal):
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_paper.pack(fill="x", pady=(SP_0, SP_4))
+        grp_paper.columnconfigure(0, weight=0, minsize=140)
         grp_paper.columnconfigure(1, weight=1)
 
-        tk.Label(grp_paper, text="Format Kertas:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(grp_paper, text="Format Kertas:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
         self.cb_paper_size = ttk.Combobox(
             grp_paper, state="readonly", font=FONT_CAPTION
         )
@@ -189,48 +199,47 @@ class ReceiptTemplateDialog(StandardModal):
             "80mm (Standar 48 Kolom - Thermal POS Kasir)",
             "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
         ]
-        self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=SP_8, pady=SP_4, ipady=2)
+        self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=SP_8, pady=SP_2, ipady=2)
         self.cb_paper_size.bind("<<ComboboxSelected>>", self._on_paper_size_changed)
 
         # Margin Kiri (Spasi)
-        tk.Label(grp_paper, text="Spasi Margin Kiri:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        tk.Label(grp_paper, text="Spasi Margin Kiri:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
         margin_box = tk.Frame(grp_paper, bg=BG_SURFACE_CARD)
-        margin_box.grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_4)
+        margin_box.grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_2)
 
         self.var_left_margin = tk.IntVar(value=3)
         self.spn_left_margin = ttk.Spinbox(
             margin_box, from_=0, to=8, width=3, textvariable=self.var_left_margin, command=self._update_preview
         )
-        self.spn_left_margin.pack(side="left", padx=(SP_0, SP_6))
+        self.spn_left_margin.pack(side="left", padx=(SP_0, SP_4))
         self.spn_left_margin.bind("<KeyRelease>", lambda e: self._update_preview())
 
-        lbl_spacing = tk.Label(margin_box, text="spasi (80mm: 3 spasi = tengah)", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD)
+        lbl_spacing = tk.Label(margin_box, text="spasi", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD)
         lbl_spacing.pack(side="left", padx=(SP_0, SP_8))
-        auto_wrap_label(lbl_spacing)
 
         btn_center_3 = tk.Button(
-            margin_box, text="🎯 Rata Tengah 80mm (3 Spasi)", font=(FONT_NAME, 8, "bold"),
+            margin_box, text="🎯 Rata Tengah (3)", font=(FONT_NAME, 8, "bold"),
             bg=BG_MODAL_CANVAS, fg=COLOR_BLUE, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
-            padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
+            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
         )
         btn_center_3.pack(side="left", padx=(SP_0, SP_6))
 
         btn_center_5 = tk.Button(
-            margin_box, text="🎯 58mm di Roll 80mm (5 Spasi)", font=FONT_MICRO,
+            margin_box, text="🎯 Roll 80mm (5)", font=FONT_MICRO,
             bg=BG_MODAL_CANVAS, fg=COLOR_SKY_DARK, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
-            padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(5), self._update_preview()]
+            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(5), self._update_preview()]
         )
         btn_center_5.pack(side="left", padx=(SP_0, SP_6))
 
         btn_zero = tk.Button(
-            margin_box, text="Rata Kiri (0 Spasi)", font=FONT_MICRO,
+            margin_box, text="Rata Kiri (0)", font=FONT_MICRO,
             bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="solid", bd=1,
-            padx=SP_8, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(0), self._update_preview()]
+            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(0), self._update_preview()]
         )
         btn_zero.pack(side="left")
 
         # Row 2: Target Printer Kasir
-        tk.Label(grp_paper, text="Printer Thermal POS:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+        tk.Label(grp_paper, text="Printer Thermal POS:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
         self.cb_printer_name = ttk.Combobox(grp_paper, state="readonly", font=FONT_CAPTION)
         installed_printers = get_installed_windows_printers()
         self.cb_printer_name["values"] = installed_printers if installed_printers else ["Default Windows Printer"]
@@ -242,14 +251,15 @@ class ReceiptTemplateDialog(StandardModal):
             self.cb_printer_name.set(def_p)
         elif self.cb_printer_name["values"]:
             self.cb_printer_name.current(0)
-        self.cb_printer_name.grid(row=2, column=1, sticky="ew", padx=SP_8, pady=SP_4, ipady=2)
+        self.cb_printer_name.grid(row=2, column=1, sticky="ew", padx=SP_8, pady=SP_2, ipady=2)
 
         # Section 1: Header Nota
         grp_header = tk.LabelFrame(
             form_content, text=" 🏢 Header & Identitas Toko ", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6
+            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
-        grp_header.pack(fill="x", pady=SP_4)
+        grp_header.pack(fill="x", pady=SP_2)
+        grp_header.columnconfigure(0, weight=0, minsize=140)
         grp_header.columnconfigure(1, weight=1)
 
         tk.Label(grp_header, text="Nama Toko (Baris 1):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
@@ -306,7 +316,8 @@ class ReceiptTemplateDialog(StandardModal):
             form_content, text=" 🧾 Footer & Pesan Penutup Struk ", font=FONT_LABEL,
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
-        grp_footer.pack(fill="x", pady=SP_4)
+        grp_footer.pack(fill="x", pady=SP_2)
+        grp_footer.columnconfigure(0, weight=0, minsize=140)
         grp_footer.columnconfigure(1, weight=1)
 
         tk.Label(grp_footer, text="Pesan Baris 1:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
@@ -334,8 +345,8 @@ class ReceiptTemplateDialog(StandardModal):
         tk.Checkbutton(chk_ft, text="Cetak Barcode Transaksi (Code-128)", variable=self.var_barcode, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_12))
         tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
 
-        # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW (SEUKURAN KERTAS STRUK THERMAL 350px) ---
-        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=350, relief="solid", bd=1)
+        # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW (PRESISI SEUKURAN STRUK 80mm & 58mm TANPA TERPOTONG) ---
+        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=425, relief="solid", bd=1)
         right_container.pack_propagate(False)
         right_container.pack(side="right", fill="y", expand=False, padx=(SP_8, SP_0))
 
@@ -362,7 +373,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         self.txt_preview = tk.Text(
             paper_sheet, font=(FONT_MONO_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            wrap="none", borderwidth=0, padx=SP_4, pady=SP_4, width=42
+            wrap="none", borderwidth=0, padx=SP_4, pady=SP_4, width=46
         )
         scroll_prev_y = ttk.Scrollbar(paper_sheet, orient="vertical", command=self.txt_preview.yview)
         self.txt_preview.configure(yscrollcommand=scroll_prev_y.set)
