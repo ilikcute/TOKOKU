@@ -703,6 +703,63 @@ def test_eod_close_month_consolidates_daily_closings(client_and_token):
         assert res.status_code == 400, res.text
 
 
+def test_close_month_integrity_error_handled_cleanly(client_and_token, monkeypatch):
+    """
+    ⚡ CONC-EOM: Memverifikasi penanganan IntegrityError pada saat close_the_month
+    mengembalikan HTTP 409 dengan pesan ramah dan bukan HTTP 500 mentah.
+    """
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        store_id = store.id
+        user = db.query(User).filter(User.username == "admin").first()
+        # Siapkan daily closing dummy di bulan 2026-11
+        closing = DailyClosing(
+            closing_no="Z-EOD-TEST-NOV-01",
+            store_id=store_id,
+            closing_date=date(2026, 11, 1),
+            total_shifts=1,
+            total_transactions=1,
+            grand_total_sales=50000.0,
+            total_cash=50000.0,
+            closed_by=user.id,
+            status=ClosingStatusEnum.LOCKED
+        )
+        db.add(closing)
+        db.commit()
+
+    # Simulasikan IntegrityError saat flush MonthlyClosing (misal benturan constraint uq_monthly_closing_store_period)
+    original_flush = Session.flush
+
+    def fake_flush(self, *args, **kwargs):
+        for obj in self.new:
+            if isinstance(obj, MonthlyClosing):
+                raise IntegrityError("INSERT INTO monthly_closings", {}, Exception("Duplicate entry for key 'uq_monthly_closing_store_period'"))
+        return original_flush(self, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "flush", fake_flush)
+
+    res = client.post(
+        "/api/eod/close-month",
+        json={"store_id": store_id, "period_year": 2026, "period_month": 11},
+        headers=headers
+    )
+    assert res.status_code == 409, res.text
+    err_msg = res.json().get("error", {}).get("message") or res.json().get("detail", "")
+    assert "Tutup Buku Bulanan" in err_msg
+    assert "sudah pernah diproses oleh pengguna lain" in err_msg
+
+    monkeypatch.undo()
+
+    # Bersihkan daily closing uji
+    with TestingSessionLocal() as db:
+        db.query(DailyClosing).filter(DailyClosing.closing_no == "Z-EOD-TEST-NOV-01").delete()
+        db.commit()
+
+
 # =============================================================================
 # ITEM 23 - STOCK OPNAME ENGINE: START → COUNT → FINALIZE
 # =============================================================================

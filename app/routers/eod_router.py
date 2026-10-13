@@ -663,62 +663,72 @@ def close_the_month(
 
     closing_no = f"EOM-{payload.store_id}-{payload.period_year}{payload.period_month:02d}"
 
-    # 7. Simpan Record MonthlyClosing
-    new_m_closing = MonthlyClosing(
-        closing_no=closing_no,
-        store_id=payload.store_id,
-        period_year=payload.period_year,
-        period_month=payload.period_month,
-        total_days_operated=total_days,
-        total_shifts=total_shifts,
-        total_transactions=total_trxs,
-        grand_total_sales=float(grand_sales),
-        total_cash=float(total_cash),
-        total_qris=float(total_qris),
-        total_debit=float(total_debit),
-        total_credit=float(total_credit),
-        total_discrepancy=float(total_discrepancy),
-        total_inventory_items=total_inv_items,
-        total_inventory_cost_value=total_inv_cost,
-        # ⚡ PPN-001 (FASE 4): konsolidasi pajak bulanan (EOM)
-        total_dpp=float(total_dpp),
-        total_tax=float(total_tax),
-        total_taxable_net_sales=float(total_taxable_net_sales),
-        total_non_taxable_sales=float(total_non_taxable_sales),
-        closed_by=current_user.id,
-        status=ClosingStatusEnum.LOCKED,
-        notes=payload.notes
-    )
-    db.add(new_m_closing)
-    db.flush()
-
-    # Link daily closings to this monthly closing
-    db.query(DailyClosing).filter(
-        DailyClosing.store_id == payload.store_id,
-        DailyClosing.closing_date >= first_date,
-        DailyClosing.closing_date <= last_date
-    ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
-
-    # ⚡ GL-002 (Milestone 2): Posting Jurnal Penutupan Bulanan (EOM Closing Entries)
+    # 7. Simpan Record MonthlyClosing dengan Proteksi Integritas Konkuren
+    from sqlalchemy.exc import IntegrityError
     try:
-        post_eom_closing(
-            db=db,
+        new_m_closing = MonthlyClosing(
+            closing_no=closing_no,
             store_id=payload.store_id,
-            year=payload.period_year,
-            month=payload.period_month,
-            user_id=current_user.id
+            period_year=payload.period_year,
+            period_month=payload.period_month,
+            total_days_operated=total_days,
+            total_shifts=total_shifts,
+            total_transactions=total_trxs,
+            grand_total_sales=float(grand_sales),
+            total_cash=float(total_cash),
+            total_qris=float(total_qris),
+            total_debit=float(total_debit),
+            total_credit=float(total_credit),
+            total_discrepancy=float(total_discrepancy),
+            total_inventory_items=total_inv_items,
+            total_inventory_cost_value=total_inv_cost,
+            # ⚡ PPN-001 (FASE 4): konsolidasi pajak bulanan (EOM)
+            total_dpp=float(total_dpp),
+            total_tax=float(total_tax),
+            total_taxable_net_sales=float(total_taxable_net_sales),
+            total_non_taxable_sales=float(total_non_taxable_sales),
+            closed_by=current_user.id,
+            status=ClosingStatusEnum.LOCKED,
+            notes=payload.notes
         )
-    except Exception as eom_je_err:
-        logger.error(f"[GL-EOM ERROR] Gagal memposting jurnal penutupan buku bulanan: {eom_je_err}")
-        raise HTTPException(status_code=500, detail=f"Gagal memposting jurnal penutupan buku EOM: {eom_je_err}")
+        db.add(new_m_closing)
+        db.flush()
 
-    # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
-    store_name = store.name if store else "-"
-    closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
-    m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
-    created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # Link daily closings to this monthly closing
+        db.query(DailyClosing).filter(
+            DailyClosing.store_id == payload.store_id,
+            DailyClosing.closing_date >= first_date,
+            DailyClosing.closing_date <= last_date
+        ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
 
-    db.commit()
+        # ⚡ GL-002 (Milestone 2): Posting Jurnal Penutupan Bulanan (EOM Closing Entries)
+        try:
+            post_eom_closing(
+                db=db,
+                store_id=payload.store_id,
+                year=payload.period_year,
+                month=payload.period_month,
+                user_id=current_user.id
+            )
+        except Exception as eom_je_err:
+            db.rollback()
+            logger.error(f"[GL-EOM ERROR] Gagal memposting jurnal penutupan buku bulanan: {eom_je_err}")
+            raise HTTPException(status_code=500, detail=f"Gagal memposting jurnal penutupan buku EOM: {eom_je_err}")
+
+        # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
+        store_name = store.name if store else "-"
+        closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
+        m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
+        created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        db.commit()
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Tutup Buku Bulanan (End of Month / EOM) untuk periode {payload.period_year}-{payload.period_month:02d} di toko ini sudah pernah diproses oleh pengguna lain!"
+        )
 
     return {
         "message": f"Tutup Buku Bulanan (EOM) {payload.period_year}-{payload.period_month:02d} Berhasil & Data Dikunci",
