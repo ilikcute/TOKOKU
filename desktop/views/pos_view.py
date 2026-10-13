@@ -686,10 +686,11 @@ class POSView(tk.Frame):
         self._promo_poll_timer = None
         self.promo_list_items = []
         self.dismissed_reward_promo_ids = set()
-        # ⚡ PPN-001 (FASE 3): tarif PPN dari server + total OTORITATIF hasil preview.
+        # ⚡ PPN-001 (FASE 3): tarif PPN dari .env / server + total OTORITATIF hasil preview.
         # server_pricing_valid menjadi False setiap keranjang berubah, dan baru True
         # lagi setelah preview untuk keranjang itu tiba (lihat _schedule_.../._on_done).
-        self.ppn_rate = 0.0
+        self.ppn_rate = float(os.getenv("PPN_RATE", "0.0") or 0.0)
+        self.price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
         self.server_pricing = None
         self.server_pricing_valid = False
 
@@ -2127,29 +2128,46 @@ class POSView(tk.Frame):
 
     def _estimate_tax_local(self):
         """Perkiraan (dpp, tax) lokal dari keranjang; (0, 0) bila tarif belum diketahui."""
-        rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
+        rate = float(getattr(self, "ppn_rate", None) if getattr(self, "ppn_rate", None) is not None else (os.getenv("PPN_RATE", "0.0") or 0.0))
         if rate <= 0.0:
             return 0.0, 0.0
         dpp = 0.0
+        tax = 0.0
+        price_inc = getattr(self, "price_includes_tax", None)
+        if price_inc is None:
+            price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+
         for i in self.cart:
-            if not i.get("is_taxable", True):
+            # ⚡ Hanya produk dengan is_taxable = True / 1 di table products yang dikenakan PPN
+            if not bool(i.get("is_taxable", False)):
                 continue
             gross = float(i["qty"]) * float(i["sell_price"])
-            disc = float(i.get("discount_amount", 0.0) or 0.0)
-            # Barang hadiah = pemberian cuma-cuma: dasar pajak memakai nilai pasar
-            base = gross if i.get("is_reward") else max(0.0, gross - disc)
-            dpp += base
-        return round(dpp, 2), round(dpp * rate / 100.0, 2)
+            if price_inc:
+                line_dpp = round(gross / (1.0 + rate / 100.0), 2)
+                line_tax = round(gross - line_dpp, 2)
+            else:
+                disc = float(i.get("discount_amount", 0.0) or 0.0)
+                base = gross if i.get("is_reward") else max(0.0, gross - disc)
+                line_dpp = base
+                line_tax = round(base * rate / 100.0, 2)
+            dpp += line_dpp
+            tax += line_tax
+        return round(dpp, 2), round(tax, 2)
 
     def _estimate_grand_total_local(self):
         subtotal = sum(float(i["qty"]) * float(i["sell_price"]) for i in self.cart)
         total_discount = sum(float(i.get("discount_amount", 0.0) or 0.0) for i in self.cart)
+        price_inc = getattr(self, "price_includes_tax", None)
+        if price_inc is None:
+            price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+        if price_inc:
+            return max(0.0, subtotal - total_discount)
         _, tax = self._estimate_tax_local()
         return max(0.0, subtotal - total_discount) + tax
 
     def _render_tax_rows(self, dpp_val, tax_val):
         """Munculkan baris DPP & PPN hanya saat tarif PPN aktif."""
-        rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
+        rate = float(getattr(self, "ppn_rate", None) if getattr(self, "ppn_rate", None) is not None else (os.getenv("PPN_RATE", "0.0") or 0.0))
         if not hasattr(self, "row_dpp"):
             return
         if rate <= 0.0:
@@ -2160,16 +2178,22 @@ class POSView(tk.Frame):
             self.row_ppn.pack(fill="x", padx=10, pady=1, before=self.sep_totals)
         if not self.row_dpp.winfo_ismapped():
             self.row_dpp.pack(fill="x", padx=10, pady=1, before=self.row_ppn)
-        self.lbl_ppn_title.configure(text=f"PPN ({rate:g}%):")
+        price_inc = getattr(self, "price_includes_tax", None)
+        if price_inc is None:
+            price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+        inc_lbl = " (Termasuk)" if price_inc else ""
+        self.lbl_ppn_title.configure(text=f"PPN ({rate:g}%){inc_lbl}:")
         self.lbl_dpp.configure(text=format_rupiah(dpp_val))
         self.lbl_ppn.configure(text=format_rupiah(tax_val))
 
     def _load_ppn_config(self):
         """
-        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server (sumber tunggal).
-        Bila gagal, tarif tetap 0 sehingga kasir berperilaku seperti sebelum PPN,
-        dan server tetap menjadi penentu akhir saat checkout.
+        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server / .env (sumber tunggal).
+        Bila request belum selesai / gagal, fallback otomatis ke .env tanpa ada hardcode.
         """
+        env_rate = float(os.getenv("PPN_RATE", "0.0") or 0.0)
+        env_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+
         def _fetch():
             return api_client.get_ppn_config()
 
@@ -2177,13 +2201,16 @@ class POSView(tk.Frame):
             if not is_widget_alive(self) or not res:
                 return
             try:
-                self.ppn_rate = float(res.get("ppn_rate") or 0.0)
+                self.ppn_rate = float(res.get("ppn_rate", env_rate) or env_rate)
+                self.price_includes_tax = bool(res.get("price_includes_tax", env_inc))
             except (TypeError, ValueError):
-                self.ppn_rate = 0.0
+                self.ppn_rate = env_rate
+                self.price_includes_tax = env_inc
             self.render_cart()
 
         def _on_err(err):
-            self.ppn_rate = 0.0
+            self.ppn_rate = env_rate
+            self.price_includes_tax = env_inc
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -2321,7 +2348,8 @@ class POSView(tk.Frame):
                         "is_reward": True,
                         "reward_promo_id": promo_id,
                         "reward_source_product_id": pid or (qualifying_items[0]["product_id"] if qualifying_items else None),
-                        "promo_tag": f"🎁 Gratis ({prm.get('name', 'BOGO')})"
+                        "promo_tag": f"🎁 Gratis ({prm.get('name', 'BOGO')})",
+                        "is_taxable": bool(prod_match.get("is_taxable", True)) if ("prod_match" in locals() and prod_match) else True
                     }
                     self.cart.append(new_reward)
             else:

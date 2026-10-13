@@ -13,9 +13,13 @@ from app.models import User, Role
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
 
+# Dummy bcrypt hash valid untuk mitigasi side-channel timing attack pada user enumeration
+DUMMY_BCRYPT_HASH = "$2b$12$e8y8k4X6p4V.6Jv4kZ7ybeu8YqXgN8Wq6fS7YnO0VjB8R1z5PjU.S"
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
-        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        pw_bytes = plain_password.encode("utf-8")[:72]
+        return bcrypt.checkpw(pw_bytes, hashed_password.encode("utf-8"))
     except Exception:
         return False
 

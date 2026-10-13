@@ -28,18 +28,45 @@ _INSECURE_SECRET_KEYS = {
 def _load_secret_key() -> str:
     secret = os.getenv("SECRET_KEY", "").strip()
     if secret in _INSECURE_SECRET_KEYS:
-        # Otomatis buat secret key acak yang kuat & aman agar aplikasi, migrator, atau setup tidak crash
+        # 1. Cek fallback file di direktori user (jika pernah dibuat saat .env tidak bisa ditulis)
+        user_fallback_dir = os.path.join(os.path.expanduser("~"), ".tokoku")
+        user_fallback_file = os.path.join(user_fallback_dir, "secret_key")
+        if os.path.exists(user_fallback_file):
+            try:
+                with open(user_fallback_file, "r", encoding="utf-8") as f:
+                    cached_key = f.read().strip()
+                if cached_key and cached_key not in _INSECURE_SECRET_KEYS:
+                    os.environ["SECRET_KEY"] = cached_key
+                    return cached_key
+            except Exception:
+                pass
+
+        # 2. Otomatis buat secret key acak yang kuat & aman agar aplikasi tidak crash
         generated = secrets.token_urlsafe(64)
+        saved = False
         try:
             target_env = _env_path if os.path.exists(os.path.dirname(_env_path)) else ".env"
             if os.path.exists(target_env):
                 with open(target_env, "a", encoding="utf-8") as f:
                     f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+                saved = True
             else:
                 with open(target_env, "w", encoding="utf-8") as f:
                     f.write(f"# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+                saved = True
         except Exception:
             pass
+
+        # 3. Jika gagal menulis ke .env (misal izin read-only pada instalasi Program Files),
+        # simpan ke fallback directory user agar tidak berubah acak setiap kali aplikasi di-restart.
+        if not saved:
+            try:
+                os.makedirs(user_fallback_dir, exist_ok=True)
+                with open(user_fallback_file, "w", encoding="utf-8") as f:
+                    f.write(generated)
+            except Exception:
+                pass
+
         os.environ["SECRET_KEY"] = generated
         return generated
     return secret
@@ -73,6 +100,7 @@ class Settings:
     # angka itu, sehingga server akan menolak pembayaran TUNAI dengan pesan
     # "Nominal pembayaran kurang" begitu tarif ini aktif.
     PPN_RATE: float = float(os.getenv("PPN_RATE", "0.0"))
+    PRICE_INCLUDES_TAX: bool = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
 
     # ⚡ PERF-002: Connection Pool Tuning (configurable via .env).
     # Default 10 + 20 overflow = max 30 koneksi, agar tidak menghabiskan

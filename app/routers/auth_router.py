@@ -9,7 +9,10 @@ import json
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
 from app.schemas import Token, LoginSchema, VerifyAdminSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
-from app.auth import verify_password, get_password_hash, create_access_token, get_current_user, require_role
+from app.auth import (
+    verify_password, get_password_hash, create_access_token,
+    get_current_user, require_role, DUMMY_BCRYPT_HASH
+)
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
     get_all_registered_permissions,
@@ -29,6 +32,9 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
     now = datetime.now()
 
     if not user:
+        # Mitigasi side-channel timing attack: jalankan verifikasi password dummy
+        # agar waktu komputasi identik dengan username yang terdaftar di database
+        verify_password(payload.password, DUMMY_BCRYPT_HASH)
         logger.warning(f"[SECURITY] Percobaan login dengan username tidak dikenal: '{clean_username}'")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -80,9 +86,10 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
                 f"[SECURITY] Percobaan login gagal untuk '{user.username}' "
                 f"({user.failed_login_attempts}/{max_attempts}). Sisa kesempatan: {remaining_attempts} kali."
             )
+            # Pesan generik tanpa sisa kesempatan untuk mencegah enumerasi username valid
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Username atau password salah! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
+                detail="Username atau password salah!"
             )
 
     if not user.is_active:

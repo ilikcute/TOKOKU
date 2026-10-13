@@ -39,7 +39,7 @@ class PPNConfigOut(BaseModel):
     ppn_rate: float = Field(..., description="Tarif PPN aktif dalam persen (0 = PPN nonaktif)")
     ppn_active: bool = Field(..., description="True bila tarif > 0 dan pajak dihitung")
     price_includes_tax: bool = Field(
-        False, description="Selalu False: harga jual produk EKSKLUSIF PPN"
+        False, description="True bila harga jual produk sudah INKLUSIF PPN (ritel modern), False bila EKSKLUSIF PPN"
     )
 
 
@@ -54,10 +54,11 @@ def get_ppn_config(current_user: User = Depends(get_current_user)):
     yang sama.
     """
     rate = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+    includes_tax = bool(getattr(settings, "PRICE_INCLUDES_TAX", False))
     return {
         "ppn_rate": rate,
         "ppn_active": rate > 0.0,
-        "price_includes_tax": False,
+        "price_includes_tax": includes_tax and (rate > 0.0),
     }
 
 

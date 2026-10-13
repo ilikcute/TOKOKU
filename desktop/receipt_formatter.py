@@ -1,3 +1,4 @@
+import os
 import re
 import textwrap
 from decimal import Decimal, ROUND_HALF_UP
@@ -395,30 +396,84 @@ class ReceiptFormatter:
         change_amount = Decimal(str(receipt_data.get("change_amount") or 0))
         payment_method = receipt_data.get("payment_method", "CASH")
 
+        price_includes_tax = receipt_data.get("price_includes_tax")
+        if price_includes_tax is None:
+            price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+
         def _format_row(label, val_dec, is_minus=False):
             sign = "-Rp " if is_minus else "Rp "
             val_txt = f"{sign}{val_dec:,.0f}".replace(",", ".")
             return format_receipt_line(label, val_txt, max_width=width)
 
-        lines.append(_format_row("Subtotal", subtotal_val))
-        if total_discount > 0:
-            lines.append(_format_row("Total Diskon", total_discount, is_minus=True))
-        if tax_val > 0:
-            if dpp_val > 0:
-                lines.append(_format_row("DPP (Sebelum PPN)", dpp_val))
-            lines.append(_format_row("PPN / Pajak", tax_val))
-            if tax_reward_val > 0:
-                lines.append(_format_row("  termasuk PPN hadiah", tax_reward_val))
-        lines.append(sep_line)
-        lines.append(_format_row("TOTAL AKHIR", grand_total))
-        lines.append(sep_line)
+        if price_includes_tax:
+            # ⚡ Ritel Modern (Indomaret / Alfamart Style - Tax Inclusive):
+            # Harga produk di rak sudah mencakup PPN.
+            # Struk menampilkan TOTAL AKHIR bulat, pembayaran, hemat diskon,
+            # serta ringkasan PPN fiskal di bawah pembayaran.
+            lines.append(sep_line)
+            lines.append(_format_row("TOTAL AKHIR", grand_total))
+            lines.append(sep_line)
 
-        # Payments
-        lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
-        pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
-        lines.append(_format_row(pay_label, pay_amount))
-        lines.append(_format_row("Kembalian", change_amount))
-        lines.append(dash_line)
+            # Payments
+            pm_upper = payment_method.upper().strip()
+            is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER"))
+            is_cash = not is_non_tunai and ("CASH" in pm_upper or "TUNAI" in pm_upper)
+            if is_cash:
+                pay_label = "Bayar Tunai"
+            elif pm_upper in ("NON TUNAI", "NON-TUNAI", "CASHLESS", ""):
+                pay_label = "NON TUNAI"
+            else:
+                pay_label = f"NON TUNAI ({payment_method})"
+
+            lines.append(_format_row(pay_label, pay_amount))
+            if is_cash or change_amount > 0:
+                lines.append(_format_row("Kembalian", change_amount))
+
+            if total_discount > 0:
+                lines.append(_format_row("ANDA HEMAT", total_discount))
+
+            if tax_val > 0 or dpp_val > 0:
+                dpp_fmt = f"{dpp_val:,.0f}".replace(",", ".")
+                tax_fmt = f"{tax_val:,.0f}".replace(",", ".")
+                tax_info = f"DPP= {dpp_fmt} PPN= {tax_fmt}"
+                ppn_prefix = "PPN       : " if width >= 38 else "PPN : "
+                if len(f"{ppn_prefix}{tax_info}") <= width:
+                    lines.append(f"{ppn_prefix}{tax_info}")
+                else:
+                    lines.append(format_receipt_line("PPN (DPP)", f"DPP= {dpp_fmt}", max_width=width))
+                    lines.append(format_receipt_line("PPN", f"PPN= {tax_fmt}", max_width=width))
+
+                # Harga Jual katalog kotor (Gross Tax Base) hanya dicetak bila ada penyesuaian voucher/diskon
+                gross_dpp_val = Decimal(str(receipt_data.get("gross_dpp") or 0))
+                if total_discount > 0 and gross_dpp_val > dpp_val:
+                    gross_dpp_fmt = f"{gross_dpp_val:,.0f}".replace(",", ".")
+                    lines.append(f"HARGA JUAL : {gross_dpp_fmt}")
+
+                if tax_reward_val > 0:
+                    lines.append(format_receipt_line("  termasuk PPN hadiah", f"Rp {tax_reward_val:,.0f}".replace(",", "."), max_width=width))
+
+            lines.append(dash_line)
+        else:
+            # Mode Konvensional (Tax Exclusive):
+            lines.append(_format_row("Subtotal", subtotal_val))
+            if total_discount > 0:
+                lines.append(_format_row("Total Diskon", total_discount, is_minus=True))
+            if tax_val > 0:
+                if dpp_val > 0:
+                    lines.append(_format_row("DPP (Sebelum PPN)", dpp_val))
+                lines.append(_format_row("PPN / Pajak", tax_val))
+                if tax_reward_val > 0:
+                    lines.append(_format_row("  termasuk PPN hadiah", tax_reward_val))
+            lines.append(sep_line)
+            lines.append(_format_row("TOTAL AKHIR", grand_total))
+            lines.append(sep_line)
+
+            # Payments
+            lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
+            pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+            lines.append(_format_row(pay_label, pay_amount))
+            lines.append(_format_row("Kembalian", change_amount))
+            lines.append(dash_line)
 
         # 5. Footers
         for fk in ("footer_1", "footer_2", "footer_3"):

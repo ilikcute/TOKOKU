@@ -31,21 +31,31 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_HEADER, BG_MODAL_CANVAS,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK, TEXT_WHITE,
+    BG_APP_CANVAS, BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD,
+    BG_INPUT_FIELD, BG_INPUT_MUTED, BG_STATUS_BAR,
+    BG_MODAL_HEADER, BG_MODAL_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
+    TEXT_TEAL_LIGHT, TEXT_TEAL_ACCENT, TEXT_AMBER_LIGHT, BG_DARK_AMBER,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_PRIMARY, COLOR_CYAN, COLOR_PURPLE,
-    BG_SUCCESS, BG_ERROR,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
+    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_GREEN, COLOR_RED, COLOR_YELLOW,
+    COLOR_PRIMARY, COLOR_CYAN, COLOR_PURPLE, COLOR_WARNING,
+    BG_SUCCESS, BG_ERROR, BG_WARNING, TEXT_WARNING, BORDER_WARNING_LIGHT,
+    BG_ROW_ODD, BG_ROW_EVEN,
+    FONT_NAME, FONT_MONO_NAME, FONT_MONO, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
+    attach_focus_lifecycle
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
+from desktop.spacing import (
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24,
+    CARD_PADDING, PAGE_PADDING, SECTION_GAP_Y
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.datepicker_modal import DatePickerModal
-from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_success
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline
+)
 
 logger = get_logger("tokoku.gui.report_financial")
 
@@ -70,81 +80,223 @@ class ReportFinancialView(ctk.CTkFrame):
         self._build_ui()
         self._load_stores_and_init()
 
-    def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_MODAL_HEADER, corner_radius=0)
-        header_card.pack(fill="x", padx=0, pady=0)
+    def _create_report_textarea(self, parent):
+        """Helper untuk membuat Text widget monospaced berscrollbar standar design system."""
+        text_container = tk.Frame(parent, bg=BG_CARD)
+        text_container.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        ctk.CTkLabel(
+        scroll_y = ttk.Scrollbar(text_container, orient="vertical")
+        txt = tk.Text(
+            text_container,
+            bg=BG_INPUT_MUTED,
+            fg=TEXT_PRIMARY,
+            font=FONT_MONO,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+            highlightcolor=BORDER_FOCUS,
+            padx=SP_12,
+            pady=SP_10,
+            selectbackground=BG_SIDEBAR_TEAL,
+            selectforeground=TEXT_ON_DARK,
+            inactiveselectbackground=BG_STATUS_BAR,
+            yscrollcommand=scroll_y.set
+        )
+        scroll_y.configure(command=txt.yview)
+        txt.pack(side="left", fill="both", expand=True)
+        scroll_y.pack(side="right", fill="y")
+        return txt
+
+    def _build_ui(self):
+        # 1. Header Card (Deep Teal Brand Header)
+        header_card = tk.Frame(self, bg=BG_MODAL_HEADER)
+        header_card.pack(fill="x", padx=SP_0, pady=SP_0)
+
+        tk.Label(
             header_card,
             text="📊 LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
-            font=ctk.CTkFont(family=FONT_NAME, size=16, weight="bold"),
-            text_color=TEXT_WHITE
+            font=(FONT_NAME, 13, "bold"),
+            fg=TEXT_ON_DARK,
+            bg=BG_MODAL_HEADER
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
 
-        ctk.CTkLabel(
+        tk.Label(
             header_card,
             text="Laporan murni bersumber dari Buku Besar GL (General Ledger). Menyajikan 5 Laporan Keuangan Pokok & Catatan Atas Laporan Keuangan (CALK) sesuai standar akuntansi ritel.",
-            font=ctk.CTkFont(family=FONT_NAME, size=11),
-            text_color="#CBD5E1"
-        ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
+            font=(FONT_NAME, 10),
+            fg=TEXT_TEAL_LIGHT,
+            bg=BG_MODAL_HEADER
+        ).pack(anchor="w", padx=SP_20, pady=(SP_0, SP_12))
 
-        # 2. Control Toolbar
-        toolbar = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8)
+        # 2. Control Toolbar (Ergonomic 2-Row Layout to prevent horizontal clipping)
+        toolbar = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         toolbar.pack(fill="x", padx=SP_16, pady=SP_12)
 
+        # Baris 1: Filter Toko, Cut-off Neraca, Tahun Buku & Action Buttons
+        tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
+        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        # Action Buttons di kanan (dipack FIRST agar tidak terpotong pada layar sempit)
+        btn_print = create_btn_secondary(tb_row1, text="🖨️ Cetak / PDF", command=self._print_html, size="sm")
+        btn_print.pack(side="right", padx=(SP_4, SP_0))
+
+        btn_xlsx = create_btn_success(tb_row1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm")
+        btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
+
+        btn_refresh = create_btn_primary(tb_row1, text="🔄 Segarkan Laporan", command=self.load_data, size="sm")
+        btn_refresh.pack(side="right", padx=(SP_4, SP_0))
+
         # Toko / Cabang
-        ctk.CTkLabel(toolbar, text="Toko:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_12, SP_4), pady=SP_8)
-        self.cb_store = ctk.CTkComboBox(toolbar, values=["Memuat..."], state="readonly", width=scale_dpi(210))
-        self.cb_store.pack(side="left", padx=SP_4, pady=SP_8)
+        tk.Label(tb_row1, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_store = ttk.Combobox(
+            tb_row1,
+            values=["🌐 Konsolidasi (Semua Toko)"],
+            state="readonly",
+            width=26,
+            font=(FONT_NAME, 9)
+        )
+        self.cb_store.set("🌐 Konsolidasi (Semua Toko)")
+        self.cb_store.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
+        self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         # Cut-off Date (Neraca & Neraca Saldo)
         today = date.today()
         first_day = date(today.year, today.month, 1)
 
-        ctk.CTkLabel(toolbar, text="Per Tanggal:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_12, SP_4), pady=SP_8)
-        self.ent_as_of = ctk.CTkEntry(toolbar, width=scale_dpi(95), font=ctk.CTkFont(family=FONT_NAME, size=11))
+        tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.ent_as_of = ctk.CTkEntry(
+            tb_row1,
+            width=scale_dpi(95),
+            height=scale_dpi(28),
+            font=ctk.CTkFont(family=FONT_NAME, size=10),
+            fg_color=BG_INPUT_FIELD,
+            text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT,
+            border_width=1,
+            corner_radius=4
+        )
         self.ent_as_of.insert(0, str(today))
-        self.ent_as_of.pack(side="left", padx=2, pady=SP_8)
-        create_btn_secondary(toolbar, text="📅", command=lambda: DatePickerModal(self, target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_12), pady=SP_8)
+        self.ent_as_of.pack(side="left", padx=(SP_0, SP_2))
+        attach_focus_lifecycle(self.ent_as_of)
+        self.ent_as_of.bind("<Return>", lambda e: self.load_data())
 
-        # Rentang Tanggal (Laba Rugi & Arus Kas)
-        ctk.CTkLabel(toolbar, text="Rentang LR/Kas:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(0, SP_4), pady=SP_8)
-        self.ent_start = ctk.CTkEntry(toolbar, width=scale_dpi(95), font=ctk.CTkFont(family=FONT_NAME, size=11))
-        self.ent_start.insert(0, str(first_day))
-        self.ent_start.pack(side="left", padx=2, pady=SP_8)
-        create_btn_secondary(toolbar, text="📅", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal LR"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_4), pady=SP_8)
-
-        ctk.CTkLabel(toolbar, text="s/d", font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_MUTED).pack(side="left", padx=SP_2, pady=SP_8)
-        self.ent_end = ctk.CTkEntry(toolbar, width=scale_dpi(95), font=ctk.CTkFont(family=FONT_NAME, size=11))
-        self.ent_end.insert(0, str(today))
-        self.ent_end.pack(side="left", padx=2, pady=SP_8)
-        create_btn_secondary(toolbar, text="📅", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir LR"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_12), pady=SP_8)
+        create_btn_outline(
+            tb_row1,
+            text="📅",
+            size="sm",
+            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off")
+        ).pack(side="left", padx=(SP_0, SP_12))
 
         # Tahun Buku (Ekuitas & CALK)
-        ctk.CTkLabel(toolbar, text="Tahun:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(0, SP_4), pady=SP_8)
-        self.sp_year = ctk.CTkComboBox(toolbar, values=[str(y) for y in range(today.year - 4, today.year + 4)], width=scale_dpi(80), state="readonly")
+        tk.Label(tb_row1, text="Tahun (Ekuitas/CALK):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.sp_year = ttk.Combobox(
+            tb_row1,
+            values=[str(y) for y in range(today.year - 4, today.year + 4)],
+            width=8,
+            state="readonly",
+            font=(FONT_NAME, 9)
+        )
         self.sp_year.set(str(today.year))
-        self.sp_year.pack(side="left", padx=(0, SP_12), pady=SP_8)
+        self.sp_year.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+        self.sp_year.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
-        # Action Buttons
-        btn_box = ctk.CTkFrame(toolbar, fg_color="transparent")
-        btn_box.pack(side="right", padx=SP_12, pady=SP_8)
+        # Baris 2: Rentang Periode Laba Rugi & Arus Kas + Presets + Status Indicator
+        tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
+        tb_row2.pack(fill="x", padx=SP_12, pady=(SP_0, SP_8))
 
-        create_btn_primary(btn_box, text="🔄 Segarkan Laporan", command=self.load_data, width=scale_dpi(140)).pack(side="left", padx=SP_4)
-        create_btn_success(btn_box, text="📥 Ekspor XLSX", command=self._export_xlsx, width=scale_dpi(110)).pack(side="left", padx=SP_4)
-        create_btn_secondary(btn_box, text="🖨️ Cetak / PDF", command=self._print_html, width=scale_dpi(105)).pack(side="left", padx=SP_4)
+        # Sync Status Indicator di kanan
+        self.lbl_status_sync = tk.Label(
+            tb_row2,
+            text="● Siap Memuat GL",
+            font=(FONT_NAME, 9, "bold"),
+            fg=COLOR_GREEN,
+            bg=BG_SURFACE_CARD
+        )
+        self.lbl_status_sync.pack(side="right")
 
-        # 3. Tabview Container (5 Laporan + CALK)
-        self.tabview = ctk.CTkTabview(self, fg_color=BG_SURFACE_CARD)
-        self.tabview.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_16))
+        tk.Label(tb_row2, text="Periode (Laba Rugi & Arus Kas):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.ent_start = ctk.CTkEntry(
+            tb_row2,
+            width=scale_dpi(95),
+            height=scale_dpi(28),
+            font=ctk.CTkFont(family=FONT_NAME, size=10),
+            fg_color=BG_INPUT_FIELD,
+            text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT,
+            border_width=1,
+            corner_radius=4
+        )
+        self.ent_start.insert(0, str(first_day))
+        self.ent_start.pack(side="left", padx=(SP_0, SP_2))
+        attach_focus_lifecycle(self.ent_start)
+        self.ent_start.bind("<Return>", lambda e: self.load_data())
 
-        self.tab_bs = self.tabview.add("🏛️ Neraca")
-        self.tab_is = self.tabview.add("📈 Laba Rugi")
-        self.tab_eq = self.tabview.add("🔄 Perubahan Ekuitas")
-        self.tab_cf = self.tabview.add("💵 Arus Kas")
-        self.tab_tb = self.tabview.add("⚖️ Neraca Saldo")
-        self.tab_nt = self.tabview.add("📝 Catatan (CALK)")
+        create_btn_outline(
+            tb_row2,
+            text="📅",
+            size="sm",
+            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, title="Pilih Tanggal Awal LR")
+        ).pack(side="left", padx=(SP_0, SP_4))
+
+        tk.Label(tb_row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+
+        self.ent_end = ctk.CTkEntry(
+            tb_row2,
+            width=scale_dpi(95),
+            height=scale_dpi(28),
+            font=ctk.CTkFont(family=FONT_NAME, size=10),
+            fg_color=BG_INPUT_FIELD,
+            text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT,
+            border_width=1,
+            corner_radius=4
+        )
+        self.ent_end.insert(0, str(today))
+        self.ent_end.pack(side="left", padx=(SP_0, SP_2))
+        attach_focus_lifecycle(self.ent_end)
+        self.ent_end.bind("<Return>", lambda e: self.load_data())
+
+        create_btn_outline(
+            tb_row2,
+            text="📅",
+            size="sm",
+            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, title="Pilih Tanggal Akhir LR")
+        ).pack(side="left", padx=(SP_0, SP_10))
+
+        # Quick Presets
+        create_btn_outline(tb_row2, text="Bulan Ini", size="sm", command=self._set_this_month).pack(side="left", padx=(SP_0, SP_4))
+        create_btn_outline(tb_row2, text="Tahun Ini", size="sm", command=self._set_this_year).pack(side="left", padx=(SP_0, SP_8))
+
+        # 3. Main Notebook Tabs (Standard TOKOKU Notebook matching theme design tokens)
+        main_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_16))
+
+        self.notebook = ttk.Notebook(main_card)
+        self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+
+        # Tab 1: Neraca
+        self.tab_bs = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_bs, text="  🏛️ Neraca  ")
+
+        # Tab 2: Laba Rugi
+        self.tab_is = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_is, text="  📈 Laba Rugi  ")
+
+        # Tab 3: Perubahan Ekuitas
+        self.tab_eq = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_eq, text="  🔄 Perubahan Ekuitas  ")
+
+        # Tab 4: Arus Kas
+        self.tab_cf = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_cf, text="  💵 Arus Kas  ")
+
+        # Tab 5: Neraca Saldo
+        self.tab_tb = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_tb, text="  ⚖️ Neraca Saldo  ")
+
+        # Tab 6: CALK
+        self.tab_nt = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_nt, text="  📝 Catatan (CALK)  ")
 
         self._build_tab_balance_sheet()
         self._build_tab_income_statement()
@@ -153,140 +305,186 @@ class ReportFinancialView(ctk.CTkFrame):
         self._build_tab_trial_balance()
         self._build_tab_notes()
 
+    def _set_this_month(self):
+        today = date.today()
+        first_day = date(today.year, today.month, 1)
+        self.ent_start.delete(0, "end")
+        self.ent_start.insert(0, str(first_day))
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(today))
+        self.load_data()
+
+    def _set_this_year(self):
+        today = date.today()
+        first_day = date(today.year, 1, 1)
+        self.ent_start.delete(0, "end")
+        self.ent_start.insert(0, str(first_day))
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(today))
+        if hasattr(self, "sp_year"):
+            self.sp_year.set(str(today.year))
+        self.load_data()
+
     # -------------------------------------------------------------------------
     # TAB 1: NERACA (BALANCE SHEET)
     # -------------------------------------------------------------------------
     def _build_tab_balance_sheet(self):
         # Status Invarian Header
-        self.lbl_bs_status = ctk.CTkLabel(
-            self.tab_bs, text="⚪ Menunggu Data Neraca",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_BLUE
+        hdr_frame = tk.Frame(self.tab_bs, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        self.lbl_bs_status = tk.Label(
+            hdr_frame,
+            text="⚪ Menunggu Data Neraca",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_BLUE,
+            bg=BG_SURFACE_CARD
         )
-        self.lbl_bs_status.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        self.lbl_bs_status.pack(side="left")
 
         # Split 2 Kolom (Aset vs Liabilitas & Ekuitas)
-        cols_frame = ctk.CTkFrame(self.tab_bs, fg_color="transparent")
-        cols_frame.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        cols_frame = tk.Frame(self.tab_bs, bg=BG_SURFACE_CARD)
+        cols_frame.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         # Kolom Kiri: Aset
-        left_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=8)
-        left_card.pack(side="left", fill="both", expand=True, padx=(0, SP_4))
+        left_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
 
-        ctk.CTkLabel(left_card, text="🔷 ASET (AKTIVA)", font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"), text_color=COLOR_BLUE).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
-        self.txt_bs_assets = tk.Text(left_card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=10, pady=10)
-        self.txt_bs_assets.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        tk.Label(
+            left_card,
+            text="🔷 ASET (AKTIVA)",
+            font=(FONT_NAME, 10, "bold"),
+            fg=COLOR_BLUE,
+            bg=BG_CARD
+        ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
+        self.txt_bs_assets = self._create_report_textarea(left_card)
 
         # Kolom Kanan: Liabilitas & Ekuitas
-        right_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=8)
-        right_card.pack(side="right", fill="both", expand=True, padx=(SP_4, 0))
+        right_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        right_card.pack(side="right", fill="both", expand=True, padx=(SP_4, SP_0))
 
-        ctk.CTkLabel(right_card, text="🔶 LIABILITAS & EKUITAS (PASIVA)", font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"), text_color=COLOR_PRIMARY).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
-        self.txt_bs_liab_eq = tk.Text(right_card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=10, pady=10)
-        self.txt_bs_liab_eq.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        tk.Label(
+            right_card,
+            text="🔶 LIABILITAS & EKUITAS (PASIVA)",
+            font=(FONT_NAME, 10, "bold"),
+            fg=COLOR_PRIMARY,
+            bg=BG_CARD
+        ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
+        self.txt_bs_liab_eq = self._create_report_textarea(right_card)
 
-    # -------------------------------------------------------------------------
-    # TAB 2: LABA RUGI (INCOME STATEMENT)
     # -------------------------------------------------------------------------
     # TAB 2: LABA RUGI (INCOME STATEMENT / P&L)
     # -------------------------------------------------------------------------
     def _build_tab_income_statement(self):
-        hdr_frame = ctk.CTkFrame(self.tab_is, fg_color="transparent")
-        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_6, SP_4))
+        hdr_frame = tk.Frame(self.tab_is, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
-        self.lbl_is_summary = ctk.CTkLabel(
-            hdr_frame, text="📈 Ringkasan Laba Rugi Periode Berjalan",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_GREEN
+        self.lbl_is_summary = tk.Label(
+            hdr_frame,
+            text="📈 Ringkasan Laba Rugi Periode Berjalan",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_GREEN,
+            bg=BG_SURFACE_CARD
         )
         self.lbl_is_summary.pack(side="left", anchor="w")
 
         # Badge peringatan estimasi HPP
-        self.badge_is_estimated = ctk.CTkLabel(
+        self.badge_is_estimated = tk.Label(
             hdr_frame,
             text="⚠️ ESTIMASI HPP",
-            font=ctk.CTkFont(family=FONT_NAME, size=10, weight="bold"),
-            text_color="#FDE047",
-            fg_color="#78350F",
-            corner_radius=6,
-            padx=8,
-            pady=2
+            font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_AMBER_LIGHT,
+            bg=BG_DARK_AMBER,
+            padx=SP_8,
+            pady=SP_2
         )
-        # Default tersembunyi
         self.badge_is_estimated.pack_forget()
 
         # Alert banner penjelas
         self.banner_is_estimated = ctk.CTkFrame(
             self.tab_is,
-            fg_color="#3E2005",
+            fg_color=BG_WARNING,
             corner_radius=6,
             border_width=1,
-            border_color="#B45309"
+            border_color=COLOR_WARNING
         )
-        self.lbl_banner_is_estimated = ctk.CTkLabel(
+        self.lbl_banner_is_estimated = tk.Label(
             self.banner_is_estimated,
             text="",
-            font=ctk.CTkFont(family=FONT_NAME, size=10),
-            text_color="#FEF3C7",
-            wraplength=760,
+            font=(FONT_NAME, 9),
+            fg=TEXT_WARNING,
+            bg=BG_WARNING,
+            wraplength=scale_dpi(800),
             justify="left"
         )
-        self.lbl_banner_is_estimated.pack(fill="x", padx=10, pady=6)
+        self.lbl_banner_is_estimated.pack(fill="x", padx=SP_10, pady=SP_6)
         self.banner_is_estimated.pack_forget()
 
-        self.card_is = ctk.CTkFrame(self.tab_is, fg_color=BG_CARD, corner_radius=8)
-        self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        self.card_is = ctk.CTkFrame(self.tab_is, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_is = tk.Text(self.card_is, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=14, pady=12)
-        self.txt_is.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        self.txt_is = self._create_report_textarea(self.card_is)
 
     # -------------------------------------------------------------------------
     # TAB 3: PERUBAHAN EKUITAS (STATEMENT OF CHANGES IN EQUITY)
     # -------------------------------------------------------------------------
     def _build_tab_equity(self):
-        self.lbl_eq_summary = ctk.CTkLabel(
-            self.tab_eq, text="🔄 Rollforward Perubahan Ekuitas Pemilik",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_CYAN
+        hdr_frame = tk.Frame(self.tab_eq, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        self.lbl_eq_summary = tk.Label(
+            hdr_frame,
+            text="🔄 Rollforward Perubahan Ekuitas Pemilik",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
         )
-        self.lbl_eq_summary.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        self.lbl_eq_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=8)
-        card.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        card = ctk.CTkFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_eq = tk.Text(card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 11), relief="flat", padx=16, pady=14)
-        self.txt_eq.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        self.txt_eq = self._create_report_textarea(card)
 
     # -------------------------------------------------------------------------
     # TAB 4: ARUS KAS (CASH FLOW STATEMENT - METODE LANGSUNG)
     # -------------------------------------------------------------------------
     def _build_tab_cash_flow(self):
-        self.lbl_cf_summary = ctk.CTkLabel(
-            self.tab_cf, text="💵 Laporan Arus Kas (Metode Langsung)",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_GREEN
+        hdr_frame = tk.Frame(self.tab_cf, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        self.lbl_cf_summary = tk.Label(
+            hdr_frame,
+            text="💵 Laporan Arus Kas (Metode Langsung)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_GREEN,
+            bg=BG_SURFACE_CARD
         )
-        self.lbl_cf_summary.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        self.lbl_cf_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=8)
-        card.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        card = ctk.CTkFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_cf = tk.Text(card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=14, pady=12)
-        self.txt_cf.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        self.txt_cf = self._create_report_textarea(card)
 
     # -------------------------------------------------------------------------
     # TAB 5: NERACA SALDO (TRIAL BALANCE)
     # -------------------------------------------------------------------------
     def _build_tab_trial_balance(self):
-        self.lbl_tb_summary = ctk.CTkLabel(
-            self.tab_tb, text="⚖️ Neraca Saldo Seluruh Akun (Buku Besar)",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_BLUE
-        )
-        self.lbl_tb_summary.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        hdr_frame = tk.Frame(self.tab_tb, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
-        card = ctk.CTkFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=8)
-        card.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        self.lbl_tb_summary = tk.Label(
+            hdr_frame,
+            text="⚖️ Neraca Saldo Seluruh Akun (Buku Besar)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_BLUE,
+            bg=BG_SURFACE_CARD
+        )
+        self.lbl_tb_summary.pack(side="left")
+
+        card = ctk.CTkFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         cols = ("code", "name", "type", "normal", "deb_mut", "cred_mut", "end_deb", "end_cred")
         self.tree_tb = ttk.Treeview(card, columns=cols, show="headings", selectmode="browse")
@@ -313,25 +511,29 @@ class ReportFinancialView(ctk.CTkFrame):
 
         scroll_y = ttk.Scrollbar(card, orient="vertical", command=self.tree_tb.yview)
         self.tree_tb.configure(yscrollcommand=scroll_y.set)
-        self.tree_tb.pack(side="left", fill="both", expand=True, padx=(SP_4, 0), pady=SP_4)
-        scroll_y.pack(side="right", fill="y", padx=(0, SP_4), pady=SP_4)
+        self.tree_tb.pack(side="left", fill="both", expand=True, padx=(SP_4, SP_0), pady=SP_4)
+        scroll_y.pack(side="right", fill="y", padx=(SP_0, SP_4), pady=SP_4)
 
     # -------------------------------------------------------------------------
     # TAB 6: CATATAN ATAS LAPORAN KEUANGAN (CALK)
     # -------------------------------------------------------------------------
     def _build_tab_notes(self):
-        self.lbl_nt_summary = ctk.CTkLabel(
-            self.tab_nt, text="📝 Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_BLUE
+        hdr_frame = tk.Frame(self.tab_nt, bg=BG_SURFACE_CARD)
+        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        self.lbl_nt_summary = tk.Label(
+            hdr_frame,
+            text="📝 Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_BLUE,
+            bg=BG_SURFACE_CARD
         )
-        self.lbl_nt_summary.pack(anchor="w", padx=SP_12, pady=(SP_6, SP_6))
+        self.lbl_nt_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=8)
-        card.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_8))
+        card = ctk.CTkFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_notes = tk.Text(card, bg=BG_SURFACE, fg=TEXT_PRIMARY, font=(FONT_NAME, 10), relief="flat", padx=14, pady=12)
-        self.txt_notes.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        self.txt_notes = self._create_report_textarea(card)
 
     # -------------------------------------------------------------------------
     # INITIALIZATION & DATA LOADING
@@ -340,13 +542,9 @@ class ReportFinancialView(ctk.CTkFrame):
         def _fetch():
             return api_client.get_stores() or []
 
-        def _on_done(stores, exc):
-            if exc:
-                logger.warning(f"Gagal memuat daftar toko: {exc}")
-                stores = []
-
-            self.stores_data = stores
-            options = ["🌐 Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in stores]
+        def _on_done(stores):
+            self.stores_data = stores or []
+            options = ["🌐 Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
             self.cb_store.configure(values=options)
 
             cur_id = client_config.get("store_id", 1)
@@ -359,23 +557,40 @@ class ReportFinancialView(ctk.CTkFrame):
 
             self.load_data()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_err(exc):
+            logger.warning(f"Gagal memuat daftar toko: {exc}")
+            self.stores_data = []
+            self.cb_store.configure(values=["🌐 Konsolidasi (Semua Toko)"])
+            self.cb_store.set("🌐 Konsolidasi (Semua Toko)")
+            self.load_data()
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _get_filter_params(self):
-        store_val = self.cb_store.get()
-        is_consolidated = "Konsolidasi" in store_val
-        store_id = None if is_consolidated else int(store_val.split(" - ")[0])
+        store_val = (self.cb_store.get() or "").strip()
+        is_consolidated = "Konsolidasi" in store_val or not store_val or store_val == "Memuat..."
+        store_id = None
+        if not is_consolidated:
+            parts = store_val.split(" - ")
+            if parts and parts[0].isdigit():
+                store_id = int(parts[0])
+            else:
+                is_consolidated = True
 
         as_of = self.ent_as_of.get().strip() or str(date.today())
         start_date = self.ent_start.get().strip() or str(date(date.today().year, date.today().month, 1))
         end_date = self.ent_end.get().strip() or str(date.today())
-        year = int(self.sp_year.get() or date.today().year)
+        year_val = self.sp_year.get().strip() if hasattr(self, "sp_year") and hasattr(self.sp_year, "get") else ""
+        year = int(year_val) if year_val.isdigit() else date.today().year
 
         return store_id, is_consolidated, as_of, start_date, end_date, year
 
     def load_data(self):
         """Memuat seluruh data 5 laporan keuangan pokok + CALK secara asinkron."""
         store_id, consolidated, as_of, start_date, end_date, year = self._get_filter_params()
+
+        if hasattr(self, "lbl_status_sync"):
+            self.lbl_status_sync.configure(text="⏳ Memuat data GL...", fg=COLOR_BLUE)
 
         def _fetch():
             bs = api_client.get_balance_sheet(store_id=store_id, as_of=as_of, consolidated=consolidated)
@@ -386,11 +601,7 @@ class ReportFinancialView(ctk.CTkFrame):
             nt = api_client.get_financial_notes(store_id=store_id, year=year, consolidated=consolidated)
             return bs, pnl, eq, cf, tb, nt
 
-        def _on_done(result, exc):
-            if exc:
-                messagebox.showerror("Error", f"Gagal menyusun laporan keuangan: {exc}", parent=self)
-                return
-
+        def _on_done(result):
             bs, pnl, eq, cf, tb, nt = result
             self.report_data["balance_sheet"] = bs
             self.report_data["income_statement"] = pnl
@@ -406,7 +617,15 @@ class ReportFinancialView(ctk.CTkFrame):
             self._render_trial_balance()
             self._render_notes()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+            if hasattr(self, "lbl_status_sync"):
+                self.lbl_status_sync.configure(text="● Data GL Terkini", fg=COLOR_GREEN)
+
+        def _on_err(exc):
+            if hasattr(self, "lbl_status_sync"):
+                self.lbl_status_sync.configure(text="❌ Gagal Memuat", fg=COLOR_RED)
+            messagebox.showerror("Error", f"Gagal menyusun laporan keuangan: {exc}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     # -------------------------------------------------------------------------
     # RENDERING METHODS
@@ -423,12 +642,12 @@ class ReportFinancialView(ctk.CTkFrame):
         if is_bal:
             self.lbl_bs_status.configure(
                 text=f"🟢 NERACA SEIMBANG: Total Aset == Total Liabilitas & Ekuitas (per {as_of_str})",
-                text_color=COLOR_GREEN
+                fg=COLOR_GREEN
             )
         else:
             self.lbl_bs_status.configure(
                 text=f"🔴 NERACA TIDAK SEIMBANG! Selisih: {format_rupiah(disc)} (per {as_of_str})",
-                text_color=COLOR_RED
+                fg=COLOR_RED
             )
 
         # 1. Render Kolom Aset
@@ -515,13 +734,13 @@ class ReportFinancialView(ctk.CTkFrame):
         cutover_str = cutover_date.strftime("%d/%m/%Y") if hasattr(cutover_date, "strftime") else str(cutover_date or "")
 
         if is_estimated:
-            self.badge_is_estimated.pack(side="right", padx=(8, 0))
+            self.badge_is_estimated.pack(side="right", padx=(SP_8, SP_0))
             self.lbl_banner_is_estimated.configure(
                 text=f"⚠️ PERINGATAN ESTIMASI HPP & LABA KOTOR:\n"
                      f"Periode laporan mencakup transaksi sebelum implementasi sistem Moving Average Costing ({cutover_str}). "
                      f"Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
             )
-            self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(0, SP_6), before=self.card_is)
+            self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(SP_0, SP_6), before=self.card_is)
         else:
             self.badge_is_estimated.pack_forget()
             self.banner_is_estimated.pack_forget()
@@ -867,11 +1086,11 @@ class ReportFinancialView(ctk.CTkFrame):
         c_date = pnl.get("costing_cutover_date", "")
         c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
         est_banner_html = f"""
-    <div style="background:#FFFBEB; border:1px solid #F59E0B; border-left:4px solid #D97706; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:#92400E; border-radius:4px;">
+    <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
         <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
     </div>
         """ if is_est else ""
-        est_tag_html = " <span style='color:#D97706; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
+        est_tag_html = f" <span style='color:{COLOR_WARNING}; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
 
         html_content = f"""<!DOCTYPE html>
 <html lang="id">
@@ -880,19 +1099,19 @@ class ReportFinancialView(ctk.CTkFrame):
 <title>Laporan Keuangan Tokoku</title>
 <style>
     @page {{ size: A4 portrait; margin: 12mm; }}
-    body {{ font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 11pt; color: #1E293B; margin: 0; padding: 12px; }}
-    h1 {{ text-align: center; margin: 0; font-size: 16pt; text-transform: uppercase; }}
-    h2 {{ text-align: center; margin: 4px 0 16px 0; font-size: 12pt; color: #475569; }}
-    .meta {{ display: flex; justify-content: space-between; border-bottom: 2px solid #0F172A; padding-bottom: 8px; margin-bottom: 16px; font-size: 10pt; }}
+    body {{ font-family: '{FONT_NAME}', Tahoma, Arial, sans-serif; font-size: 11pt; color: {TEXT_PRIMARY}; margin: 0; padding: 12px; }}
+    h1 {{ text-align: center; margin: 0; font-size: 16pt; text-transform: uppercase; color: {BG_SIDEBAR_TEAL}; }}
+    h2 {{ text-align: center; margin: 4px 0 16px 0; font-size: 12pt; color: {TEXT_MUTED}; }}
+    .meta {{ display: flex; justify-content: space-between; border-bottom: 2px solid {BORDER_DEFAULT}; padding-bottom: 8px; margin-bottom: 16px; font-size: 10pt; }}
     table {{ width: 100%; border-collapse: collapse; margin-bottom: 20px; }}
-    th, td {{ padding: 6px 8px; font-size: 10pt; border-bottom: 1px solid #E2E8F0; }}
-    th {{ background: #F8FAFC; text-align: left; font-weight: 600; border-top: 1px solid #0F172A; border-bottom: 2px solid #0F172A; }}
+    th, td {{ padding: 6px 8px; font-size: 10pt; border-bottom: 1px solid {BORDER_DEFAULT}; }}
+    th {{ background: {BG_ROW_EVEN}; text-align: left; font-weight: 600; border-top: 1px solid {BORDER_DEFAULT}; border-bottom: 2px solid {TEXT_PRIMARY}; }}
     .amount {{ text-align: right; font-variant-numeric: tabular-nums; }}
     .bold {{ font-weight: bold; }}
-    .section-title {{ background: #F1F5F9; font-weight: bold; text-transform: uppercase; font-size: 10pt; }}
+    .section-title {{ background: {BG_APP_CANVAS}; font-weight: bold; text-transform: uppercase; font-size: 10pt; }}
     .footer-sign {{ margin-top: 40px; display: flex; justify-content: space-between; text-align: center; }}
     .sign-box {{ width: 200px; }}
-    .sign-line {{ margin-top: 60px; border-top: 1px solid #0F172A; }}
+    .sign-line {{ margin-top: 60px; border-top: 1px solid {BORDER_DEFAULT}; }}
 </style>
 <script>window.onload = function() {{ window.print(); }};</script>
 </head>
@@ -914,12 +1133,12 @@ class ReportFinancialView(ctk.CTkFrame):
             <tr class="section-title"><td colspan="2">ASET</td></tr>
             <tr><td>Total Aset Lancar</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_current_assets', 0.0)))}</td></tr>
             <tr><td>Total Aset Tetap Neto</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_fixed_assets', 0.0)))}</td></tr>
-            <tr class="bold" style="background:#F8FAFC;"><td>TOTAL ASET</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_assets', 0.0)))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL ASET</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_assets', 0.0)))}</td></tr>
             
             <tr class="section-title"><td colspan="2">LIABILITAS & EKUITAS</td></tr>
             <tr><td>Total Kewajiban</td><td class="amount">{format_rupiah(float(bs.get('liabilities', {}).get('total_liabilities', 0.0)))}</td></tr>
             <tr><td>Total Ekuitas Pemilik</td><td class="amount">{format_rupiah(float(bs.get('equity', {}).get('total_equity', 0.0)))}</td></tr>
-            <tr class="bold" style="background:#F8FAFC;"><td>TOTAL KEWAJIBAN & EKUITAS</td><td class="amount">{format_rupiah(float(bs.get('total_liabilities_and_equity', 0.0)))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL KEWAJIBAN & EKUITAS</td><td class="amount">{format_rupiah(float(bs.get('total_liabilities_and_equity', 0.0)))}</td></tr>
         </tbody>
     </table>
 
@@ -937,7 +1156,7 @@ class ReportFinancialView(ctk.CTkFrame):
             <tr class="bold"><td>Laba Kotor (Gross Profit)</td><td class="amount">{format_rupiah(float(pnl.get('gross_profit', 0.0)))}</td></tr>
             <tr><td>Total Beban Operasional Usaha</td><td class="amount">{format_rupiah(float(pnl.get('operating_expenses', {}).get('total', 0.0)))}</td></tr>
             <tr><td>Laba Usaha (Operasional)</td><td class="amount">{format_rupiah(float(pnl.get('operating_income', 0.0)))}</td></tr>
-            <tr class="bold" style="background:#F8FAFC; border-top:2px solid #0F172A; border-bottom:2px solid #0F172A;">
+            <tr class="bold" style="background:{BG_ROW_EVEN}; border-top:2px solid {TEXT_PRIMARY}; border-bottom:2px solid {TEXT_PRIMARY};">
                 <td>LABA / (RUGI) BERSIH</td>
                 <td class="amount">{format_rupiah(float(pnl.get('net_income', 0.0)))}</td>
             </tr>
@@ -955,7 +1174,7 @@ class ReportFinancialView(ctk.CTkFrame):
             <tr><td>Arus Kas Aktivitas Operasi</td><td class="amount">{format_rupiah(float(cf.get('operating_activities', {}).get('net_cash', 0.0)))}</td></tr>
             <tr><td>Arus Kas Aktivitas Investasi</td><td class="amount">{format_rupiah(float(cf.get('investing_activities', {}).get('net_cash', 0.0)))}</td></tr>
             <tr><td>Arus Kas Aktivitas Pendanaan</td><td class="amount">{format_rupiah(float(cf.get('financing_activities', {}).get('net_cash', 0.0)))}</td></tr>
-            <tr class="bold" style="background:#F8FAFC;"><td>SALDO KAS AKHIR</td><td class="amount">{format_rupiah(float(cf.get('ending_cash', 0.0)))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>SALDO KAS AKHIR</td><td class="amount">{format_rupiah(float(cf.get('ending_cash', 0.0)))}</td></tr>
         </tbody>
     </table>
 

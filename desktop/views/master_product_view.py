@@ -1,5 +1,6 @@
+import os
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 import customtkinter as ctk
 import csv
 from datetime import datetime
@@ -17,7 +18,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PRIMARY,
-    COLOR_WARNING, BG_SUCCESS, BG_WARNING_LIGHT, BG_ERROR, BG_SIDEBAR_HOVER,
+    COLOR_WARNING, BG_SUCCESS, BG_WARNING_LIGHT, BG_ERROR, BG_SIDEBAR_HOVER, BG_TEAL_TINT,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD, BG_MODAL_CANVAS
@@ -41,6 +42,8 @@ class MasterProductView(tk.Frame):
         self.racks = []
         self.units = []
         self.suppliers = []
+        self.ppn_rate = float(os.getenv("PPN_RATE", "12.0") or 12.0)
+        self.price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
 
         self.sort_col = "name"
         self.sort_reverse = False
@@ -54,7 +57,7 @@ class MasterProductView(tk.Frame):
             "supplier": "Supplier",
             "unit": "Satuan",
             "buy_price": "Harga Beli",
-            "sell_price": "Harga Jual",
+            "sell_price": "Harga Jual (Konsumen)" if self.price_includes_tax else "DPP (Harga Dasar)",
             "margin": "Margin (Profit)",
             "ppn": "PPN",
             "min_stock": "Batas Min. Stok",
@@ -175,8 +178,8 @@ class MasterProductView(tk.Frame):
         self.tree.column("rack", width=110, anchor="w")
         self.tree.column("supplier", width=105, anchor="w")
         self.tree.column("unit", width=50, anchor="center")
-        self.tree.column("buy_price", width=80, anchor="e")
-        self.tree.column("sell_price", width=80, anchor="e")
+        self.tree.column("buy_price", width=85, anchor="e")
+        self.tree.column("sell_price", width=125, anchor="e")
         self.tree.column("margin", width=115, anchor="center")
         self.tree.column("ppn", width=60, anchor="center")
         self.tree.column("min_stock", width=70, anchor="center")
@@ -294,6 +297,14 @@ class MasterProductView(tk.Frame):
                 pass
             try:
                 self.units = api_client.get_units() or []
+            except Exception:
+                pass
+            try:
+                ppn_cfg = api_client.get_ppn_config() or {}
+                if ppn_cfg and "ppn_rate" in ppn_cfg:
+                    self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
+                if ppn_cfg and "price_includes_tax" in ppn_cfg:
+                    self.price_includes_tax = bool(ppn_cfg.get("price_includes_tax", False))
             except Exception:
                 pass
             return prods
@@ -509,12 +520,17 @@ class MasterProductView(tk.Frame):
             cat = self.categories if not needs_cat else (api_client.get_categories() or [])
             racks = self.racks if not needs_racks else (api_client.get_racks(store_id=store_id) or [])
             units = self.units if not needs_units else (api_client.get_units() or [])
-            return cat, racks, units
+            try:
+                ppn_cfg = api_client.get_ppn_config() or {}
+                ppn_r = float(ppn_cfg.get("ppn_rate", getattr(self, "ppn_rate", 12.0)) or 12.0)
+            except Exception:
+                ppn_r = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+            return cat, racks, units, ppn_r
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            self.categories, self.racks, self.units = result
+            self.categories, self.racks, self.units, self.ppn_rate = result
             callback()
 
         def _on_err(err):
@@ -558,8 +574,8 @@ class MasterProductView(tk.Frame):
         dlg = StandardModal(
             self,
             title="Tambah Master Produk & Stok Awal",
-            width=820,
-            height=680,
+            width=890,
+            height=690,
             icon_symbol="📦",
             subtitle="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
             resizable=True
@@ -571,9 +587,9 @@ class MasterProductView(tk.Frame):
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
-        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(0, weight=0, minsize=148)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=110)
+        card.columnconfigure(2, weight=0, minsize=165)
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode Produk (8 Digit) & Barcode
@@ -629,7 +645,12 @@ class MasterProductView(tk.Frame):
         ent_buy.grid(row=4, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_buy)
 
-        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=2, sticky="w", pady=4)
+        price_inc = bool(getattr(self, "price_includes_tax", True))
+        ppn_rate_val = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+        rate_str = f"{int(ppn_rate_val)}%" if ppn_rate_val.is_integer() else f"{ppn_rate_val:.1f}%"
+
+        sell_lbl_text = "Harga Jual (Konsumen) *" if price_inc else "DPP (Sebelum PPN) *"
+        tk.Label(card, text=sell_lbl_text, font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=2, sticky="w", pady=4)
         ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_sell.insert(0, "0")
         ent_sell.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
@@ -656,9 +677,95 @@ class MasterProductView(tk.Frame):
         _bind_currency_autoformat(ent_buy)
         _bind_currency_autoformat(ent_sell)
 
-        # Row 5: Live Margin Monitoring & Auto-Calculator Frame
+        # Row 5: ⚡ Status PPN & Rincian Dasar Pajak
+        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
+        f_tax_opt = tk.Frame(card, bg=BG_SURFACE_CARD)
+        f_tax_opt.grid(row=5, column=1, sticky="w", padx=(SP_0, SP_16), pady=4)
+
+        var_is_taxable = tk.BooleanVar(value=self._default_taxable_for_category(cb_cat))
+        chk_caption = f"Barang Kena PPN (BKP - Inklusif {rate_str})" if price_inc else f"Barang Kena PPN (BKP - Eksklusif {rate_str})"
+        chk_taxable = tk.Checkbutton(
+            f_tax_opt, text=chk_caption,
+            variable=var_is_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
+        )
+        chk_taxable.pack(anchor="w")
+
+        rincian_lbl_text = "DPP & Rincian PPN" if price_inc else "Harga Jual (Konsumen)"
+        tk.Label(card, text=rincian_lbl_text, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+
+        f_inc_tax_box = tk.Frame(card, bg=BG_TEAL_TINT, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        f_inc_tax_box.grid(row=5, column=3, sticky="ew", pady=4)
+
+        f_inc_top = tk.Frame(f_inc_tax_box, bg=BG_TEAL_TINT)
+        f_inc_top.pack(fill="x")
+
+        lbl_sell_inc_tax = tk.Label(
+            f_inc_top, text="Rp 0", font=(FONT_NAME, 10, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, anchor="w"
+        )
+        lbl_sell_inc_tax.pack(side="left", fill="x", expand=True)
+
+        def _calc_helper_price():
+            if price_inc:
+                val = simpledialog.askstring(
+                    "Kalkulator Harga Jual dari Target DPP",
+                    "Masukkan Target DPP (Dasar Pengenaan Pajak):\nContoh: 15.000 atau 196429",
+                    parent=dlg.window
+                )
+                if val:
+                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
+                    if clean:
+                        try:
+                            t_dpp = float(clean)
+                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                            if var_is_taxable.get() and rate > 0:
+                                c_price = round(t_dpp * (1.0 + (rate / 100.0)))
+                            else:
+                                c_price = round(t_dpp)
+                            ent_sell.delete(0, "end")
+                            ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
+                            _update_margin_indicator()
+                        except Exception:
+                            pass
+            else:
+                val = simpledialog.askstring(
+                    "Kalkulator DPP dari Harga Jual",
+                    "Masukkan Target Harga Jual Konsumen (termasuk PPN):\nContoh: 15.000 atau 25000",
+                    parent=dlg.window
+                )
+                if val:
+                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
+                    if clean:
+                        try:
+                            c_price = float(clean)
+                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                            if var_is_taxable.get() and rate > 0:
+                                dpp = round(c_price / (1.0 + (rate / 100.0)))
+                            else:
+                                dpp = round(c_price)
+                            ent_sell.delete(0, "end")
+                            ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
+                            _update_margin_indicator()
+                        except Exception:
+                            pass
+
+        btn_helper_text = "🎯 Hitung dr DPP" if price_inc else "🎯 Dari Harga Jual"
+        btn_from_kasir = create_btn_outline(
+            f_inc_top, text=btn_helper_text, size="sm", command=_calc_helper_price
+        )
+        btn_from_kasir.pack(side="right")
+
+        lbl_tax_detail = tk.Label(
+            f_inc_tax_box, text=f"PPN {rate_str}: Rp 0",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
+        )
+        lbl_tax_detail.pack(fill="x", pady=(2, 0))
+
+        # Row 6: Live Margin Monitoring & Auto-Calculator Frame
         margin_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        margin_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(4, 6))
+        margin_card.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
             margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
@@ -699,56 +806,129 @@ class MasterProductView(tk.Frame):
                 sell = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
                 diff = sell - buy
                 pct = (diff / buy * 100.0) if buy > 0 else 0.0
-                if diff > 0:
-                    lbl_margin_badge.configure(
-                        text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
-                        fg=COLOR_GREEN, bg=BG_SUCCESS
-                    )
-                elif diff == 0:
-                    lbl_margin_badge.configure(
-                        text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
-                        fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
-                    )
+
+                rate = float(getattr(self, "ppn_rate", 12.0) or 0.0)
+                r_label = f"{int(rate)}%" if rate.is_integer() else f"{rate:.1f}%"
+                is_tax = bool(var_is_taxable.get())
+
+                if price_inc:
+                    # Mode Ritel Modern: sell adalah Harga Jual Konsumen (Gross)
+                    if is_tax and rate > 0:
+                        dpp = round(sell / (1.0 + (rate / 100.0)))
+                        tax_amt = sell - dpp
+                        dpp_diff = dpp - buy
+                        dpp_pct = (dpp_diff / buy * 100.0) if buy > 0 else 0.0
+                        lbl_sell_inc_tax.configure(text=f"DPP: {format_rupiah(dpp)}")
+                        lbl_tax_detail.configure(
+                            text=f"PPN {r_label}: {format_rupiah(tax_amt)} (Termasuk di harga jual)"
+                        )
+                        if diff > 0:
+                            lbl_margin_badge.configure(
+                                text=f"✅ Margin: +{pct:.2f}% (Gross {format_rupiah(diff)}) • DPP: +{dpp_pct:.2f}% (Nett {format_rupiah(dpp_diff)})",
+                                fg=COLOR_GREEN, bg=BG_SUCCESS
+                            )
+                        elif diff == 0:
+                            lbl_margin_badge.configure(
+                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                            )
+                        else:
+                            lbl_margin_badge.configure(
+                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                fg=COLOR_RED, bg=BG_ERROR
+                            )
+                    else:
+                        lbl_sell_inc_tax.configure(text=f"DPP: {format_rupiah(sell)}")
+                        lbl_tax_detail.configure(
+                            text="Bebas PPN (Non-BKP) • DPP = Harga Jual"
+                        )
+                        if diff > 0:
+                            lbl_margin_badge.configure(
+                                text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
+                                fg=COLOR_GREEN, bg=BG_SUCCESS
+                            )
+                        elif diff == 0:
+                            lbl_margin_badge.configure(
+                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                            )
+                        else:
+                            lbl_margin_badge.configure(
+                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                fg=COLOR_RED, bg=BG_ERROR
+                            )
                 else:
-                    lbl_margin_badge.configure(
-                        text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
-                        fg=COLOR_RED, bg=BG_ERROR
-                    )
+                    # Mode Eksklusif: sell adalah DPP
+                    if is_tax and rate > 0:
+                        tax_amt = round(sell * (rate / 100.0))
+                        inc_tax = sell + tax_amt
+                        lbl_sell_inc_tax.configure(text=format_rupiah(inc_tax))
+                        lbl_tax_detail.configure(
+                            text=f"PPN {r_label}: +{format_rupiah(tax_amt)} • Konsumen {format_rupiah(inc_tax)}"
+                        )
+                    else:
+                        lbl_sell_inc_tax.configure(text=format_rupiah(sell))
+                        lbl_tax_detail.configure(
+                            text="Bebas PPN (Non-BKP) • Harga Jual = DPP"
+                        )
+
+                    if diff > 0:
+                        lbl_margin_badge.configure(
+                            text=f"✅ Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                            fg=COLOR_GREEN, bg=BG_SUCCESS
+                        )
+                    elif diff == 0:
+                        lbl_margin_badge.configure(
+                            text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                        )
+                    else:
+                        lbl_margin_badge.configure(
+                            text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                            fg=COLOR_RED, bg=BG_ERROR
+                        )
             except Exception:
                 lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
 
         ent_buy.bind("<KeyRelease>", _update_margin_indicator)
         ent_sell.bind("<KeyRelease>", _update_margin_indicator)
+        chk_taxable.configure(command=_update_margin_indicator)
 
-        # Row 6: Batas Min Stok & Batas Maks Stok
-        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
+        def _sync_taxable_to_category(event=None):
+            var_is_taxable.set(self._default_taxable_for_category(cb_cat))
+            _update_margin_indicator()
+
+        cb_cat.bind("<<ComboboxSelected>>", _sync_taxable_to_category)
+
+        # Row 7: Batas Min Stok & Batas Maks Stok
+        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
         ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_min_stk.insert(0, "10")
-        ent_min_stk.grid(row=6, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
+        ent_min_stk.grid(row=7, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_min_stk)
 
-        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=2, sticky="w", pady=4)
         ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_max_stk.insert(0, "100")
-        ent_max_stk.grid(row=6, column=3, sticky="ew", pady=4, ipady=3)
+        ent_max_stk.grid(row=7, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_max_stk)
 
-        # Row 7: Kelipatan Order (Fraction) & Min Order Qty (MOQ) Supplier
-        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
+        # Row 8: Kelipatan Order (Fraction) & Min Order Qty (MOQ) Supplier
+        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
         ent_fraction = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_fraction.insert(0, "1")
-        ent_fraction.grid(row=7, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
+        ent_fraction.grid(row=8, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_fraction)
 
-        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
         ent_moq = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_moq.insert(0, "1")
-        ent_moq.grid(row=7, column=3, sticky="ew", pady=4, ipady=3)
+        ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
 
-        # Row 8: Sub-Card: Stok Awal & Rak Display
+        # Row 9: Sub-Card: Stok Awal & Rak Display
         sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        sub_card.grid(row=8, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        sub_card.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(8, 4))
         sub_card.columnconfigure(0, weight=0, minsize=120)
         sub_card.columnconfigure(1, weight=1)
         sub_card.columnconfigure(2, weight=0, minsize=90)
@@ -766,25 +946,10 @@ class MasterProductView(tk.Frame):
         if rack_vals: cb_init_rack.current(0)
         cb_init_rack.grid(row=0, column=3, sticky="ew", pady=SP_4, ipady=3)
 
-        # Baris 2 Sub-Card: ⚡ Status PPN (FASE 1 - data master saja; belum mengubah
-        # perhitungan transaksi apa pun). Default mengikuti kategori terpilih.
-        tk.Label(sub_card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_4)
-        var_is_taxable = tk.BooleanVar(value=self._default_taxable_for_category(cb_cat))
-        chk_taxable = tk.Checkbutton(
-            sub_card, text="Barang Kena PPN (harga jual belum termasuk PPN)",
-            variable=var_is_taxable, font=(FONT_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            activebackground=BG_INPUT_MUTED, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
-        )
-        chk_taxable.grid(row=1, column=1, columnspan=3, sticky="ew", pady=SP_4)
-
-        def _sync_taxable_to_category(event=None):
-            var_is_taxable.set(self._default_taxable_for_category(cb_cat))
-
-        cb_cat.bind("<<ComboboxSelected>>", _sync_taxable_to_category)
-
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        lbl_loading.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+
+        _update_margin_indicator()
 
         def _submit():
             try:
@@ -821,12 +986,13 @@ class MasterProductView(tk.Frame):
 
                 # Margin protection check
                 if sell_p < buy_p:
+                    sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
                         f"🚨 PERINGATAN MARGIN MINUS:\n\n"
                         f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
-                        f"• Harga Jual       : {format_rupiah(sell_p)}\n"
+                        f"• {sell_type_name}: {format_rupiah(sell_p)}\n"
                         f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
-                        f"Harga Jual lebih rendah dari modal. Apakah Anda yakin ingin tetap menyimpan produk ini?"
+                        f"{sell_type_name} lebih rendah dari modal (HPP). Apakah Anda yakin ingin tetap menyimpan produk ini?"
                     )
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return
@@ -914,11 +1080,15 @@ class MasterProductView(tk.Frame):
         prod_id = prod.get("id") or prod["id"]
 
         """⚡ Modern StandardModal: Dialog Edit Data Produk."""
+        price_inc = bool(getattr(self, "price_includes_tax", True))
+        ppn_rate_val = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+        rate_str = f"{int(ppn_rate_val)}%" if ppn_rate_val.is_integer() else f"{ppn_rate_val:.1f}%"
+
         dlg = StandardModal(
             self,
             title=f"Edit Produk: {prod['name']}",
-            width=820,
-            height=680,
+            width=890,
+            height=690,
             icon_symbol="✏️",
             subtitle="Perbarui SKU, Barcode, Kategori, Lokasi Rak, Satuan, Harga, dan Batas Stok",
             resizable=True
@@ -930,9 +1100,9 @@ class MasterProductView(tk.Frame):
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
         card.pack(fill="both", expand=True)
 
-        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(0, weight=0, minsize=148)
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=110)
+        card.columnconfigure(2, weight=0, minsize=165)
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode Produk (8 Digit) & Barcode
@@ -1038,7 +1208,8 @@ class MasterProductView(tk.Frame):
         ent_buy.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_buy)
 
-        tk.Label(card, text="Harga Jual *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+        sell_lbl_text = "Harga Jual (Konsumen) *" if price_inc else "DPP (Sebelum PPN) *"
+        tk.Label(card, text=sell_lbl_text, font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
         ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_sell_val = float(prod.get("sell_price", 0) or 0)
         ent_sell.insert(0, f"{int(init_sell_val):,}".replace(",", ".") if init_sell_val > 0 else "0")
@@ -1066,9 +1237,95 @@ class MasterProductView(tk.Frame):
         _bind_currency_autoformat_edit(ent_buy)
         _bind_currency_autoformat_edit(ent_sell)
 
-        # Row 6: Live Margin Monitoring & Auto-Calculator Frame
+        # Row 6: ⚡ Status PPN & Rincian Dasar Pajak
+        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
+        f_tax_opt = tk.Frame(card, bg=BG_SURFACE_CARD)
+        f_tax_opt.grid(row=6, column=1, sticky="w", padx=(SP_0, SP_16), pady=4)
+
+        var_edit_taxable = tk.BooleanVar(value=bool(prod.get("is_taxable", True)))
+        chk_caption = f"Barang Kena PPN (BKP - Inklusif {rate_str})" if price_inc else f"Barang Kena PPN (BKP - Eksklusif {rate_str})"
+        chk_taxable = tk.Checkbutton(
+            f_tax_opt, text=chk_caption,
+            variable=var_edit_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
+        )
+        chk_taxable.pack(anchor="w")
+
+        rincian_lbl_text = "DPP & Rincian PPN" if price_inc else "Harga Jual (Konsumen)"
+        tk.Label(card, text=rincian_lbl_text, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=2, sticky="w", pady=4)
+
+        f_inc_tax_box = tk.Frame(card, bg=BG_TEAL_TINT, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        f_inc_tax_box.grid(row=6, column=3, sticky="ew", pady=4)
+
+        f_inc_top = tk.Frame(f_inc_tax_box, bg=BG_TEAL_TINT)
+        f_inc_top.pack(fill="x")
+
+        lbl_sell_inc_tax = tk.Label(
+            f_inc_top, text="Rp 0", font=(FONT_NAME, 10, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, anchor="w"
+        )
+        lbl_sell_inc_tax.pack(side="left", fill="x", expand=True)
+
+        def _calc_helper_price_edit():
+            if price_inc:
+                val = simpledialog.askstring(
+                    "Kalkulator Harga Jual dari Target DPP",
+                    "Masukkan Target DPP (Dasar Pengenaan Pajak):\nContoh: 15.000 atau 196429",
+                    parent=dlg.window
+                )
+                if val:
+                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
+                    if clean:
+                        try:
+                            t_dpp = float(clean)
+                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                            if var_edit_taxable.get() and rate > 0:
+                                c_price = round(t_dpp * (1.0 + (rate / 100.0)))
+                            else:
+                                c_price = round(t_dpp)
+                            ent_sell.delete(0, "end")
+                            ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
+                            _update_margin_indicator_edit()
+                        except Exception:
+                            pass
+            else:
+                val = simpledialog.askstring(
+                    "Kalkulator DPP dari Harga Jual",
+                    "Masukkan Target Harga Jual Konsumen (termasuk PPN):\nContoh: 15.000 atau 25000",
+                    parent=dlg.window
+                )
+                if val:
+                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
+                    if clean:
+                        try:
+                            c_price = float(clean)
+                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                            if var_edit_taxable.get() and rate > 0:
+                                dpp = round(c_price / (1.0 + (rate / 100.0)))
+                            else:
+                                dpp = round(c_price)
+                            ent_sell.delete(0, "end")
+                            ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
+                            _update_margin_indicator_edit()
+                        except Exception:
+                            pass
+
+        btn_helper_text = "🎯 Hitung dr DPP" if price_inc else "🎯 Dari Harga Jual"
+        btn_from_kasir = create_btn_outline(
+            f_inc_top, text=btn_helper_text, size="sm", command=_calc_helper_price_edit
+        )
+        btn_from_kasir.pack(side="right")
+
+        lbl_tax_detail = tk.Label(
+            f_inc_tax_box, text=f"PPN {rate_str}: Rp 0",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
+        )
+        lbl_tax_detail.pack(fill="x", pady=(2, 0))
+
+        # Row 7: Live Margin Monitoring & Auto-Calculator Frame
         margin_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        margin_card.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 6))
+        margin_card.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
             margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
@@ -1109,64 +1366,120 @@ class MasterProductView(tk.Frame):
                 sell = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
                 diff = sell - buy
                 pct = (diff / buy * 100.0) if buy > 0 else 0.0
-                if diff > 0:
-                    lbl_margin_badge.configure(
-                        text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
-                        fg=COLOR_GREEN, bg=BG_SUCCESS
-                    )
-                elif diff == 0:
-                    lbl_margin_badge.configure(
-                        text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
-                        fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
-                    )
+
+                rate = float(getattr(self, "ppn_rate", 12.0) or 0.0)
+                r_label = f"{int(rate)}%" if rate.is_integer() else f"{rate:.1f}%"
+                is_tax = bool(var_edit_taxable.get())
+
+                if price_inc:
+                    # Mode Ritel Modern: sell adalah Harga Jual Konsumen (Gross)
+                    if is_tax and rate > 0:
+                        dpp = round(sell / (1.0 + (rate / 100.0)))
+                        tax_amt = sell - dpp
+                        dpp_diff = dpp - buy
+                        dpp_pct = (dpp_diff / buy * 100.0) if buy > 0 else 0.0
+                        lbl_sell_inc_tax.configure(text=f"DPP: {format_rupiah(dpp)}")
+                        lbl_tax_detail.configure(
+                            text=f"PPN {r_label}: {format_rupiah(tax_amt)} (Termasuk di harga jual)"
+                        )
+                        if diff > 0:
+                            lbl_margin_badge.configure(
+                                text=f"✅ Margin: +{pct:.2f}% (Gross {format_rupiah(diff)}) • DPP: +{dpp_pct:.2f}% (Nett {format_rupiah(dpp_diff)})",
+                                fg=COLOR_GREEN, bg=BG_SUCCESS
+                            )
+                        elif diff == 0:
+                            lbl_margin_badge.configure(
+                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                            )
+                        else:
+                            lbl_margin_badge.configure(
+                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                fg=COLOR_RED, bg=BG_ERROR
+                            )
+                    else:
+                        lbl_sell_inc_tax.configure(text=f"DPP: {format_rupiah(sell)}")
+                        lbl_tax_detail.configure(
+                            text="Bebas PPN (Non-BKP) • DPP = Harga Jual"
+                        )
+                        if diff > 0:
+                            lbl_margin_badge.configure(
+                                text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
+                                fg=COLOR_GREEN, bg=BG_SUCCESS
+                            )
+                        elif diff == 0:
+                            lbl_margin_badge.configure(
+                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                            )
+                        else:
+                            lbl_margin_badge.configure(
+                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                fg=COLOR_RED, bg=BG_ERROR
+                            )
                 else:
-                    lbl_margin_badge.configure(
-                        text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
-                        fg=COLOR_RED, bg=BG_ERROR
-                    )
+                    # Mode Eksklusif: sell adalah DPP
+                    if is_tax and rate > 0:
+                        tax_amt = round(sell * (rate / 100.0))
+                        inc_tax = sell + tax_amt
+                        lbl_sell_inc_tax.configure(text=format_rupiah(inc_tax))
+                        lbl_tax_detail.configure(
+                            text=f"PPN {r_label}: +{format_rupiah(tax_amt)} • Konsumen {format_rupiah(inc_tax)}"
+                        )
+                    else:
+                        lbl_sell_inc_tax.configure(text=format_rupiah(sell))
+                        lbl_tax_detail.configure(
+                            text="Bebas PPN (Non-BKP) • Harga Jual = DPP"
+                        )
+
+                    if diff > 0:
+                        lbl_margin_badge.configure(
+                            text=f"✅ Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                            fg=COLOR_GREEN, bg=BG_SUCCESS
+                        )
+                    elif diff == 0:
+                        lbl_margin_badge.configure(
+                            text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                        )
+                    else:
+                        lbl_margin_badge.configure(
+                            text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                            fg=COLOR_RED, bg=BG_ERROR
+                        )
             except Exception:
                 lbl_margin_badge.configure(text="Masukkan angka harga beli & harga jual yang valid", fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
 
         ent_buy.bind("<KeyRelease>", _update_margin_indicator_edit)
         ent_sell.bind("<KeyRelease>", _update_margin_indicator_edit)
+        chk_taxable.configure(command=_update_margin_indicator_edit)
         _update_margin_indicator_edit()
 
-        # Row 7: Min & Max Stok
-        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
+        # Row 8: Min & Max Stok
+        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
         ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_min_stk.insert(0, str(prod.get("min_warehouse_stock", 10)))
-        ent_min_stk.grid(row=7, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
+        ent_min_stk.grid(row=8, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_min_stk)
 
-        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
         ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_max_stk.insert(0, str(prod.get("max_warehouse_stock", 100)))
-        ent_max_stk.grid(row=7, column=3, sticky="ew", pady=4, ipady=3)
+        ent_max_stk.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_max_stk)
 
-        # Row 8: Kelipatan Order (Fraction) & Min. Order Qty (MOQ)
-        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
+        # Row 9: Kelipatan Order (Fraction) & Min. Order Qty (MOQ)
+        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
         ent_fraction = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_fraction.insert(0, str(prod.get("order_fraction", 1) or 1))
-        ent_fraction.grid(row=8, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
+        ent_fraction.grid(row=9, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_fraction)
 
-        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=2, sticky="w", pady=4)
         ent_moq = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_moq.insert(0, str(prod.get("min_order_qty", 1) or 1))
-        ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
+        ent_moq.grid(row=9, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
-
-        # Row 9: ⚡ Status PPN (FASE 1 - data master saja; belum mengubah transaksi)
-        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
-        var_edit_taxable = tk.BooleanVar(value=bool(prod.get("is_taxable", True)))
-        chk_taxable = tk.Checkbutton(
-            card, text="Barang Kena PPN (harga jual belum termasuk PPN)",
-            variable=var_edit_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
-        )
-        chk_taxable.grid(row=9, column=1, columnspan=3, sticky="ew", pady=4)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(4, 0))
@@ -1220,12 +1533,13 @@ class MasterProductView(tk.Frame):
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
 
                 if sell_p < buy_p:
+                    sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
                         f"🚨 PERINGATAN MARGIN MINUS:\n\n"
                         f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
-                        f"• Harga Jual       : {format_rupiah(sell_p)}\n"
+                        f"• {sell_type_name}: {format_rupiah(sell_p)}\n"
                         f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
-                        f"Harga Jual lebih rendah dari modal. Apakah Anda yakin ingin tetap menyimpan perubahan ini?"
+                        f"{sell_type_name} lebih rendah dari modal (HPP). Apakah Anda yakin ingin tetap menyimpan perubahan ini?"
                     )
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return

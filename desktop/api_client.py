@@ -99,7 +99,20 @@ def start_ui_pump(root, interval_ms=30):
             try:
                 cb, args = task
                 if cb:
-                    cb(*args)
+                    try:
+                        cb(*args)
+                    except TypeError as te:
+                        te_str = str(te)
+                        # Kompatibilitas fleksibel untuk callback signature (result, exc) vs (result,)
+                        if "positional argument" in te_str:
+                            if len(args) == 1:
+                                cb(args[0], None)
+                            elif len(args) == 2 and args[1] is None:
+                                cb(args[0])
+                            else:
+                                raise
+                        else:
+                            raise
             except Exception as err:
                 err_msg = str(err).lower()
                 # Jika window/aplikasi sudah ditutup sebelum background callback tiba, abaikan secara tenang
@@ -145,6 +158,7 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
     """
     Menjalankan proses I/O network di background thread.
     Callback dikirimkan ke UI thread melalui thread-safe Queue tanpa memanggil Tkinter dari worker thread.
+    Mendukung signature callback on_done(res) maupun on_done(res, exc).
     """
     if on_done is None and on_complete is not None:
         on_done = on_complete
@@ -165,6 +179,8 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
             if on_error:
                 _UI_QUEUE.put((on_error, (e,)))
+            elif on_done:
+                _UI_QUEUE.put((on_done, (None, e)))
         except APIError as e:
             # Expected API response (404 Not Found, 400, timeout, connection issue)
             # Ditangani resmi oleh on_error callback di UI, tidak perlu dump traceback internal
@@ -180,12 +196,16 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
                 logger.error(f"[Background Task Error] task={task_name}: {e}")
             if on_error:
                 _UI_QUEUE.put((on_error, (e,)))
+            elif on_done:
+                _UI_QUEUE.put((on_done, (None, e)))
             else:
                 print(f"[Background Task Error]: {e}")
         except Exception as e:
             logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
             if on_error:
                 _UI_QUEUE.put((on_error, (e,)))
+            elif on_done:
+                _UI_QUEUE.put((on_done, (None, e)))
             else:
                 print(f"[Background Task Error]: {e}")
 

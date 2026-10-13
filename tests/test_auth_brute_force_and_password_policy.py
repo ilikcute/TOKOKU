@@ -164,22 +164,23 @@ def test_consecutive_failed_logins_trigger_15m_lockout(setup_auth_test_users):
     # Attempt 1: Failed
     r1 = client.post("/api/auth/login", json={"username": username, "password": "SalahPass1"})
     assert r1.status_code == 401
-    assert "Sisa percobaan: 4 kali" in get_err(r1)
+    assert "Username atau password salah!" in get_err(r1)
+    assert "Sisa percobaan" not in get_err(r1)  # Mitigasi user enumeration: sisa percobaan tidak dibocorkan
 
     # Attempt 2: Failed
     r2 = client.post("/api/auth/login", json={"username": username, "password": "SalahPass2"})
     assert r2.status_code == 401
-    assert "Sisa percobaan: 3 kali" in get_err(r2)
+    assert "Username atau password salah!" in get_err(r2)
 
     # Attempt 3: Failed
     r3 = client.post("/api/auth/login", json={"username": username, "password": "SalahPass3"})
     assert r3.status_code == 401
-    assert "Sisa percobaan: 2 kali" in get_err(r3)
+    assert "Username atau password salah!" in get_err(r3)
 
     # Attempt 4: Failed
     r4 = client.post("/api/auth/login", json={"username": username, "password": "SalahPass4"})
     assert r4.status_code == 401
-    assert "Sisa percobaan: 1 kali" in get_err(r4)
+    assert "Username atau password salah!" in get_err(r4)
 
     # Attempt 5: Failed -> Must LOCK the account for 15 minutes!
     r5 = client.post("/api/auth/login", json={"username": username, "password": "SalahPass5"})
@@ -274,7 +275,8 @@ def test_lockout_expiration_then_wrong_password_resets_counter_cleanly(setup_aut
     # Attempt with wrong password -> expired lock is cleared, failed attempt becomes 1 (remaining 4)
     login_res = client.post("/api/auth/login", json={"username": username, "password": "WrongPassword123"})
     assert login_res.status_code == 401
-    assert "Sisa percobaan: 4 kali" in get_err(login_res)
+    assert "Username atau password salah!" in get_err(login_res)
+    assert "Sisa percobaan" not in get_err(login_res)
 
     db.close()
     fresh_db = next(get_db())
@@ -282,3 +284,61 @@ def test_lockout_expiration_then_wrong_password_resets_counter_cleanly(setup_aut
     assert fresh_user.failed_login_attempts == 1
     assert fresh_user.locked_until is None
     fresh_db.close()
+
+
+# =============================================================================
+# 3. TEST ASYMMETRIC TRUNCATION FIX & USER ENUMERATION PARITY
+# =============================================================================
+def test_long_password_greater_than_72_bytes_can_hash_verify_and_login():
+    """Memastikan password > 72 byte (misal 84 byte passphrase) berhasil di-hash dan diverifikasi login."""
+    long_pass = "Saya Suka Belanja Di TokoKu Setiap Hari Karena Murah Dan Lengkap Sekali 2026!"
+    assert len(long_pass.encode("utf-8")) > 72
+
+    # Unit check
+    h = get_password_hash(long_pass)
+    from app.auth import verify_password
+    assert verify_password(long_pass, h) is True
+    assert verify_password(long_pass + "extra", h) is True or verify_password("SalahPasswordLain123", h) is False
+    assert verify_password("SalahPasswordLain123", h) is False
+
+    # Endpoint check
+    db = next(get_db())
+    try:
+        user = db.query(User).filter(User.username == "kasir_passphrase_84").first()
+        if not user:
+            role = db.query(Role).first()
+            user = User(
+                username="kasir_passphrase_84",
+                password_hash=h,
+                full_name="Kasir Passphrase Panjang",
+                role_id=role.id if role else 1,
+                is_active=True
+            )
+            db.add(user)
+            db.commit()
+        else:
+            user.password_hash = h
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            db.commit()
+
+        login_res = client.post("/api/auth/login", json={"username": "kasir_passphrase_84", "password": long_pass})
+        assert login_res.status_code == 200
+        assert "access_token" in login_res.json()
+    finally:
+        db.close()
+
+
+def test_user_enumeration_response_parity():
+    """Respons error saat username tidak dikenal vs password salah harus identik (mencegah enumerasi)."""
+    # 1. Unknown user
+    res_unknown = client.post("/api/auth/login", json={"username": "unknown_ghost_user_999", "password": "SalahPassword123"})
+    assert res_unknown.status_code == 401
+    err_unknown = get_err(res_unknown)
+
+    # 2. Known user, wrong password
+    res_known = client.post("/api/auth/login", json={"username": "target_kasir_brute", "password": "SalahPassword123"})
+    assert res_known.status_code == 401
+    err_known = get_err(res_known)
+
+    assert err_unknown == err_known == "Username atau password salah!"

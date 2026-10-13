@@ -446,6 +446,8 @@ def calculate_cart_pricing_and_stock(
 
     dpp_total = ZERO_MONEY
     tax_on_rewards = ZERO_MONEY
+    price_includes_tax = bool(getattr(settings, "PRICE_INCLUDES_TAX", False))
+
     for it in validated_items:
         if not ppn_active:
             # PPN nonaktif => tidak ada satu pun angka pajak yang dicatat,
@@ -458,38 +460,76 @@ def calculate_cart_pricing_and_stock(
         it["tax_rate"] = ppn_rate
         if not it["is_taxable"]:
             base = ZERO_MONEY
+            tax_amt = ZERO_MONEY
         elif it.get("is_reward"):
             # Barang hadiah = pemberian cuma-cuma: PPN terutang atas NILAI PASAR
             # barang (bruto baris), bukan atas nilai setelah diskon 100%.
-            base = to_decimal(it["line_gross"])
+            gross_val = to_decimal(it["line_gross"])
+            if price_includes_tax:
+                divisor = Decimal("1.0") + ppn_rate / Decimal("100.0")
+                base = quantize_money(gross_val / divisor)
+                tax_amt = quantize_money(gross_val - base)
+            else:
+                base = gross_val
+                tax_amt = quantize_money(base * ppn_rate / Decimal("100.0"))
+            tax_on_rewards += tax_amt
         else:
-            base = to_decimal(it["subtotal"])
+            gross_val = to_decimal(it["line_gross"])
+            if price_includes_tax:
+                # Mode Ritel Modern (Harga Inklusif PPN):
+                # Harga katalog/rak sudah mencakup PPN. Basis pengenaan pajak (DPP)
+                # dan PPN diekstrak langsung: DPP = Harga / (1 + PPN_RATE/100).
+                divisor = Decimal("1.0") + ppn_rate / Decimal("100.0")
+                base = quantize_money(gross_val / divisor)
+                tax_amt = quantize_money(gross_val - base)
+            else:
+                base = to_decimal(it["subtotal"])
+                tax_amt = quantize_money(base * ppn_rate / Decimal("100.0"))
+
         it["tax_base"] = quantize_money(base)
-        it["tax_amount"] = quantize_money(
-            to_decimal(it["tax_base"]) * ppn_rate / Decimal("100.0")
-        )
+        it["tax_amount"] = quantize_money(tax_amt)
         dpp_total += to_decimal(it["tax_base"])
-        if it.get("is_reward"):
-            tax_on_rewards += to_decimal(it["tax_amount"])
 
     dpp_total = quantize_money(dpp_total)
+    gross_dpp_total = ZERO_MONEY
     if ppn_active:
-        tax_total = _reconcile_line_tax(
-            validated_items, quantize_money(dpp_total * ppn_rate / Decimal("100.0"))
-        )
+        for it in validated_items:
+            if not it["is_taxable"]:
+                continue
+            g_val = to_decimal(it["line_gross"])
+            if price_includes_tax:
+                divisor = Decimal("1.0") + ppn_rate / Decimal("100.0")
+                g_base = quantize_money(g_val / divisor)
+            else:
+                g_base = g_val
+            gross_dpp_total += g_base
+
+        if price_includes_tax:
+            tax_total = quantize_money(sum(to_decimal(it["tax_amount"]) for it in validated_items))
+        else:
+            tax_total = _reconcile_line_tax(
+                validated_items, quantize_money(dpp_total * ppn_rate / Decimal("100.0"))
+            )
     else:
         tax_total = ZERO_MONEY
 
-    grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount + tax_total)
+    gross_dpp_total = quantize_money(gross_dpp_total)
+
+    if price_includes_tax:
+        grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount + tax_on_rewards)
+    else:
+        grand_total = max(ZERO_MONEY, canonical_subtotal - total_discount + tax_total)
 
     return {
         "canonical_subtotal": canonical_subtotal,
         "total_discount": total_discount,
         "cart_discount": cart_discount,
         "dpp": dpp_total,
+        "gross_dpp": gross_dpp_total,
         "tax": tax_total,
         "tax_on_rewards": quantize_money(tax_on_rewards),
         "tax_rate": ppn_rate,
+        "price_includes_tax": price_includes_tax,
         "grand_total": grand_total,
         "validated_items": validated_items,
         "stock_warnings": stock_warnings,
@@ -619,6 +659,7 @@ def pos_checkout(
                     "tax": float(existing_trx.tax or 0.0),
                     "tax_on_rewards": float(_tax_on_rewards_from_details(existing_trx.details)),
                     "grand_total": float(existing_trx.grand_total),
+                    "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
                     "payment_method": existing_trx.payment_method.value,
                     "pay_amount": float(existing_trx.pay_amount),
                     "change_amount": float(existing_trx.change_amount),
@@ -643,6 +684,7 @@ def pos_checkout(
     grand_total = pricing_result["grand_total"]
     tax_total = pricing_result["tax"]
     dpp_total = pricing_result["dpp"]
+    gross_dpp_total = pricing_result.get("gross_dpp", ZERO_MONEY)
     tax_on_rewards_total = pricing_result.get("tax_on_rewards", ZERO_MONEY)
 
     pay_amount_dec = to_decimal(payload.pay_amount)
@@ -914,9 +956,11 @@ def pos_checkout(
                     "subtotal": float(canonical_subtotal),
                     "discount_promo": float(total_discount),
                     "dpp": float(dpp_total),
+                    "gross_dpp": float(gross_dpp_total),
                     "tax": float(tax_total),
                     "tax_on_rewards": float(tax_on_rewards_total),
                     "grand_total": float(grand_total),
+                    "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
                     "payment_method": payload.payment_method.value,
                     "pay_amount": float(payload.pay_amount),
                     "change_amount": float(change_amount)
@@ -1800,6 +1844,7 @@ def get_transaction_receipt(
         "tax": float(t.tax or 0.0),
         "tax_on_rewards": float(_tax_on_rewards_from_details(t.details)),
         "grand_total": float(t.grand_total),
+        "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
         "payment_method": t.payment_method.value,
         "pay_amount": float(t.pay_amount),
         "change_amount": float(t.change_amount),

@@ -15,7 +15,8 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 # ke 0 agar hasilnya tetap deterministik walau .env mesin pengembang sudah
 # menyalakan PPN_RATE (mis. 11). Uji khusus PPN menyalakannya sendiri lewat
 # monkeypatch(app.config.settings, "PPN_RATE", 11.0).
-os.environ.setdefault("PPN_RATE", "0.0")
+os.environ["PPN_RATE"] = "0.0"
+os.environ["PRICE_INCLUDES_TAX"] = "false"
 
 # ---------------------------------------------------------------------------
 # ⚡ WIN-TMP-ACL: Kompatibilitas direktori temp pytest di Windows.
