@@ -151,3 +151,25 @@ def test_main_window_guard_with_feature_key(session_main_window):
     assert app._guard(feature_key="settings_rbac") is True
     assert app._guard(feature_key="settings_database_reset") is True
     assert app._guard(feature_key="procurement") is True
+
+
+def test_shift_menu_title_clarity_no_ambiguity():
+    """
+    Memastikan judul menu shift di Tutup Periode membedakan dengan jelas antara:
+    1. Shortcut cepat Buka Shift
+    2. Shortcut cepat Tutup Shift
+    3. Halaman penuh Riwayat & Monitoring Sesi Shift (X-Report)
+    Sehingga tidak mengulang kata 'Buka/Tutup' yang membingungkan kasir baru (Temuan #4).
+    """
+    shift_full = FEATURE_REGISTRY.get("shift")
+    shift_open = FEATURE_REGISTRY.get("shift_open")
+    shift_close = FEATURE_REGISTRY.get("shift_close")
+
+    assert shift_full is not None
+    assert shift_open is not None
+    assert shift_close is not None
+
+    assert shift_full["title"] == "Riwayat & Monitoring Sesi Shift (X-Report)"
+    assert "Buka/Tutup" not in shift_full["title"]
+    assert shift_open["title"] == "Buka Shift Kasir Baru"
+    assert shift_close["title"] == "Tutup Sesi Shift Kasir"

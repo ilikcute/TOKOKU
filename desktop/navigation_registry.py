@@ -500,7 +500,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # 8. Tutup Periode & Tutup Buku
     # -------------------------------------------------------------------------
     "shift": {
-        "title": "Sesi Shift Kasir (Buka/Tutup & X-Report)",
+        "title": "Riwayat & Monitoring Sesi Shift (X-Report)",
         "icon": "⏱️",
         "perm": ["shift_open", "shift_close"],
         "category": "Tutup Periode",

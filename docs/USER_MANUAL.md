@@ -110,7 +110,7 @@ graph TD
 ### 2.2 Buka Sesi Shift (Modal Awal Kas)
 
 Sebelum dapat memindai barang di kasir, Anda **wajib** membuka sesi kerja:
-1. Klik menu **Tutup Periode > Sesi Shift Kasir** atau tekan tombol navigasi **SESI SHIFT**.
+1. Klik menu **Tutup Periode > Buka Shift Kasir Baru** (atau via **Riwayat & Monitoring Sesi Shift (X-Report)** / tombol navigasi **SESI SHIFT**).
 2. Klik tombol **[🔓 Buka Shift Baru]**.
 3. Sistem akan mendeteksi nomor register kasir (misal: `POS-01`).
 4. Masukkan **Modal Kas Awal** (contoh: `Rp 200.000` sebagai uang kembalian pecahan kecil).
@@ -240,7 +240,7 @@ Mencatat seluruh arus uang tunai yang masuk atau keluar selain dari transaksi pe
 ### 2.10 Tutup Shift Kasir (Rekonsiliasi Kas & X-Report)
 
 Wajib dilakukan saat kasir berganti shift atau saat toko tutup:
-1. Masuk ke menu **Tutup Periode > Sesi Shift Kasir**.
+1. Masuk ke menu **Tutup Periode > Tutup Sesi Shift Kasir** (atau via **Riwayat & Monitoring Sesi Shift (X-Report)**).
 2. Klik tombol **[🔒 Tutup Shift Sekarang]**.
 3. **Hitung Uang Fisik di Laci**: Hitung seluruh lembaran dan koin uang tunai yang ada di dalam laci kasir (*cash in drawer*).
 4. Masukkan angka total uang fisik pada kolom **Kas Fisik Aktual (Drawer)**.
@@ -401,7 +401,7 @@ Peran **Supervisor** bertindak sebagai pengendali operasional toko, penjamin kep
 
 ### 4.4 Monitoring Shift Aktif & Mengatasi Sesi Gantung
 Jika seorang kasir lupa menutup shift saat pergantian jam kerja:
-1. Buka menu **Tutup Periode > Sesi Shift Kasir**.
+1. Buka menu **Tutup Periode > Riwayat & Monitoring Sesi Shift (X-Report)**.
 2. Tinjau seluruh sesi shift kasir:
    - Sistem menandai shift yang aktif lebih dari 24 jam dengan peringatan kuning/merah.
 3. Supervisor dapat melakukan rekonsiliasi paksa bersama kasir pengganti agar pembukuan hari tersebut tidak tumpang tindih.
@@ -592,7 +592,7 @@ Untuk kecepatan operasional kasir tanpa menyentuh mouse:
 
 ### 2. Muncul Peringatan "Sesi Shift Kasir Tidak Aktif atau Sudah Ditutup"
 - **Penyebab**: Kasir langsung mencoba memindai belanjaan di layar POS tanpa membuka shift terlebih dahulu.
-- **Solusi**: Masuk ke menu **Tutup Periode > Sesi Shift Kasir**, klik **[Buka Shift Baru]**, masukkan modal kas awal, lalu kembali ke layar POS [F1].
+- **Solusi**: Masuk ke menu **Tutup Periode > Buka Shift Kasir Baru** (atau via **Riwayat & Monitoring Sesi Shift (X-Report)** > klik **[Buka Shift Baru]**), masukkan modal kas awal, lalu kembali ke layar POS [F1].
 
 ### 3. Akun Terkunci "423 Locked: Coba Lagi Dalam 15 Menit"
 - **Penyebab**: Terjadi 5 kali kesalahan memasukkan password akun secara berturut-turut.
