@@ -16,6 +16,7 @@ from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.recalculation_dialog import InventoryRecalculationDialog
 from desktop.views.payment_dialog import PaymentDialog
+from desktop.views.activation_dialog import ActivationDialog
 from desktop.views.shift_view import ShiftView
 
 @pytest.fixture(scope="module")
@@ -178,6 +179,7 @@ def test_auxiliary_dialogs_inherit_standard_modal():
     assert issubclass(ReceiptDialog, StandardModal)
     assert issubclass(InventoryRecalculationDialog, StandardModal)
     assert issubclass(PaymentDialog, StandardModal)
+    assert issubclass(ActivationDialog, StandardModal)
 
 
 def test_instantiate_dialogs_with_standard_modal_contract(root_tk):

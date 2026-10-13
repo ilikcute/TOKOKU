@@ -39,7 +39,7 @@ from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO, auto_wra
 from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary
+from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary, create_btn_save
 
 FONT_NAME = "Segoe UI"
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
@@ -212,7 +212,7 @@ class DatabaseConfigDialog(StandardModal):
             parent,
             title="Pengaturan Database & Sinkronisasi Offline",
             width=740,
-            height=590,
+            height=610,
             icon_symbol="⚙️",
             resizable=True
         )
@@ -226,8 +226,8 @@ class DatabaseConfigDialog(StandardModal):
 
     def _build_ui(self):
         # 1. BOTTOM ACTION BUTTONS (BOTTOM PINNED)
-        btn_save = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Pengaturan", size="sm", command=self._do_save
+        btn_save = create_btn_save(
+            self.bottom_bar, text="Simpan Pengaturan", size="sm", command=self._do_save
         )
         btn_save.pack(side="right", padx=(SP_0, SP_6))
 
@@ -236,39 +236,8 @@ class DatabaseConfigDialog(StandardModal):
         )
         self.btn_test.pack(side="right", padx=(SP_0, SP_6))
 
-        # 2. SCROLLABLE MAIN CARD CONTAINER (konten bisa lebih tinggi dari modal)
-        body = self.card_container
-        scroll = tk.Canvas(body, bg=BG_MODAL_CARD, highlightthickness=0)
-        vbar = ttk.Scrollbar(body, orient="vertical", command=scroll.yview)
-        scroll.configure(yscrollcommand=vbar.set)
-        vbar.pack(side="right", fill="y")
-        scroll.pack(side="left", fill="both", expand=True)
-
-        inner = tk.Frame(scroll, bg=BG_MODAL_CARD)
-        inner_id = scroll.create_window((0, 0), window=inner, anchor="nw")
-
-        def _on_inner_cfg(_e=None):
-            scroll.configure(scrollregion=scroll.bbox("all"))
-
-        def _on_canvas_cfg(e):
-            scroll.itemconfigure(inner_id, width=max(1, e.width))
-
-        def _on_wheel(e):
-            try:
-                if e.delta:
-                    scroll.yview_scroll(int(-1 * (e.delta / 120)), "units")
-                else:
-                    scroll.yview_scroll(-1 if e.num == 4 else 1, "units")
-            except Exception:
-                pass
-
-        inner.bind("<Configure>", _on_inner_cfg)
-        scroll.bind("<Configure>", _on_canvas_cfg)
-        for w in (scroll, inner):
-            w.bind("<Enter>", lambda e: scroll.bind_all("<MouseWheel>", _on_wheel))
-            w.bind("<Leave>", lambda e: scroll.unbind_all("<MouseWheel>"))
-
-        card_container = tk.Frame(inner, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        # 2. MAIN CARD CONTAINER (FIT TANPA SCROLLBAR)
+        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10)
         card_container.pack(fill="both", expand=True)
 
         # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
@@ -276,7 +245,7 @@ class DatabaseConfigDialog(StandardModal):
             card_container, text="🧭 MODE KONEKSI DATABASE",
             font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
         )
-        mode_head.pack(anchor="w", pady=(SP_0, SP_4))
+        mode_head.pack(anchor="w", pady=(SP_0, SP_2))
 
         mode_bar = tk.Frame(card_container, bg=BG_SURFACE_CARD)
         mode_bar.pack(fill="x", pady=(SP_0, SP_8))
@@ -406,14 +375,14 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_mirror_sync = tk.Button(
             sync_btn_bar, text="🔄 Sinkron Master Data (MySQL ➔ SQLite)", font=(FONT_NAME, 8, "bold"),
             bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", pady=SP_6, command=self._do_mirror_sync
+            relief="flat", cursor="hand2", pady=SP_4, command=self._do_mirror_sync
         )
         self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4))
 
         self.btn_upload_trxs = tk.Button(
             sync_btn_bar, text="⬆️ Unggah Transaksi (SQLite ➔ MySQL)", font=(FONT_NAME, 8, "bold"),
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", pady=SP_6, command=self._do_upload_offline_trxs
+            relief="flat", cursor="hand2", pady=SP_4, command=self._do_upload_offline_trxs
         )
         self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
 
