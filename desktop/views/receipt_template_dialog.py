@@ -104,9 +104,9 @@ class ReceiptTemplateDialog(StandardModal):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
-        # Ukuran proporsional & aman agar muat di resolusi laptop standar (1366x768 / 1280x720)
-        dlg_w = min(1040, max(880, screen_w - 60))
-        dlg_h = min(590, max(460, screen_h - 130))
+        # Ukuran proporsional & lega: form kiri luas tanpa scroll, preview pas seukuran kertas struk kasir
+        dlg_w = min(1120, max(960, screen_w - 50))
+        dlg_h = min(660, max(540, screen_h - 90))
 
         super().__init__(
             parent,
@@ -141,18 +141,18 @@ class ReceiptTemplateDialog(StandardModal):
         body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
         body.pack(fill="both", expand=True)
 
-        # --- LEFT SIDE: CONFIGURATION CARD ---
-        left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_8, relief="solid", bd=1)
+        # --- LEFT SIDE: CONFIGURATION CARD (LEGA, MELEBAR KE KANAN, & BEBAS SCROLL) ---
+        left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_8))
 
-        # Canvas & Scrollbar for left form
+        # Canvas & Scrollbar for left form (sebagai pengaman responsif di layar mini)
         form_canvas = tk.Canvas(left_card, bg=BG_SURFACE_CARD, highlightthickness=0)
         form_scrollbar = ttk.Scrollbar(left_card, orient="vertical", command=form_canvas.yview)
         form_content = tk.Frame(form_canvas, bg=BG_SURFACE_CARD)
 
         form_content.bind(
             "<Configure>",
-            lambda e: form_canvas.configure(scrollregion=form_canvas.bbox("all"))
+            lambda e: [form_canvas.configure(scrollregion=form_canvas.bbox("all")), form_canvas.yview_moveto(0.0)]
         )
         form_window = form_canvas.create_window((0, 0), window=form_content, anchor="nw")
 
@@ -171,13 +171,14 @@ class ReceiptTemplateDialog(StandardModal):
 
         form_canvas.pack(side="left", fill="both", expand=True)
         form_scrollbar.pack(side="right", fill="y")
+        self.after(60, lambda: form_canvas.yview_moveto(0.0))
 
         # Top Control: Ukuran Kertas & Format Kolom
         grp_paper = tk.LabelFrame(
             form_content, text=" 🖨️ Pilihan Format Kertas & Tata Letak ", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6
+            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
-        grp_paper.pack(fill="x", pady=(SP_0, SP_6))
+        grp_paper.pack(fill="x", pady=(SP_0, SP_4))
         grp_paper.columnconfigure(1, weight=1)
 
         tk.Label(grp_paper, text="Format Kertas:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
@@ -288,20 +289,22 @@ class ReceiptTemplateDialog(StandardModal):
         # Section 2: Format Item Belanja
         grp_item = tk.LabelFrame(
             form_content, text=" 🛒 Format Detail Item Belanja ", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6
+            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_item.pack(fill="x", pady=SP_4)
 
         self.var_item_code = tk.BooleanVar(value=False)
         self.var_item_discount = tk.BooleanVar(value=True)
 
-        tk.Checkbutton(grp_item, text="Tampilkan Barcode / Kode PLU Barang", variable=self.var_item_code, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(anchor="w", pady=SP_2)
-        tk.Checkbutton(grp_item, text="Tampilkan Rincian Diskon Promosi per Item", variable=self.var_item_discount, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(anchor="w", pady=SP_2)
+        chk_item_box = tk.Frame(grp_item, bg=BG_SURFACE_CARD)
+        chk_item_box.pack(fill="x", pady=SP_2)
+        tk.Checkbutton(chk_item_box, text="Tampilkan Barcode / Kode PLU Barang", variable=self.var_item_code, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_16))
+        tk.Checkbutton(chk_item_box, text="Tampilkan Rincian Diskon Promosi per Item", variable=self.var_item_discount, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
 
         # Section 3: Footer & Pesan Struk
         grp_footer = tk.LabelFrame(
             form_content, text=" 🧾 Footer & Pesan Penutup Struk ", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6
+            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_footer.pack(fill="x", pady=SP_4)
         grp_footer.columnconfigure(1, weight=1)
@@ -331,34 +334,35 @@ class ReceiptTemplateDialog(StandardModal):
         tk.Checkbutton(chk_ft, text="Cetak Barcode Transaksi (Code-128)", variable=self.var_barcode, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_12))
         tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
 
-        # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW ---
-        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=420, relief="solid", bd=1)
-        right_container.pack(side="right", fill="both", expand=False, padx=(SP_8, SP_0))
+        # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW (SEUKURAN KERTAS STRUK THERMAL 350px) ---
+        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=350, relief="solid", bd=1)
+        right_container.pack_propagate(False)
+        right_container.pack(side="right", fill="y", expand=False, padx=(SP_8, SP_0))
 
-        preview_header = tk.Frame(right_container, bg=BG_MODAL_HEADER, padx=SP_12, pady=SP_6)
+        preview_header = tk.Frame(right_container, bg=BG_MODAL_HEADER, padx=SP_10, pady=SP_6)
         preview_header.pack(fill="x")
 
         tk.Label(
-            preview_header, text="🖨️ Live Preview Nota Thermal",
+            preview_header, text="🖨️ Live Preview Nota",
             font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         self.lbl_col_indicator = tk.Label(
             preview_header, text="[58mm - 32 Kolom]",
-            font=(FONT_NAME, 8, "bold"), fg=BG_INPUT_MUTED, bg=COLOR_SUCCESS, padx=SP_8, pady=SP_2
+            font=(FONT_NAME, 8, "bold"), fg=BG_INPUT_MUTED, bg=COLOR_SUCCESS, padx=SP_6, pady=SP_2
         )
         self.lbl_col_indicator.pack(side="right")
 
         # White Simulated Thermal Receipt Paper
-        paper_bg = tk.Frame(right_container, bg=BG_MODAL_CANVAS, padx=SP_12, pady=SP_10)
+        paper_bg = tk.Frame(right_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
         paper_bg.pack(fill="both", expand=True)
 
-        paper_sheet = tk.Frame(paper_bg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_6, pady=SP_8)
+        paper_sheet = tk.Frame(paper_bg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4, pady=SP_6)
         paper_sheet.pack(fill="both", expand=True)
 
         self.txt_preview = tk.Text(
             paper_sheet, font=(FONT_MONO_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            wrap="none", borderwidth=0, padx=SP_6, pady=SP_4
+            wrap="none", borderwidth=0, padx=SP_4, pady=SP_4, width=42
         )
         scroll_prev_y = ttk.Scrollbar(paper_sheet, orient="vertical", command=self.txt_preview.yview)
         self.txt_preview.configure(yscrollcommand=scroll_prev_y.set)
