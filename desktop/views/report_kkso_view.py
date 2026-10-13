@@ -20,6 +20,7 @@ from desktop.config import client_config
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.views.pagination_helper import TablePaginator
 from desktop.views.inventory_view import (
     generate_berita_acara_text, KKSODocumentPreviewDialog,
     KKSOReconciliationDialog, KKSORevisionHistoryDialog
@@ -107,7 +108,7 @@ class ReportKKSOView(tk.Frame):
         )
         self.cb_status.set("Semua Status")
         self.cb_status.pack(side="left", padx=(SP_0, SP_12), ipady=2)
-        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._on_filter_changed())
 
         tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ctk.CTkEntry(
@@ -116,7 +117,7 @@ class ReportKKSOView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_12))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<KeyRelease>", lambda e: self._on_filter_changed())
         attach_focus_lifecycle(self.ent_search)
 
         # Action Buttons on Right Toolbar
@@ -178,6 +179,24 @@ class ReportKKSOView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
 
+        # Indikator Potongan Limit
+        self.lbl_cutoff_notice = tk.Label(
+            main_card, text="", font=(FONT_NAME, 9, "italic"),
+            fg=COLOR_YELLOW, bg=BG_SURFACE_CARD
+        )
+        self.lbl_cutoff_notice.pack(fill="x", padx=SP_16, pady=(0, 2))
+
+        # Paginasi Terpusat
+        self.paginator = TablePaginator(
+            main_card,
+            on_page_changed_callback=self._render_table,
+            page_size=25,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            compact=False
+        )
+        self.paginator.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+
         self.tree.bind("<Double-1>", lambda e: self._open_selected_recon())
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color):
@@ -205,6 +224,15 @@ class ReportKKSOView(tk.Frame):
         def _on_done(res):
             self.is_loading = False
             self.sessions = res or []
+            if hasattr(self, "lbl_cutoff_notice"):
+                if len(self.sessions) >= 200:
+                    self.lbl_cutoff_notice.configure(
+                        text="⚠️ Menampilkan 200 sesi KKSO terbaru — gunakan filter status atau pencarian untuk melihat sesi lainnya."
+                    )
+                else:
+                    self.lbl_cutoff_notice.configure(text="")
+            if hasattr(self, "paginator"):
+                self.paginator.current_page = 1
             self._render_table()
 
         def _on_err(err):
@@ -212,6 +240,11 @@ class ReportKKSOView(tk.Frame):
             messagebox.showerror("Gagal Memuat Laporan KKSO", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err)
+
+    def _on_filter_changed(self):
+        if hasattr(self, "paginator"):
+            self.paginator.current_page = 1
+        self._render_table()
 
     def _render_table(self):
         for row in self.tree.get_children():
@@ -224,8 +257,8 @@ class ReportKKSOView(tk.Frame):
         finalized_cnt = 0
         total_items_audited = 0
         total_net_var = 0.0
+        filtered_sessions = []
 
-        idx = 1
         for s in self.sessions:
             st = s.get("status", "")
             if st == "FINALIZED":
@@ -248,6 +281,20 @@ class ReportKKSOView(tk.Frame):
 
             if q and q not in op_no.lower() and q not in creator.lower() and q not in finalizer.lower():
                 continue
+
+            filtered_sessions.append(s)
+
+        if hasattr(self, "paginator"):
+            sliced_sessions, start_idx = self.paginator.get_slice(filtered_sessions)
+        else:
+            sliced_sessions, start_idx = filtered_sessions, 0
+
+        for offset, s in enumerate(sliced_sessions, 1):
+            idx = start_idx + offset
+            st = s.get("status", "")
+            op_no = s.get("opname_no", "-")
+            creator = s.get("created_by_name", "-")
+            finalizer = s.get("finalized_by_name", "-") or "-"
 
             tot_it = s.get("total_items", 0)
             cnt_it = s.get("counted_items", 0)
@@ -300,7 +347,6 @@ class ReportKKSOView(tk.Frame):
                 creator,
                 finalizer
             ), tags=(get_zebra_tag(idx - 1),))
-            idx += 1
 
         self.kpi_total_sessions.configure(text=f"{total_sessions} Sesi")
         self.kpi_finalized_sessions.configure(text=f"{finalized_cnt} Sesi")

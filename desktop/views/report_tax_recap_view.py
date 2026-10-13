@@ -35,7 +35,8 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_save, create_btn_cancel
 )
 
 
@@ -90,8 +91,8 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         )
         btn_close.pack(side="right")
 
-        btn_save_txt = create_btn_outline(
-            bottom_bar, text="💾 Simpan Dokumen Teks", command=self._save_as_text, padx=SP_16, pady=SP_6
+        btn_save_txt = create_btn_save(
+            bottom_bar, text="Simpan Dokumen Teks", command=self._save_as_text, padx=SP_16, pady=SP_6, variant="outline"
         )
         btn_save_txt.pack(side="right", padx=(SP_0, SP_10))
 
@@ -922,7 +923,7 @@ class ReportTaxRecapView(tk.Frame):
         btn_exp = create_btn_success(btn_box, text="📥 Unduh CSV e-Faktur", command=_do_export, padx=SP_16, pady=SP_6)
         btn_exp.pack(side="right")
 
-        btn_cancel = create_btn_secondary(btn_box, text="Batal", command=dialog.destroy, padx=SP_12, pady=SP_6)
+        btn_cancel = create_btn_cancel(btn_box, text="Batal", command=dialog.destroy, padx=SP_12, pady=SP_6)
         btn_cancel.pack(side="right", padx=(0, SP_8))
 
         center_window(dialog, 450, 300, self)

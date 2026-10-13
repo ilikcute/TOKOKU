@@ -17,19 +17,27 @@ from desktop.styles import (
     BG_MODAL_CARD,
     BG_STATUS_BAR,
     BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_ERROR_LIGHT,
+    COLOR_AMBER_LIGHT,
     COLOR_BLUE,
+    COLOR_DANGER,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_RED,
+    COLOR_RED_HOVER,
+    COLOR_ROSE,
     FONT_BOLD,
     FONT_NAME,
     FONT_REGULAR,
     FONT_SMALL,
+    TEXT_AMBER_LIGHT,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    TEXT_SKY_ACCENT,
 )
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
@@ -74,7 +82,7 @@ class LogViewerDialog(StandardModal):
         toolbar.pack(fill="x", pady=(SP_0, SP_10))
 
         # Mode Selection (Radio buttons styled cleanly)
-        mode_frame = tk.Frame(toolbar, bg=BG_MODAL_CANVAS, padx=SP_6, pady=SP_4, highlightbackground="#cbd5e1", highlightthickness=1)
+        mode_frame = tk.Frame(toolbar, bg=BG_MODAL_CANVAS, padx=SP_6, pady=SP_4, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
         mode_frame.pack(side="left")
 
         rb_main = tk.Radiobutton(
@@ -87,7 +95,7 @@ class LogViewerDialog(StandardModal):
         rb_error = tk.Radiobutton(
             mode_frame, text="⚠️ Khusus Error & Trouble (error.log)", variable=self.log_mode,
             value="error", command=self._load_log_content, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS,
-            font=FONT_LABEL, fg="#b91c1c", selectcolor=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_RED_HOVER, selectcolor=BG_SURFACE_CARD
         )
         rb_error.pack(side="left")
 
@@ -153,12 +161,12 @@ class LogViewerDialog(StandardModal):
         scrollbar_x.config(command=self.txt_log.xview)
 
         # Konfigurasi Pewarnaan Syntax Log
-        self.txt_log.tag_config("ERROR", foreground="#f87171", font=("Consolas", 9, "bold"))
-        self.txt_log.tag_config("CRITICAL", foreground="#ef4444", font=("Consolas", 9, "bold"))
-        self.txt_log.tag_config("WARNING", foreground="#fbbf24", font=("Consolas", 9, "bold"))
-        self.txt_log.tag_config("INFO", foreground="#38bdf8")
+        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=("Consolas", 9, "bold"))
+        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=("Consolas", 9, "bold"))
+        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=("Consolas", 9, "bold"))
+        self.txt_log.tag_config("INFO", foreground=TEXT_SKY_ACCENT)
         self.txt_log.tag_config("DEBUG", foreground=TEXT_PLACEHOLDER)
-        self.txt_log.tag_config("TRACEBACK", foreground="#fda4af")
+        self.txt_log.tag_config("TRACEBACK", foreground=COLOR_ROSE)
         self.txt_log.tag_config("TIMESTAMP", foreground=TEXT_PLACEHOLDER)
 
         # 4. FOOTER DENGAN PENCARIAN TEKS CEPAT
@@ -189,7 +197,7 @@ class LogViewerDialog(StandardModal):
 
         btn_close = tk.Button(
             footer, text="Tutup Dialog", font=(FONT_NAME, 8, "bold"),
-            bg="#cbd5e1", fg=TEXT_SECONDARY, relief="flat", padx=SP_16, pady=SP_4,
+            bg=BORDER_DEFAULT, fg=TEXT_SECONDARY, relief="flat", padx=SP_16, pady=SP_4,
             cursor="hand2", command=self.destroy
         )
         btn_close.pack(side="right")
@@ -244,7 +252,7 @@ class LogViewerDialog(StandardModal):
             return
 
         self.txt_log.tag_remove("SEARCH_MATCH", "1.0", "end")
-        self.txt_log.tag_config("SEARCH_MATCH", background="#fef08a", foreground=TEXT_PRIMARY)
+        self.txt_log.tag_config("SEARCH_MATCH", background=TEXT_AMBER_LIGHT, foreground=TEXT_PRIMARY)
 
         start_pos = "1.0"
         match_count = 0

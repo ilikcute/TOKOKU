@@ -50,7 +50,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline,
+    create_btn_save, create_btn_add, create_btn_delete
 )
 
 def detect_installed_printers():
@@ -214,8 +215,8 @@ class StationConfigDialog(StandardModal):
 
     def _build_ui(self):
         # 1. BOTTOM ACTION TOOLBAR
-        btn_save = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Konfigurasi Station", size="sm", command=self._do_save_station
+        btn_save = create_btn_save(
+            self.bottom_bar, text="Simpan Konfigurasi Station", size="sm", command=self._do_save_station
         )
         btn_save.pack(side="right", padx=(SP_0, SP_10))
 
@@ -373,13 +374,13 @@ class StationConfigDialog(StandardModal):
         btn_box_top = tk.Frame(tb_top, bg=BG_SURFACE_CARD)
         btn_box_top.pack(side="right")
 
-        btn_new_st = create_btn_success(
-            btn_box_top, text="+ Tambah", size="sm", command=self._reset_to_new_station
+        btn_new_st = create_btn_add(
+            btn_box_top, text="Tambah", size="sm", command=self._reset_to_new_station
         )
         btn_new_st.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_del_st = create_btn_danger(
-            btn_box_top, text="🗑️ Hapus", size="sm", command=self._do_delete_station
+        btn_del_st = create_btn_delete(
+            btn_box_top, text="Hapus", size="sm", command=self._do_delete_station
         )
         btn_del_st.pack(side="left")
 

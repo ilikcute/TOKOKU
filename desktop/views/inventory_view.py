@@ -39,7 +39,8 @@ from desktop.config import client_config
 from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
@@ -82,7 +83,7 @@ class InventoryView(tk.Frame):
         self.btn_kkso_reconcile.pack(side="right", padx=4, pady=6)
 
         self.btn_kkso_cancel = create_btn_danger(
-            self.kkso_banner_frame, text="❌ Batalkan KKSO", command=self._cancel_active_kkso
+            self.kkso_banner_frame, text="✕ Batalkan KKSO", command=self._cancel_active_kkso
         )
         self.btn_kkso_cancel.pack(side="right", padx=4, pady=6)
 
@@ -512,12 +513,12 @@ class InventoryView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg=BG_MAIN, padx=16, pady=10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = create_btn_secondary(
-            bottom_bar, text="✕ Batal", size="sm", command=dlg.destroy
+        btn_cancel = create_btn_cancel(
+            bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_save = create_btn_success(
+        btn_save = create_btn_save(
             bottom_bar, text="Simpan Hasil Opname", size="sm"
         )
         btn_save.pack(side="right", padx=(0, 8))
@@ -586,7 +587,7 @@ class InventoryView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Hasil Opname")
+                btn_save.configure(state="normal", text="💾 Simpan Hasil Opname")
                 ent_act.configure(state="normal")
                 ent_notes.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)

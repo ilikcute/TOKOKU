@@ -28,7 +28,8 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel
 )
 
 
@@ -322,7 +323,7 @@ class ProcurementPOView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = create_btn_secondary(
+        btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
@@ -743,11 +744,11 @@ class ProcurementPOView(tk.Frame):
             # Buttons
             ed_btns = tk.Frame(ed_body, bg=BG_INPUT_MUTED)
             ed_btns.pack(fill="x", pady=(SP_12, SP_0))
-            create_btn_primary(
+            create_btn_save(
                 ed_btns, text="Simpan Qty", size="sm", command=_save_edit
             ).pack(side="right", padx=(SP_6, SP_0))
 
-            create_btn_secondary(
+            create_btn_cancel(
                 ed_btns, text="Batal", size="sm", command=edit_dlg.destroy
             ).pack(side="right")
 

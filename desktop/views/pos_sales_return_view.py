@@ -12,6 +12,8 @@ from desktop.styles import (
     BG_MAIN,
     BG_SURFACE,
     BG_SURFACE_CARD,
+    BG_ERROR,
+    BG_SUCCESS,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -101,11 +103,11 @@ class POSSalesReturnView(tk.Frame):
         card = main_card
 
         # Validasi Shift Kasir Warning Box
-        self.warn_shift_box = tk.Frame(card, bg="#fef2f2", padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_RED)
+        self.warn_shift_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_RED)
         self.lbl_warn_shift = tk.Label(
             self.warn_shift_box,
             text="⚠️ PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
-            font=FONT_LABEL, fg=COLOR_RED, bg="#fef2f2"
+            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR
         )
         self.lbl_warn_shift.pack(anchor="w")
 
@@ -185,11 +187,11 @@ class POSSalesReturnView(tk.Frame):
         self.ent_notes = tk.Entry(settle_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_notes.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
 
-        total_badge = tk.Frame(settle_box, bg="#ecfdf5", padx=SP_12, pady=SP_2, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
+        total_badge = tk.Frame(settle_box, bg=BG_SUCCESS, padx=SP_12, pady=SP_2, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
         total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=SP_6, pady=SP_2)
 
-        tk.Label(total_badge, text="TOTAL REFUND:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg="#ecfdf5").pack(side="left")
-        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg="#ecfdf5")
+        tk.Label(total_badge, text="TOTAL REFUND:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS).pack(side="left")
+        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS)
         self.lbl_total_refund.pack(side="right")
 
         # Qty Adjust Toolbar (Dipack di atas settle_box)

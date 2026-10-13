@@ -280,6 +280,9 @@ def test_attach_focus_lifecycle_and_set_entry_state(root_tk):
 
 def test_inventory_recalculation_dialog_error_handling_closure(root_tk):
     """Test that InventoryRecalculationDialog handles API errors in worker thread without NameError closure issues"""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
     with patch("desktop.views.recalculation_dialog.api_client") as mock_recalc_api, \
          patch("desktop.views.recalculation_dialog.messagebox.showerror") as mock_err_box, \
          patch("desktop.views.recalculation_dialog.messagebox.askyesno", return_value=True):

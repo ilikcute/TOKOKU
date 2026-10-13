@@ -10,6 +10,8 @@ from desktop.styles import (
     BG_MODAL_CARD,
     BG_SURFACE,
     BG_SURFACE_CARD,
+    BG_ERROR,
+    TEXT_ERROR,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -95,13 +97,13 @@ class DatabaseResetDialog(StandardModal):
         card = inner
 
         # 1. Critical Warning Card (Red Danger Alert)
-        warn_box = tk.Frame(card, bg="#fef2f2", padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_RED)
+        warn_box = tk.Frame(card, bg=BG_ERROR, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_RED)
         warn_box.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
         tk.Label(
             warn_box,
             text="⚠️ PERINGATAN KRUSIAL (TIDAK DAPAT DIBATALKAN):",
-            font=FONT_EMPHASIS, fg=COLOR_RED, bg="#fef2f2"
+            font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR
         ).pack(anchor="w")
 
         lbl_warn = tk.Label(
@@ -109,7 +111,7 @@ class DatabaseResetDialog(StandardModal):
             text="• Seluruh transaksi penjualan kasir (POS), riwayat shift, arus kas, dan arsip closing akan DIHAPUS.\n"
                  "• Seluruh data pengadaan (PR, PO, BPB/LPB, Retur Pembelian) dan stok opname akan DIHAPUS.\n"
                  "• Database dikembalikan ke kondisi awal (toko baru buka) hanya dengan Role & User default.",
-            font=FONT_MICRO, fg="#7f1d1d", bg="#fef2f2", justify="left"
+            font=FONT_MICRO, fg=TEXT_ERROR, bg=BG_ERROR, justify="left"
         )
         lbl_warn.pack(anchor="w", pady=(SP_4, SP_0))
         auto_wrap_label(lbl_warn)
@@ -192,7 +194,7 @@ class DatabaseResetDialog(StandardModal):
         )
         self.btn_submit.pack(side="right", padx=(SP_6, SP_0))
 
-        self.btn_cancel.configure(text="❌ Batal")
+        self.btn_cancel.configure(text="✕ Batal")
 
         self.after(80, lambda: self.ent_confirm_word.focus_set())
 

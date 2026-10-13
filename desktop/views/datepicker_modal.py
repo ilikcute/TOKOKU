@@ -13,6 +13,10 @@ from desktop.styles import (
     BORDER_DEFAULT,
     COLOR_BLUE,
     COLOR_PRIMARY,
+    COLOR_DANGER,
+    COLOR_SKY,
+    BG_SUCCESS,
+    BG_INFO_CONTAINER,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -157,7 +161,7 @@ class DatePickerModal(tk.Toplevel):
         # Selected Date Preview Label
         self.lbl_selected_preview = tk.Label(
             card, text="", font=FONT_LABEL,
-            fg=COLOR_PRIMARY, bg="#f0fdf4", padx=SP_8, pady=SP_6, relief="solid", bd=1
+            fg=COLOR_PRIMARY, bg=BG_SUCCESS, padx=SP_8, pady=SP_6, relief="solid", bd=1
         )
         self.lbl_selected_preview.pack(fill="x", pady=(SP_6, SP_0))
         self._update_preview()
@@ -214,7 +218,7 @@ class DatePickerModal(tk.Toplevel):
 
         day_headers = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
         for col_idx, h in enumerate(day_headers):
-            fg_color = "#ef4444" if col_idx == 0 else TEXT_MUTED
+            fg_color = COLOR_DANGER if col_idx == 0 else TEXT_MUTED
             lbl = tk.Label(self.days_frame, text=h, font=FONT_LABEL, fg=fg_color, bg=BG_SURFACE_CARD, pady=SP_4)
             lbl.grid(row=0, column=col_idx, sticky="nsew")
 
@@ -239,15 +243,15 @@ class DatePickerModal(tk.Toplevel):
                         btn_bg=COLOR_BLUE
                         btn_fg=TEXT_ON_DARK
                     elif is_today:
-                        btn_bg = "#e0f2fe"
-                        btn_fg = "#0369a1"
+                        btn_bg = BG_INFO_CONTAINER
+                        btn_fg = COLOR_BLUE
                     else:
                         btn_bg=BG_INPUT_MUTED
-                        btn_fg = "#ef4444" if c_idx == 0 else TEXT_PRIMARY
+                        btn_fg = COLOR_DANGER if c_idx == 0 else TEXT_PRIMARY
 
                     btn = tk.Button(
                         self.days_frame, text=str(day_num), font=(FONT_NAME, 9, "bold" if (is_selected or is_today) else "normal"),
-                        bg=btn_bg, fg=btn_fg, activebackground="#38bdf8", activeforeground=TEXT_ON_DARK,
+                        bg=btn_bg, fg=btn_fg, activebackground=COLOR_SKY, activeforeground=TEXT_ON_DARK,
                         relief="solid" if is_selected else "flat", bd=1 if is_selected else 0,
                         cursor="hand2", command=lambda d=day_num: self._on_day_clicked(d)
                     )

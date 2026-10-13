@@ -9,6 +9,8 @@ from desktop.styles import (
     BG_STATUS_BAR,
     BG_SURFACE_CARD,
     BORDER_FOCUS,
+    BORDER_TEAL_ACCENT,
+    COLOR_AMBER,
     COLOR_BLUE,
     COLOR_BLUE_HOVER,
     COLOR_GREEN,
@@ -62,7 +64,7 @@ class PaymentDialog(StandardModal):
         # Grand Total Badge on modal header
         tot_badge = tk.Frame(self.header_frame, bg=BG_SIDEBAR_HOVER, padx=SP_16, pady=SP_6, relief="solid", bd=1)
         tot_badge.pack(side="right", padx=(SP_10, SP_0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg="#99f6e4", bg=BG_SIDEBAR_HOVER).pack(anchor="e")
+        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=BORDER_TEAL_ACCENT, bg=BG_SIDEBAR_HOVER).pack(anchor="e")
         tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER).pack(anchor="e")
 
         # 1. ACTION BUTTON IN BOTTOM BAR
@@ -90,7 +92,7 @@ class PaymentDialog(StandardModal):
                 method_frame, text=text, font=(FONT_NAME, 11, "bold"),
                 bg=COLOR_BLUE if key == "CASH" else BG_SURFACE_CARD,
                 fg=TEXT_ON_DARK if key == "CASH" else TEXT_MUTED,
-                activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+                activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
                 relief="flat" if key == "CASH" else "solid", bd=1,
                 cursor="hand2", padx=scale_dpi(12), pady=scale_dpi(12),
                 command=lambda m=key: self._select_method(m)
@@ -144,7 +146,7 @@ class PaymentDialog(StandardModal):
         # --- QRIS PANEL ---
         self.qris_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20, relief="solid", bd=1)
         tk.Label(self.qris_panel, text="📱 QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_10, SP_6))
-        tk.Label(self.qris_panel, text="[ SIMULASI QR CODE AKTIF ]", font=(FONT_NAME, 14, "bold"), fg="#d97706", bg=BG_INPUT_MUTED, pady=SP_16).pack()
+        tk.Label(self.qris_panel, text="[ SIMULASI QR CODE AKTIF ]", font=(FONT_NAME, 14, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED, pady=SP_16).pack()
         tk.Label(self.qris_panel, text=f"Total: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack()
         lbl_qris_hint = tk.Label(self.qris_panel, text="Pindai menggunakan GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
         lbl_qris_hint.pack(pady=(SP_4, SP_10))
@@ -170,7 +172,7 @@ class PaymentDialog(StandardModal):
             is_active = (key == method)
             if is_active:
                 btn.configure(
-                    bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1",
+                    bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER,
                     activeforeground=TEXT_ON_DARK, relief="flat"
                 )
             else:

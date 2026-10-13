@@ -6,10 +6,10 @@ from desktop.locale_id import get_today_wib
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_HEADER,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BG_MODAL_HEADER, BG_SUCCESS,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK, TEXT_SKY_ACCENT,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_SUCCESS, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
+    COLOR_SUCCESS, COLOR_BLUE, COLOR_CYAN, COLOR_CYAN_ACCENT, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW,
     COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PURPLE_HOVER,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     FONT_NAME, format_rupiah, center_window, attach_focus_lifecycle,
@@ -25,7 +25,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline, create_btn_cancel
 )
 
 
@@ -351,7 +351,7 @@ class ProcurementPRView(tk.Frame):
 
         lbl_badge = tk.Label(
             header, text="📝", font=(FONT_NAME, 16),
-            bg="#00b4d8", fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            bg=COLOR_CYAN_ACCENT, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
 
@@ -360,7 +360,7 @@ class ProcurementPRView(tk.Frame):
 
         tk.Label(
             title_box, text="Pengajuan Permintaan Pembelian (PR)",
-            font=(FONT_NAME, 14, "bold"), fg="#38bdf8", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -372,7 +372,7 @@ class ProcurementPRView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = create_btn_secondary(
+        btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
@@ -566,7 +566,7 @@ class ProcurementPRView(tk.Frame):
             _refresh_bulk_status()
 
         # Toolbar row
-        toolbar = tk.Frame(card, bg="#f0fdf4", padx=SP_10, pady=SP_6, relief="solid", bd=1)
+        toolbar = tk.Frame(card, bg=BG_SUCCESS, padx=SP_10, pady=SP_6, relief="solid", bd=1)
         toolbar.pack(fill="x", pady=(SP_0, SP_4))
 
         btn_select_all = create_btn_primary(
@@ -586,13 +586,13 @@ class ProcurementPRView(tk.Frame):
 
         lbl_checked = tk.Label(
             toolbar, text="Dipilih: 0/0 item",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg="#f0fdf4"
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         )
         lbl_checked.pack(side="left", padx=(SP_12, SP_0))
 
         lbl_status = tk.Label(
             toolbar, text="Pilih supplier terlebih dahulu",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg="#f0fdf4"
+            font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_SUCCESS
         )
         lbl_status.pack(side="right")
 

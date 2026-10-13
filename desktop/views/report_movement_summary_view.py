@@ -32,6 +32,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.views.pagination_helper import TablePaginator
 
 
 class ReportMovementSummaryView(tk.Frame):
@@ -264,6 +265,17 @@ class ReportMovementSummaryView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
 
+        # Paginasi Terpusat
+        self.paginator = TablePaginator(
+            main_card,
+            on_page_changed_callback=self._render_table,
+            page_size=25,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            compact=False
+        )
+        self.paginator.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+
         self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_open_card_btn())
 
@@ -406,6 +418,9 @@ class ReportMovementSummaryView(tk.Frame):
         else:
             self.filtered_data = list(self.raw_data)
 
+        if hasattr(self, "paginator"):
+            self.paginator.current_page = 1
+
         self._render_table()
 
     def _render_table(self):
@@ -418,7 +433,41 @@ class ReportMovementSummaryView(tk.Frame):
         tot_cl = 0
         tot_val = 0.0
 
-        for idx, r in enumerate(self.filtered_data, 1):
+        for r in self.filtered_data:
+            op = r.get("opening_qty") or 0
+            p_q = r.get("purchase_qty") or 0
+            s_ret = r.get("sales_return_qty") or 0
+            op_surp = r.get("opname_surplus_qty") or 0
+            t_in = r.get("total_in_qty") if r.get("total_in_qty") is not None else (p_q + s_ret + op_surp)
+
+            s_q = r.get("sales_qty") or 0
+            p_ret = r.get("purchase_return_qty") or 0
+            dmg = r.get("damage_loss_qty") or 0
+            op_def = r.get("opname_deficit_qty") or 0
+            t_out = r.get("total_out_qty") if r.get("total_out_qty") is not None else (s_q + p_ret + dmg + op_def)
+
+            cl = r.get("closing_qty") or 0
+            c_val = float(r.get("total_cost_value") or 0.0)
+
+            tot_op += op
+            tot_in += t_in
+            tot_out += t_out
+            tot_cl += cl
+            tot_val += c_val
+
+        self.kpi_opening.configure(text=f"{tot_op:,}".replace(",", "."))
+        self.kpi_in.configure(text=f"+{tot_in:,}".replace(",", "."))
+        self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
+        self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
+        self.kpi_cost.configure(text=format_rupiah(tot_val))
+
+        if hasattr(self, "paginator"):
+            sliced_data, start_idx = self.paginator.get_slice(self.filtered_data)
+        else:
+            sliced_data, start_idx = self.filtered_data, 0
+
+        for offset, r in enumerate(sliced_data, 1):
+            idx = start_idx + offset
             op = r.get("opening_qty") or 0
             p_q = r.get("purchase_qty") or 0
             s_ret = r.get("sales_return_qty") or 0
@@ -434,12 +483,6 @@ class ReportMovementSummaryView(tk.Frame):
             cl = r.get("closing_qty") or 0
             c_val = float(r.get("total_cost_value") or 0.0)
             unit = r.get("unit", "PCS")
-
-            tot_op += op
-            tot_in += t_in
-            tot_out += t_out
-            tot_cl += cl
-            tot_val += c_val
 
             self.tree.insert("", "end", iid=str(r.get("product_id", idx)), values=(
                 idx,
@@ -460,11 +503,6 @@ class ReportMovementSummaryView(tk.Frame):
                 format_rupiah(c_val)
             ), tags=(get_zebra_tag(idx - 1),))
 
-        self.kpi_opening.configure(text=f"{tot_op:,}".replace(",", "."))
-        self.kpi_in.configure(text=f"+{tot_in:,}".replace(",", "."))
-        self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
-        self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
-        self.kpi_cost.configure(text=format_rupiah(tot_val))
         self._update_open_card_btn()
 
     def _open_selected_stock_card(self):

@@ -105,6 +105,15 @@ EMOJI_FALLBACK_MAP = {
     "🔑": "[*]",
     "🏠": "[H]",
     "❌": "[X]",
+    "✕": "[X]",
+    "✗": "[X]",
+    "✓": "[V]",
+    "✔": "[V]",
+    "🖨️": "[P]",
+    "🖨": "[P]",
+    "📥": "[E]",
+    "✏️": "[E]",
+    "✏": "[E]",
 }
 
 def strip_emoji(text: str) -> str:
@@ -358,16 +367,35 @@ BG_DARK_RED = "#7f1d1d"         # Red-900: Dark red banner
 TEXT_RED_LIGHT = "#fecaca"      # Red-200: Light text on dark red
 BG_DARK_AMBER = "#78350f"       # Amber-900: Dark amber banner
 TEXT_AMBER_LIGHT = "#fef08a"    # Amber-200: Light text on dark amber
+BG_DARK_BLUE = "#1e3a8a"       # Blue-900: Dark blue banner
+BG_DARK_PURPLE = "#581c87"     # Purple-900: Dark purple banner
+TEXT_PURPLE_DARK = "#5b21b6"   # Purple-800: Deep purple text
 
 # Soft Borders & Surface Tints
 BORDER_ERROR_LIGHT = "#f87171"   # Red-400: Soft error outline
 BORDER_WARNING_LIGHT = "#fde047" # Yellow-300: Soft warning outline
 BORDER_SUCCESS_LIGHT = "#86efac" # Green-300: Soft success outline
+BORDER_TEAL_ACCENT = "#99f6e4"   # Teal-200: Soft teal border
 BG_WARNING_LIGHT = "#fefce8"     # Yellow-50: Very soft warning surface
+BG_WARNING_CONTAINER = "#fef3c7" # Amber-100: Soft notice badge / container
+BG_ERROR_CONTAINER = "#fee2e2"   # Red-100: Soft negative badge / container
+BG_SUCCESS_CONTAINER = "#d1fae5" # Emerald-100: Soft positive badge / container
+BG_SUCCESS_LIGHT = "#dcfce7"     # Green-100: KPI green surface
+BG_PURPLE_CONTAINER = "#f3e8ff"  # Purple-100: Soft purple badge / container
 BG_INDIGO_TINT = "#eef2ff"       # Indigo-50: KPI indigo surface
 COLOR_INDIGO = "#4338ca"         # Indigo-700: KPI indigo text
 BG_PURPLE_TINT = "#f5f3ff"       # Purple-50: KPI purple surface
 COLOR_PURPLE_VIBRANT = "#8b5cf6" # Violet-500: Vibrant purple accent
+COLOR_AMBER = "#d97706"          # Amber-600: Gold tier / warning accent
+COLOR_AMBER_LIGHT = "#fbbf24"    # Amber-400: Warning text / highlight
+COLOR_EMERALD = "#047857"        # Emerald-700: High-contrast emerald button
+COLOR_EMERALD_DARK = "#065f46"   # Emerald-800: Emerald hover
+COLOR_TEAL = "#0d9488"           # Teal-600: Vibrant teal
+COLOR_TEAL_DARK = "#004d40"      # Teal-900: Button dark teal
+COLOR_TEAL_DEEPEST = "#00382e"   # Teal-950: Button dark teal hover
+COLOR_CYAN_ACCENT = "#00b4d8"    # Cyan accent button
+COLOR_SKY_DARK = "#0284c7"       # Sky-600: Button / link sky dark
+COLOR_ROSE = "#fda4af"           # Rose-300: Debug / log accent
 
 # Dashboard Chart Series Palette
 CHART_PALETTE = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
@@ -378,6 +406,7 @@ PRINT_INK_BLACK = "#000000"     # Tinta hitam murni printer fisik
 PRINT_PAPER_WHITE = "#ffffff"   # Kertas / stiker putih fisik
 PRINT_PAPER_YELLOW = "#ffeb3b"  # Kertas kuning label rak promo fisik
 PRINT_BANNER_RED = "#dc2626"    # Tinta merah pita promo fisik
+PRINT_LABEL_OUTLINE = "#777777" # Garis putus-putus pembatas fisik label rak stiker
 
 
 # -----------------------------------------------------------------------------

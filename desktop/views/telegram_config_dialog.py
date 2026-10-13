@@ -17,11 +17,15 @@ from desktop.styles import (
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
+    COLOR_BLUE_HOVER,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_RED,
     COLOR_SUCCESS,
     COLOR_YELLOW,
+    BG_SUCCESS,
+    BG_WARNING,
+    BG_INFO,
     FONT_BOLD,
     FONT_MONO,
     FONT_MONO_NAME,
@@ -53,7 +57,8 @@ from desktop.telegram_notifier import (
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline,
+    create_btn_save, create_btn_add, create_btn_delete
 )
 
 class TelegramConfigDialog(StandardModal):
@@ -93,8 +98,8 @@ class TelegramConfigDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_save_all = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Semua Pengaturan Telegram", size="sm", command=self._do_save_all
+        btn_save_all = create_btn_save(
+            self.bottom_bar, text="Simpan Semua Pengaturan Telegram", size="sm", command=self._do_save_all
         )
         btn_save_all.pack(side="right", padx=(SP_0, SP_10))
 
@@ -188,7 +193,7 @@ class TelegramConfigDialog(StandardModal):
 
         btn_test_bot = tk.Button(
             bot_sub_f, text="🔌 Tes Koneksi Bot", font=(FONT_NAME, 8, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=SP_10, pady=SP_2, command=self._test_bot_connection
         )
         btn_test_bot.grid(row=0, column=1, sticky="e")
@@ -205,7 +210,7 @@ class TelegramConfigDialog(StandardModal):
         # Badge Status Penerima
         self.lbl_badge_role = tk.Label(
             form_box, text="🔒 Akun Developer & System Administrator (Hardcoded & Read-Only)",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_SUCCESS, bg="#ecfdf5", padx=SP_8, pady=SP_4, relief="solid", bd=1
+            font=(FONT_NAME, 8, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
         )
         self.lbl_badge_role.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
 
@@ -320,8 +325,8 @@ class TelegramConfigDialog(StandardModal):
         btn_form_f = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         btn_form_f.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(SP_8, SP_4))
 
-        self.btn_save_rec = create_btn_success(
-            btn_form_f, text="💾 Simpan Penerima", size="md", command=self._do_save_recipient
+        self.btn_save_rec = create_btn_save(
+            btn_form_f, text="Simpan Penerima", size="md", command=self._do_save_recipient
         )
         self.btn_save_rec.pack(side="left", padx=(SP_0, SP_8))
 
@@ -350,13 +355,13 @@ class TelegramConfigDialog(StandardModal):
         btn_box_top = tk.Frame(tb_top, bg=BG_SURFACE_CARD)
         btn_box_top.pack(side="right")
 
-        btn_new = create_btn_success(
-            btn_box_top, text="➕ Tambah", size="sm", command=self._reset_to_new_recipient
+        btn_new = create_btn_add(
+            btn_box_top, text="Tambah", size="sm", command=self._reset_to_new_recipient
         )
         btn_new.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_del = create_btn_danger(
-            btn_box_top, text="🗑️ Hapus", size="sm", command=self._do_delete_recipient
+        btn_del = create_btn_delete(
+            btn_box_top, text="Hapus", size="sm", command=self._do_delete_recipient
         )
         btn_del.pack(side="left")
 
@@ -525,10 +530,10 @@ class TelegramConfigDialog(StandardModal):
                 badge_text = (
                     "✏️ Akun Developer — Chat ID belum dikonfigurasi, silakan isi Chat ID Telegram Anda lalu Simpan"
                 )
-                badge_fg, badge_bg = COLOR_YELLOW, "#fffbeb"
+                badge_fg, badge_bg = COLOR_YELLOW, BG_WARNING
             else:
                 badge_text = "🔒 Akun Developer & System Administrator (Chat ID Terkunci)"
-                badge_fg, badge_bg = COLOR_SUCCESS, "#ecfdf5"
+                badge_fg, badge_bg = COLOR_SUCCESS, BG_SUCCESS
 
             self.lbl_badge_role.configure(text=badge_text, fg=badge_fg, bg=badge_bg)
 
@@ -548,7 +553,7 @@ class TelegramConfigDialog(StandardModal):
         else:
             self.lbl_badge_role.configure(
                 text="👤 Akun Penerima Notifikasi Tambahan (Dapat Diedit & Disesuaikan)",
-                fg=COLOR_BLUE, bg="#f0f9ff"
+                fg=COLOR_BLUE, bg=BG_INFO
             )
             self.ent_chat_id.configure(state="normal", fg=TEXT_PRIMARY)
             self.ent_recipient_name.configure(state="normal", fg=TEXT_PRIMARY)
@@ -560,7 +565,7 @@ class TelegramConfigDialog(StandardModal):
         self.selected_recipient = None
         self.lbl_badge_role.configure(
             text="➕ Tambah Penerima Notifikasi Baru",
-            fg=COLOR_BLUE, bg="#f0f9ff"
+            fg=COLOR_BLUE, bg=BG_INFO
         )
         self.ent_chat_id.configure(state="normal", fg=TEXT_PRIMARY)
         self.ent_chat_id.delete(0, "end")

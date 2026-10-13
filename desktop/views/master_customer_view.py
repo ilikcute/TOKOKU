@@ -20,6 +20,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PRIMARY,
+    COLOR_PURPLE, COLOR_AMBER, COLOR_DANGER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
@@ -28,7 +29,8 @@ from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
@@ -102,7 +104,7 @@ class MasterCustomerView(tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_success(r1, text="+ Tambah Pelanggan", command=self.open_add_customer_dialog)
+        btn_add = create_btn_add(r1, text="Tambah Pelanggan", command=self.open_add_customer_dialog)
         btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, Tier Filter, Status Filter, Reset, and Live Count
@@ -178,9 +180,9 @@ class MasterCustomerView(tk.Frame):
         # Row tag styles for membership tier & status
         self.tree.tag_configure("tier_regular", foreground=TEXT_MUTED)
         self.tree.tag_configure("tier_silver", foreground=COLOR_BLUE)
-        self.tree.tag_configure("tier_gold", foreground="#d97706")
-        self.tree.tag_configure("tier_platinum", foreground="#7c3aed")
-        self.tree.tag_configure("status_inactive", foreground="#dc2626")
+        self.tree.tag_configure("tier_gold", foreground=COLOR_AMBER)
+        self.tree.tag_configure("tier_platinum", foreground=COLOR_PURPLE)
+        self.tree.tag_configure("status_inactive", foreground=COLOR_DANGER)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
@@ -374,7 +376,7 @@ class MasterCustomerView(tk.Frame):
             resizable=True
         )
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Pelanggan", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Pelanggan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
@@ -593,7 +595,7 @@ class MasterCustomerView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="✓ Simpan Pelanggan")
+                btn_save.configure(state="normal", text="💾 Simpan Pelanggan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -615,7 +617,7 @@ class MasterCustomerView(tk.Frame):
             resizable=True
         )
 
-        btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
         btn_save.pack(side="right", padx=(0, 8))
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)

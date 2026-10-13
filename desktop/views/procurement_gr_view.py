@@ -28,7 +28,8 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline,
+    create_btn_save, create_btn_cancel
 )
 
 
@@ -355,12 +356,12 @@ class ProcurementGRView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = create_btn_secondary(
+        btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
-        btn_save_gr = create_btn_success(
+        btn_save_gr = create_btn_save(
             bottom_bar, text="Simpan Penerimaan (BPB)", size="sm"
         )
         btn_save_gr.pack(side="right", padx=(SP_0, SP_10))
@@ -591,11 +592,11 @@ class ProcurementGRView(tk.Frame):
             f_btn = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
             f_btn.pack()
 
-            create_btn_primary(
-                f_btn, text="Simpan", size="sm", command=_save_qty
+            create_btn_save(
+                f_btn, text="Simpan Qty", size="sm", command=_save_qty
             ).pack(side="left", padx=SP_4)
 
-            create_btn_secondary(
+            create_btn_cancel(
                 f_btn, text="Batal", size="sm", command=eq_dlg.destroy
             ).pack(side="left", padx=SP_4)
 
@@ -747,7 +748,7 @@ class ProcurementGRView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save_gr.configure(state="normal", text="Simpan Penerimaan (BPB)")
+                btn_save_gr.configure(state="normal", text="💾 Simpan Penerimaan (BPB)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

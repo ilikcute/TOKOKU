@@ -71,7 +71,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             header_card,
             text="Tetapkan posisi saldo awal akun (Kas, Bank, Persediaan, Piutang, Peralatan vs Utang & Modal). Total Debit WAJIB sama dengan Total Kredit.",
             font=ctk.CTkFont(family=FONT_NAME, size=11),
-            text_color="#CBD5E1"
+            text_color=BORDER_DEFAULT
         ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
 
         # 2. Control Bar (Toko & Tahun)
@@ -153,7 +153,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         ).pack(side="right")
 
     def _build_table_headers(self):
-        hdr = ctk.CTkFrame(self.scroll_frame, fg_color="#1E293B", corner_radius=4)
+        hdr = ctk.CTkFrame(self.scroll_frame, fg_color=TEXT_SECONDARY, corner_radius=4)
         hdr.pack(fill="x", padx=SP_4, pady=(0, SP_4))
 
         ctk.CTkLabel(hdr, text="Kode", width=scale_dpi(80), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)

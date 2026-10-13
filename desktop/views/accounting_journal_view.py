@@ -29,7 +29,8 @@ from desktop.styles import (
     BG_MODAL_HEADER, BG_MODAL_CANVAS,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK, TEXT_WHITE,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_PRIMARY, COLOR_CYAN,
+    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_RED_HOVER, COLOR_YELLOW, COLOR_PRIMARY, COLOR_CYAN,
+    COLOR_DANGER,
     BG_SUCCESS, BG_ERROR,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
@@ -39,7 +40,11 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.datepicker_modal import DatePickerModal
-from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_success
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_secondary, create_btn_success,
+    create_btn_save, create_btn_cancel
+)
+from desktop.views.pagination_helper import TablePaginator
 
 logger = get_logger("tokoku.gui.accounting_journal")
 
@@ -78,7 +83,7 @@ class ManualJournalModal(tk.Toplevel):
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
         ctk.CTkLabel(
             hdr, text="Buat entri jurnal penyesuaian (MANUAL_ADJUSTMENT). Total Debit WAJIB sama persis dengan Total Kredit.",
-            font=ctk.CTkFont(family=FONT_NAME, size=11), text_color="#CBD5E1"
+            font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=BORDER_DEFAULT
         ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
 
         # Top Form (Tanggal, Toko, Ref, Deskripsi)
@@ -113,7 +118,7 @@ class ManualJournalModal(tk.Toplevel):
         self.ent_desc.pack(side="left", fill="x", expand=True)
 
         # Lines Container
-        lines_header = ctk.CTkFrame(self, fg_color="#1E293B", corner_radius=4)
+        lines_header = ctk.CTkFrame(self, fg_color=TEXT_SECONDARY, corner_radius=4)
         lines_header.pack(fill="x", padx=SP_16, pady=(0, 2))
 
         ctk.CTkLabel(lines_header, text="Akun Buku Besar", width=scale_dpi(320), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_4)
@@ -152,10 +157,10 @@ class ManualJournalModal(tk.Toplevel):
         act_box = ctk.CTkFrame(bottom_card, fg_color="transparent")
         act_box.pack(fill="x", padx=SP_16, pady=(0, SP_12))
 
-        self.btn_save = create_btn_primary(act_box, text="💾 Posting Jurnal", command=self._on_save, width=scale_dpi(180))
+        self.btn_save = create_btn_save(act_box, text="Posting Jurnal", command=self._on_save, width=scale_dpi(180), variant="primary")
         self.btn_save.pack(side="right", padx=(SP_8, 0))
 
-        create_btn_secondary(act_box, text="Batal", command=self.destroy, width=scale_dpi(90)).pack(side="right")
+        create_btn_cancel(act_box, text="Batal", command=self.destroy, width=scale_dpi(90)).pack(side="right")
 
     def _pick_date(self):
         DatePickerModal(self, target_entry=self.ent_date, title="Pilih Tanggal Jurnal")
@@ -201,7 +206,7 @@ class ManualJournalModal(tk.Toplevel):
 
         btn_del = ctk.CTkButton(
             row_f, text="✕", width=scale_dpi(28), height=scale_dpi(28),
-            fg_color="#EF4444", hover_color="#DC2626", text_color=TEXT_WHITE,
+            fg_color=COLOR_DANGER, hover_color=COLOR_RED_HOVER, text_color=TEXT_WHITE,
             command=lambda r=row_data: self._remove_line_row(r)
         )
         btn_del.pack(side="left", padx=SP_4, pady=SP_4)
@@ -338,6 +343,7 @@ class AccountingJournalView(ctk.CTkFrame):
         self.accounts_list = []
         self.journal_entries = []
         self.selected_entry = None
+        self.total_count = 0
 
         self._build_ui()
 
@@ -357,7 +363,7 @@ class AccountingJournalView(ctk.CTkFrame):
             header_card,
             text="Pusat pencatatan seluruh mutasi debit dan kredit otomatis (Penjualan EOD, Pembelian PB, Utang/Piutang, Kasir) & jurnal penyesuaian manual.",
             font=ctk.CTkFont(family=FONT_NAME, size=11),
-            text_color="#CBD5E1"
+            text_color=BORDER_DEFAULT
         ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
 
         # 2. KPI Summary Bar
@@ -425,8 +431,12 @@ class AccountingJournalView(ctk.CTkFrame):
         master_hdr.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
         ctk.CTkLabel(master_hdr, text="📑 DAFTAR ENTRI JURNAL UMUM", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left")
 
+        # Container Tree & Scrollbar
+        tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
+        tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_2))
+
         m_cols = ("entry_no", "date", "source_type", "ref", "desc", "debit", "credit", "status")
-        self.tree_master = ttk.Treeview(master_frame, columns=m_cols, show="headings", selectmode="browse")
+        self.tree_master = ttk.Treeview(tree_container, columns=m_cols, show="headings", selectmode="browse")
         self.tree_master.heading("entry_no", text="No. Jurnal")
         self.tree_master.heading("date", text="Tanggal")
         self.tree_master.heading("source_type", text="Tipe Sumber")
@@ -447,12 +457,30 @@ class AccountingJournalView(ctk.CTkFrame):
 
         setup_treeview_zebra_striping(self.tree_master)
 
-        m_scroll = ttk.Scrollbar(master_frame, orient="vertical", command=self.tree_master.yview)
+        m_scroll = ttk.Scrollbar(tree_container, orient="vertical", command=self.tree_master.yview)
         self.tree_master.configure(yscrollcommand=m_scroll.set)
-        self.tree_master.pack(side="left", fill="both", expand=True, padx=(SP_8, 0), pady=(0, SP_8))
-        m_scroll.pack(side="right", fill="y", padx=(0, SP_8), pady=(0, SP_8))
+        self.tree_master.pack(side="left", fill="both", expand=True)
+        m_scroll.pack(side="right", fill="y")
 
         self.tree_master.bind("<<TreeviewSelect>>", self._on_master_selected)
+
+        # Indikator Peringatan Data Terpotong (Cutoff Notice)
+        self.lbl_cutoff_notice = tk.Label(
+            master_frame, text="", font=(FONT_NAME, 9, "italic"),
+            fg=COLOR_DANGER, bg=BG_SURFACE_CARD
+        )
+        self.lbl_cutoff_notice.pack(fill="x", padx=SP_8, pady=(0, 2))
+
+        # Komponen Paginasi Terpusat
+        self.paginator = TablePaginator(
+            master_frame,
+            on_page_changed_callback=self._on_page_changed,
+            page_size=25,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            compact=False
+        )
+        self.paginator.pack(fill="x", padx=SP_8, pady=(0, SP_4))
 
         # Bottom Pane: Journal Lines Detail
         detail_frame = ctk.CTkFrame(main_split, fg_color=BG_SURFACE_CARD, corner_radius=8)
@@ -496,14 +524,24 @@ class AccountingJournalView(ctk.CTkFrame):
         val_lbl.pack(anchor="w", padx=SP_12, pady=(0, SP_8))
         return val_lbl
 
-    def load_data(self):
-        """Memuat daftar jurnal dari backend API."""
+    def _on_page_changed(self):
+        self.load_data(reset_page=False)
+
+    def load_data(self, reset_page=True):
+        """Memuat daftar jurnal dari backend API dengan server-side pagination terpusat."""
+        if reset_page and hasattr(self, "paginator"):
+            self.paginator.current_page = 1
+
         s_date = self.ent_start.get().strip() or None
         e_date = self.ent_end.get().strip() or None
         src_val = self.cb_source.get()
         src_type = None if src_val == "Semua Sumber" else src_val
         search_q = self.ent_search.get().strip() or None
         store_id = client_config.get("store_id", 1)
+
+        req_page = self.paginator.current_page if hasattr(self, "paginator") else 1
+        is_all = (getattr(self, "paginator", None) and self.paginator.current_page_size_str == "Semua")
+        req_limit = 500 if is_all else (self.paginator.page_size if hasattr(self, "paginator") else 25)
 
         def _fetch():
             res = api_client.get_journal(
@@ -512,8 +550,8 @@ class AccountingJournalView(ctk.CTkFrame):
                 end_date=e_date,
                 source_type=src_type,
                 search=search_q,
-                page=1,
-                limit=200
+                page=req_page,
+                limit=req_limit
             )
             coa = api_client.get_coa(is_active=True) or []
             return res, coa
@@ -525,7 +563,19 @@ class AccountingJournalView(ctk.CTkFrame):
             res, coa = result
             self.accounts_list = coa
             items = res.get("items", []) if isinstance(res, dict) else (res or [])
+            total_count = res.get("total_count", len(items)) if isinstance(res, dict) else len(items)
+            self.total_count = total_count
             self.journal_entries = items
+
+            if hasattr(self, "paginator"):
+                self.paginator.update_pagination(total_count)
+                if is_all and total_count > 500:
+                    self.lbl_cutoff_notice.configure(
+                        text=f"⚠️ Menampilkan 500 entri terbaru dari total {total_count:,} data — persempit rentang tanggal untuk melihat lebih banyak."
+                    )
+                else:
+                    self.lbl_cutoff_notice.configure(text="")
+
             self._render_master()
 
         run_in_background(_fetch, on_done=_on_done, root=self)
@@ -562,7 +612,7 @@ class AccountingJournalView(ctk.CTkFrame):
                 tags=(tag,)
             )
 
-        self.kpi_count.configure(text=f"{len(self.journal_entries)} Entri")
+        self.kpi_count.configure(text=f"{self.total_count:,} Entri" if self.total_count > 0 else "0 Entri")
         self.kpi_debit.configure(text=format_rupiah(tot_deb))
         self.kpi_credit.configure(text=format_rupiah(tot_cred))
         diff = abs(tot_deb - tot_cred)
@@ -635,9 +685,34 @@ class AccountingJournalView(ctk.CTkFrame):
             messagebox.showerror("Error", "Modul 'openpyxl' tidak terpasang di sistem python lokal!", parent=self)
             return
 
-        if not self.journal_entries:
-            messagebox.showwarning("Perhatian", "Tidak ada data jurnal untuk diekspor!", parent=self)
-            return
+        entries_to_export = self.journal_entries
+        if self.total_count > len(self.journal_entries):
+            export_all = messagebox.askyesno(
+                "Opsi Ekspor Buku Besar",
+                f"Terdapat total {self.total_count:,} data jurnal di filter ini (saat ini menampilkan {len(self.journal_entries)} data).\n\n"
+                f"Apakah Anda ingin mengekspor SELURUH {self.total_count:,} data?\n\n"
+                f"• Pilih [Yes] untuk ekspor seluruh data\n"
+                f"• Pilih [No] untuk ekspor halaman aktif saja",
+                parent=self
+            )
+            if export_all:
+                try:
+                    s_date = self.ent_start.get().strip() or None
+                    e_date = self.ent_end.get().strip() or None
+                    src_val = self.cb_source.get()
+                    src_type = None if src_val == "Semua Sumber" else src_val
+                    search_q = self.ent_search.get().strip() or None
+                    store_id = client_config.get("store_id", 1)
+                    entries_to_export = api_client.get_all_journal(
+                        store_id=store_id,
+                        start_date=s_date,
+                        end_date=e_date,
+                        source_type=src_type,
+                        search=search_q
+                    )
+                except Exception as ex:
+                    messagebox.showwarning("Peringatan", f"Gagal mengambil seluruh data ({ex}), mengekspor halaman aktif saja.", parent=self)
+                    entries_to_export = self.journal_entries
 
         filepath = filedialog.asksaveasfilename(
             parent=self,
@@ -670,7 +745,7 @@ class AccountingJournalView(ctk.CTkFrame):
             tot_debit = 0.0
             tot_credit = 0.0
 
-            for j in self.journal_entries:
+            for j in entries_to_export:
                 entry_no = j.get("entry_no")
                 entry_dt = str(j.get("entry_date", ""))[:10]
                 src = j.get("source_type")

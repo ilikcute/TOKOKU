@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from desktop.spacing import SP_2, SP_4, SP_8, SP_16
-from desktop.styles import FONT_NAME, TEXT_MUTED, COLOR_PRIMARY
+from desktop.styles import FONT_NAME, TEXT_MUTED, COLOR_PRIMARY, BG_SURFACE_CARD, TEXT_PRIMARY
 from desktop.views.button_helper import UIButton
 
 class TablePaginator:
@@ -13,7 +13,7 @@ class TablePaginator:
     PAGE_SIZE_OPTIONS = ["15", "25", "50", "100", "Semua"]
     MAX_UNCONFIRMED_ALL_ITEMS = 500
 
-    def __init__(self, parent_frame, on_page_changed_callback, page_size=25, bg="#ffffff", fg="#0f172a", compact=False):
+    def __init__(self, parent_frame, on_page_changed_callback, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, compact=False):
         self.on_page_changed = on_page_changed_callback
         self.compact = compact
         

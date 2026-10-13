@@ -19,7 +19,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
@@ -71,7 +72,7 @@ class MasterRackView(tk.Frame):
         self.btn_view_prods.pack(side="right", padx=2)
         self.btn_view_prods.configure(state="disabled")
 
-        btn_add = create_btn_success(act_box, text="+ Tambah Rak", size="sm", command=self.open_add_rack_dialog)
+        btn_add = create_btn_add(act_box, text="Tambah Rak", size="sm", command=self.open_add_rack_dialog)
         btn_add.pack(side="right", padx=2)
 
         tk.Label(
@@ -580,7 +581,7 @@ class MasterRackView(tk.Frame):
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Rak", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rak", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_rack():
@@ -615,7 +616,7 @@ class MasterRackView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="✓ Simpan Rak")
+                btn_save.configure(state="normal", text="💾 Simpan Rak")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")

@@ -23,6 +23,7 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_RED,
     COLOR_YELLOW,
+    TEXT_TEAL_LIGHT,
     FONT_BOLD,
     FONT_MONO,
     FONT_MONO_NAME,
@@ -90,7 +91,7 @@ class LoginDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Silakan masuk menggunakan akun kasir / staf Anda",
-            font=FONT_CAPTION, fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Main Form Card (White Card Container)

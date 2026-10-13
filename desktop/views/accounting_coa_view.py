@@ -26,7 +26,10 @@ from desktop.styles import (
 from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_20
 from desktop.api_client import api_client, run_in_background
 from desktop.logger import get_logger
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_success, create_btn_secondary,
+    create_btn_save, create_btn_cancel
+)
 
 logger = get_logger("tokoku.gui.accounting_coa")
 
@@ -68,7 +71,7 @@ class AccountFormModal(tk.Toplevel):
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
         ctk.CTkLabel(
             hdr, text="Pastikan kode akun dan saldo normal sesuai kaidah klasifikasi akuntansi.",
-            font=ctk.CTkFont(family=FONT_NAME, size=11), text_color="#CBD5E1"
+            font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=BORDER_DEFAULT
         ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
 
         # Body Form
@@ -125,10 +128,10 @@ class AccountFormModal(tk.Toplevel):
         btn_box = ctk.CTkFrame(self, fg_color="transparent")
         btn_box.pack(fill="x", padx=SP_16, pady=(0, SP_16))
 
-        self.btn_save = create_btn_primary(btn_box, text="💾 Simpan Akun", command=self._on_save, width=scale_dpi(160))
+        self.btn_save = create_btn_save(btn_box, text="Simpan Akun", command=self._on_save, width=scale_dpi(160))
         self.btn_save.pack(side="right", padx=(SP_8, 0))
 
-        create_btn_secondary(btn_box, text="Batal", command=self.destroy, width=scale_dpi(90)).pack(side="right")
+        create_btn_cancel(btn_box, text="Batal", command=self.destroy, width=scale_dpi(90)).pack(side="right")
 
     def _on_type_changed(self, choice):
         # Auto-suggest Saldo Normal berdasarkan tipe akun
@@ -223,7 +226,7 @@ class AccountingCoAView(ctk.CTkFrame):
             header_card,
             text="Daftar akun buku besar untuk pembukuan double-entry, jurnal transaksi otomatis, dan penyusunan laporan keuangan.",
             font=ctk.CTkFont(family=FONT_NAME, size=11),
-            text_color="#CBD5E1"
+            text_color=BORDER_DEFAULT
         ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
 
         # 2. KPI Summary Cards

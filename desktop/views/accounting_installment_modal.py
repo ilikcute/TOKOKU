@@ -15,6 +15,7 @@ from desktop.styles import (
     BG_SIDEBAR_TEAL,
     BG_SURFACE,
     BG_SURFACE_CARD,
+    BG_ERROR,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -42,7 +43,8 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, create_btn_danger
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, create_btn_danger,
+    create_btn_save, create_btn_cancel
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.thermal_printer import print_receipt_silent
@@ -101,13 +103,13 @@ class InstallmentPaymentModal(tk.Toplevel):
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
 
-        self.btn_cancel = create_btn_secondary(
-            bottom_bar, text="✕ Batal", command=self.destroy, padx=SP_16, pady=SP_6
+        self.btn_cancel = create_btn_cancel(
+            bottom_bar, text="Batal", command=self.destroy, padx=SP_16, pady=SP_6
         )
         self.btn_cancel.pack(side="right")
 
-        btn_action_text = "💾 Simpan Pembayaran Utang" if is_ap else "💾 Simpan Setoran Piutang"
-        self.btn_submit = create_btn_success(
+        btn_action_text = "Simpan Pembayaran Utang" if is_ap else "Simpan Setoran Piutang"
+        self.btn_submit = create_btn_save(
             bottom_bar, text=btn_action_text, command=self._submit_installment, padx=SP_16, pady=SP_6
         )
         self.btn_submit.pack(side="right", padx=(SP_0, SP_10))
@@ -147,11 +149,11 @@ class InstallmentPaymentModal(tk.Toplevel):
         tk.Label(sm_grid, text=format_rupiah(paid_val), font=FONT_CAPTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         # Sisa Tagihan Box (Highlighted)
-        rem_frame = tk.Frame(summary_card, bg="#fef2f2", padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
         tk.Label(
             rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}",
-            font=FONT_SUB_SECTION, fg=COLOR_RED, bg="#fef2f2"
+            font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_ERROR
         ).pack(anchor="center")
 
         # Input Fields Card

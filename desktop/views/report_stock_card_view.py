@@ -19,6 +19,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    COLOR_RED_HOVER, BG_SUCCESS, TEXT_SUCCESS, BG_ERROR_CONTAINER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, attach_focus_lifecycle, setup_treeview_zebra_striping, get_zebra_tag
 )
@@ -32,6 +33,7 @@ from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.views.pagination_helper import TablePaginator
 
 
 class ReportStockCardView(tk.Frame):
@@ -178,7 +180,7 @@ class ReportStockCardView(tk.Frame):
         )
         self.cb_movement_type.current(0)
         self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12), ipady=2)
-        self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: self._render_card())
+        self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: (setattr(self.paginator, "current_page", 1) if hasattr(self, "paginator") else None, self._render_card()))
 
         # Export Buttons
         self.btn_export_excel = create_btn_success(
@@ -192,11 +194,11 @@ class ReportStockCardView(tk.Frame):
         self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(main_card, bg="#f0fdf4", relief="solid", bd=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
+        self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="solid", bd=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
         self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_6, SP_8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
-            font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4"
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_SUCCESS, bg=BG_SUCCESS
         )
         self.lbl_prod_info.pack(side="left")
 
@@ -238,7 +240,7 @@ class ReportStockCardView(tk.Frame):
         self.tree.column("notes", width=240, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("negative", background="#fee2e2", foreground="#b91c1c", font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("negative", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=(FONT_NAME, 9, "bold"))
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -247,6 +249,17 @@ class ReportStockCardView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+
+        # Paginasi Terpusat
+        self.paginator = TablePaginator(
+            main_card,
+            on_page_changed_callback=self._render_card,
+            page_size=25,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            compact=False
+        )
+        self.paginator.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, border_color):
         card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -427,6 +440,8 @@ class ReportStockCardView(tk.Frame):
 
         def _on_done(res):
             self.card_data = res
+            if hasattr(self, "paginator"):
+                self.paginator.current_page = 1
             self._render_card()
 
         def _on_err(err):
@@ -473,10 +488,21 @@ class ReportStockCardView(tk.Frame):
 
         movements = self.card_data.get("movements", [])
         sel_type = self.cb_movement_type.get()
-        for idx, m in enumerate(movements, start=1):
+        filtered_movements = []
+        for m in movements:
             movement_type_disp = m.get("movement_type_display", m.get("movement_type", "-"))
             if sel_type != "Semua Mutasi" and not self._matches_movement_type(sel_type, movement_type_disp, m):
                 continue
+            filtered_movements.append(m)
+
+        if hasattr(self, "paginator"):
+            sliced_movements, start_idx = self.paginator.get_slice(filtered_movements)
+        else:
+            sliced_movements, start_idx = filtered_movements, 0
+
+        for offset, m in enumerate(sliced_movements, start=1):
+            idx = start_idx + offset
+            movement_type_disp = m.get("movement_type_display", m.get("movement_type", "-"))
 
             qty_in = m.get('qty_in') or 0
             qty_out = m.get('qty_out') or 0

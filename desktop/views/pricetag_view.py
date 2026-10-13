@@ -13,6 +13,7 @@ from desktop.styles import (
     BG_STATUS_BAR, COLOR_RED_HOVER, COLOR_SUCCESS, COLOR_WARNING, TEXT_WARNING,
     BG_ERROR, BG_TEAL_TINT, BG_DARK_TEAL, TEXT_TEAL_LIGHT,
     PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
+    PRINT_LABEL_OUTLINE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     BG_MODAL_CANVAS, BG_MODAL_CARD
@@ -36,7 +37,7 @@ from desktop.thermal_printer import (
 )
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline, create_btn_add, create_btn_cancel
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.utils.barcode_generator import Code128Generator
@@ -66,7 +67,7 @@ class DashedGridCell(tk.Canvas):
     Di dalam sel, Price Tag ditempatkan dengan batas garis lurus hitam solid (1px solid black border)
     dan memiliki jarak (padding) dari garis potong.
     """
-    def __init__(self, parent, bg="white", card_bg="white", width=95, height=94, cell_pad=2, outline="#777777", dash=(4, 3), **kwargs):
+    def __init__(self, parent, bg="white", card_bg="white", width=95, height=94, cell_pad=2, outline=PRINT_LABEL_OUTLINE, dash=(4, 3), **kwargs):
         super().__init__(parent, bg=bg, width=width, height=height, highlightthickness=0, **kwargs)
         self.cell_pad = cell_pad
         self.outline = outline
@@ -138,8 +139,8 @@ class PriceTagView(tk.Frame):
         act_frame = tk.Frame(header, bg=BG_SURFACE_CARD)
         act_frame.pack(side="right", padx=16, pady=10)
 
-        btn_add_manual = create_btn_success(
-            act_frame, text="+ Tambah Produk Manual", command=self._open_add_manual_dialog
+        btn_add_manual = create_btn_add(
+            act_frame, text="Tambah Produk Manual", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="left", padx=4)
 
@@ -196,8 +197,8 @@ class PriceTagView(tk.Frame):
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
-        btn_desel = create_btn_outline(
-            sel_bar, text="✗ Batal Pilihan", size="sm", command=self._deselect_all
+        btn_desel = create_btn_cancel(
+            sel_bar, text="Batal Pilihan", size="sm", command=self._deselect_all, variant="outline"
         )
         btn_desel.pack(side="left", padx=(0, 4))
 
@@ -933,7 +934,7 @@ class PriceTagView(tk.Frame):
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
-                    outline="#777777", dash=(4, 3)
+                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
                 )
                 content_parent = card.body
             else:
@@ -1102,7 +1103,7 @@ class PriceTagView(tk.Frame):
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
-                    outline="#777777", dash=(4, 3)
+                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
                 )
                 content_parent = card.body
             else:
@@ -1816,7 +1817,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
-                    outline="#777777", dash=(4, 3)
+                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
                 )
                 content_parent = card.body
             else:
@@ -1981,7 +1982,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
-                    outline="#777777", dash=(4, 3)
+                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
                 )
                 content_parent = card.body
             else:

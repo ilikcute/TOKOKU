@@ -8,6 +8,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
+    COLOR_PURPLE, BG_PURPLE_TINT, TEXT_PURPLE_DARK,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -58,7 +59,7 @@ class EOMView(tk.Frame):
 
         lbl_badge = tk.Label(
             head_inner, text="📅", font=(FONT_NAME, 16),
-            bg="#7c3aed", fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
+            bg=COLOR_PURPLE, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_12))
 
@@ -86,7 +87,7 @@ class EOMView(tk.Frame):
 
         tk.Label(
             exec_inner, text="EKSEKUSI PENUTUPAN BUKU BULANAN (MONTH END CLOSING):",
-            font=(FONT_NAME, 10, "bold"), fg="#7c3aed", bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_PURPLE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
@@ -126,14 +127,14 @@ class EOMView(tk.Frame):
         self.progress_eom = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat EOM
-        eom_guide = tk.Frame(exec_inner, bg="#f5f3ff", relief="solid", bd=1, padx=SP_12, pady=SP_8)
+        eom_guide = tk.Frame(exec_inner, bg=BG_PURPLE_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_8)
         eom_guide.pack(fill="x", pady=(SP_4, SP_0))
         txt = (
             "📌 Ketentuan Tutup Buku Bulanan (EOM):\n"
             "• Pastikan seluruh tanggal aktif dalam bulan tersebut telah diselesaikan proses TUTUP HARI (EOD / Z-Report).\n"
             "• Sistem mengunci saldo persediaan bulanan untuk kebutuhan audit akuntansi & pajak, serta menerbitkan Laporan Resmi EOM."
         )
-        lbl_eom_guide = tk.Label(eom_guide, text=txt, font=(FONT_NAME, 8), fg="#5b21b6", bg="#f5f3ff", justify="left")
+        lbl_eom_guide = tk.Label(eom_guide, text=txt, font=(FONT_NAME, 8), fg=TEXT_PURPLE_DARK, bg=BG_PURPLE_TINT, justify="left")
         lbl_eom_guide.pack(anchor="w")
         auto_wrap_label(lbl_eom_guide)
 

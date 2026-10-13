@@ -16,6 +16,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
     COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PRIMARY,
+    COLOR_SUCCESS,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
@@ -24,7 +25,8 @@ from desktop.spacing import SP_0, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
@@ -87,7 +89,7 @@ class MasterSupplierView(tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_success(r1, text="+ Tambah Supplier", command=self.open_add_supplier_dialog)
+        btn_add = create_btn_add(r1, text="Tambah Supplier", command=self.open_add_supplier_dialog)
         btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, PKP Filter, Payment Terms Filter, Reset, and Live Count
@@ -159,7 +161,7 @@ class MasterSupplierView(tk.Frame):
         self.tree.column("product_count", width=80, anchor="center")
 
         # Row tag styles
-        self.tree.tag_configure("pkp_badge", foreground="#16a34a")
+        self.tree.tag_configure("pkp_badge", foreground=COLOR_SUCCESS)
         self.tree.tag_configure("non_pkp_badge", foreground=TEXT_PLACEHOLDER)
         self.tree.tag_configure("tempo_badge", foreground=COLOR_BLUE)
 
@@ -356,7 +358,7 @@ class MasterSupplierView(tk.Frame):
             resizable=True
         )
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Supplier", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Supplier", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)
@@ -526,7 +528,7 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="✓ Simpan Supplier")
+                btn_save.configure(state="normal", text="💾 Simpan Supplier")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -559,7 +561,7 @@ class MasterSupplierView(tk.Frame):
             resizable=True
         )
 
-        btn_save = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
         btn_save.pack(side="right", padx=(0, 8))
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=12)

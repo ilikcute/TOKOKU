@@ -7,6 +7,8 @@ from desktop.styles import (
     BG_MODAL_HEADER,
     BG_STATUS_BAR,
     BG_SURFACE_CARD,
+    BG_TEAL_TINT,
+    BORDER_TEAL_ACCENT,
     COLOR_PRIMARY,
     FONT_BOLD,
     FONT_NAME,
@@ -126,11 +128,11 @@ class ShortcutsDialog(StandardModal):
         super().destroy()
 
     def _create_section_header(self, parent, title):
-        header_frame = tk.Frame(parent, bg="#f0fdfa", padx=SP_10, pady=SP_6, highlightbackground="#99f6e4", highlightthickness=1)
+        header_frame = tk.Frame(parent, bg=BG_TEAL_TINT, padx=SP_10, pady=SP_6, highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1)
         header_frame.pack(fill="x", pady=(SP_10, SP_6))
         tk.Label(
             header_frame, text=title, font=FONT_EMPHASIS,
-            fg=COLOR_PRIMARY, bg="#f0fdfa"
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         ).pack(anchor="w")
 
     def _render_shortcut_grid(self, parent, items):

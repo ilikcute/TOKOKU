@@ -8,6 +8,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY,
+    COLOR_AMBER, COLOR_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -89,7 +90,7 @@ class ClosingArchiveView(tk.Frame):
         
         rb_shift = tk.Radiobutton(
             f_inner, text="⏱️ X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#d97706", activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
@@ -101,7 +102,7 @@ class ClosingArchiveView(tk.Frame):
 
         rb_monthly = tk.Radiobutton(
             f_inner, text="📅 EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg="#7c3aed", activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 

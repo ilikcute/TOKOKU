@@ -17,7 +17,8 @@ from desktop.spacing import SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
@@ -69,7 +70,7 @@ class MasterCategoryView(tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_success(r1, text="+ Tambah Kategori", command=self.open_add_category_dialog)
+        btn_add = create_btn_add(r1, text="Tambah Kategori", command=self.open_add_category_dialog)
         btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, Status Filter, Reset, and Live Count Info
@@ -279,7 +280,7 @@ class MasterCategoryView(tk.Frame):
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Kategori", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Kategori", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
@@ -310,7 +311,7 @@ class MasterCategoryView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="✓ Simpan Kategori")
+                btn_save.configure(state="normal", text="💾 Simpan Kategori")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
                 chk_taxable.configure(state="normal")
@@ -396,7 +397,7 @@ class MasterCategoryView(tk.Frame):
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
-        btn_update = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
         btn_update.pack(side="right", padx=(0, 8))
 
         def _update():

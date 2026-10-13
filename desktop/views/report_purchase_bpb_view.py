@@ -20,6 +20,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    BG_SUCCESS_LIGHT, BG_INFO_CONTAINER, BG_PURPLE_CONTAINER, BG_WARNING_CONTAINER,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
@@ -580,19 +581,19 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # KPI 1: Total Nilai Pembelian
         self.kpi_total_amt = self._create_kpi_card(
-            kpi_frame, 0, "💰 TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, "#dcfce7"
+            kpi_frame, 0, "💰 TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, BG_SUCCESS_LIGHT
         )
         # KPI 2: Total Qty Masuk
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 1, "📦 TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, "#e0f2fe"
+            kpi_frame, 1, "📦 TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, BG_INFO_CONTAINER
         )
         # KPI 3: Total Faktur BPB
         self.kpi_total_docs = self._create_kpi_card(
-            kpi_frame, 2, "📑 TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, "#f3e8ff"
+            kpi_frame, 2, "📑 TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
         )
         # KPI 4: Total Supplier
         self.kpi_total_supp = self._create_kpi_card(
-            kpi_frame, 3, "🏢 SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, "#fef3c7"
+            kpi_frame, 3, "🏢 SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, BG_WARNING_CONTAINER
         )
 
         # ---------------------------------------------------------------------

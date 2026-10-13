@@ -8,9 +8,14 @@ from desktop.styles import (
     BG_SIDEBAR_HOVER,
     BG_STATUS_BAR,
     BG_SURFACE_CARD,
+    BORDER_DEFAULT,
     COLOR_BLUE,
+    COLOR_BLUE_HOVER,
     COLOR_GREEN,
     COLOR_PRIMARY,
+    BG_TEAL_TINT,
+    BORDER_TEAL_ACCENT,
+    COLOR_TEAL,
     FONT_BOLD,
     FONT_NAME,
     FONT_REGULAR,
@@ -49,7 +54,7 @@ class AboutDialog(StandardModal):
 
     def _build_ui(self):
         # Sesuaikan tombol cancel bawaan modal menjadi tombol Tutup
-        self.btn_cancel.configure(text="✓ Tutup [Esc]")
+        self.btn_cancel.configure(text="✕ Tutup [Esc]")
 
         # Tambahkan aksi bantuan cepat di bilah bawah sebelah kiri
         btn_shortcuts = tk.Button(
@@ -61,14 +66,14 @@ class AboutDialog(StandardModal):
 
         btn_view_logs = tk.Button(
             self.bottom_bar, text="📋 Lihat Log", font=FONT_LABEL,
-            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, activebackground="#cbd5e1", activeforeground=TEXT_PRIMARY,
+            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, activebackground=BORDER_DEFAULT, activeforeground=TEXT_PRIMARY,
             relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_viewer
         )
         btn_view_logs.pack(side="left", padx=(SP_0, SP_6))
 
         btn_folder_logs = tk.Button(
             self.bottom_bar, text="📂 Folder Log", font=FONT_LABEL,
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground="#0369a1", activeforeground=TEXT_ON_DARK,
+            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_folder
         )
         btn_folder_logs.pack(side="left", padx=(SP_0, SP_6))
@@ -111,18 +116,18 @@ class AboutDialog(StandardModal):
         self.bind("<Destroy>", self._on_destroy_cleanup)
 
         # 1. HERO BRAND BANNER
-        hero = tk.Frame(scroll_frame, bg="#f0fdfa", padx=SP_16, pady=SP_12, highlightbackground="#99f6e4", highlightthickness=1)
+        hero = tk.Frame(scroll_frame, bg=BG_TEAL_TINT, padx=SP_16, pady=SP_12, highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1)
         hero.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_app = tk.Label(
             hero, text="🏪 TOKOKU POS & RETAIL SYSTEM", font=FONT_SECTION,
-            fg=COLOR_PRIMARY, bg="#f0fdfa"
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         )
         lbl_app.pack(anchor="w")
 
         lbl_ver = tk.Label(
             hero, text="Enterprise Edition • Versi 2.1.0 (Build 2026.09-LTS)", font=FONT_LABEL,
-            fg="#0d9488", bg="#f0fdfa"
+            fg=COLOR_TEAL, bg=BG_TEAL_TINT
         )
         lbl_ver.pack(anchor="w", pady=(SP_2, SP_0))
 

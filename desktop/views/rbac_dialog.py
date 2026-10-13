@@ -45,7 +45,8 @@ from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline, create_btn_warning
+    create_btn_secondary, create_btn_outline, create_btn_warning,
+    create_btn_save, create_btn_add, create_btn_delete, create_btn_edit, create_btn_refresh
 )
 from desktop.views.pagination_helper import TablePaginator
 
@@ -100,8 +101,8 @@ class RolePermissionDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_save = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Hak Akses", size="sm", command=self._do_save
+        btn_save = create_btn_save(
+            self.bottom_bar, text="Simpan Hak Akses", size="sm", command=self._do_save
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
@@ -305,8 +306,8 @@ class UserFormDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_save = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Pengguna", size="sm", command=self._do_save
+        btn_save = create_btn_save(
+            self.bottom_bar, text="Simpan Pengguna", size="sm", command=self._do_save
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
@@ -547,17 +548,17 @@ class RBACDialog(StandardModal):
         u_toolbar = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_6)
         u_toolbar.pack(fill="x", side="top")
 
-        btn_add_u = create_btn_success(
-            u_toolbar, text="+ Tambah Pengguna Baru", size="sm", command=self._open_add_user_dialog
+        btn_add_u = create_btn_add(
+            u_toolbar, text="Tambah Pengguna Baru", size="sm", command=self._open_add_user_dialog
         )
         btn_add_u.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_edit_u = create_btn_primary(
+        btn_edit_u = create_btn_edit(
             u_toolbar, text="Edit Pengguna", size="sm", command=self._open_edit_user_dialog
         )
         btn_edit_u.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_del_u = create_btn_danger(
+        btn_del_u = create_btn_delete(
             u_toolbar, text="Hapus Pengguna", size="sm", command=self._do_delete_user
         )
         btn_del_u.pack(side="left", padx=(SP_0, SP_8))
@@ -648,22 +649,22 @@ class RBACDialog(StandardModal):
         r_toolbar = tk.Frame(tab_roles, bg=BG_SURFACE_CARD, pady=SP_6)
         r_toolbar.pack(fill="x", side="top")
 
-        btn_add_r = create_btn_success(
-            r_toolbar, text="+ Tambah Role Baru", size="sm", command=self._open_add_role_dialog
+        btn_add_r = create_btn_add(
+            r_toolbar, text="Tambah Role Baru", size="sm", command=self._open_add_role_dialog
         )
         btn_add_r.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_edit_r = create_btn_primary(
-            r_toolbar, text="✏️ Atur Hak Akses Role", size="sm", command=self._open_edit_role_dialog
+        btn_edit_r = create_btn_edit(
+            r_toolbar, text="Atur Hak Akses Role", size="sm", command=self._open_edit_role_dialog
         )
         btn_edit_r.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_del_r = create_btn_danger(
+        btn_del_r = create_btn_delete(
             r_toolbar, text="Hapus Role", size="sm", command=self._do_delete_role
         )
         btn_del_r.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_refresh_r = create_btn_secondary(
+        btn_refresh_r = create_btn_refresh(
             r_toolbar, text="Segarkan Role", size="sm", command=self._load_roles
         )
         btn_refresh_r.pack(side="left", padx=(SP_0, SP_8))

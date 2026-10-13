@@ -18,6 +18,13 @@ from desktop.styles import (
     BG_MODAL_HEADER,
     BG_SURFACE,
     BG_SURFACE_CARD,
+    BG_SIDEBAR_HOVER,
+    TEXT_ON_DARK,
+    TEXT_TEAL_LIGHT,
+    BG_WARNING,
+    TEXT_WARNING,
+    BG_DARK_AMBER,
+    COLOR_AMBER,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -50,7 +57,7 @@ from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel
 )
 
 from tools.backup_db import (
@@ -140,7 +147,7 @@ class OperationLoadingModal(tk.Toplevel):
 
         lbl_badge = tk.Label(
             header, text="⚙️", font=("Segoe UI Emoji", 14),
-            bg="#115e59", fg="#ffffff", padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
         )
         lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
 
@@ -149,12 +156,12 @@ class OperationLoadingModal(tk.Toplevel):
 
         tk.Label(
             header_box, text=header_title, font=(FONT_NAME, 11, "bold"),
-            fg="#ffffff", bg=BG_MODAL_HEADER, anchor="w"
+            fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
         ).pack(anchor="w")
 
         tk.Label(
             header_box, text=header_subtitle, font=(FONT_NAME, 8),
-            fg="#ccfbf1", bg=BG_MODAL_HEADER, anchor="w"
+            fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w"
         ).pack(anchor="w", pady=(1, 0))
 
         # 2. Main Body Container
@@ -203,7 +210,7 @@ class OperationLoadingModal(tk.Toplevel):
 
         # 4. Multi-Click Protection Warning Box
         warn_box = tk.Frame(
-            body, bg="#fffbeb", padx=scale_dpi(12), pady=scale_dpi(8),
+            body, bg=BG_WARNING, padx=scale_dpi(12), pady=scale_dpi(8),
             relief="solid", bd=1, highlightbackground=COLOR_YELLOW
         )
         warn_box.pack(fill="x", pady=(scale_dpi(2), 0))
@@ -215,7 +222,7 @@ class OperationLoadingModal(tk.Toplevel):
         )
         tk.Label(
             warn_box, text=warning_message, font=FONT_MICRO,
-            fg="#92400e", bg="#fffbeb", justify="left"
+            fg=TEXT_WARNING, bg=BG_WARNING, justify="left"
         ).pack(anchor="w")
 
         # Mulai siklus timer animasi
@@ -609,12 +616,12 @@ class BackupRestoreDialog(StandardModal):
         tab = self.tab_restore
 
         # Warning / Safety Card
-        warn_card = tk.Frame(tab, bg="#fffbeb", padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
+        warn_card = tk.Frame(tab, bg=BG_WARNING, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
         warn_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_8))
 
         lbl_safety = tk.Label(
             warn_card, text="🛡️ PERLINDUNGAN BERLAPIS & SAFETY NET RESTORE:",
-            font=FONT_LABEL, fg="#92400e", bg="#fffbeb"
+            font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING
         )
         lbl_safety.pack(anchor="w")
         auto_wrap_label(lbl_safety)
@@ -625,7 +632,7 @@ class BackupRestoreDialog(StandardModal):
                  "• Zero-Data-Loss: Sistem secara otomatis membuat Safety Net Backup kondisi database saat ini sebelum menimpa data.\n"
                  "• Verifikasi Checksum SHA-256 wajib lolos untuk mencegah restore file yang rusak/korup.\n"
                  "• Operasi ini dilindungi hak akses khusus Administrator.",
-            font=FONT_MICRO, fg="#78350f", bg="#fffbeb", justify="left"
+            font=FONT_MICRO, fg=BG_DARK_AMBER, bg=BG_WARNING, justify="left"
         )
         lbl_restore.pack(anchor="w", pady=(SP_4, SP_0))
         auto_wrap_label(lbl_restore)
@@ -684,7 +691,7 @@ class BackupRestoreDialog(StandardModal):
 
         self.lbl_meta_warning = tk.Label(
             self.meta_card, text="", font=(FONT_NAME, 8, "bold"),
-            fg="#d97706", bg=BG_INPUT_MUTED, wraplength=480, justify="left"
+            fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left"
         )
 
         # Restore Action Bar
@@ -850,7 +857,7 @@ class BackupRestoreDialog(StandardModal):
         btn_confirm = create_btn_danger(btn_box, text="🔓 Otorisasi & Restore", command=_do_verify, size="md")
         btn_confirm.pack(side="right", padx=(SP_8, SP_0))
 
-        btn_cancel = create_btn_outline(btn_box, text="Batal", command=pwd_win.destroy, size="md")
+        btn_cancel = create_btn_cancel(btn_box, text="Batal", command=pwd_win.destroy, size="md", variant="outline")
         btn_cancel.pack(side="right")
 
         ent_pwd.bind("<Return>", lambda e: _do_verify())

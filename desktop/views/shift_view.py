@@ -63,7 +63,7 @@ from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, fo
 from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save
 )
 from desktop.locale_id import format_datetime_id
 
@@ -596,8 +596,8 @@ class ShiftView(tk.Frame):
             resizable=False
         )
 
-        btn_save = create_btn_success(
-            dlg.bottom_bar, text="💾 Simpan Mutasi Kas", size="sm"
+        btn_save = create_btn_save(
+            dlg.bottom_bar, text="Simpan Mutasi Kas", size="sm"
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
@@ -834,7 +834,7 @@ class ShiftView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="Simpan Mutasi Kas")
+                btn_save.configure(state="normal", text="💾 Simpan Mutasi Kas")
                 ent_amt.configure(state="normal")
                 cb_cat.configure(state="normal")
                 ent_person.configure(state="normal")
@@ -1569,7 +1569,7 @@ class ShiftView(tk.Frame):
         lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         lbl_status.pack(anchor="w", pady=(SP_0, SP_8))
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="💾 Simpan Rekonsiliasi Kas", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rekonsiliasi Kas", size="sm")
         btn_save.pack(side="right", padx=(SP_0, SP_8))
         btn_cancel = dlg.btn_cancel
 

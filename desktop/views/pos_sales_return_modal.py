@@ -12,6 +12,8 @@ from desktop.styles import (
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
     BG_SURFACE_CARD,
+    BG_ERROR,
+    BG_SUCCESS,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -118,12 +120,12 @@ class POSSalesReturnModal(StandardModal):
         # Validasi Shift Kasir
         active_shift = getattr(self.main_app, "active_shift", None) if self.main_app else None
         if not active_shift:
-            warn_box = tk.Frame(card, bg="#fef2f2", padx=SP_12, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_RED)
+            warn_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_RED)
             warn_box.pack(fill="x", padx=SP_12, pady=SP_10)
             lbl_warn = tk.Label(
                 warn_box,
                 text="⚠️ PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
-                font=FONT_EMPHASIS, fg=COLOR_RED, bg="#fef2f2", anchor="w"
+                font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR, anchor="w"
             )
             lbl_warn.pack(anchor="w")
             auto_wrap_label(lbl_warn)
@@ -243,11 +245,11 @@ class POSSalesReturnModal(StandardModal):
         self.ent_notes = tk.Entry(settle_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_notes.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_4, ipady=3)
 
-        total_badge = tk.Frame(settle_box, bg="#ecfdf5", padx=SP_12, pady=SP_4, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
+        total_badge = tk.Frame(settle_box, bg=BG_SUCCESS, padx=SP_12, pady=SP_4, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
         total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=SP_6, pady=SP_4)
 
-        tk.Label(total_badge, text="TOTAL DANA DIKEMBALIKAN:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg="#ecfdf5").pack(anchor="w")
-        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 14, "bold"), fg=COLOR_GREEN, bg="#ecfdf5")
+        tk.Label(total_badge, text="TOTAL DANA DIKEMBALIKAN:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS).pack(anchor="w")
+        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 14, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS)
         self.lbl_total_refund.pack(anchor="e")
 
         # --- 5. BOTTOM ACTION BUTTON ---

@@ -1,94 +1,107 @@
 import tkinter as tk
-from desktop.styles import FONT_NAME, scale_dpi, sanitize_emoji
+from desktop.styles import (
+    FONT_NAME, scale_dpi, sanitize_emoji,
+    COLOR_BLUE, COLOR_BLUE_HOVER,
+    COLOR_EMERALD, COLOR_EMERALD_DARK,
+    COLOR_DANGER, COLOR_RED_HOVER,
+    COLOR_WARNING, COLOR_YELLOW_HOVER,
+    TEXT_PLACEHOLDER, TEXT_MUTED,
+    BG_SURFACE_CARD, TEXT_PRIMARY,
+    BG_APP_CANVAS, BG_INPUT_DISABLED,
+    BG_INFO, BG_INFO_CONTAINER,
+    BG_ERROR, BG_ERROR_CONTAINER,
+    TEXT_ON_DARK,
+    COLOR_TEAL_DARK, COLOR_TEAL_DEEPEST
+)
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
 BUTTON_VARIANTS = {
     "primary": {
-        "bg": "#0369a1",      # Sky-700  — kontras 5.93:1 vs #fff (WCAG AA)
-        "fg": "#ffffff",
-        "hover": "#075985",   # Sky-800
-        "active_bg": "#075985",
-        "active_fg": "#ffffff",
+        "bg": COLOR_BLUE,          # Sky-700  — kontras 5.93:1 vs putih (WCAG AA)
+        "fg": TEXT_ON_DARK,
+        "hover": COLOR_BLUE_HOVER,  # Sky-800
+        "active_bg": COLOR_BLUE_HOVER,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "success": {
-        "bg": "#047857",      # Emerald-700 — kontras 5.48:1 vs #fff (WCAG AA)
-        "fg": "#ffffff",
-        "hover": "#065f46",   # Emerald-900
-        "active_bg": "#065f46",
-        "active_fg": "#ffffff",
+        "bg": COLOR_EMERALD,        # Emerald-700 — kontras 5.48:1 vs putih (WCAG AA)
+        "fg": TEXT_ON_DARK,
+        "hover": COLOR_EMERALD_DARK, # Emerald-800
+        "active_bg": COLOR_EMERALD_DARK,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "danger": {
-        "bg": "#dc2626",
-        "fg": "#ffffff",
-        "hover": "#b91c1c",
-        "active_bg": "#b91c1c",
-        "active_fg": "#ffffff",
+        "bg": COLOR_DANGER,         # Red-600
+        "fg": TEXT_ON_DARK,
+        "hover": COLOR_RED_HOVER,   # Red-700
+        "active_bg": COLOR_RED_HOVER,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "warning": {
-        "bg": "#b45309",      # Amber-700 — kontras 5.02:1 vs #fff (WCAG AA)
-        "fg": "#ffffff",
-        "hover": "#92400e",   # Amber-800
-        "active_bg": "#92400e",
-        "active_fg": "#ffffff",
+        "bg": COLOR_WARNING,        # Amber-700 — kontras 5.02:1 vs putih (WCAG AA)
+        "fg": TEXT_ON_DARK,
+        "hover": COLOR_YELLOW_HOVER, # Amber-800
+        "active_bg": COLOR_YELLOW_HOVER,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "secondary": {
-        "bg": "#64748b",
-        "fg": "#ffffff",
-        "hover": "#475569",
-        "active_bg": "#475569",
-        "active_fg": "#ffffff",
+        "bg": TEXT_PLACEHOLDER,     # Slate-500
+        "fg": TEXT_ON_DARK,
+        "hover": TEXT_MUTED,        # Slate-600
+        "active_bg": TEXT_MUTED,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "dark": {
-        "bg": "#004d40",
-        "fg": "#ffffff",
-        "hover": "#00382e",
-        "active_bg": "#00382e",
-        "active_fg": "#ffffff",
+        "bg": COLOR_TEAL_DARK,
+        "fg": TEXT_ON_DARK,
+        "hover": COLOR_TEAL_DEEPEST,
+        "active_bg": COLOR_TEAL_DEEPEST,
+        "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "outline": {
-        "bg": "#ffffff",
-        "fg": "#0f172a",
-        "hover": "#f1f5f9",
-        "active_bg": "#e2e8f0",
-        "active_fg": "#0f172a",
+        "bg": BG_SURFACE_CARD,
+        "fg": TEXT_PRIMARY,
+        "hover": BG_APP_CANVAS,
+        "active_bg": BG_INPUT_DISABLED,
+        "active_fg": TEXT_PRIMARY,
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 0
     },
     "outline_primary": {
-        "bg": "#ffffff",
-        "fg": "#0369a1",        # Sky-700
-        "hover": "#eff6ff",
-        "active_bg": "#dbeafe",
-        "active_fg": "#0369a1",
+        "bg": BG_SURFACE_CARD,
+        "fg": COLOR_BLUE,           # Sky-700
+        "hover": BG_INFO,
+        "active_bg": BG_INFO_CONTAINER,
+        "active_fg": COLOR_BLUE,
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 0
     },
     "outline_danger": {
-        "bg": "#ffffff",
-        "fg": "#dc2626",
-        "hover": "#fef2f2",
-        "active_bg": "#fee2e2",
-        "active_fg": "#dc2626",
+        "bg": BG_SURFACE_CARD,
+        "fg": COLOR_DANGER,
+        "hover": BG_ERROR,
+        "active_bg": BG_ERROR_CONTAINER,
+        "active_fg": COLOR_DANGER,
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 0
@@ -241,6 +254,59 @@ class UIButton(tk.Button):
 
 
 # =============================================================================
+# STANDAR IKON AKSI RESMI TOKOKU (CANONICAL ACTION ICONS)
+# =============================================================================
+ACTION_ICON_SAVE = "💾"       # Simpan data / submit form / commit transaksi
+ACTION_ICON_CANCEL = "✕"     # Batal / batalkan perubahan / tutup modal
+ACTION_ICON_DELETE = "🗑️"    # Hapus entri / baris / objek
+ACTION_ICON_ADD = "➕"        # Tambah entri / baris baru
+ACTION_ICON_EDIT = "✏️"       # Ubah / koreksi / edit
+ACTION_ICON_REFRESH = "🔄"    # Segarkan data / muat ulang tabel
+ACTION_ICON_PRINT = "🖨️"      # Cetak struk / dokumen / label
+ACTION_ICON_EXPORT = "📥"     # Ekspor ke file (Excel, CSV, teks)
+ACTION_ICON_SEARCH = "🔍"     # Pencarian & filter data
+ACTION_ICON_CLOSE = "✕"      # Tutup jendela / dialog
+
+# Aliases for shorter reference
+ICON_SAVE = ACTION_ICON_SAVE
+ICON_CANCEL = ACTION_ICON_CANCEL
+ICON_DELETE = ACTION_ICON_DELETE
+ICON_ADD = ACTION_ICON_ADD
+ICON_EDIT = ACTION_ICON_EDIT
+ICON_REFRESH = ACTION_ICON_REFRESH
+ICON_PRINT = ACTION_ICON_PRINT
+ICON_EXPORT = ACTION_ICON_EXPORT
+ICON_SEARCH = ACTION_ICON_SEARCH
+ICON_CLOSE = ACTION_ICON_CLOSE
+
+
+def format_action_text(icon: str, text: str = "", default_verb: str = "") -> str:
+    """
+    Format teks tombol aksi dengan ikon standar resmi TOKOKU:
+    - Menghilangkan ikon-ikon lama yang tidak konsisten di awal teks (misal ✓, ✔, ❌, ✗, dll.)
+    - Memastikan kata kerja standar (default_verb) terpasang jika belum ada
+    - Menyisipkan ikon kanonikal di awal teks dengan spasi rapi
+    """
+    if not text:
+        return f"{icon} {default_verb}".strip() if default_verb else icon
+
+    t = text.strip()
+
+    # Bersihkan simbol/ikon lama yang sering menyimpang di awal teks
+    # Contoh: "✓ Simpan Produk", "❌ Batal", "✗ Batal Pilih", "+ Tambah", "💾 Simpan"
+    for sym in ["✓", "✔", "❌", "✗", "✕", "💾", "➕", "+", "🗑️", "🗑", "✏️", "🔄", "🖨️", "🖨", "📥", "🔍"]:
+        if t.startswith(sym):
+            t = t[len(sym):].strip()
+
+    if default_verb:
+        # Jika teks belum diawali kata kerja bawaan (misal "Produk" -> "Simpan Produk")
+        if not t.lower().startswith(default_verb.lower()):
+            t = f"{default_verb} {t}".strip()
+
+    return f"{icon} {t}".strip()
+
+
+# =============================================================================
 # CONVENIENCE FACTORY FUNCTIONS
 # =============================================================================
 def create_button(parent, text, command=None, variant="primary", size="md", **kwargs):
@@ -274,3 +340,119 @@ def create_btn_warning(parent, text, command=None, size="md", **kwargs):
 def create_btn_dark(parent, text, command=None, size="md", **kwargs):
     """Tombol Deep Teal / Brand POS (Teal #004d40)"""
     return UIButton(parent, text=text, command=command, variant="dark", size=size, **kwargs)
+
+
+# =============================================================================
+# ACTION-SPECIFIC FACTORY FUNCTIONS (STANDAR IKON TERPADU)
+# =============================================================================
+def create_btn_save(parent, text="Simpan", command=None, size="sm", **kwargs):
+    """
+    Tombol Simpan Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 💾
+    - Menggunakan varian 'success' (Emerald-700)
+    - Ukuran default 'sm' yang ergonomis di modal dialog & form
+    """
+    final_text = format_action_text(ACTION_ICON_SAVE, text, default_verb="Simpan")
+    variant = kwargs.pop("variant", "success")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_cancel(parent, text="Batal", command=None, size="sm", **kwargs):
+    """
+    Tombol Batal Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi ✕
+    - Menggunakan varian 'secondary' (Slate)
+    - Ukuran default 'sm'
+    """
+    default_verb = "Batal" if ("tutup" not in (text or "").lower()) else ""
+    final_text = format_action_text(ACTION_ICON_CANCEL, text, default_verb=default_verb)
+    variant = kwargs.pop("variant", "secondary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_delete(parent, text="Hapus", command=None, size="sm", **kwargs):
+    """
+    Tombol Hapus Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 🗑️
+    - Menggunakan varian 'danger' (Red-600)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_DELETE, text, default_verb="Hapus")
+    variant = kwargs.pop("variant", "danger")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_add(parent, text="Tambah", command=None, size="sm", **kwargs):
+    """
+    Tombol Tambah Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi ➕
+    - Menggunakan varian 'success' (Emerald-700)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_ADD, text, default_verb="Tambah")
+    variant = kwargs.pop("variant", "success")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_edit(parent, text="Edit", command=None, size="sm", **kwargs):
+    """
+    Tombol Edit / Ubah Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi ✏️
+    - Menggunakan varian 'primary' (Sky-700)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_EDIT, text, default_verb="")
+    variant = kwargs.pop("variant", "primary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_refresh(parent, text="Segarkan", command=None, size="sm", **kwargs):
+    """
+    Tombol Segarkan / Refresh Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 🔄
+    - Menggunakan varian 'secondary' (Slate)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_REFRESH, text, default_verb="")
+    variant = kwargs.pop("variant", "secondary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_print(parent, text="Cetak", command=None, size="sm", **kwargs):
+    """
+    Tombol Cetak Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 🖨️
+    - Menggunakan varian 'primary' (Sky-700)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_PRINT, text, default_verb="")
+    variant = kwargs.pop("variant", "primary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_export(parent, text="Ekspor", command=None, size="sm", **kwargs):
+    """
+    Tombol Ekspor Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 📥
+    - Menggunakan varian 'outline'
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_EXPORT, text, default_verb="")
+    variant = kwargs.pop("variant", "outline")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_search(parent, text="Cari", command=None, size="sm", **kwargs):
+    """
+    Tombol Cari Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi 🔍
+    - Menggunakan varian 'primary' (Sky-700)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_SEARCH, text, default_verb="")
+    variant = kwargs.pop("variant", "primary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_close(parent, text="Tutup", command=None, size="sm", **kwargs):
+    """
+    Tombol Tutup Standar Resmi TOKOKU:
+    - Otomatis menyisipkan ikon resmi ✕
+    - Menggunakan varian 'secondary' (Slate)
+    - Ukuran default 'sm'
+    """
+    final_text = format_action_text(ACTION_ICON_CLOSE, text, default_verb="")
+    variant = kwargs.pop("variant", "secondary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+

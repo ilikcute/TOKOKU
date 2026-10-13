@@ -17,7 +17,8 @@ from desktop.spacing import SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
@@ -67,7 +68,7 @@ class MasterUnitView(tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_success(r1, text="+ Tambah Satuan", command=self.open_add_unit_dialog)
+        btn_add = create_btn_add(r1, text="Tambah Satuan", command=self.open_add_unit_dialog)
         btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, Status Filter, Reset, and Live Count Info
@@ -278,7 +279,7 @@ class MasterUnitView(tk.Frame):
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Simpan Satuan", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Satuan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_unit():
@@ -313,7 +314,7 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="✓ Simpan Satuan")
+                btn_save.configure(state="normal", text="💾 Simpan Satuan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -382,7 +383,7 @@ class MasterUnitView(tk.Frame):
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar
-        btn_update = create_btn_primary(dlg.bottom_bar, text="💾 Simpan Perubahan", size="sm")
+        btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
         btn_update.pack(side="right", padx=(0, 8))
 
         def _submit_edit_unit():

@@ -4,6 +4,7 @@ import customtkinter as ctk
 
 from desktop.styles import (
     BG_APP_CANVAS, BG_SURFACE_CARD, BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
+    BG_SIDEBAR_HOVER, TEXT_TEAL_LIGHT,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_PRIMARY, COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW,
@@ -13,7 +14,8 @@ from desktop.styles import (
 )
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel
 )
 
 class StandardModal(tk.Toplevel):
@@ -89,7 +91,7 @@ class StandardModal(tk.Toplevel):
         if icon_symbol:
             self.lbl_badge = tk.Label(
                 self.header_frame, text=icon_symbol, font=("Segoe UI Emoji", 14),
-                bg="#115e59", fg="#ffffff", padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
+                bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
             )
             self.lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
 
@@ -98,14 +100,14 @@ class StandardModal(tk.Toplevel):
 
         self.lbl_modal_title = tk.Label(
             title_box, text=title, font=(FONT_NAME, 12, "bold"),
-            fg="#ffffff", bg=BG_MODAL_HEADER, anchor="w"
+            fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
         )
         self.lbl_modal_title.pack(anchor="w")
 
         if subtitle:
             self.lbl_modal_subtitle = tk.Label(
                 title_box, text=subtitle, font=(FONT_NAME, 9),
-                fg="#ccfbf1", bg=BG_MODAL_HEADER, anchor="w",
+                fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w",
                 wraplength=max(scale_dpi(400), width - scale_dpi(130)), justify="left"
             )
             self.lbl_modal_subtitle.pack(anchor="w", pady=(1, 0))
@@ -115,8 +117,8 @@ class StandardModal(tk.Toplevel):
         self.bottom_bar.pack(fill="x", side="bottom")
 
         # Tombol Batal / Tutup Standar di Kanan
-        self.btn_cancel = create_btn_secondary(
-            self.bottom_bar, text="✕ Batal [Esc]",
+        self.btn_cancel = create_btn_cancel(
+            self.bottom_bar, text="Batal [Esc]",
             command=self.close_modal, size="sm"
         )
         self.btn_cancel.pack(side="right", padx=(scale_dpi(6), 0))

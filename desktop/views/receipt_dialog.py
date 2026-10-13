@@ -4,9 +4,10 @@ import re
 from PIL import Image, ImageTk
 
 from desktop.styles import (
+    BG_INPUT_MUTED, BG_MODAL_CARD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     FONT_NAME, FONT_MONO_NAME,
-    center_window, BG_MODAL_CARD
+    center_window
 )
 from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
@@ -50,7 +51,7 @@ class ReceiptDialog(StandardModal):
         paper_card.pack(fill="both", expand=True)
 
         text_widget = tk.Text(
-            paper_card, font=(FONT_MONO_NAME, 9), bg="#f8fafc", fg="#0f172a",
+            paper_card, font=(FONT_MONO_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
             wrap="none", relief="solid", bd=1, padx=12, pady=10
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
@@ -76,7 +77,7 @@ class ReceiptDialog(StandardModal):
             if len(trx_code) >= 4:
                 try:
                     barcode_pil = Code128Generator.generate_image(
-                        trx_code, module_width=1, height=42, show_text=True, bg_color="#f8fafc"
+                        trx_code, module_width=1, height=42, show_text=True, bg_color=BG_INPUT_MUTED
                     )
                     self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
                     text_widget.insert("end", "\n\n", "center")

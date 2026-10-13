@@ -8,7 +8,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
-    COLOR_PRIMARY,
+    COLOR_PRIMARY, COLOR_DANGER, BG_STATUS_BAR,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -58,7 +58,7 @@ class EODView(tk.Frame):
 
         lbl_badge = tk.Label(
             top_header, text="📊", font=(FONT_NAME, 13),
-            bg=COLOR_PRIMARY, fg="#ffffff", width=2, height=1, relief="flat"
+            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_8))
 
@@ -204,7 +204,7 @@ class EODView(tk.Frame):
 
         tk.Label(
             exec_inner, text="🔒 FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
-            font=(FONT_NAME, 10, "bold"), fg="#dc2626", bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         info_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
@@ -346,23 +346,23 @@ class EODView(tk.Frame):
             self.tab_frame_hist.pack_forget()
             self.tab_frame_exec.pack(fill="both", expand=True)
             self.btn_tab_exec.configure(
-                bg=COLOR_PRIMARY, fg="#ffffff",
-                activebackground=COLOR_PRIMARY, activeforeground="#ffffff"
+                bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
+                activebackground=COLOR_PRIMARY, activeforeground=TEXT_ON_DARK
             )
             self.btn_tab_hist.configure(
-                bg="#e2e8f0", fg=TEXT_SECONDARY,
-                activebackground="#cbd5e1", activeforeground=TEXT_SECONDARY
+                bg=BG_STATUS_BAR, fg=TEXT_SECONDARY,
+                activebackground=BORDER_DEFAULT, activeforeground=TEXT_SECONDARY
             )
         else:
             self.tab_frame_exec.pack_forget()
             self.tab_frame_hist.pack(fill="both", expand=True)
             self.btn_tab_hist.configure(
-                bg=COLOR_PRIMARY, fg="#ffffff",
-                activebackground=COLOR_PRIMARY, activeforeground="#ffffff"
+                bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
+                activebackground=COLOR_PRIMARY, activeforeground=TEXT_ON_DARK
             )
             self.btn_tab_exec.configure(
-                bg="#e2e8f0", fg=TEXT_SECONDARY,
-                activebackground="#cbd5e1", activeforeground=TEXT_SECONDARY
+                bg=BG_STATUS_BAR, fg=TEXT_SECONDARY,
+                activebackground=BORDER_DEFAULT, activeforeground=TEXT_SECONDARY
             )
 
 

@@ -20,6 +20,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
+    BG_DARK_RED, BG_DARK_BLUE, BG_DARK_TEAL, BG_DARK_PURPLE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle,
     setup_treeview_zebra_striping, get_zebra_tag
@@ -302,10 +303,10 @@ class ReportPurchaseReturnView(tk.Frame):
 
         self.kpi_cards = {}
         cards_cfg = [
-            ("total_count", "📑 TOTAL DOKUMEN RETUR", "0 Dokumen", "#7f1d1d", COLOR_RED),
-            ("total_qty", "📦 TOTAL KUANTITAS DIRETUR", "0 Unit / PCS", "#1e3a8a", COLOR_CYAN),
-            ("total_amount", "💵 TOTAL DPP RETUR", "Rp 0", "#064e3b", COLOR_GREEN),
-            ("total_tax", "⚖️ PPN MASUKAN DIRETUR", "Rp 0", "#581c87", COLOR_PURPLE),
+            ("total_count", "📑 TOTAL DOKUMEN RETUR", "0 Dokumen", BG_DARK_RED, COLOR_RED),
+            ("total_qty", "📦 TOTAL KUANTITAS DIRETUR", "0 Unit / PCS", BG_DARK_BLUE, COLOR_CYAN),
+            ("total_amount", "💵 TOTAL DPP RETUR", "Rp 0", BG_DARK_TEAL, COLOR_GREEN),
+            ("total_tax", "⚖️ PPN MASUKAN DIRETUR", "Rp 0", BG_DARK_PURPLE, COLOR_PURPLE),
         ]
         for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
             card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)

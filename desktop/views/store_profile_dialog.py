@@ -20,7 +20,7 @@ from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_20, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success
+from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save
 
 
 class StoreProfileDialog(StandardModal):
@@ -158,8 +158,8 @@ class StoreProfileDialog(StandardModal):
         self.cb_status.current(0)
 
         # ACTION BUTTON IN BOTTOM BAR
-        btn_save = create_btn_primary(
-            self.bottom_bar, text="💾 Simpan Profil Toko", size="sm", command=self._do_save
+        btn_save = create_btn_save(
+            self.bottom_bar, text="Simpan Profil Toko", size="sm", command=self._do_save
         )
         btn_save.pack(side="right", padx=(SP_8, SP_0))
 

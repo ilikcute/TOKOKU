@@ -33,7 +33,8 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_dark
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_dark,
+    create_btn_save, create_btn_cancel
 )
 from desktop.utils.barcode_generator import Code128Generator
 
@@ -174,8 +175,8 @@ class BarcodePrintView(tk.Frame):
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
-        btn_desel_all = create_btn_secondary(
-            b_row1, text="✗ Batal Pilih", size="sm", command=self._deselect_all_visible
+        btn_desel_all = create_btn_cancel(
+            b_row1, text="Batal Pilih", size="sm", command=self._deselect_all_visible
         )
         btn_desel_all.pack(side="left")
 
@@ -435,8 +436,8 @@ class BarcodePrintView(tk.Frame):
         btn_f = tk.Frame(card, bg=BG_SURFACE_CARD)
         btn_f.pack(fill="x", pady=(10, 0))
 
-        tk.Button(btn_f, text="Batal", font=FONT_CAPTION, bg=TEXT_PLACEHOLDER, fg=TEXT_ON_DARK, relief="flat", command=dlg.destroy).pack(side="right", padx=(4, 0))
-        tk.Button(btn_f, text="Simpan", font=FONT_LABEL, bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", command=_save).pack(side="right")
+        create_btn_cancel(btn_f, text="Batal", size="sm", command=dlg.destroy).pack(side="right", padx=(4, 0))
+        create_btn_save(btn_f, text="Simpan", size="sm", command=_save).pack(side="right")
         center_window(dlg, 360, 180, self.winfo_toplevel())
 
     def _select_all_visible(self):

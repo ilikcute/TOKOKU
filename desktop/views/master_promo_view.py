@@ -11,14 +11,16 @@ from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD,
-    BG_MODAL_CANVAS, COLOR_SUCCESS
+    BG_MODAL_CANVAS, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
+    BG_SUCCESS, BG_WARNING, TEXT_WARNING, TEXT_SUCCESS
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
@@ -116,7 +118,7 @@ class MasterPromoView(tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_success(r1, text="+ Tambah Promosi", command=self.open_add_promo_dialog)
+        btn_add = create_btn_add(r1, text="Tambah Promosi", command=self.open_add_promo_dialog)
         btn_add.pack(side="right", padx=2)
 
         # Row 2: Search, Filter Type, Status Filter, Reset, and Live Count Info
@@ -397,7 +399,7 @@ class MasterPromoView(tk.Frame):
             resizable=True
         )
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="✓ Daftarkan Promosi" if not is_edit else "💾 Simpan Perubahan", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Promosi" if not is_edit else "Simpan Perubahan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         btn_simulate = create_btn_primary(dlg.bottom_bar, text="⚡ Jalankan Simulasi Margin", size="sm")
@@ -655,7 +657,7 @@ class MasterPromoView(tk.Frame):
 
         self.lbl_sim_status = tk.Label(
             card4, text="🟢 Status Margin: AMAN (Siap Disimulasikan)", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_GREEN, bg="#ecfdf5", padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
+            fg=COLOR_GREEN, bg=BG_SUCCESS, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
         )
         self.lbl_sim_status.pack(fill="x", pady=(0, 6))
 
@@ -1036,21 +1038,21 @@ class MasterPromoView(tk.Frame):
                     if st == "LOSS":
                         self.lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Toko Merugi!",
-                            fg=TEXT_ON_DARK, bg="#ef4444"
+                            fg=TEXT_ON_DARK, bg=COLOR_DANGER
                         )
-                        lbl_sim_margin.configure(fg="#dc2626")
+                        lbl_sim_margin.configure(fg=COLOR_DANGER)
                         lbl_sim_warning.configure(text=first_item.get("warning_message") or "Peringatan: Harga jual di bawah modal HPP!")
                     elif st == "LOW_MARGIN":
                         self.lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Laba Sangat Rendah",
-                            fg="#854d0e", bg="#fef9c3"
+                            fg=TEXT_WARNING, bg=BG_WARNING
                         )
-                        lbl_sim_margin.configure(fg="#d97706")
+                        lbl_sim_margin.configure(fg=COLOR_WARNING)
                         lbl_sim_warning.configure(text=first_item.get("warning_message") or "")
                     else:
                         self.lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Margin Profit Memadai (≥ 5%)",
-                            fg="#065f46", bg="#d1fae5"
+                            fg=TEXT_SUCCESS, bg=BG_SUCCESS
                         )
                         lbl_sim_margin.configure(fg=COLOR_SUCCESS)
                         lbl_sim_warning.configure(text="")
@@ -1427,7 +1429,7 @@ class MasterPromoView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "✓ Daftarkan Promosi")
+                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "💾 Simpan Promosi")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

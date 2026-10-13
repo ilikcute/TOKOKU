@@ -15,6 +15,7 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
     BG_STATUS_BAR, COLOR_YELLOW_HOVER, COLOR_DANGER,
     BG_ERROR, BG_SUCCESS, BG_WARNING, TEXT_SKY_ACCENT, BORDER_WARNING_LIGHT,
+    BORDER_SUCCESS_LIGHT, TEXT_TEAL_LIGHT,
     TEXT_SUCCESS, TEXT_ERROR,
     PRINT_INK_BLACK,
     COLOR_PRIMARY, COLOR_SUCCESS,
@@ -34,7 +35,7 @@ from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel
 )
 
 # --- M4: Persist pending sales ke disk ---
@@ -459,7 +460,7 @@ class PromoDetailModal(tk.Toplevel):
         top_h = tk.Frame(header, bg=BG_SURFACE_CARD)
         top_h.pack(fill="x", padx=12, pady=(10, 4))
         tk.Label(top_h, text="🎁 MEKANISME & KETENTUAN PROMO", font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
-        status_lbl = tk.Label(top_h, text="🟢 AKTIF BERJALAN", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg="#ecfdf5", padx=6, pady=2, relief="solid", bd=1)
+        status_lbl = tk.Label(top_h, text="🟢 AKTIF BERJALAN", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS, padx=6, pady=2, relief="solid", bd=1)
         status_lbl.pack(side="right")
 
         title_row = tk.Frame(header, bg=BG_SURFACE_CARD)
@@ -541,10 +542,10 @@ class PromoDetailModal(tk.Toplevel):
             row_c += 1
 
         # Card B: Panduan Mekanisme Bagi Kasir
-        card_guide = ctk.CTkFrame(body_scroll, fg_color="#f0fdf4", corner_radius=8, border_width=1, border_color="#86efac")
+        card_guide = ctk.CTkFrame(body_scroll, fg_color=BG_SUCCESS, corner_radius=8, border_width=1, border_color=BORDER_SUCCESS_LIGHT)
         card_guide.pack(fill="x", pady=(0, 8))
 
-        tk.Label(card_guide, text="💡 PANDUAN CARA KERJA & MEKANISME KASIR", font=(FONT_NAME, 9, "bold"), fg="#166534", bg="#f0fdf4").pack(anchor="w", padx=12, pady=(10, 4))
+        tk.Label(card_guide, text="💡 PANDUAN CARA KERJA & MEKANISME KASIR", font=(FONT_NAME, 9, "bold"), fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w", padx=12, pady=(10, 4))
 
         if ptype == "BUY_X_GET_Y":
             prod_n = p.get("product_name") or "Produk Target"
@@ -582,7 +583,7 @@ class PromoDetailModal(tk.Toplevel):
                 f"3. Potongan langsung terlihat di kolom Diskon pada daftar transaksi kasir."
             )
 
-        tk.Label(card_guide, text=guide_txt, font=(FONT_NAME, 9), fg="#15803d", bg="#f0fdf4", justify="left", padx=12).pack(anchor="w", pady=(0, 10))
+        tk.Label(card_guide, text=guide_txt, font=(FONT_NAME, 9), fg=COLOR_SUCCESS, bg=BG_SUCCESS, justify="left", padx=12).pack(anchor="w", pady=(0, 10))
 
         # Card C: Kebijakan Stacking & Floor Price
         card_policy = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -938,8 +939,8 @@ class POSView(tk.Frame):
         # Tombol Tutup Kasir / Menu Utama di Header Kanan
         self.btn_close_pos = ctk.CTkButton(
             header_frame, text="🚪 Tutup Kasir / Menu Utama",
-            font=(FONT_NAME, 9, "bold"), fg_color="#dc2626", hover_color="#b91c1c",
-            text_color="#ffffff", height=scale_dpi(32), corner_radius=6,
+            font=(FONT_NAME, 9, "bold"), fg_color=COLOR_DANGER, hover_color=COLOR_RED_HOVER,
+            text_color=TEXT_ON_DARK, height=scale_dpi(32), corner_radius=6,
             command=self.close_pos
         )
         self.btn_close_pos.pack(side="right", padx=(6, 10), pady=4)
@@ -1039,7 +1040,7 @@ class POSView(tk.Frame):
         scroll_cart_x = ttk.Scrollbar(cart_box, orient="horizontal", command=self.cart_tree.xview)
         self.cart_tree.configure(yscrollcommand=scroll_cart.set, xscrollcommand=scroll_cart_x.set)
         setup_treeview_zebra_striping(self.cart_tree)
-        self.cart_tree.tag_configure("reward_row", background="#f0fdf4", foreground="#15803d")
+        self.cart_tree.tag_configure("reward_row", background=BG_SUCCESS, foreground=COLOR_SUCCESS)
         scroll_cart_x.pack(side="bottom", fill="x")
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
@@ -1263,8 +1264,8 @@ class POSView(tk.Frame):
         # Banner TOTAL TAGIHAN: teal bg + Consolas 22pt bold — kontras 6.5:1 di atas #0f766e
         banner_total = tk.Frame(card_totals, bg=COLOR_PRIMARY)
         banner_total.pack(fill="x", padx=0, pady=(2, 0))
-        tk.Label(banner_total, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg="#ccfbf1", bg=COLOR_PRIMARY).pack(side="left", padx=10, pady=(4, 2))
-        self.lbl_grand_total = tk.Label(banner_total, text="Rp 0", font=FONT_LARGE_TOTAL, fg="#ffffff", bg=COLOR_PRIMARY)
+        tk.Label(banner_total, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=TEXT_TEAL_LIGHT, bg=COLOR_PRIMARY).pack(side="left", padx=10, pady=(4, 2))
+        self.lbl_grand_total = tk.Label(banner_total, text="Rp 0", font=FONT_LARGE_TOTAL, fg=TEXT_ON_DARK, bg=COLOR_PRIMARY)
         self.lbl_grand_total.pack(side="right", padx=10, pady=4)
 
         # 4. FORM PEMBAYARAN TERPADU (IN-PLACE SETTLEMENT)
@@ -1892,7 +1893,7 @@ class POSView(tk.Frame):
             self._recall_pending(int(sel[0]))
 
         create_btn_primary(btn_bar, text="Recall Transaksi Terpilih", command=_do_recall).pack(side="left", padx=4)
-        create_btn_secondary(btn_bar, text="Batal", command=dlg.destroy).pack(side="left", padx=4)
+        create_btn_cancel(btn_bar, text="Batal", command=dlg.destroy).pack(side="left", padx=4)
 
         tree.bind("<Double-1>", lambda e: _do_recall())
 

@@ -25,7 +25,8 @@ from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline
+    create_btn_secondary, create_btn_outline,
+    create_btn_save, create_btn_cancel
 )
 
 
@@ -345,7 +346,7 @@ class ProcurementReturnView(tk.Frame):
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
-        btn_cancel = create_btn_secondary(
+        btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
@@ -631,11 +632,11 @@ class ProcurementReturnView(tk.Frame):
             f_btn = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
             f_btn.pack(pady=(SP_4, SP_0))
 
-            create_btn_primary(
-                f_btn, text="Simpan", size="sm", command=_save_qty
+            create_btn_save(
+                f_btn, text="Simpan Qty", size="sm", command=_save_qty
             ).pack(side="left", padx=SP_4)
 
-            create_btn_secondary(
+            create_btn_cancel(
                 f_btn, text="Batal", size="sm", command=eq_dlg.destroy
             ).pack(side="left", padx=SP_4)
 
