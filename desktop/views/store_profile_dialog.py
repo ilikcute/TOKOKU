@@ -23,10 +23,52 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_save, create_btn_add
 
 
+class MultilineEntry(tk.Text):
+    """
+    Text Area multi-baris yang kompatibel 100% dengan antarmuka tk.Entry (get, delete, insert)
+    dan mendukung navigasi keyboard Tab / Shift-Tab secara alami.
+    """
+    def __init__(self, master=None, **kwargs):
+        super().__init__(master, **kwargs)
+        self.bind("<Tab>", self._focus_next)
+        self.bind("<Shift-Tab>", self._focus_prev)
+
+    def _focus_next(self, event):
+        event.widget.tk_focusNext().focus()
+        return "break"
+
+    def _focus_prev(self, event):
+        event.widget.tk_focusPrev().focus()
+        return "break"
+
+    def delete(self, first, last=None):
+        if first == 0 or first == "0":
+            first = "1.0"
+        if last is None or last == "end" or last == tk.END:
+            last = "end"
+        super().delete(first, last)
+
+    def insert(self, index, chars, *args):
+        if index == 0 or index == "0":
+            index = "1.0"
+        elif index == "end" or index == tk.END:
+            index = "end"
+        super().insert(index, chars, *args)
+
+    def get(self, first=None, last=None):
+        if first is None:
+            return super().get("1.0", "end-1c")
+        if first == 0 or first == "0":
+            first = "1.0"
+        if last is None or last == "end" or last == tk.END:
+            last = "end-1c"
+        return super().get(first, last)
+
+
 class StoreProfileDialog(StandardModal):
     """
     ⚡ Modern StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin)
-    Desain Lega 1-Kolom Penuh, Nama & Alamat Bebas Terpotong, Jarak Tombol Proporsional.
+    Desain Lega 1-Kolom Penuh, Text Area Alamat Multi-Baris, Jarak Tombol Proporsional.
     """
     def __init__(self, parent, current_user=None, on_saved=None):
         # 1. SECURITY & ACCESS CONTROL CHECK
@@ -44,7 +86,7 @@ class StoreProfileDialog(StandardModal):
             parent,
             title="Pengaturan Profil Toko & Cabang",
             width=700,
-            height=440,
+            height=465,
             icon_symbol="🏪",
             resizable=True
         )
@@ -123,16 +165,17 @@ class StoreProfileDialog(StandardModal):
         self.cb_type.grid(row=4, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_type.current(0)
 
-        # 4. Alamat Lengkap Toko
+        # 4. Alamat Lengkap Toko (Text Area 2 baris kebawah agar muat panjang)
         tk.Label(
             card_container, text="Alamat Lengkap Toko", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=5, column=0, sticky="w", pady=SP_4)
-        self.ent_address = tk.Entry(
+        ).grid(row=5, column=0, sticky="nw", pady=(SP_6, SP_4))
+        self.ent_address = MultilineEntry(
             card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
+            height=2, wrap="word"
         )
-        self.ent_address.grid(row=5, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.ent_address.grid(row=5, column=1, sticky="ew", pady=SP_4)
 
         # 5. Nomor Telepon / WA
         tk.Label(
