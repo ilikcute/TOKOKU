@@ -79,6 +79,19 @@ else:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+# Enforce Foreign Key (FK) constraints on SQLite connections (both fallback and testing)
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+import sqlite3
+
+@event.listens_for(Engine, "connect")
+def set_sqlite_pragma(dbapi_connection, connection_record):
+    """Menegakkan integritas Foreign Key (FK) di SQLite seperti halnya InnoDB MySQL."""
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.close()
+
 def ensure_schema_migrations(raise_on_error: bool = True):
     """
     Menjalankan migrasi skema database dengan runner terstruktur.

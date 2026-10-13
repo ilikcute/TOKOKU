@@ -400,6 +400,21 @@ def create_user(
     if existing:
         raise HTTPException(status_code=400, detail=f"Username '{payload.username}' sudah digunakan!")
 
+    role = db.query(Role).filter(Role.id == payload.role_id).first()
+    if not role:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
+        )
+
+    if payload.warehouse_store_id is not None:
+        store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
+        if not store:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
+            )
+
     new_user = User(
         username=payload.username.strip(),
         password_hash=get_password_hash(payload.password),
@@ -426,14 +441,28 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
 
+    if payload.role_id is not None:
+        role = db.query(Role).filter(Role.id == payload.role_id).first()
+        if not role:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
+            )
+        user.role_id = payload.role_id
+
+    if payload.warehouse_store_id is not None:
+        store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
+        if not store:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
+            )
+        user.warehouse_store_id = payload.warehouse_store_id
+
     if payload.full_name is not None:
         user.full_name = payload.full_name.strip()
     if payload.email is not None:
         user.email = payload.email
-    if payload.role_id is not None:
-        user.role_id = payload.role_id
-    if payload.warehouse_store_id is not None:
-        user.warehouse_store_id = payload.warehouse_store_id
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.password and payload.password.strip():

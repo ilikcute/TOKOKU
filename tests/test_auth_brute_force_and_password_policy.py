@@ -342,3 +342,76 @@ def test_user_enumeration_response_parity():
     err_known = get_err(res_known)
 
     assert err_unknown == err_known == "Username atau password salah!"
+
+
+def test_secret_key_persistence_when_env_readonly(tmp_path, monkeypatch):
+    """Memastikan jika penulisan ke .env gagal, SECRET_KEY tetap persisten via fallback user directory."""
+    import os
+    from app.config import _load_secret_key, _INSECURE_SECRET_KEYS
+
+    fake_home = str(tmp_path / "home")
+    monkeypatch.setattr(os.path, "expanduser", lambda x: fake_home if x == "~" else x)
+    monkeypatch.setattr("app.config._env_path", "Z:\\read_only_drive\\.env")
+    monkeypatch.setenv("SECRET_KEY", "")
+
+    # Panggilan pertama (first boot): generate dan simpan ke ~/.tokoku/secret_key
+    key_run1 = _load_secret_key()
+    assert key_run1 not in _INSECURE_SECRET_KEYS
+    assert len(key_run1) >= 64
+
+    # Panggilan kedua (simulasi restart aplikasi): harus memakai key yang tersimpan di fallback, bukan generate baru
+    monkeypatch.setenv("SECRET_KEY", "")
+    key_run2 = _load_secret_key()
+    assert key_run2 == key_run1, "SECRET_KEY harus persisten dan tidak berubah antar restart!"
+
+
+def test_create_and_update_user_invalid_role_id_rejected():
+    """Memastikan bahwa role_id yang tidak ada di tabel roles ditolak dengan HTTP 400 ramah."""
+    db = next(get_db())
+    try:
+        admin_user = db.query(User).filter(User.username == "admin").first()
+        token = create_access_token({"sub": admin_user.username, "role": "Admin", "id": admin_user.id})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Create user with invalid role_id
+        res_create = client.post("/api/auth/users", json={
+            "username": "kasir_role_invalid_999",
+            "password": "Password123",
+            "full_name": "Kasir Rusak",
+            "role_id": 9999
+        }, headers=headers)
+        assert res_create.status_code == 400
+        assert "Role dengan ID 9999 tidak ditemukan!" in get_err(res_create)
+
+        # 2. Update user with invalid role_id
+        res_update = client.put(f"/api/auth/users/{admin_user.id}", json={
+            "role_id": 9999
+        }, headers=headers)
+        assert res_update.status_code == 400
+        assert "Role dengan ID 9999 tidak ditemukan!" in get_err(res_update)
+    finally:
+        db.close()
+
+
+def test_sqlite_foreign_key_enforcement_pragma():
+    """Memastikan PRAGMA foreign_keys=ON ditegakkan pada SQLite."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import IntegrityError
+    from app.models import Base
+
+    sqlite_engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(sqlite_engine)
+
+    with sqlite_engine.connect() as conn:
+        pragma_val = conn.execute(text("PRAGMA foreign_keys;")).scalar()
+        assert pragma_val == 1, "PRAGMA foreign_keys harus bernilai 1 (ON)!"
+
+        # Direct INSERT user with invalid role_id must raise IntegrityError
+        with pytest.raises(IntegrityError):
+            conn.execute(text(
+                "INSERT INTO users (username, password_hash, full_name, role_id, is_active) "
+                "VALUES ('test_fk', 'hash123', 'Test FK', 9999, 1);"
+            ))
+            conn.commit()
+
+

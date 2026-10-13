@@ -44,18 +44,16 @@ def _load_secret_key() -> str:
         # 2. Otomatis buat secret key acak yang kuat & aman agar aplikasi tidak crash
         generated = secrets.token_urlsafe(64)
         saved = False
+        write_error = None
         try:
-            target_env = _env_path if os.path.exists(os.path.dirname(_env_path)) else ".env"
-            if os.path.exists(target_env):
-                with open(target_env, "a", encoding="utf-8") as f:
-                    f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
-                saved = True
-            else:
-                with open(target_env, "w", encoding="utf-8") as f:
-                    f.write(f"# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
-                saved = True
-        except Exception:
-            pass
+            target_env = _env_path
+            mode = "a" if os.path.exists(target_env) else "w"
+            with open(target_env, mode, encoding="utf-8") as f:
+                f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+            saved = True
+        except Exception as exc:
+            saved = False
+            write_error = exc
 
         # 3. Jika gagal menulis ke .env (misal izin read-only pada instalasi Program Files),
         # simpan ke fallback directory user agar tidak berubah acak setiap kali aplikasi di-restart.
@@ -64,8 +62,12 @@ def _load_secret_key() -> str:
                 os.makedirs(user_fallback_dir, exist_ok=True)
                 with open(user_fallback_file, "w", encoding="utf-8") as f:
                     f.write(generated)
-            except Exception:
-                pass
+                print(
+                    f"[SECURITY] Peringatan: Berkas .env tidak dapat ditulis ({write_error}). "
+                    f"SECRET_KEY berhasil dipersistenkan di '{user_fallback_file}' agar sesi login tidak invalid saat restart."
+                )
+            except Exception as e_user:
+                print(f"[SECURITY] PERINGATAN KRITIS: Gagal menyimpan SECRET_KEY ke direktori user: {e_user}")
 
         os.environ["SECRET_KEY"] = generated
         return generated
