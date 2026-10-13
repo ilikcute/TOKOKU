@@ -38,16 +38,23 @@ def quantize_cost(val) -> Decimal:
     return d.quantize(FOUR_DECIMALS, rounding=ROUND_HALF_UP)
 
 
-def get_or_create_avg_cost(db: Session, store_id: int, product_id: int) -> ProductAvgCost:
+def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_update: bool = True) -> ProductAvgCost:
     """
     Mengambil atau menginisialisasi record rata-rata bergerak (ProductAvgCost)
     untuk toko dan produk tertentu. Jika belum ada, otomatis di-bootstrap dari
     stok fisik saat ini dan buy_price master produk.
+
+    ⚡ CONC-003: Menggunakan Pessimistic Row Lock (.with_for_update()) secara default
+    untuk mencegah race condition dan lost update saat banyak kasir / transaksi
+    menjual atau menerima produk yang sama secara bersamaan.
     """
-    pac = db.query(ProductAvgCost).filter(
+    query = db.query(ProductAvgCost).filter(
         ProductAvgCost.store_id == store_id,
         ProductAvgCost.product_id == product_id
-    ).first()
+    )
+    if for_update:
+        query = query.with_for_update()
+    pac = query.first()
 
     if pac:
         return pac
@@ -74,7 +81,21 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int) -> Produ
         updated_at=datetime.now()
     )
     db.add(pac)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.flush()
+    except Exception:
+        # Jika baris sudah dibuat oleh transaksi konkuren lain, ambil baris tersebut dengan row lock
+        query = db.query(ProductAvgCost).filter(
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id == product_id
+        )
+        if for_update:
+            query = query.with_for_update()
+        pac = query.first()
+        if pac:
+            return pac
+        raise
     return pac
 
 

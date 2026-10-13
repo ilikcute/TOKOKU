@@ -328,3 +328,72 @@ def test_report_cogs_reads_line_cost(setup_m1_data):
     assert target_item["total_cogs"] > 0
     expected_margin = round(target_item["total_sales"] - target_item["total_cogs"], 2)
     assert abs(target_item["margin_amount"] - expected_margin) < 0.01
+
+
+def test_concurrent_relieve_cost_no_lost_update(setup_m1_data):
+    """
+    ⚡ CONC-003: Simulasi konkurensi 2 transaksi relieve_cost bersamaan pada produk yang sama.
+    Stok awal: 50.
+    Kasir A: jual 5.
+    Kasir B: jual 3.
+    Hasil akhir harus persis 42 (tidak ada lost update).
+    """
+    import threading
+    from app.database import SessionLocal
+
+    store_id = setup_m1_data["store_id"]
+    product_id = setup_m1_data["product_id"]
+
+    # Set initial qty_on_hand di ProductAvgCost ke 50
+    db = SessionLocal()
+    try:
+        pac = get_or_create_avg_cost(db, store_id, product_id)
+        pac.qty_on_hand = 50
+        pac.avg_cost = Decimal("10000.0000")
+        pac.total_value = Decimal("500000.00")
+        db.commit()
+    finally:
+        db.close()
+
+    errors = []
+
+    def kasir_a():
+        db_a = SessionLocal()
+        try:
+            relieve_cost(db_a, store_id, product_id, 5)
+            db_a.commit()
+        except Exception as e:
+            db_a.rollback()
+            errors.append(e)
+        finally:
+            db_a.close()
+
+    def kasir_b():
+        db_b = SessionLocal()
+        try:
+            relieve_cost(db_b, store_id, product_id, 3)
+            db_b.commit()
+        except Exception as e:
+            db_b.rollback()
+            errors.append(e)
+        finally:
+            db_b.close()
+
+    t1 = threading.Thread(target=kasir_a)
+    t2 = threading.Thread(target=kasir_b)
+
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    assert not errors, f"Terjadi error pada transaksi konkuren: {errors}"
+
+    # Verifikasi akhir: 50 - 5 - 3 = 42
+    db_verify = SessionLocal()
+    try:
+        pac_final = get_or_create_avg_cost(db_verify, store_id, product_id, for_update=False)
+        assert pac_final.qty_on_hand == 42, f"Expected 42, got {pac_final.qty_on_hand} (Lost update terdeteksi!)"
+    finally:
+        db_verify.close()
+
