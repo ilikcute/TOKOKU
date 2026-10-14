@@ -27,7 +27,7 @@ from app.schemas import (
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
-from app.auth import get_current_user, get_current_user_optional, require_role
+from app.auth import get_current_user, get_current_user_optional, require_role, require_permission
 from decimal import Decimal
 from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
 from app.services.journal_service import post_from_stock_opname
@@ -1552,7 +1552,7 @@ def get_monthly_stock_balances_api(
 def recalculate_inventory(
     store_id: int = 1,
     start_date: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_recalculation")),
     db: Session = Depends(get_db)
 ):
     """

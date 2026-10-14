@@ -15,28 +15,38 @@ engine = None
 # Auto-create MySQL database if it doesn't exist
 if db_url.startswith("mysql"):
     try:
-        # Ekstrak base URL tanpa database name untuk koneksi awal
-        match = re.match(r"(mysql\+pymysql://[^/]+)/([^?]+)", db_url)
-        if match:
-            server_url = match.group(1)
-            db_name = match.group(2)
-            temp_engine = create_engine(server_url, pool_pre_ping=True)
-            with temp_engine.connect() as conn:
-                conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
-                conn.commit()
-            temp_engine.dispose()
-            logger.info(f"Database MySQL `{db_name}` siap digunakan.")
+        from sqlalchemy.engine import make_url
+        url_obj = make_url(db_url)
+        db_name = url_obj.database
 
-            engine = create_engine(
-                db_url,
-                pool_pre_ping=True,
-                pool_size=settings.DB_POOL_SIZE,
-                max_overflow=settings.DB_MAX_OVERFLOW,
-                pool_recycle=settings.DB_POOL_RECYCLE,
-                pool_timeout=settings.DB_POOL_TIMEOUT,
-                connect_args={"init_command": "SET SESSION innodb_lock_wait_timeout = 15;"}
-            )
-        # Test connection
+        # Coba auto-create database jika user memiliki privilege DDL (CREATE DATABASE)
+        if db_name:
+            try:
+                server_url = url_obj.set(database="")
+                temp_engine = create_engine(server_url, pool_pre_ping=True)
+                with temp_engine.connect() as conn:
+                    conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
+                    conn.commit()
+                temp_engine.dispose()
+                logger.info(f"Database MySQL `{db_name}` siap digunakan.")
+            except Exception as ddl_err:
+                # S2: Jangan gagalkan koneksi jika user tidak punya privilege DDL tapi DB sudah ada
+                logger.warning(
+                    f"Pemeriksaan auto-create database `{db_name}` dilewati (user mungkin tanpa hak akses DDL): {ddl_err}. "
+                    "Melanjutkan koneksi langsung ke target database..."
+                )
+
+        # S1: Engine target selalu diinisialisasi terlepas dari hasil regex/DDL
+        engine = create_engine(
+            db_url,
+            pool_pre_ping=True,
+            pool_size=settings.DB_POOL_SIZE,
+            max_overflow=settings.DB_MAX_OVERFLOW,
+            pool_recycle=settings.DB_POOL_RECYCLE,
+            pool_timeout=settings.DB_POOL_TIMEOUT,
+            connect_args={"init_command": "SET SESSION innodb_lock_wait_timeout = 15;"}
+        )
+        # Test connection langsung ke database target
         with engine.connect() as conn:
             pass
         logger.info("Berhasil terhubung ke MySQL database.")

@@ -36,7 +36,7 @@ from app.schemas import (
     TrialBalanceOut, BalanceSheetOut, IncomeStatementOut, EquityStatementOut,
     CashFlowStatementOut, NotesToFinancialStatementsOut
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_role, require_permission
 from app.services.journal_service import post_entry, post_opening_balance
 from app.services.financial_report_service import (
     get_trial_balance as svc_get_trial_balance,
@@ -373,7 +373,7 @@ def get_opening_balance(
 @router.post("/opening-balance", response_model=JournalEntryOut)
 def set_opening_balance(
     payload: OpeningBalanceCreate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_opening_balance")),
     db: Session = Depends(get_db)
 ):
     """Membuat atau menyetel Saldo Awal (OPENING_BALANCE) tahun berjalan."""

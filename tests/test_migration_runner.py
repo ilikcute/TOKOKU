@@ -131,10 +131,10 @@ def test_migration_runner_detects_fatal_syntax_error():
 
 def test_callable_migrations_rollback_on_exception():
     """
-    ⚡ Uji Temuan #3: conn.rollback() pada fungsi callable migrasi.
-    Memverifikasi bahwa saat error terjadi di dalam callable:
-    1. _bootstrap_moving_average_costs memanggil conn.rollback()
-    2. _seed_chart_of_accounts_action memanggil conn.rollback()
+    ⚡ Uji Temuan #3 & T1: conn.rollback() dan re-raise pada fungsi callable migrasi.
+    Memverifikasi bahwa saat error fatal terjadi di dalam callable:
+    1. _bootstrap_moving_average_costs memanggil conn.rollback() dan me-raise error (tidak ditelan)
+    2. _seed_chart_of_accounts_action memanggil conn.rollback() dan me-raise error (tidak ditelan)
     """
     from unittest.mock import MagicMock, patch
     from app.migrations import _bootstrap_moving_average_costs, _seed_chart_of_accounts_action
@@ -142,13 +142,15 @@ def test_callable_migrations_rollback_on_exception():
     # 1. Uji _bootstrap_moving_average_costs
     mock_conn = MagicMock()
     mock_conn.execute.side_effect = RuntimeError("Simulated DB crash during bootstrap")
-    _bootstrap_moving_average_costs(mock_conn, dialect="sqlite")
+    with pytest.raises(RuntimeError, match="Simulated DB crash during bootstrap"):
+        _bootstrap_moving_average_costs(mock_conn, dialect="sqlite")
     mock_conn.rollback.assert_called()
 
     # 2. Uji _seed_chart_of_accounts_action
     mock_conn_seed = MagicMock()
     with patch("app.services.account_seed.seed_default_chart_of_accounts", side_effect=RuntimeError("Simulated CoA error")):
-        _seed_chart_of_accounts_action(mock_conn_seed, dialect="sqlite")
+        with pytest.raises(RuntimeError, match="Simulated CoA error"):
+            _seed_chart_of_accounts_action(mock_conn_seed, dialect="sqlite")
     mock_conn_seed.rollback.assert_called()
 
 
@@ -209,4 +211,69 @@ def test_backfill_product_codes_set_based():
         assert row_map[1] == "00000001", "ID 1 harus di-zero-pad 8 digit"
         assert row_map[42] == "00000042", "ID 42 harus di-zero-pad 8 digit"
         assert row_map[999] == "KOD-999", "Kode yang sudah ada tidak boleh ditimpa"
+
+
+def test_run_all_migrations_skips_applied_versions_s5():
+    """
+    ⚡ Uji Temuan S5: Memverifikasi bahwa step yang sudah tercatat di schema_migrations
+    dilewati (SKIPPED) secara instan tanpa memanggil action kembali.
+    """
+    from unittest.mock import MagicMock, patch
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    action_mock = MagicMock()
+    mock_step = MigrationStep(
+        step_id="MIG-TEST-S5",
+        description="Test step for S5",
+        action=action_mock
+    )
+
+    with patch("app.migrations.get_all_migration_steps", return_value=[mock_step]):
+        # Run 1: Belum ada di schema_migrations -> action dipanggil
+        res1 = run_all_migrations(engine, raise_on_error=True)
+        assert len(res1) == 1
+        assert res1[0].status == MigrationStatus.SUCCESS
+        assert action_mock.call_count == 1
+
+        # Run 2: Sudah ada di schema_migrations -> action TIDAK dipanggil lagi (instan SKIPPED)
+        res2 = run_all_migrations(engine, raise_on_error=True)
+        assert len(res2) == 1
+        assert res2[0].status == MigrationStatus.SKIPPED
+        assert res2[0].detail == "Already applied"
+        assert action_mock.call_count == 1  # Tetap 1, tidak bertambah!
+
+
+def test_callable_migration_failure_causes_fatal_abort_t1():
+    """
+    ⚡ Uji Temuan T1: Memverifikasi bahwa jika fungsi callable (Python) gagal,
+    error TIDAK DITELAN dan run_all_migrations memicu RuntimeError (fail-fast).
+    """
+    from unittest.mock import patch
+    from app.migrations import _seed_chart_of_accounts_action
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool
+    )
+
+    seed_step = MigrationStep(
+        step_id="MIG-131-TEST",
+        description="Seed Chart of Accounts",
+        action=_seed_chart_of_accounts_action
+    )
+
+    with patch("app.services.account_seed.seed_default_chart_of_accounts", side_effect=Exception("Database lock/crash on CoA")):
+        with patch("app.migrations.get_all_migration_steps", return_value=[seed_step]):
+            with pytest.raises(RuntimeError) as excinfo:
+                run_all_migrations(engine, raise_on_error=True)
+
+            assert "FATAL SCHEMA MIGRATION ERROR" in str(excinfo.value)
+            assert "MIG-131-TEST" in str(excinfo.value)
+
 

@@ -22,7 +22,7 @@ from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     format_rupiah, center_window, set_window_icon, scale_dpi
 )
-from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_20
+from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_20
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger

@@ -32,7 +32,7 @@ from app.schemas import (
     JournalEntryManualCreate, OpeningBalanceCreate,
     JournalEntryOut, PaginatedJournalEntriesOut
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_role, require_permission
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
     post_entry, post_opening_balance
@@ -1329,7 +1329,7 @@ def create_manual_journal_entry(
 @router.post("/journals/opening-balance", response_model=JournalEntryOut, summary="Opening Balance Journal (Forwarded to financial_router)")
 def create_opening_balance_journal(
     payload: OpeningBalanceCreate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_opening_balance")),
     db: Session = Depends(get_db)
 ):
     """

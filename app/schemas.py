@@ -680,6 +680,7 @@ class CloseTheMonthSchema(BaseModel):
     period_year: int
     period_month: int
     notes: Optional[str] = None
+    force_unclosed_days: Optional[bool] = False
 
 # -----------------------------------------------------------------------------
 # POS TERMINAL / STATION SCHEMAS

@@ -312,30 +312,85 @@ def test_diskon_nota_dialokasikan_ke_baris_kena_dan_tidak_kena(ppn_data, monkeyp
 def test_barang_hadiah_kena_ppn_nilai_pasar(ppn_data, monkeypatch):
     _enable_ppn(monkeypatch)
     price = ppn_data["taxable_price"]
-    preview = _preview(ppn_data, [
-        _item(ppn_data["taxable_id"], 1, price, is_reward=True),
-    ])
+    db = next(get_db())
+    promo = Promotion(
+        code=f"BOGO-TAX-{RUN_TAG}",
+        name="BOGO Hadiah Taxable Test",
+        promo_type=PromotionTypeEnum.BUY_X_GET_Y,
+        product_id=ppn_data["taxable_id"],
+        reward_product_id=ppn_data["taxable_id"],
+        min_purchase_qty=1,
+        reward_qty=1,
+        target_tier="ALL",
+        start_date=__import__("datetime").date.today(),
+        end_date=__import__("datetime").date.today() + __import__("datetime").timedelta(days=7),
+        is_active=True
+    )
+    db.add(promo)
+    db.commit()
+    db.refresh(promo)
+    from app.routers.pos_router import invalidate_promo_cache
+    invalidate_promo_cache()
 
-    line = preview["items"][0]
-    assert line["is_reward"] is True
-    assert line["subtotal"] == 0.0, "Barang hadiah gratis: yang dibayar 0"
-    assert line["tax_base"] == price, "PPN barang hadiah memakai NILAI PASAR (bruto)"
-    assert line["tax_amount"] == round(price * 0.11, 2)
+    try:
+        preview = _preview(ppn_data, [
+            _item(ppn_data["taxable_id"], 1, price),
+            _item(ppn_data["taxable_id"], 1, price, is_reward=True, reward_promo_id=promo.id),
+        ])
 
-    assert preview["subtotal"] == price
-    assert preview["total_discount"] == price
-    assert preview["tax"] == round(price * 0.11, 2)
-    # Pembeli menanggung PPN barang hadiah
-    assert preview["grand_total"] == round(price * 0.11, 2)
+        line = preview["items"][1]
+        assert line["is_reward"] is True
+        assert line["subtotal"] == 0.0, "Barang hadiah gratis: yang dibayar 0"
+        assert line["tax_base"] == price, "PPN barang hadiah memakai NILAI PASAR (bruto)"
+        assert line["tax_amount"] == round(price * 0.11, 2)
+
+        # 1 item utama (25.000) + 1 item hadiah (25.000)
+        assert preview["subtotal"] == price * 2
+        assert preview["total_discount"] == price
+        # Pajak = Pajak item utama (2.750) + Pajak hadiah (2.750) = 5.500
+        assert preview["tax"] == round(price * 2 * 0.11, 2)
+        # Pembeli membayar item utama (25.000) + total pajak (5.500)
+        assert preview["grand_total"] == price + round(price * 2 * 0.11, 2)
+    finally:
+        db.delete(promo)
+        db.commit()
+        invalidate_promo_cache()
 
 
 def test_barang_hadiah_tidak_kena_ppn_tanpa_pajak(ppn_data, monkeypatch):
     _enable_ppn(monkeypatch)
-    preview = _preview(ppn_data, [
-        _item(ppn_data["non_taxable_id"], 1, ppn_data["non_taxable_price"], is_reward=True),
-    ])
-    assert preview["tax"] == 0.0
-    assert preview["grand_total"] == 0.0
+    price = ppn_data["non_taxable_price"]
+    db = next(get_db())
+    promo = Promotion(
+        code=f"BOGO-NONTAX-{RUN_TAG}",
+        name="BOGO Hadiah Non-Taxable Test",
+        promo_type=PromotionTypeEnum.BUY_X_GET_Y,
+        product_id=ppn_data["non_taxable_id"],
+        reward_product_id=ppn_data["non_taxable_id"],
+        min_purchase_qty=1,
+        reward_qty=1,
+        target_tier="ALL",
+        start_date=__import__("datetime").date.today(),
+        end_date=__import__("datetime").date.today() + __import__("datetime").timedelta(days=7),
+        is_active=True
+    )
+    db.add(promo)
+    db.commit()
+    db.refresh(promo)
+    from app.routers.pos_router import invalidate_promo_cache
+    invalidate_promo_cache()
+
+    try:
+        preview = _preview(ppn_data, [
+            _item(ppn_data["non_taxable_id"], 1, price),
+            _item(ppn_data["non_taxable_id"], 1, price, is_reward=True, reward_promo_id=promo.id),
+        ])
+        assert preview["tax"] == 0.0
+        assert preview["grand_total"] == price
+    finally:
+        db.delete(promo)
+        db.commit()
+        invalidate_promo_cache()
 
 
 # ---------------------------------------------------------------------------

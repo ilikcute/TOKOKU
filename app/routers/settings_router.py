@@ -21,7 +21,7 @@ from app.models import (
     AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment
 )
 
-from app.auth import get_current_user, require_role, verify_password
+from app.auth import get_current_user, require_role, require_permission, verify_password
 from app.seed_data import seed_initial_data
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def get_ppn_config(current_user: User = Depends(get_current_user)):
 @router.post("/factory-reset")
 def execute_database_factory_reset(
     payload: FactoryResetRequest,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_database_reset")),
     db: Session = Depends(get_db)
 ):
     """

@@ -113,27 +113,47 @@ def _backfill_product_codes(conn: Connection, dialect: str) -> None:
             conn.rollback()
         except Exception:
             pass
-        logger.warning(f"Backfill product codes note: {e}")
+        if is_idempotent_db_error(e):
+            logger.debug(f"Backfill product codes skipped (idempotent): {e}")
+            return
+        logger.error(f"Backfill product codes failed: {e}")
+        raise
 
 
 def _drop_redundant_mysql_pk_indexes(conn: Connection, dialect: str) -> None:
     """Drop redundant secondary indexes on clustered primary key (id) in MySQL."""
     if not dialect.startswith("mysql"):
         return
-    rows = conn.execute(text("""
-        SELECT table_name, index_name 
-        FROM information_schema.statistics 
-        WHERE table_schema = DATABASE() 
-          AND index_name != 'PRIMARY'
-        GROUP BY table_name, index_name
-        HAVING COUNT(*) = 1 AND MAX(column_name) = 'id'
-    """)).fetchall()
+    try:
+        rows = conn.execute(text("""
+            SELECT table_name, index_name 
+            FROM information_schema.statistics 
+            WHERE table_schema = DATABASE() 
+              AND index_name != 'PRIMARY'
+            GROUP BY table_name, index_name
+            HAVING COUNT(*) = 1 AND MAX(column_name) = 'id'
+        """)).fetchall()
+    except Exception as e:
+        if is_idempotent_db_error(e):
+            return
+        logger.error(f"Gagal memeriksa indeks redundan MySQL: {e}")
+        raise
+
     for tbl, idx in rows:
         try:
             conn.execute(text(f"ALTER TABLE `{tbl}` DROP INDEX `{idx}`;"))
             conn.commit()
-        except Exception:
-            pass
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            orig = getattr(e, "orig", None)
+            err_code = orig.args[0] if orig and hasattr(orig, "args") and len(orig.args) > 0 and isinstance(orig.args[0], int) else None
+            if is_idempotent_db_error(e) or err_code == 1553:
+                continue
+            logger.error(f"Gagal drop redundant index `{idx}` pada `{tbl}`: {e}")
+            raise
 
 
 def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
@@ -223,7 +243,11 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
             conn.rollback()
         except Exception:
             pass
-        logger.warning(f"Bootstrap moving average costs note: {e}")
+        if is_idempotent_db_error(e):
+            logger.debug(f"Bootstrap moving average costs skipped (idempotent): {e}")
+            return
+        logger.error(f"Bootstrap moving average costs failed: {e}")
+        raise
 
 
 def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
@@ -240,7 +264,11 @@ def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
             conn.rollback()
         except Exception:
             pass
-        logger.warning(f"Seed CoA warning: {e}")
+        if is_idempotent_db_error(e):
+            logger.debug(f"Seed CoA skipped (idempotent): {e}")
+            return
+        logger.error(f"Seed CoA failed: {e}")
+        raise
 
 
 def get_all_migration_steps() -> List[MigrationStep]:
@@ -654,6 +682,8 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-143", "Create unique index uq_po_idempotency", "CREATE UNIQUE INDEX uq_po_idempotency ON purchase_orders (idempotency_key);"),
         # 31. ⚡ AP-RETURN-DEDUCTION: Field terpisah pemotongan retur pada Utang Usaha (Accounts Payable)
         MigrationStep("MIG-144", "Add accounts_payable.return_deduction_amount", "ALTER TABLE accounts_payable ADD COLUMN return_deduction_amount NUMERIC(15, 2) DEFAULT 0.00 NOT NULL;"),
+        # 32. ⚡ AUDIT-M3: Kolom is_reward pada transaction_details (S2)
+        MigrationStep("MIG-145", "Add transaction_details.is_reward", "ALTER TABLE transaction_details ADD COLUMN is_reward TINYINT(1) NOT NULL DEFAULT 0;"),
     ]
     return steps
 
@@ -674,85 +704,134 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
     steps = get_all_migration_steps()
 
     with engine.connect() as conn:
-        # Buat tabel riwayat migrasi jika belum ada
-        try:
-            if dialect.startswith("mysql"):
-                conn.execute(text("""
-                    CREATE TABLE IF NOT EXISTS schema_migrations (
-                        version VARCHAR(50) PRIMARY KEY,
-                        description VARCHAR(255) NULL,
-                        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-                """))
-            else:
-                conn.execute(text("""
-                    CREATE TABLE IF NOT EXISTS schema_migrations (
-                        version VARCHAR(50) PRIMARY KEY,
-                        description VARCHAR(255) NULL,
-                        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
-                    );
-                """))
-            conn.commit()
-        except Exception:
-            pass
-
-        for step in steps:
-            # Filter dialek database
-            if step.dialect != "all":
-                if step.dialect == "mysql" and not dialect.startswith("mysql"):
-                    continue
-                if step.dialect == "sqlite" and not dialect.startswith("sqlite"):
-                    continue
-
+        # S4: Cegah migrasi berjalan bersamaan (concurrent) di MySQL dengan advisory lock
+        has_lock = False
+        if dialect.startswith("mysql"):
             try:
-                if callable(step.action):
-                    step.action(conn, dialect)
+                lock_res = conn.execute(text("SELECT GET_LOCK('tokoku_schema_migrations_lock', 30);")).scalar()
+                has_lock = (lock_res == 1)
+                if not has_lock:
+                    logger.warning("Timeout menunggu advisory lock 'tokoku_schema_migrations_lock' (30 detik). Melanjutkan eksekusi dengan hati-hati.")
+            except Exception as lock_err:
+                logger.warning(f"Advisory lock check dilewati/gagal: {lock_err}")
+
+        try:
+            # Buat tabel riwayat migrasi jika belum ada
+            try:
+                if dialect.startswith("mysql"):
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS schema_migrations (
+                            version VARCHAR(50) PRIMARY KEY,
+                            description VARCHAR(255) NULL,
+                            applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                    """))
                 else:
-                    conn.execute(text(step.action))
-                    conn.commit()
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS schema_migrations (
+                            version VARCHAR(50) PRIMARY KEY,
+                            description VARCHAR(255) NULL,
+                            applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                        );
+                    """))
+                conn.commit()
+            except Exception:
+                pass
 
-                # Catat ke schema_migrations
-                try:
-                    now_sql = "NOW()" if dialect.startswith("mysql") else "CURRENT_TIMESTAMP"
-                    ins_sql = "INSERT IGNORE" if dialect.startswith("mysql") else "INSERT OR IGNORE"
-                    conn.execute(text(f"""
-                        {ins_sql} INTO schema_migrations (version, description, applied_at)
-                        VALUES (:ver, :desc, {now_sql});
-                    """), {"ver": step.step_id, "desc": step.description})
-                    conn.commit()
-                except Exception:
-                    pass
+            # S5: Ambil riwayat versi yang sudah pernah diaplikasikan
+            applied_versions = set()
+            try:
+                rows = conn.execute(text("SELECT version FROM schema_migrations;")).fetchall()
+                applied_versions = {str(r[0]) for r in rows if r[0]}
+            except Exception as e:
+                logger.debug(f"Belum ada data schema_migrations: {e}")
 
-                results.append(MigrationResult(
-                    step_id=step.step_id,
-                    description=step.description,
-                    status=MigrationStatus.SUCCESS
-                ))
-                logger.info(f"[{MigrationStatus.SUCCESS.value}] {step.step_id}: {step.description}")
+            for step in steps:
+                # Filter dialek database
+                if step.dialect != "all":
+                    if step.dialect == "mysql" and not dialect.startswith("mysql"):
+                        continue
+                    if step.dialect == "sqlite" and not dialect.startswith("sqlite"):
+                        continue
 
-            except Exception as exc:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
-                if is_idempotent_db_error(exc):
+                # S5: Lewati migrasi yang sudah tercatat sukses diterapkan sebelumnya
+                if step.step_id in applied_versions:
                     results.append(MigrationResult(
                         step_id=step.step_id,
                         description=step.description,
                         status=MigrationStatus.SKIPPED,
-                        detail=str(exc)
+                        detail="Already applied"
                     ))
-                    logger.debug(f"[{MigrationStatus.SKIPPED.value}] {step.step_id}: {step.description}")
-                else:
-                    # Error fatal tidak boleh ditelan!
-                    err_detail = str(exc)
+                    continue
+
+                try:
+                    if callable(step.action):
+                        step.action(conn, dialect)
+                    else:
+                        conn.execute(text(step.action))
+                        conn.commit()
+
+                    # Catat ke schema_migrations
+                    try:
+                        now_sql = "NOW()" if dialect.startswith("mysql") else "CURRENT_TIMESTAMP"
+                        ins_sql = "INSERT IGNORE" if dialect.startswith("mysql") else "INSERT OR IGNORE"
+                        conn.execute(text(f"""
+                            {ins_sql} INTO schema_migrations (version, description, applied_at)
+                            VALUES (:ver, :desc, {now_sql});
+                        """), {"ver": step.step_id, "desc": step.description})
+                        conn.commit()
+                    except Exception:
+                        pass
+
                     results.append(MigrationResult(
                         step_id=step.step_id,
                         description=step.description,
-                        status=MigrationStatus.FAILED,
-                        detail=err_detail
+                        status=MigrationStatus.SUCCESS
                     ))
-                    logger.error(f"[{MigrationStatus.FAILED.value}] {step.step_id}: {step.description} -> {err_detail}")
+                    logger.info(f"[{MigrationStatus.SUCCESS.value}] {step.step_id}: {step.description}")
+
+                except Exception as exc:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    if is_idempotent_db_error(exc):
+                        # Jika kondisi idempotent terpenuhi, catat ke schema_migrations agar startup berikutnya tidak re-run
+                        try:
+                            now_sql = "NOW()" if dialect.startswith("mysql") else "CURRENT_TIMESTAMP"
+                            ins_sql = "INSERT IGNORE" if dialect.startswith("mysql") else "INSERT OR IGNORE"
+                            conn.execute(text(f"""
+                                {ins_sql} INTO schema_migrations (version, description, applied_at)
+                                VALUES (:ver, :desc, {now_sql});
+                            """), {"ver": step.step_id, "desc": step.description})
+                            conn.commit()
+                        except Exception:
+                            pass
+
+                        results.append(MigrationResult(
+                            step_id=step.step_id,
+                            description=step.description,
+                            status=MigrationStatus.SKIPPED,
+                            detail=str(exc)
+                        ))
+                        logger.debug(f"[{MigrationStatus.SKIPPED.value}] {step.step_id}: {step.description}")
+                    else:
+                        # Error fatal tidak boleh ditelan!
+                        err_detail = str(exc)
+                        results.append(MigrationResult(
+                            step_id=step.step_id,
+                            description=step.description,
+                            status=MigrationStatus.FAILED,
+                            detail=err_detail
+                        ))
+                        logger.error(f"[{MigrationStatus.FAILED.value}] {step.step_id}: {step.description} -> {err_detail}")
+        finally:
+            if has_lock and dialect.startswith("mysql"):
+                try:
+                    conn.execute(text("SELECT RELEASE_LOCK('tokoku_schema_migrations_lock');"))
+                    conn.commit()
+                except Exception:
+                    pass
 
     # Hitung ringkasan
     success_count = sum(1 for r in results if r.status == MigrationStatus.SUCCESS)

@@ -16,7 +16,7 @@ from app.models import (
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_role, require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings
@@ -162,18 +162,20 @@ def _allocate_proportional(total: Decimal, weights: List[Decimal]) -> List[Decim
 
 def _tax_on_rewards_from_details(details) -> Decimal:
     """
-    ⚡ PPN-001 (FASE 3): porsi PPN yang berasal dari baris barang hadiah pada
-    transaksi yang sudah tersimpan (dipakai jalur replay idempoten & cetak ulang).
+    ⚡ PPN-001 (FASE 3) & AUDIT-M3 (S2): Porsi PPN yang berasal dari baris barang hadiah
+    pada transaksi yang sudah tersimpan (dipakai jalur replay idempoten & cetak ulang).
 
-    transaction_details tidak menyimpan penanda is_reward, tetapi polanya unik dan
-    pasti: baris hadiah dibayar 0 (subtotal = 0) namun tetap punya basis pajak > 0
-    sehingga pajaknya > 0. Baris normal yang netonya 0 akan punya tax_base 0 juga,
-    jadi tidak mungkin tertukar.
+    Memprioritaskan kolom eksplisit `is_reward` (S2) dengan fallback heuristik
+    (subtotal == 0 and tax_amount > 0) untuk transaksi legacy sebelum migrasi MIG-145.
     """
     total = ZERO_MONEY
     for d in details or []:
-        if (to_decimal(getattr(d, "subtotal", 0)) == ZERO_MONEY
-                and to_decimal(getattr(d, "tax_amount", 0)) > ZERO_MONEY):
+        is_rew = bool(getattr(d, "is_reward", False))
+        is_legacy = (
+            to_decimal(getattr(d, "subtotal", 0)) == ZERO_MONEY
+            and to_decimal(getattr(d, "tax_amount", 0)) > ZERO_MONEY
+        )
+        if is_rew or is_legacy:
             total += to_decimal(getattr(d, "tax_amount", 0))
     return quantize_money(total)
 
@@ -271,6 +273,90 @@ def calculate_cart_pricing_and_stock(
     canonical_subtotal = ZERO_MONEY
     total_line_discounts = ZERO_MONEY
     stock_warnings = []
+
+    # ⚡ AUDIT-M3 / K2: Validasi Ketat Keabsahan (Eligibility) Barang Hadiah (is_reward=True)
+    # Server TIDAK BOLEH memercayai flag boolean dari klien tanpa verifikasi syarat promo BUY_X_GET_Y.
+    reward_items = [it for it in items if getattr(it, "is_reward", False)]
+    if reward_items:
+        # 1. Kumpulkan kuantitas item pemicu non-reward per produk dan per kategori
+        trigger_qty_by_prod: Dict[int, int] = {}
+        trigger_qty_by_cat: Dict[int, int] = {}
+        for it in items:
+            if not getattr(it, "is_reward", False):
+                p_obj = prod_map.get(it.product_id)
+                if p_obj and it.qty > 0:
+                    trigger_qty_by_prod[it.product_id] = trigger_qty_by_prod.get(it.product_id, 0) + int(it.qty)
+                    if p_obj.category_id:
+                        trigger_qty_by_cat[p_obj.category_id] = trigger_qty_by_cat.get(p_obj.category_id, 0) + int(it.qty)
+
+        # 2. Kelompokkan kuantitas hadiah yang diklaim per promo_id
+        claimed_reward_qty_by_promo: Dict[int, int] = {}
+        for r_item in reward_items:
+            prm_id = getattr(r_item, "reward_promo_id", None)
+            if not prm_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Baris hadiah untuk produk ID #{r_item.product_id} wajib mencantumkan 'reward_promo_id' yang valid!"
+                )
+            claimed_reward_qty_by_promo[prm_id] = claimed_reward_qty_by_promo.get(prm_id, 0) + int(r_item.qty)
+
+        # 3. Validasi setiap promo hadiah yang diklaim
+        for prm_id, claimed_qty in claimed_reward_qty_by_promo.items():
+            matching_prm = next((p for p in active_promos if p["id"] == prm_id), None)
+            if not matching_prm:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Promo hadiah ID #{prm_id} tidak ditemukan atau sedang tidak aktif!"
+                )
+            if matching_prm.get("promo_type") != "BUY_X_GET_Y":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Promo '{matching_prm.get('name')}' (ID #{prm_id}) bukan bertipe BUY_X_GET_Y!"
+                )
+
+            # Validasi Target Tier Customer
+            prm_tier = matching_prm.get("target_tier")
+            if prm_tier and prm_tier != "ALL" and prm_tier.upper() != customer_tier:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Promo hadiah '{matching_prm.get('name')}' hanya berlaku untuk member tier {prm_tier} (Tier pelanggan saat ini: {customer_tier})!"
+                )
+
+            # Validasi kecocokan produk hadiah
+            expected_reward_pid = matching_prm.get("reward_product_id") or matching_prm.get("product_id")
+            for r_item in [it for it in reward_items if getattr(it, "reward_promo_id", None) == prm_id]:
+                if r_item.product_id != expected_reward_pid:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Produk ID #{r_item.product_id} bukan merupakan produk hadiah yang sah untuk promo '{matching_prm.get('name')}' (Produk hadiah seharusnya ID #{expected_reward_pid})!"
+                    )
+
+            # Hitung total kuantitas produk pemicu yang dibeli pada keranjang
+            trigger_pid = matching_prm.get("product_id")
+            trigger_cid = matching_prm.get("category_id")
+            total_trigger_qty = 0
+            if trigger_pid:
+                total_trigger_qty = trigger_qty_by_prod.get(trigger_pid, 0)
+            elif trigger_cid:
+                total_trigger_qty = trigger_qty_by_cat.get(trigger_cid, 0)
+
+            min_q = matching_prm.get("min_purchase_qty", 1) or 1
+            reward_q = matching_prm.get("reward_qty", 1) or 1
+
+            if total_trigger_qty < min_q:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Syarat pembelian promo '{matching_prm.get('name')}' tidak terpenuhi (Minimal beli: {min_q}, saat ini di keranjang: {total_trigger_qty})!"
+                )
+
+            multiplier = total_trigger_qty // min_q
+            max_reward_qty = multiplier * reward_q
+
+            if claimed_qty > max_reward_qty:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Jumlah barang hadiah yang diklaim ({claimed_qty}) melebihi kuantitas maksimal yang berhak diterima ({max_reward_qty}) untuk promo '{matching_prm.get('name')}'!"
+                )
 
     for item in items:
         prod = prod_map.get(item.product_id)
@@ -548,7 +634,7 @@ def calculate_cart_pricing_and_stock(
 @router.post("/checkout/preview")
 def pos_checkout_preview(
     payload: POSCartPreviewSchema,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos")),
     db: Session = Depends(get_db)
 ):
     """
@@ -609,7 +695,7 @@ def pos_checkout_preview(
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_checkout(
     payload: POSCheckoutSchema,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos")),
     db: Session = Depends(get_db)
 ):
     import uuid
@@ -950,6 +1036,7 @@ def pos_checkout(
                     subtotal=item["subtotal"],
                     unit_cost=item_unit_cost,
                     line_cost=item_line_cost,
+                    is_reward=bool(item.get("is_reward", False)),
                     is_taxable=bool(item.get("is_taxable", False)),
                     tax_rate=to_decimal(item.get("tax_rate", 0)),
                     tax_base=to_decimal(item.get("tax_base", 0)),
@@ -1981,7 +2068,7 @@ def get_transaction_receipt(
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_sales_return(
     payload: POSReturnSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission("pos_return")),
     db: Session = Depends(get_db)
 ):
     """
@@ -2020,16 +2107,51 @@ def pos_sales_return(
     # Pemetaan kuantitas barang yang pernah dibeli pada transaksi ini
     purchased_map = {d.product_id: d for d in trx.details}
 
+    # Akumulasi kuantitas retur yang diminta per product_id untuk mencegah manipulasi multi-item duplikat
+    requested_qty_by_prod: Dict[int, int] = {}
     for itm in payload.items:
         if itm.qty <= 0:
             raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
+        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, 0) + int(itm.qty)
 
-        detail_rec = purchased_map.get(itm.product_id)
+    # ⚡ AUDIT-M3 / K1: Hitung riwayat retur kumulatif yang sudah pernah diproses untuk transaksi ini
+    already_returned_rows = (
+        db.query(
+            SalesReturnDetail.product_id,
+            func.coalesce(func.sum(SalesReturnDetail.return_qty), 0).label("returned_qty")
+        )
+        .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)
+        .filter(
+            SalesReturn.transaction_id == trx.id,
+            SalesReturn.status != "CANCELLED"
+        )
+        .group_by(SalesReturnDetail.product_id)
+        .all()
+    )
+    already_returned_map = {r.product_id: int(r.returned_qty) for r in already_returned_rows}
+
+    for prod_id, req_qty in requested_qty_by_prod.items():
+        detail_rec = purchased_map.get(prod_id)
         if not detail_rec:
-            raise HTTPException(status_code=400, detail=f"Produk ID #{itm.product_id} tidak terdapat pada transaksi '{payload.transaction_no}'!")
-
-        if itm.qty > detail_rec.qty:
-            raise HTTPException(status_code=400, detail=f"Jumlah retur ({itm.qty}) melebihi kuantitas pembelian ({detail_rec.qty}) untuk produk ID #{itm.product_id}!")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk ID #{prod_id} tidak terdapat pada transaksi '{payload.transaction_no}'!"
+            )
+        already_ret = already_returned_map.get(prod_id, 0)
+        remaining = detail_rec.qty - already_ret
+        if remaining <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk ID #{prod_id} pada transaksi '{payload.transaction_no}' sudah diretur seluruhnya ({already_ret}/{detail_rec.qty})!"
+            )
+        if req_qty > remaining:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Jumlah retur ({req_qty}) melebihi sisa kuantitas yang dapat diretur ({remaining}) "
+                    f"untuk produk ID #{prod_id} (Pembelian: {detail_rec.qty}, Sudah diretur: {already_ret})!"
+                )
+            )
 
     # Urutkan item untuk deterministic locking
     sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
@@ -2047,6 +2169,38 @@ def pos_sales_return(
             if not shift:
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
+
+            # ⚡ CONC / K1: Kunci baris transaksi asal agar retur konkuren tidak bisa balapan (race condition)
+            locked_trx = db.query(Transaction).filter(Transaction.id == trx.id).with_for_update().first()
+
+            # Verifikasi ulang kumulatif di dalam pessimistic lock
+            curr_returned_rows = (
+                db.query(
+                    SalesReturnDetail.product_id,
+                    func.coalesce(func.sum(SalesReturnDetail.return_qty), 0).label("returned_qty")
+                )
+                .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)
+                .filter(
+                    SalesReturn.transaction_id == trx.id,
+                    SalesReturn.status != "CANCELLED"
+                )
+                .group_by(SalesReturnDetail.product_id)
+                .all()
+            )
+            curr_returned_map = {r.product_id: int(r.returned_qty) for r in curr_returned_rows}
+            for prod_id, req_qty in requested_qty_by_prod.items():
+                detail_rec = purchased_map[prod_id]
+                curr_ret = curr_returned_map.get(prod_id, 0)
+                curr_remaining = detail_rec.qty - curr_ret
+                if req_qty > curr_remaining:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Jumlah retur ({req_qty}) melebihi sisa kuantitas yang dapat diretur ({curr_remaining}) "
+                            f"untuk produk ID #{prod_id}!"
+                        )
+                    )
 
             # ⚡ CONC-005: Nomor Dokumen Retur Unik Bebas Benturan (Collision-Free)
             # Timestamp presisi milidetik + store_id + user_id + salt (sama dengan arsitektur trx_no)

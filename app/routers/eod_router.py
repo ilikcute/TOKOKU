@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from typing import List, Optional
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timedelta
 
 logger = logging.getLogger("tokoku.eod")
 
@@ -571,6 +571,114 @@ def get_z_report(
 # =============================================================================
 # CLOSE THE MONTH / END OF MONTH (EOM) ENDPOINTS
 # =============================================================================
+@router.get("/monthly/preview")
+def preview_monthly_closing(
+    store_id: int,
+    period_year: int,
+    period_month: int,
+    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ AUDIT-M4 / S1: Preview dan Sanity-Check Tutup Buku Bulanan (EOM).
+    Memberikan rincian komprehensif kepada Admin sebelum mengunci EOM:
+    - Jumlah hari kalender vs hari operasional toko
+    - Tanggal-tanggal operasional yang belum di-EOD (pending EOD)
+    - Tanggal toko libur/tutup tanpa transaksi
+    - Estimasi agregat penjualan, transaksi, dan pajak yang akan dikonsolidasi
+    """
+    import calendar
+    from decimal import Decimal
+
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
+    if not store:
+        raise HTTPException(status_code=404, detail="Data toko tidak ditemukan!")
+
+    existing = db.query(MonthlyClosing).filter(
+        MonthlyClosing.store_id == store_id,
+        MonthlyClosing.period_year == period_year,
+        MonthlyClosing.period_month == period_month
+    ).first()
+
+    _, last_day = calendar.monthrange(period_year, period_month)
+    first_date = date(period_year, period_month, 1)
+    last_date = date(period_year, period_month, last_day)
+
+    daily_closings = db.query(DailyClosing).filter(
+        DailyClosing.store_id == store_id,
+        DailyClosing.closing_date >= first_date,
+        DailyClosing.closing_date <= last_date
+    ).order_by(DailyClosing.closing_date.asc()).all()
+
+    closed_dates_set = {d.closing_date for d in daily_closings}
+
+    # Cari tanggal yang pernah membuka shift pada periode tersebut
+    shift_dates_rows = db.query(
+        func.date(ShiftLog.start_time).label("op_date")
+    ).filter(
+        ShiftLog.store_id == store_id,
+        func.date(ShiftLog.start_time) >= first_date,
+        func.date(ShiftLog.start_time) <= last_date
+    ).group_by(func.date(ShiftLog.start_time)).all()
+
+    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut
+    trx_dates_rows = db.query(
+        func.date(Transaction.created_at).label("trx_date")
+    ).filter(
+        Transaction.store_id == store_id,
+        func.date(Transaction.created_at) >= first_date,
+        func.date(Transaction.created_at) <= last_date
+    ).group_by(func.date(Transaction.created_at)).all()
+
+    active_dates_set = set()
+    for r in shift_dates_rows:
+        if r.op_date:
+            d_val = r.op_date if isinstance(r.op_date, date) else date.fromisoformat(str(r.op_date))
+            active_dates_set.add(d_val)
+    for r in trx_dates_rows:
+        if r.trx_date:
+            d_val = r.trx_date if isinstance(r.trx_date, date) else date.fromisoformat(str(r.trx_date))
+            active_dates_set.add(d_val)
+
+    unclosed_active_dates = sorted(list(active_dates_set - closed_dates_set))
+    all_month_dates = {first_date + timedelta(days=i) for i in range(last_day)}
+    unoperated_dates = sorted(list(all_month_dates - closed_dates_set - active_dates_set))
+
+    total_days = len(daily_closings)
+    total_shifts = sum(d.total_shifts for d in daily_closings)
+    total_trxs = sum(d.total_transactions for d in daily_closings)
+    grand_sales = sum(Decimal(str(d.grand_total_sales)) for d in daily_closings)
+    total_tax = sum(Decimal(str(d.total_tax or 0)) for d in daily_closings)
+
+    can_close = (existing is None) and (total_days > 0) and (len(unclosed_active_dates) == 0)
+
+    warning = None
+    if unclosed_active_dates:
+        warning = f"Terdapat {len(unclosed_active_dates)} tanggal dengan transaksi/shift aktif yang belum di-EOD!"
+    elif total_days < last_day:
+        warning = f"Toko beroperasi {total_days} hari dari total {last_day} hari kalender ({len(unoperated_dates)} hari tanpa operasional)."
+
+    return {
+        "store_id": store_id,
+        "store_name": store.name,
+        "period": f"{period_year}-{period_month:02d}",
+        "is_already_closed": existing is not None,
+        "existing_closing_no": existing.closing_no if existing else None,
+        "calendar_days": last_day,
+        "total_days_operated": total_days,
+        "unclosed_active_dates": [d.strftime("%Y-%m-%d") for d in unclosed_active_dates],
+        "unoperated_dates": [d.strftime("%Y-%m-%d") for d in unoperated_dates],
+        "can_close_month": can_close,
+        "warning": warning,
+        "provisional_summary": {
+            "total_shifts": total_shifts,
+            "total_transactions": total_trxs,
+            "grand_total_sales": float(grand_sales),
+            "total_tax": float(total_tax)
+        }
+    }
+
+
 @router.post("/close-month")
 def close_the_month(
     payload: CloseTheMonthSchema,
@@ -623,8 +731,66 @@ def close_the_month(
             detail=f"Tidak ditemukan data Tutup Hari (EOD / Z-Report) pada periode {payload.period_year}-{payload.period_month:02d} untuk dikonsolidasi."
         )
 
-    # 4. Agregasi Finansial Bulanan
+    # ⚡ AUDIT-M4 / S1: Verifikasi kelengkapan Tutup Harian dalam periode
+    closed_dates_set = {d.closing_date for d in daily_closings}
+
+    # Cari tanggal yang pernah membuka shift pada periode tersebut
+    shift_dates_rows = db.query(
+        func.date(ShiftLog.start_time).label("op_date")
+    ).filter(
+        ShiftLog.store_id == payload.store_id,
+        func.date(ShiftLog.start_time) >= first_date,
+        func.date(ShiftLog.start_time) <= last_date
+    ).group_by(func.date(ShiftLog.start_time)).all()
+
+    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut
+    trx_dates_rows = db.query(
+        func.date(Transaction.created_at).label("trx_date")
+    ).filter(
+        Transaction.store_id == payload.store_id,
+        func.date(Transaction.created_at) >= first_date,
+        func.date(Transaction.created_at) <= last_date
+    ).group_by(func.date(Transaction.created_at)).all()
+
+    active_dates_set = set()
+    for r in shift_dates_rows:
+        if r.op_date:
+            d_val = r.op_date if isinstance(r.op_date, date) else date.fromisoformat(str(r.op_date))
+            active_dates_set.add(d_val)
+    for r in trx_dates_rows:
+        if r.trx_date:
+            d_val = r.trx_date if isinstance(r.trx_date, date) else date.fromisoformat(str(r.trx_date))
+            active_dates_set.add(d_val)
+
+    unclosed_active_dates = sorted(list(active_dates_set - closed_dates_set))
+    if unclosed_active_dates and not getattr(payload, "force_unclosed_days", False):
+        db.rollback()
+        unclosed_strs = [d.strftime("%Y-%m-%d") for d in unclosed_active_dates]
+        preview_list = ", ".join(unclosed_strs[:10])
+        extra_len = len(unclosed_strs) - 10
+        if extra_len > 0:
+            preview_list += f" dan {extra_len} hari lainnya"
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Tutup Buku Bulanan (EOM) ditolak! Ditemukan {len(unclosed_strs)} tanggal operasional "
+                f"yang memiliki aktivitas transaksi/shift tetapi belum dilakukan Tutup Harian (EOD / Z-Report): [{preview_list}]. "
+                f"Harap selesaikan Tutup Harian (EOD) untuk seluruh tanggal tersebut terlebih dahulu."
+            )
+        )
+
+    # 4. Agregasi Finansial Bulanan & Analisis Kalender
     total_days = len(daily_closings)
+    days_in_month = last_day
+    all_month_dates = {first_date + timedelta(days=i) for i in range(days_in_month)}
+    unoperated_dates = sorted(list(all_month_dates - closed_dates_set))
+
+    eom_warning = None
+    if total_days < days_in_month:
+        eom_warning = (
+            f"Toko beroperasi {total_days} hari dari total {days_in_month} hari kalender "
+            f"({len(unoperated_dates)} hari libur/tutup tanpa transaksi)."
+        )
     total_shifts = sum(d.total_shifts for d in daily_closings)
     total_trxs = sum(d.total_transactions for d in daily_closings)
     grand_sales = sum(Decimal(str(d.grand_total_sales)) for d in daily_closings)
@@ -737,7 +903,11 @@ def close_the_month(
             "period": f"{payload.period_year}-{payload.period_month:02d}",
             "store_name": store_name,
             "closed_by": closed_by_name,
+            "calendar_days": days_in_month,
             "total_days_operated": total_days,
+            "unoperated_days_count": len(unoperated_dates),
+            "unoperated_dates": [d.strftime("%Y-%m-%d") for d in unoperated_dates],
+            "warning": eom_warning,
             "total_shifts_processed": total_shifts,
             "total_transactions": total_trxs,
             "grand_total_sales": float(grand_sales),

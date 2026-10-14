@@ -2,7 +2,8 @@ import bcrypt
 import jwt
 from jwt import InvalidTokenError as JWTError
 from datetime import datetime, timedelta, timezone
-from typing import Optional, List
+from typing import Optional, List, Union
+import json
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -90,4 +91,53 @@ def require_role(roles: List[str]):
             )
         return current_user
     return role_checker
+
+
+def get_user_permissions(user: User) -> List[str]:
+    """Mengambil daftar permission keys aktif untuk pengguna."""
+    if not user.role:
+        return []
+    role_name = user.role.name
+    if role_name.lower() == "admin":
+        from app.permissions_registry import get_all_registered_permissions
+        return [p["key"] for p in get_all_registered_permissions()] + ["*"]
+
+    from app.permissions_registry import get_default_role_permissions
+    if user.role.permissions:
+        try:
+            perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
+            if isinstance(perms, list) and perms:
+                return perms
+        except Exception:
+            pass
+    return get_default_role_permissions(role_name)
+
+
+def require_permission(permission: Union[str, List[str]]):
+    """
+    Dependency FastAPI untuk otorisasi berbasis granular permission key (RBAC).
+    
+    Aturan evaluasi:
+    1. Role 'Admin' selalu memiliki hak akses penuh (Super Admin bypass).
+    2. Jika pengguna memiliki permission '*', diizinkan.
+    3. Jika permission berupa string tunggal atau list, cukup salah satu cocok untuk diizinkan.
+    4. Jika tidak memiliki hak akses, melempar HTTP 403 Forbidden.
+    """
+    needed_permissions = [permission] if isinstance(permission, str) else list(permission)
+
+    def permission_checker(current_user: User = Depends(get_current_user)):
+        user_role = current_user.role.name if current_user.role else ""
+        if user_role.lower() == "admin":
+            return current_user
+
+        user_perms = set(get_user_permissions(current_user))
+        if "*" in user_perms or any(p in user_perms for p in needed_permissions):
+            return current_user
+
+        perm_desc = ", ".join(needed_permissions)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Akses ditolak. Fitur ini memerlukan hak akses modul: '{perm_desc}'"
+        )
+    return permission_checker
 

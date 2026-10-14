@@ -715,6 +715,8 @@ class TransactionDetail(Base):
     # ⚡ HPP-001 (Milestone 1): Snapshot harga pokok (Cost of Goods Sold) saat kejadian.
     unit_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
     line_cost = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    # ⚡ AUDIT-M3 / S2: Penanda eksplisit baris barang hadiah (BOGO)
+    is_reward = Column(Boolean, default=False, server_default="0", nullable=False)
 
     transaction = relationship("Transaction", back_populates="details")
     product = relationship("Product", back_populates="transaction_details")

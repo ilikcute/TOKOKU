@@ -11,7 +11,7 @@ from app.models import User, Role, WarehouseStore
 from app.schemas import Token, LoginSchema, VerifyAdminSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
-    get_current_user, require_role, DUMMY_BCRYPT_HASH
+    get_current_user, require_role, require_permission, DUMMY_BCRYPT_HASH
 )
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
@@ -256,7 +256,7 @@ def list_available_permissions(current_user: User = Depends(get_current_user)):
 
 @router.get("/roles")
 def list_roles(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     roles = db.query(Role).all()
@@ -298,7 +298,7 @@ def list_roles(
 @router.post("/roles")
 def create_role(
     payload: RoleCreateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     existing = db.query(Role).filter(Role.name == payload.name.strip()).first()
@@ -320,7 +320,7 @@ def create_role(
 def update_role(
     role_id: int,
     payload: RoleUpdateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     role = db.query(Role).filter(Role.id == role_id).first()
@@ -340,7 +340,7 @@ def update_role(
 @router.delete("/roles/{role_id}")
 def delete_role(
     role_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     role = db.query(Role).filter(Role.id == role_id).first()
@@ -361,7 +361,7 @@ def delete_role(
 
 @router.get("/users")
 def list_users(
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     users = db.query(User).order_by(User.id.asc()).all()
@@ -393,7 +393,7 @@ def list_users(
 @router.post("/users")
 def create_user(
     payload: UserCreateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     existing = db.query(User).filter(User.username == payload.username).first()
@@ -434,12 +434,35 @@ def create_user(
 def update_user(
     user_id: int,
     payload: UserUpdateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+
+    # S3: Proteksi diri agar admin tidak mengunci sistem secara tidak sengaja
+    if payload.is_active is False and user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Anda tidak dapat menonaktifkan akun Anda sendiri demi mencegah penguncian sistem!"
+        )
+
+    if user.username.lower() == "admin" and payload.role_id is not None:
+        admin_role = db.query(Role).filter(Role.name.ilike("admin")).first()
+        if admin_role and payload.role_id != admin_role.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Role untuk akun Super Admin utama tidak dapat diubah menjadi non-Admin!"
+            )
+
+    if user.id == current_user.id and payload.role_id is not None:
+        new_role = db.query(Role).filter(Role.id == payload.role_id).first()
+        if new_role and new_role.name.lower() != "admin" and current_user.role and current_user.role.name.lower() == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Anda tidak dapat menurunkan hak akses Admin pada akun Anda sendiri!"
+            )
 
     if payload.role_id is not None:
         role = db.query(Role).filter(Role.id == payload.role_id).first()
@@ -490,7 +513,7 @@ def unlock_user(
 @router.delete("/users/{user_id}")
 def delete_user(
     user_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(User.id == user_id).first()
@@ -500,6 +523,28 @@ def delete_user(
     if user.username.lower() == "admin":
         raise HTTPException(status_code=400, detail="Akun Super Admin utama tidak dapat dihapus!")
 
-    db.delete(user)
-    db.commit()
+    if user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif!"
+        )
+
+    # S1: Tangani IntegrityError dengan pesan ramah agar tidak crash 500 saat user memiliki relasi data
+    try:
+        db.delete(user)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        from sqlalchemy.exc import IntegrityError
+        if isinstance(exc, IntegrityError) or "foreign key" in str(exc).lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Pengguna '{user.username}' tidak dapat dihapus permanen karena memiliki "
+                    "riwayat transaksi/dokumen terkait (integritas audit sistem). "
+                    "Silakan nonaktifkan akun dengan mengubah status Aktif menjadi Nonaktif."
+                )
+            )
+        raise HTTPException(status_code=500, detail=f"Gagal menghapus pengguna: {exc}")
+
     return {"message": "User berhasil dihapus"}

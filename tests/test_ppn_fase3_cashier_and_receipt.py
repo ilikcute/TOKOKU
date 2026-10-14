@@ -304,6 +304,26 @@ def test_ppn_barang_hadiah_terbaca_saat_cetak_ulang(produk_scan, admin_headers, 
 
     try:
         prod = produk_scan["taxable"]
+        from app.models import Promotion, PromotionTypeEnum
+        from app.routers.pos_router import invalidate_promo_cache
+        promo = Promotion(
+            code=f"BOGO-TAX3-{RUN_TAG}",
+            name="BOGO Hadiah Taxable Test Fase 3",
+            promo_type=PromotionTypeEnum.BUY_X_GET_Y,
+            product_id=int(prod.id),
+            reward_product_id=int(prod.id),
+            min_purchase_qty=1,
+            reward_qty=1,
+            target_tier="ALL",
+            start_date=__import__("datetime").date.today(),
+            end_date=__import__("datetime").date.today() + __import__("datetime").timedelta(days=7),
+            is_active=True
+        )
+        db.add(promo)
+        db.commit()
+        db.refresh(promo)
+        invalidate_promo_cache()
+
         payload = {
             "idempotency_key": str(uuid.uuid4()),
             "shift_id": int(shift.id),
@@ -311,10 +331,16 @@ def test_ppn_barang_hadiah_terbaca_saat_cetak_ulang(produk_scan, admin_headers, 
             "customer_name": "Umum",
             "payment_method": "CASH",
             "pay_amount": 10_000_000.0,
-            "items": [{
-                "product_id": int(prod.id), "qty": 1, "sell_price": float(prod.sell_price),
-                "discount_amount": float(prod.sell_price), "is_reward": True,
-            }],
+            "items": [
+                {
+                    "product_id": int(prod.id), "qty": 1, "sell_price": float(prod.sell_price),
+                    "discount_amount": 0.0, "is_reward": False,
+                },
+                {
+                    "product_id": int(prod.id), "qty": 1, "sell_price": float(prod.sell_price),
+                    "discount_amount": float(prod.sell_price), "is_reward": True, "reward_promo_id": promo.id,
+                }
+            ],
         }
         res = client.post("/api/pos/checkout", json=payload, headers=admin_headers)
         assert res.status_code == 200, res.text
@@ -322,12 +348,19 @@ def test_ppn_barang_hadiah_terbaca_saat_cetak_ulang(produk_scan, admin_headers, 
 
         expected_reward_tax = round(float(prod.sell_price) * 0.11, 2)
         assert receipt["tax_on_rewards"] == expected_reward_tax
-        assert receipt["grand_total"] == expected_reward_tax
+        assert receipt["grand_total"] == float(prod.sell_price) + round(float(prod.sell_price) * 2 * 0.11, 2)
 
         reprint = client.get(f"/api/pos/transactions/{receipt['transaction_no']}", headers=admin_headers)
         assert reprint.status_code == 200, reprint.text
         assert reprint.json()["tax_on_rewards"] == expected_reward_tax
     finally:
+        try:
+            if "promo" in locals() and promo:
+                db.delete(promo)
+                db.commit()
+                invalidate_promo_cache()
+        except Exception:
+            pass
         shift.status = ShiftStatusEnum.CLOSED
         db.commit()
         monkeypatch.setattr(_settings, "PPN_RATE", 0.0)
