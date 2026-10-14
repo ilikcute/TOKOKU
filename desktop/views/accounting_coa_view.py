@@ -186,18 +186,17 @@ class AccountFormModal(tk.Toplevel):
             else:
                 return api_client.create_account(payload)
 
-        def _on_done(res, exc):
-            if exc:
-                self.btn_save.configure(state="normal", text="💾 Simpan Akun")
-                messagebox.showerror("Gagal Simpan", f"Gagal menyimpan akun: {exc}", parent=self)
-                return
-
+        def _on_done(res):
             messagebox.showinfo("Berhasil", f"Akun {code} - {name} berhasil disimpan!", parent=self)
             if self.on_saved:
                 self.on_saved()
             self.destroy()
 
-        run_in_background(_do_save, on_done=_on_done, root=self)
+        def _on_error(err):
+            self.btn_save.configure(state="normal", text="💾 Simpan Akun")
+            messagebox.showerror("Gagal Simpan", f"Gagal menyimpan akun:\n{err}", parent=self)
+
+        run_in_background(_do_save, on_done=_on_done, on_error=_on_error, root=self)
 
 
 class AccountingCoAView(ctk.CTkFrame):
@@ -324,15 +323,19 @@ class AccountingCoAView(ctk.CTkFrame):
         def _fetch():
             return api_client.get_coa() or []
 
-        def _on_done(res, exc):
-            if exc:
-                messagebox.showerror("Error", f"Gagal memuat Bagan Akun: {exc}", parent=self)
+        def _on_done(res):
+            if not self.winfo_exists():
                 return
-            self.raw_accounts = res
-            self._update_kpi(res)
+            self.raw_accounts = res or []
+            self._update_kpi(self.raw_accounts)
             self._apply_filters()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Error", f"Gagal memuat Bagan Akun:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _update_kpi(self, accounts):
         tot = len(accounts)

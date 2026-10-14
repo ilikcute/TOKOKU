@@ -486,7 +486,12 @@ class DatabaseConfigDialog(StandardModal):
                 text=f"Antrian Transaksi Offline: {pending_trxs} transaksi belum diunggah"
             )
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            self.lbl_sync_details.configure(text=f"⚠️ Gagal membaca status sinkronisasi: {err}")
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _do_mirror_sync(self):
         self.btn_mirror_sync.configure(state="disabled", text="⏳ Menyinkronkan...")
@@ -509,7 +514,13 @@ class DatabaseConfigDialog(StandardModal):
                 err_msg = res.get("message") if res else "Terjadi kesalahan koneksi server."
                 messagebox.showerror("Sinkronisasi Gagal", err_msg, parent=self)
 
-        run_in_background(_worker, on_done=_on_done, root=self)
+        def _on_sync_error(err):
+            if not self.winfo_exists():
+                return
+            self.btn_mirror_sync.configure(state="normal", text="🔄 Sinkronkan Master Data (MySQL ➔ SQLite)")
+            messagebox.showerror("Sinkronisasi Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
 
     def _do_upload_offline_trxs(self):
         self.btn_upload_trxs.configure(state="disabled", text="⏳ Mengunggah...")
@@ -532,7 +543,13 @@ class DatabaseConfigDialog(StandardModal):
                 err_msg = res.get("message") if res else "Gagal mengunggah transaksi offline."
                 messagebox.showerror("Unggah Gagal", err_msg, parent=self)
 
-        run_in_background(_worker, on_done=_on_done, root=self)
+        def _on_upload_error(err):
+            if not self.winfo_exists():
+                return
+            self.btn_upload_trxs.configure(state="normal", text="⬆️ Unggah Transaksi Offline (SQLite ➔ MySQL)")
+            messagebox.showerror("Unggah Gagal", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_upload_error, root=self)
 
     def _toggle_pwd_visibility(self):
         if self.show_pwd_var.get():

@@ -169,9 +169,8 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             coa = api_client.get_coa(is_active=True) or []
             return stores, coa
 
-        def _on_done(result, exc):
-            if exc:
-                messagebox.showerror("Error", f"Gagal memuat master toko & akun: {exc}", parent=self)
+        def _on_done(result):
+            if not self.winfo_exists():
                 return
             stores, coa = result
             self.stores_data = stores
@@ -190,7 +189,12 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
             self._fetch_opening_data()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Error", f"Gagal memuat master toko & akun:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _get_selected_store_id(self):
         val = self.cb_store.get()
@@ -207,18 +211,22 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             coa = api_client.get_coa(is_active=True) or []
             return existing, coa
 
-        def _on_done(result, exc):
-            if exc:
-                logger.warning(f"Info saldo awal: {exc}")
-                existing, coa = None, self.accounts_list
-            else:
-                existing, coa = result
-
+        def _on_done(result):
+            if not self.winfo_exists():
+                return
+            existing, coa = result
             self.existing_entry = existing
             self.accounts_list = coa
             self._render_accounts_grid()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            logger.warning(f"Info saldo awal: {err}")
+            self.existing_entry = None
+            self._render_accounts_grid()
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _render_accounts_grid(self):
         for widget in self.scroll_frame.winfo_children():
@@ -394,15 +402,14 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         def _do_post():
             return api_client.post_opening_balance(payload)
 
-        def _on_done(res, exc):
-            if exc:
-                self.btn_save.configure(state="normal", text="💾 Simpan & Posting Saldo Awal")
-                messagebox.showerror("Gagal Simpan", f"Gagal memposting saldo awal: {exc}", parent=self)
-                return
-
+        def _on_done(res):
             messagebox.showinfo("Berhasil", f"Saldo Awal Tahun {year} berhasil diposting!\nNo. Jurnal: {res.get('entry_no', '-')}", parent=self)
             if self.on_saved_callback:
                 self.on_saved_callback()
             self._fetch_opening_data()
 
-        run_in_background(_do_post, on_done=_on_done, root=self)
+        def _on_error(err):
+            self.btn_save.configure(state="normal", text="💾 Simpan & Posting Saldo Awal")
+            messagebox.showerror("Gagal Simpan", f"Gagal memposting saldo awal:\n{err}", parent=self)
+
+        run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)

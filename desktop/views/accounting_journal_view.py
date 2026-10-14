@@ -319,18 +319,17 @@ class ManualJournalModal(tk.Toplevel):
         def _do_post():
             return api_client.create_manual_journal(payload)
 
-        def _on_done(res, exc):
-            if exc:
-                self.btn_save.configure(state="normal", text="💾 Posting Jurnal")
-                messagebox.showerror("Gagal", f"Gagal memposting jurnal: {exc}", parent=self)
-                return
-
+        def _on_done(res):
             messagebox.showinfo("Berhasil", f"Jurnal berhasil diposting!\nNo. Entri: {res.get('entry_no', '-')}", parent=self)
             if self.on_saved:
                 self.on_saved()
             self.destroy()
 
-        run_in_background(_do_post, on_done=_on_done, root=self)
+        def _on_error(err):
+            self.btn_save.configure(state="normal", text="💾 Posting Jurnal")
+            messagebox.showerror("Gagal", f"Gagal memposting jurnal:\n{err}", parent=self)
+
+        run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
 
 
 class AccountingJournalView(ctk.CTkFrame):
@@ -556,9 +555,8 @@ class AccountingJournalView(ctk.CTkFrame):
             coa = api_client.get_coa(is_active=True) or []
             return res, coa
 
-        def _on_done(result, exc):
-            if exc:
-                messagebox.showerror("Error", f"Gagal memuat jurnal umum: {exc}", parent=self)
+        def _on_done(result):
+            if not self.winfo_exists():
                 return
             res, coa = result
             self.accounts_list = coa
@@ -578,7 +576,12 @@ class AccountingJournalView(ctk.CTkFrame):
 
             self._render_master()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Error", f"Gagal memuat jurnal umum:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _render_master(self):
         for item in self.tree_master.get_children():

@@ -230,7 +230,12 @@ class InventoryRecalculationDialog(StandardModal):
             if not self.cb_store.get() and names:
                 self.cb_store.current(0)
 
-        run_in_background(_task, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Cabang", f"Gagal memuat daftar toko/cabang:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _log(self, message, level="INFO"):
         ts = datetime.now().strftime("%H:%M:%S")

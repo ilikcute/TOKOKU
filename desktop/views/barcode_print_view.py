@@ -881,7 +881,14 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
             self._filter_catalog()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            if hasattr(self, "lbl_loading_banner"):
+                self.lbl_loading_banner.pack_forget()
+            messagebox.showerror("Gagal Memuat Katalog", f"Gagal memuat katalog produk untuk cetak barcode:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _is_curah_prod(self, p):
         bc = str(p.get("barcode", "")).strip()

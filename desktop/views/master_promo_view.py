@@ -1057,7 +1057,15 @@ class MasterPromoView(tk.Frame):
                         lbl_sim_margin.configure(fg=COLOR_SUCCESS)
                         lbl_sim_warning.configure(text="")
 
-                run_in_background(_sim_task, on_done=_sim_done, root=dlg)
+                def _sim_error(err):
+                    if not dlg.winfo_exists():
+                        return
+                    self.lbl_sim_status.configure(
+                        text=f"⚠️ Gagal simulasi: {err}",
+                        fg=TEXT_ERROR, bg=BG_ERROR
+                    )
+
+                run_in_background(_sim_task, on_done=_sim_done, on_error=_sim_error, root=dlg)
             except Exception:
                 pass
 

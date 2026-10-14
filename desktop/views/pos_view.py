@@ -239,7 +239,13 @@ class ProductSearchModal(tk.Toplevel):
                 self.tree.selection_set(children[0])
                 self.tree.focus(children[0])
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not is_widget_alive(self):
+                return
+            self.lbl_status.configure(text=f"⚠️ Gagal mencari produk: {err}")
+            messagebox.showerror("Gagal Mencari", f"Gagal mencari produk:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _choose_selected(self):
         selected = self.tree.selection()
@@ -764,13 +770,17 @@ class POSView(tk.Frame):
         def _done(res):
             if not is_widget_alive(self):
                 return
-            self.active_promotions, self.customers = res
-            self._populate_promo_panel()
-            self._sync_bogo_rewards()
-            self._recalculate_promos()
-            self.render_cart()
+            if isinstance(res, tuple) and len(res) == 2:
+                self.active_promotions, self.customers = res
+                self._populate_promo_panel()
+                self._sync_bogo_rewards()
+                self._recalculate_promos()
+                self.render_cart()
 
-        run_in_background(_fetch, on_done=_done, root=self)
+        def _on_error(err):
+            logger.warning(f"[POS Promo Auto-Poll] Gagal memperbarui promo di latar belakang: {err}")
+
+        run_in_background(_fetch, on_done=_done, on_error=_on_error, root=self)
 
     def _start_promo_polling(self):
         """Auto-polling promosi aktif di background setiap 45 detik."""
@@ -2566,7 +2576,10 @@ class POSView(tk.Frame):
             if has_change:
                 self.render_cart()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            logger.warning(f"[POS Pricing Recalc] Gagal hitung pricing di server: {err}")
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def render_cart(self):
         for row in self.cart_tree.get_children():
@@ -2643,7 +2656,14 @@ class POSView(tk.Frame):
                         text=f"Ditemukan {len(products)} produk untuk '{q}'"
                     )
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not is_widget_alive(self):
+                return
+            if update_status and hasattr(self, "lbl_catalog_status"):
+                self.lbl_catalog_status.configure(text=f"⚠️ Gagal memuat katalog: {err}")
+            logger.warning(f"[POS Catalog] Gagal memuat katalog produk: {err}")
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _populate_catalog_tree(self, products):
         for row in self.catalog_tree.get_children():

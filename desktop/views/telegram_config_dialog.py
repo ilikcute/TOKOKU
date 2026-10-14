@@ -463,8 +463,13 @@ class TelegramConfigDialog(StandardModal):
             else:
                 messagebox.showerror("Koneksi Gagal", f"❌ {msg}", parent=self)
 
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Koneksi Gagal", f"❌ Terjadi kesalahan saat menguji token bot:\n{err}", parent=self)
+
         from desktop.api_client import run_in_background
-        run_in_background(_task, on_done=_on_done, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _load_recipients_table(self):
         for item in self.tree.get_children():

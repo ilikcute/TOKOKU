@@ -724,7 +724,12 @@ class ReportPurchaseBPBView(tk.Frame):
             self.paginator.update_pagination(total_count)
             self.apply_filters()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Laporan", f"Gagal memuat rekap penerimaan barang:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def apply_filters(self):
         """Menerapkan filter pencarian teks dan supplier pada dataset yang ada di memori"""

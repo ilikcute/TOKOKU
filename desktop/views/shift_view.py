@@ -333,7 +333,12 @@ class ShiftView(tk.Frame):
             self.shift_history = shifts or []
             self._render_history()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Riwayat", f"Gagal memuat riwayat shift kasir:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _reset_history_filter(self):
         if hasattr(self, "cb_filter_status"):

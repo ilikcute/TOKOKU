@@ -362,7 +362,12 @@ class MasterProductView(tk.Frame):
 
             self._render_table()
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Produk", f"Gagal memuat master produk:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _render_table(self):
         q = self.ent_search.get().strip().lower()

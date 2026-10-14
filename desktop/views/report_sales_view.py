@@ -1293,7 +1293,10 @@ class ReportSalesView(ctk.CTkFrame):
                     def _on_done(res):
                         if res and self.winfo_exists():
                             SalesDetailModal(self.winfo_toplevel(), res)
-                    run_in_background(_fetch, on_done=_on_done, root=self.winfo_toplevel())
+                    def _on_error(err):
+                        if self.winfo_exists():
+                            messagebox.showerror("Gagal Memuat Detail", f"Gagal mengambil detail transaksi {trx_no}:\n{err}", parent=self.winfo_toplevel())
+                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel())
 
     def export_excel(self):
         """Mengekspor hasil laporan penjualan lengkap sesuai mode aktif ke Microsoft Excel (.xlsx)"""

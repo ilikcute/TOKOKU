@@ -547,4 +547,10 @@ class DashboardView(tk.Frame):
                     format_rupiah(t.get("grand_total", 0))
                 ))
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            logger.error(f"[Dashboard] Gagal memuat ringkasan KPI bisnis: {err}")
+            messagebox.showerror("Gagal Memuat Dashboard", f"Gagal memuat data ringkasan KPI dashboard:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)

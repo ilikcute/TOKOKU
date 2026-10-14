@@ -222,7 +222,12 @@ class StoreProfileDialog(StandardModal):
             else:
                 self._reset_to_new_store()
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Memuat Profil", f"Gagal memuat profil toko/cabang:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _fill_store_form(self, store):
         self.selected_store = store

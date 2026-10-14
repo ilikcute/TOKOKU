@@ -683,7 +683,13 @@ class ReportTaxRecapView(tk.Frame):
 
             self.lbl_status_sync.config(text=f"● Terekonsiliasi ({get_now_wib().strftime('%H:%M:%S')})", fg=COLOR_GREEN)
 
-        run_in_background(_fetch, _callback)
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            self.lbl_status_sync.config(text="✕ Gagal memuat", fg=COLOR_RED)
+            messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_callback, on_error=_on_error, root=self)
 
     def _update_store_combobox(self):
         vals = ["Semua Cabang / Toko"]
@@ -992,7 +998,12 @@ class ReportTaxRecapView(tk.Frame):
             except Exception as e:
                 messagebox.showerror("Kesalahan Simpan", f"Gagal menyimpan file CSV:\n{str(e)}", parent=self)
 
-        run_in_background(_fetch, _callback)
+        def _on_export_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Ekspor", f"Gagal mengambil data untuk ekspor e-Faktur:\n{err}", parent=self)
+
+        run_in_background(_fetch, on_done=_callback, on_error=_on_export_error, root=self)
 
     # -------------------------------------------------------------------------
     # Ekspor Excel Lengkap Rekap SPT Masa PPN
