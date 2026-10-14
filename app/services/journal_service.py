@@ -236,17 +236,24 @@ def post_eod_batch(
     if existing:
         return existing
 
-    # 1. Query Agregat Transaksi Hari Ini
+    # 1. Query Agregat Transaksi Hari Ini (prioritaskan transaksi yang terikat pada closing ini)
     start_dt = datetime.combine(closing_date, datetime.min.time())
     end_dt = datetime.combine(closing_date, datetime.max.time())
 
-    trxs_query = db.query(Transaction).filter(
-        Transaction.store_id == store_id,
-        Transaction.created_at >= start_dt,
-        Transaction.created_at <= end_dt
-    )
+    trxs = []
+    if daily_closing_id:
+        trxs = db.query(Transaction).filter(
+            Transaction.daily_closing_id == daily_closing_id
+        ).all()
 
-    trxs = trxs_query.all()
+    if not trxs:
+        trxs_query = db.query(Transaction).filter(
+            Transaction.store_id == store_id,
+            Transaction.created_at >= start_dt,
+            Transaction.created_at <= end_dt
+        )
+        trxs = trxs_query.all()
+
     trx_ids = [t.id for t in trxs]
 
     sales_by_method = {
@@ -256,12 +263,14 @@ def post_eod_batch(
         PaymentMethodEnum.CREDIT: Decimal("0.00"),
     }
 
+    tot_grand_total = Decimal("0.00")
     tot_subtotal = Decimal("0.00")
     tot_discount = Decimal("0.00")
     tot_tax = Decimal("0.00")
 
     for t in trxs:
         g_amt = quantize_money(to_decimal(t.grand_total))
+        tot_grand_total += g_amt
         p_meth = t.payment_method
         if p_meth in sales_by_method:
             sales_by_method[p_meth] += g_amt
@@ -337,12 +346,18 @@ def post_eod_batch(
             "description": f"Diskon & Promosi Penjualan {closing_date}"
         })
 
-    # C. Penjualan Bruto (KREDIT)
-    if tot_subtotal > Decimal("0.00"):
+    # C. Penjualan Bruto (KREDIT - Akun 4101) & D. Utang PPN (KREDIT - Akun 2103)
+    # Total hak bruto penerimaan toko = Penerimaan (grand_total) + Diskon Penjualan (discount_promo).
+    # Dari total bruto ini, sebesar tot_tax dialokasikan ke Utang PPN Keluaran (2103),
+    # dan sisanya adalah Pendapatan Penjualan Barang Bruto (4101) milik toko (DPP).
+    # Formulasi ini menjamin Invarian Akuntansi Mutlak (Total Debit == Total Kredit)
+    # berlaku konsisten baik untuk mode harga eksklusif maupun inklusif PPN.
+    tot_sales_credit = quantize_money((tot_grand_total + tot_discount) - tot_tax)
+    if tot_sales_credit > Decimal("0.00"):
         lines.append({
             "account_code": "4101",
             "debit": Decimal("0.00"),
-            "credit": tot_subtotal,
+            "credit": tot_sales_credit,
             "description": f"Pendapatan Penjualan Barang Bruto {closing_date}"
         })
 

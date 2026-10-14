@@ -742,3 +742,198 @@ def test_locked_period_enforcement(gl_db):
             lines=unlocked_attempt,
             created_by=1
         )
+
+
+def test_batch_eod_posting_with_vat_inclusive(gl_db):
+    """
+    ⚡ GL-VAT-001: Verifikasi bahwa saat harga inklusif PPN (PRICE_INCLUDES_TAX=True),
+    jurnal batch EOD membagi penerimaan kotor menjadi:
+    - Kredit Akun 4101 (Penjualan Bruto/DPP)
+    - Kredit Akun 2103 (Utang PPN Keluaran)
+    sehingga Total Debit (Kas) == Total Kredit (Penjualan + PPN) tanpa selisih senilai PPN!
+    """
+    target_dt = date(2026, 10, 14)
+    now_dt = datetime.combine(target_dt, datetime.min.time().replace(hour=14, minute=30))
+
+    shift = ShiftLog(
+        shift_number="SHIFT-EOD-02",
+        user_id=1,
+        store_id=1,
+        start_time=now_dt,
+        status="CLOSED"
+    )
+    gl_db.add(shift)
+    gl_db.flush()
+
+    # Transaksi kasir dengan harga inklusif PPN:
+    # Kas Diterima (grand_total) = 991,000.00
+    # Pajak PPN (tax) = 51,212.52
+    # Subtotal kotor = 991,000.00
+    # Diskon = 0.00
+    trx = Transaction(
+        transaction_no="TRX-VAT-INCL-01",
+        shift_id=shift.id,
+        store_id=1,
+        user_id=1,
+        subtotal=Decimal("991000.00"),
+        discount_promo=Decimal("0.00"),
+        grand_total=Decimal("991000.00"),
+        pay_amount=Decimal("991000.00"),
+        tax=Decimal("51212.52"),
+        payment_method=PaymentMethodEnum.CASH,
+        created_at=now_dt
+    )
+    gl_db.add(trx)
+    gl_db.flush()
+
+    td = TransactionDetail(
+        transaction_id=trx.id,
+        product_id=1,
+        qty=10,
+        sell_price=Decimal("99100.00"),
+        unit_cost=Decimal("70000.00"),
+        line_cost=Decimal("700000.00"),
+        subtotal=Decimal("991000.00")
+    )
+    gl_db.add(td)
+
+    dc = DailyClosing(
+        closing_no="DC-20261014-001",
+        store_id=1,
+        closing_date=target_dt,
+        total_expenses=Decimal("0.00"),
+        total_other_income=Decimal("0.00"),
+        total_discrepancy=Decimal("0.00"),
+        closed_by=1
+    )
+    gl_db.add(dc)
+    gl_db.flush()
+
+    trx.daily_closing_id = dc.id
+    gl_db.flush()
+
+    je_eod = post_eod_batch(
+        db=gl_db,
+        store_id=1,
+        closing_date=target_dt,
+        daily_closing_id=dc.id,
+        user_id=1
+    )
+    gl_db.commit()
+
+    assert je_eod is not None
+    # Pastikan Invarian Mutlak: Total Debit == Total Kredit
+    assert je_eod.total_debit == je_eod.total_credit
+    assert je_eod.total_debit == Decimal("1691000.00")  # Kas 991k + HPP 700k
+
+    credit_by_code = {l.account.code: l.credit for l in je_eod.lines if l.credit > Decimal("0")}
+    debit_by_code = {l.account.code: l.debit for l in je_eod.lines if l.debit > Decimal("0")}
+
+    # Kas Tunai Masuk
+    assert debit_by_code["1101"] == Decimal("991000.00")
+    # PPN Terutang (Akun 2103)
+    assert credit_by_code["2103"] == Decimal("51212.52")
+    # Penjualan Bersih Toko (Akun 4101 = 991,000.00 - 51,212.52 = 939,787.48)
+    assert credit_by_code["4101"] == Decimal("939787.48")
+    # HPP & Persediaan
+    assert debit_by_code["5101"] == Decimal("700000.00")
+    assert credit_by_code["1301"] == Decimal("700000.00")
+
+
+def test_batch_eod_posting_with_vat_and_discounts(gl_db):
+    """
+    ⚡ GL-VAT-002: Verifikasi bahwa saat ada diskon promosi dan multi-pembayaran (Kas + QRIS)
+    pada transaksi PPN, jurnal EOD tetap 100% seimbang:
+    Debit Kas + Debit QRIS + Debit Diskon == Kredit Penjualan + Kredit Utang PPN.
+    """
+    target_dt = date(2026, 10, 15)
+    now_dt = datetime.combine(target_dt, datetime.min.time().replace(hour=10, minute=0))
+
+    shift = ShiftLog(
+        shift_number="SHIFT-EOD-03",
+        user_id=1,
+        store_id=1,
+        start_time=now_dt,
+        status="CLOSED"
+    )
+    gl_db.add(shift)
+    gl_db.flush()
+
+    # Transaksi 1: Kas Rp 450.000 (Subtotal 500k, Diskon 50k, PPN 48k)
+    t1 = Transaction(
+        transaction_no="TRX-VAT-DISC-01",
+        shift_id=shift.id,
+        store_id=1,
+        user_id=1,
+        subtotal=Decimal("500000.00"),
+        discount_promo=Decimal("50000.00"),
+        grand_total=Decimal("450000.00"),
+        pay_amount=Decimal("450000.00"),
+        tax=Decimal("48214.28"),
+        payment_method=PaymentMethodEnum.CASH,
+        created_at=now_dt
+    )
+    gl_db.add(t1)
+
+    # Transaksi 2: QRIS Rp 540.000 (Subtotal 600k, Diskon 60k, PPN 57k)
+    t2 = Transaction(
+        transaction_no="TRX-VAT-DISC-02",
+        shift_id=shift.id,
+        store_id=1,
+        user_id=1,
+        subtotal=Decimal("600000.00"),
+        discount_promo=Decimal("60000.00"),
+        grand_total=Decimal("540000.00"),
+        pay_amount=Decimal("540000.00"),
+        tax=Decimal("57857.14"),
+        payment_method=PaymentMethodEnum.QRIS,
+        created_at=now_dt
+    )
+    gl_db.add(t2)
+    gl_db.flush()
+
+    dc = DailyClosing(
+        closing_no="DC-20261015-001",
+        store_id=1,
+        closing_date=target_dt,
+        total_expenses=Decimal("0.00"),
+        total_other_income=Decimal("0.00"),
+        total_discrepancy=Decimal("0.00"),
+        closed_by=1
+    )
+    gl_db.add(dc)
+    gl_db.flush()
+
+    t1.daily_closing_id = dc.id
+    t2.daily_closing_id = dc.id
+    gl_db.flush()
+
+    je_eod = post_eod_batch(
+        db=gl_db,
+        store_id=1,
+        closing_date=target_dt,
+        daily_closing_id=dc.id,
+        user_id=1
+    )
+    gl_db.commit()
+
+    assert je_eod is not None
+    assert je_eod.total_debit == je_eod.total_credit
+
+    credit_by_code = {l.account.code: l.credit for l in je_eod.lines if l.credit > Decimal("0")}
+    debit_by_code = {l.account.code: l.debit for l in je_eod.lines if l.debit > Decimal("0")}
+
+    # Debit Kas & QRIS
+    assert debit_by_code["1101"] == Decimal("450000.00")
+    assert debit_by_code["1103"] == Decimal("540000.00")
+    # Debit Diskon (50k + 60k = 110k)
+    assert debit_by_code["4103"] == Decimal("110000.00")
+
+    # Kredit Utang PPN
+    tot_tax_exp = Decimal("48214.28") + Decimal("57857.14")  # 106,071.42
+    assert credit_by_code["2103"] == tot_tax_exp
+
+    # Kredit Penjualan Bruto (DPP): (450k + 540k + 110k) - 106,071.42 = 1,100,000.00 - 106,071.42 = 993,928.58
+    assert credit_by_code["4101"] == Decimal("1100000.00") - tot_tax_exp
+
+
