@@ -318,4 +318,179 @@ def test_thermal_printer_ignores_social_media_footer_asterisks():
         assert not raw_bytes_fallback.endswith(b"*tokoku_official*\r\n")
 
 
+def test_qris_slip_string_generation_58mm_and_80mm():
+    from desktop.receipt_formatter import generate_qris_slip_string, ReceiptFormatter
+
+    qris_payload = {
+        "store_name": "TOKOKU EXPRESS",
+        "store_address": "Jl. Kaliurang KM 5, Sleman",
+        "nmid": "ID1020023849182",
+        "acquirer": "BCA / ASPI",
+        "terminal_id": "TID-POS-01",
+        "transaction_no": "TRX-20261015-001",
+        "reference_no": "261015112254",
+        "amount": 45000,
+        "customer_pan": "9360 0898 **** 1234",
+        "status": "BERHASIL / APPROVED"
+    }
+
+    # 1. 58mm test (max width = 32)
+    slip_58 = generate_qris_slip_string(qris_payload, paper_size="58mm")
+    assert "QRIS STANDAR PEMBAYARAN" in slip_58
+    assert "ID1020023849182" in slip_58
+    assert "BCA / ASPI" in slip_58
+    assert "261015112254" in slip_58
+    assert "Rp 45.000" in slip_58
+    assert "BERHASIL / APPROVED" in slip_58
+    for line in slip_58.splitlines():
+        assert len(line) <= 32, f"Line exceeds 32 chars: {line}"
+
+    # 2. 80mm test (max width = 48)
+    slip_80 = ReceiptFormatter.format_qris_slip(qris_payload, paper_size="80mm")
+    assert "TOKOKU EXPRESS" in slip_80
+    for line in slip_80.splitlines():
+        assert len(line) <= 48, f"Line exceeds 48 chars: {line}"
+
+
+def test_cup_sticker_string_generation():
+    from desktop.receipt_formatter import generate_cup_sticker_string, ReceiptFormatter
+
+    item = {
+        "name": "Iced Caffe Latte",
+        "variant": "Large",
+        "temperature": "Cold",
+        "modifiers": ["Less Sugar (50%)", "Less Ice", "Extra Coffee Jelly"],
+        "notes": "Tanpa sedotan plastik",
+        "item_index": 1,
+        "total_items": 2
+    }
+    order_info = {
+        "store_name": "TOKOKU CAFE",
+        "order_no": "A-012",
+        "customer_name": "Budi",
+        "service_type": "TAKE AWAY"
+    }
+
+    sticker_txt = generate_cup_sticker_string(item, order_info, width=32)
+    assert "TOKOKU CAFE" in sticker_txt
+    assert "A-012" in sticker_txt
+    assert "[1/2]" in sticker_txt
+    assert "Budi" in sticker_txt
+    assert "TAKE AWAY" in sticker_txt
+    assert "ICED CAFFE LATTE" in sticker_txt
+    assert "Less Sugar (50%)" in sticker_txt
+    assert "Extra Coffee Jelly" in sticker_txt
+    assert "Tanpa sedotan plastik" in sticker_txt
+    for line in sticker_txt.splitlines():
+        assert len(line) <= 32, f"Sticker line exceeds 32 chars: {line}"
+
+    # Via ReceiptFormatter static method
+    via_class = ReceiptFormatter.format_cup_sticker(item, order_info, width=32)
+    assert via_class == sticker_txt
+
+
+def test_tspl_cup_sticker_generation():
+    from desktop.thermal_printer import generate_tspl_cup_sticker
+
+    item = {
+        "name": "Avocado Coffee Float",
+        "variant": "Regular",
+        "temperature": "Cold",
+        "modifiers": ["Normal Sugar", "Extra Float Ice Cream"],
+        "notes": "Dine In Meja 4",
+        "item_index": 2,
+        "total_items": 3
+    }
+    order_info = {
+        "store_name": "TOKOKU POINT CAFE",
+        "order_no": "B-005",
+        "customer_name": "Siti",
+        "service_type": "DINE IN"
+    }
+
+    tspl_bytes = generate_tspl_cup_sticker(item, order_info, width_mm=50, height_mm=30, copies=1)
+    assert isinstance(tspl_bytes, bytes)
+    assert b"SIZE 50 mm, 30 mm" in tspl_bytes
+    assert b"CLS" in tspl_bytes
+    assert b"TOKOKU POINT CAFE" in tspl_bytes
+    assert b"#B-005 [2/3]" in tspl_bytes
+    assert b"AVOCADO COFFEE FLOAT" in tspl_bytes
+    assert b"DINE IN" in tspl_bytes
+    assert b"PRINT 1, 1" in tspl_bytes
+
+
+def test_print_qris_slip_and_print_cup_sticker():
+    from desktop.thermal_printer import print_qris_slip, print_cup_sticker
+
+    with patch("desktop.thermal_printer.send_raw_to_printer") as mock_send, \
+         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 USB Thermal Printer"]), \
+         patch("desktop.thermal_printer.get_default_windows_printer", return_value="POS-58 USB Thermal Printer"):
+
+        mock_send.return_value = (True, "OK")
+
+        # 1. Print QRIS slip
+        qris_data = {
+            "store_name": "TOKOKU RETAIL",
+            "reference_no": "RRN998877",
+            "amount": 25000,
+            "transaction_no": "TRX-QRIS-001"
+        }
+        ok, msg = print_qris_slip(qris_data, printer_name="POS-58 USB Thermal Printer")
+        assert ok is True
+        sent_bytes = mock_send.call_args[0][1]
+        assert b"RRN998877" in sent_bytes
+        assert b"Rp 25.000" in sent_bytes
+
+        # 2. Print Cup Sticker (ESC/POS)
+        mock_send.reset_mock()
+        items = [{"name": "Espresso Single", "item_index": 1, "total_items": 1}]
+        ok, msg = print_cup_sticker(items, order_info={"order_no": "C-001"}, printer_name="POS-58 USB Thermal Printer", use_tspl=False)
+        assert ok is True
+        sent_escpos = mock_send.call_args[0][1]
+        assert b"ESPRESSO SINGLE" in sent_escpos
+
+        # 3. Print Cup Sticker (TSPL)
+        mock_send.reset_mock()
+        ok, msg = print_cup_sticker(items, order_info={"order_no": "C-001"}, printer_name="POS-58 USB Thermal Printer", use_tspl=True)
+        assert ok is True
+        sent_tspl = mock_send.call_args[0][1]
+        assert b"SIZE 50 mm, 30 mm" in sent_tspl
+        assert b"ESPRESSO SINGLE" in sent_tspl
+
+
+def test_receipt_formatter_renders_reference_no():
+    from desktop.receipt_formatter import ReceiptFormatter, generate_receipt_string
+
+    receipt_data = {
+        "transaction_no": "TRX-20261015-888",
+        "store_name": "TOKOKU SUPERMARKET",
+        "created_at": "2026-10-15 11:20:00",
+        "cashier_name": "Andi",
+        "customer_name": "Umum",
+        "payment_method": "QRIS",
+        "reference_no": "RRN-QRIS-991122",
+        "items": [
+            {"name": "Gula Pasir 1kg", "qty": 1, "sell_price": 17500, "discount_amount": 0, "subtotal": 17500}
+        ],
+        "subtotal": 17500,
+        "discount_promo": 0,
+        "tax": 0,
+        "dpp": 17500,
+        "grand_total": 17500,
+        "pay_amount": 17500,
+        "change_amount": 0,
+        "price_includes_tax": True
+    }
+
+    # 1. ReceiptFormatter.format_sale_receipt
+    text_out = ReceiptFormatter.format_sale_receipt(receipt_data, width=32)
+    assert "RRN QRIS  :" in text_out
+    assert "RRN-QRIS-991122" in text_out
+
+    # 2. Jinja2 template generate_receipt_string
+    jinja_out = generate_receipt_string(receipt_data, paper_size="58mm", max_width=32)
+    assert "RRN-QRIS-991122" in jinja_out
+
+
+
 

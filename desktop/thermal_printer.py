@@ -471,6 +471,87 @@ def generate_tspl_pricetag(
     return "\r\n".join(tspl_lines).encode("ascii", errors="replace")
 
 
+def generate_tspl_cup_sticker(
+    item_info: dict,
+    order_info: Optional[dict] = None,
+    store_name: str = "TOKOKU CAFE",
+    width_mm: int = 50,
+    height_mm: int = 30,
+    copies: int = 1
+) -> bytes:
+    """
+    Menghasilkan baris perintah TSPL untuk mencetak stiker cup F&B
+    (ukuran standar 50x30 mm atau 40x30 mm) pada printer label TSC / Xprinter / Panda / Zebra.
+    """
+    info = order_info or {}
+    brand = (info.get("store_name") or info.get("brand") or store_name)[:20].upper()
+    order_no = str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-")[:12]
+    cust = str(info.get("customer_name") or "Umum")[:12]
+    service = str(info.get("service_type") or info.get("order_type") or "TAKEAWAY")[:10].upper()
+
+    created_at = info.get("created_at")
+    if not created_at:
+        date_str = datetime.now().strftime("%d/%m %H:%M")
+    else:
+        date_str = str(created_at)[:14]
+
+    p_name = (item_info.get("name") or item_info.get("product_name") or "MINUMAN")[:24].upper()
+    variant = str(item_info.get("variant") or item_info.get("size") or "").strip().upper()
+    temp = str(item_info.get("temperature") or ("HOT" if "HOT" in p_name else ("ICE" if "ICE" in p_name else ""))).strip().upper()
+
+    idx = item_info.get("item_index", 1)
+    tot = item_info.get("total_items", 1)
+    seq = f"[{idx}/{tot}]"
+
+    spec_parts = []
+    if variant:
+        spec_parts.append(variant)
+    if temp and temp not in variant:
+        spec_parts.append(temp)
+    spec_str = " / ".join(spec_parts)[:20]
+
+    mods = item_info.get("modifiers") or item_info.get("options") or []
+    if isinstance(mods, str):
+        mods = [m.strip() for m in mods.split(",") if m.strip()]
+    mod_str = " | ".join(mods)[:30] if mods else ""
+
+    note_str = str(item_info.get("notes") or item_info.get("note") or "")[:28]
+
+    # TSPL 203 DPI (8 dots/mm): 50mm = 400 dots, 30mm = 240 dots
+    tspl_lines = [
+        f"SIZE {width_mm} mm, {height_mm} mm",
+        "GAP 2 mm, 0 mm",
+        "DIRECTION 1",
+        "CLS",
+        # Store Name Header & Order Number
+        f'TEXT 16, 10, "2", 0, 1, 1, "{brand}"',
+        f'TEXT 260, 10, "2", 0, 1, 1, "#{order_no} {seq}"',
+        'LINE 16, 32, 384, 32, 2',
+        # Product Name
+        f'TEXT 16, 40, "3", 0, 1, 1, "{p_name}"',
+    ]
+
+    y_pos = 72
+    if spec_str:
+        tspl_lines.append(f'TEXT 16, {y_pos}, "2", 0, 1, 1, "Size: {spec_str}"')
+        y_pos += 26
+
+    if mod_str:
+        tspl_lines.append(f'TEXT 16, {y_pos}, "1", 0, 1, 1, "{mod_str}"')
+        y_pos += 22
+
+    if note_str:
+        tspl_lines.append(f'TEXT 16, {y_pos}, "1", 0, 1, 1, "Note: {note_str}"')
+        y_pos += 22
+
+    tspl_lines.append('LINE 16, 175, 384, 175, 1')
+    tspl_lines.append(f'TEXT 16, 184, "1", 0, 1, 1, "Cust: {cust} ({service})"')
+    tspl_lines.append(f'TEXT 270, 184, "1", 0, 1, 1, "{date_str}"')
+    tspl_lines.append(f"PRINT {copies}, 1\r\n")
+
+    return "\r\n".join(tspl_lines).encode("ascii", errors="replace")
+
+
 def print_pricetag_thermal_pos(
     items: List[dict],
     printer_name: Optional[str] = None,
@@ -639,6 +720,80 @@ def print_pricetag_label_printer(
 
 # Alias for backward compatibility
 print_pricetag_tspl = print_pricetag_label_printer
+
+
+def print_qris_slip(
+    qris_data: dict,
+    printer_name: Optional[str] = None,
+    paper_size: str = "58mm"
+) -> Tuple[bool, str]:
+    """
+    Mencetak slip bukti transaksi pembayaran QRIS standar BI/ASPI
+    langsung ke printer kasir thermal POS (silent direct print) via winspool.
+    """
+    from desktop.receipt_formatter import generate_qris_slip_string
+    slip_text = generate_qris_slip_string(qris_data, paper_size=paper_size)
+    trx_no = qris_data.get("transaction_no") or qris_data.get("sale_number") or qris_data.get("reference_no")
+    return print_receipt_silent(
+        slip_text,
+        printer_name=printer_name,
+        open_drawer=False,
+        auto_cut=True,
+        transaction_no=trx_no
+    )
+
+
+def print_cup_sticker(
+    items: List[dict],
+    order_info: Optional[dict] = None,
+    printer_name: Optional[str] = None,
+    paper_size: str = "58mm",
+    use_tspl: bool = False,
+    copies: int = 1
+) -> Tuple[bool, str]:
+    """
+    Mencetak antrean label stiker cup pesanan F&B.
+    Mendukung output ESC/POS (thermal roll 58mm) maupun TSPL (printer label barcode 50x30mm).
+    """
+    if not items:
+        return False, "Tidak ada item pesanan untuk dicetak stiker cup."
+
+    target_printer = printer_name or client_config.get("printer_name")
+    installed = get_installed_windows_printers()
+    default_p = get_default_windows_printer()
+    if not target_printer or target_printer not in installed or target_printer in ["Default Printer", "Default Windows Printer"]:
+        target_printer = default_p or (installed[0] if installed else None)
+
+    if not target_printer:
+        return False, "Printer tujuan tidak ditemukan atau belum terhubung."
+
+    tot_items = len(items)
+    if use_tspl:
+        payload = bytearray()
+        for i, item in enumerate(items, start=1):
+            it_copy = dict(item)
+            it_copy["item_index"] = i
+            it_copy["total_items"] = tot_items
+            tspl_bytes = generate_tspl_cup_sticker(
+                it_copy, order_info=order_info, copies=copies
+            )
+            payload.extend(tspl_bytes)
+        return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker TSPL")
+    else:
+        from desktop.receipt_formatter import generate_cup_sticker_string
+        col_w = 32 if "58" in paper_size else 42
+        payload = bytearray()
+        payload.extend(ESC_INIT)
+        for i, item in enumerate(items, start=1):
+            it_copy = dict(item)
+            it_copy["item_index"] = i
+            it_copy["total_items"] = tot_items
+            sticker_txt = generate_cup_sticker_string(it_copy, order_info=order_info, width=col_w)
+            for _ in range(copies):
+                payload.extend(sticker_txt.encode("ascii", errors="replace"))
+                payload.extend(b"\r\n\r\n\r\n\r\n\r\n")
+                payload.extend(GS_CUT_FULL)
+        return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker ESCPOS")
 
 
 def print_image_via_windows_gdi(printer_name: str, img: Image.Image, doc_name: str = "Price Tag A4") -> Tuple[bool, str]:

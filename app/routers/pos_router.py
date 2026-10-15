@@ -883,7 +883,8 @@ def pos_checkout(
                 payment_method=payload.payment_method,
                 pay_amount=pay_amount_dec,
                 change_amount=change_amount,
-                status="COMPLETED"
+                status="COMPLETED",
+                reference_no=payload.reference_no
             )
 
             db.add(transaction)
@@ -1151,7 +1152,8 @@ def pos_checkout(
                     "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
                     "payment_method": payload.payment_method.value,
                     "pay_amount": float(payload.pay_amount),
-                    "change_amount": float(change_amount)
+                    "change_amount": float(change_amount),
+                    "reference_no": transaction.reference_no
                 }
             }
 
@@ -1211,7 +1213,8 @@ def pos_checkout(
                             "grand_total": float(winning_trx.grand_total),
                             "payment_method": winning_trx.payment_method.value,
                             "pay_amount": float(winning_trx.pay_amount),
-                            "change_amount": float(winning_trx.change_amount)
+                            "change_amount": float(winning_trx.change_amount),
+                            "reference_no": winning_trx.reference_no
                         }
                     }
             raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
@@ -1347,6 +1350,7 @@ def list_transactions(
             "pay_amount": float(t.pay_amount or 0.0),
             "change_amount": float(t.change_amount or 0.0),
             "status": t.status or "COMPLETED",
+            "reference_no": t.reference_no,
             "items": items
         })
     if page is not None:
@@ -2060,6 +2064,7 @@ def get_transaction_receipt(
         "payment_method": t.payment_method.value,
         "pay_amount": float(t.pay_amount),
         "change_amount": float(t.change_amount),
+        "reference_no": t.reference_no,
         "status": t.status
     }
 

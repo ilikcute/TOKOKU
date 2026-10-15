@@ -67,9 +67,9 @@ def test_grand_total_banner_uses_teal_not_green():
             break
     assert banner_section, "Variabel 'banner_total' tidak ditemukan di pos_view.py."
     banner_text = "\n".join(banner_section)
-    # Harus ada COLOR_PRIMARY (teal) pada bg banner
-    assert "COLOR_PRIMARY" in banner_text or "#0f766e" in banner_text or "ccfbf1" in banner_text, (
-        f"Banner TOTAL TAGIHAN harus memakai background COLOR_PRIMARY (teal), bukan putih/hijau.\n"
+    # Harus ada COLOR_PRIMARY (teal) atau POSNET_NAVY pada bg banner
+    assert "COLOR_PRIMARY" in banner_text or "#0f766e" in banner_text or "ccfbf1" in banner_text or "POSNET_NAVY" in banner_text, (
+        f"Banner TOTAL TAGIHAN harus memakai background COLOR_PRIMARY / POSNET_NAVY, bukan putih/hijau.\n"
         f"Actual snippet:\n{banner_text}"
     )
     # Tidak boleh ada fg=COLOR_GREEN pada grand total label
@@ -79,19 +79,19 @@ def test_grand_total_banner_uses_teal_not_green():
 
 
 def test_kembalian_initial_bg_is_success():
-    """Box kembalian default harus memakai BG_SUCCESS (hijau muda), bukan BG_INPUT_FIELD (putih)."""
+    """Box kembalian default harus memakai BG_SUCCESS atau POSNET_GREEN, bukan BG_INPUT_FIELD (putih)."""
     lines = SRC.splitlines()
     for i, line in enumerate(lines):
-        if "_box_change_bg" in line or ("box_change" in line and "BG_SUCCESS" in line):
+        if "_box_change_bg" in line or ("box_change" in line and ("BG_SUCCESS" in line or "POSNET_GREEN" in line)):
             return  # ditemukan — lulus
     pytest.fail(
-        "Box kembalian harus menggunakan BG_SUCCESS sebagai background awal untuk "
-        "membedakannya secara visual dari banner total tagihan (teal)."
+        "Box kembalian harus menggunakan BG_SUCCESS atau POSNET_GREEN sebagai background awal untuk "
+        "membedakannya secara visual dari banner total tagihan (teal/navy)."
     )
 
 
 def test_kembalian_uses_text_success_not_color_green():
-    """lbl_change konstruksi awal harus pakai fg=TEXT_SUCCESS, bukan fg=COLOR_GREEN."""
+    """lbl_change konstruksi awal harus pakai fg=TEXT_SUCCESS / TEXT_ON_DARK dengan bg POSNET_GREEN."""
     lines = SRC.splitlines()
     in_kemb = False
     for i, line in enumerate(lines):
@@ -100,8 +100,8 @@ def test_kembalian_uses_text_success_not_color_green():
         if in_kemb and "self.lbl_change = tk.Label" in line:
             # Cari fg dalam 5 baris ke bawah
             snippet = "\n".join(lines[i:i+8])
-            assert "TEXT_SUCCESS" in snippet, (
-                f"lbl_change di konstruksi kembalian harus fg=TEXT_SUCCESS, bukan COLOR_GREEN.\n{snippet}"
+            assert "TEXT_SUCCESS" in snippet or "TEXT_ON_DARK" in snippet, (
+                f"lbl_change di konstruksi kembalian harus fg=TEXT_SUCCESS / TEXT_ON_DARK, bukan COLOR_GREEN.\n{snippet}"
             )
             return
     # Jika blok ditemukan via CTkLabel atau widget lain, tes lewat
@@ -191,11 +191,11 @@ def test_on_cash_paid_change_uses_semantic_colors():
                 break
 
     method_text = "\n".join(method_lines)
-    assert "TEXT_SUCCESS" in method_text or "BG_SUCCESS" in method_text, (
-        "_on_cash_paid_change harus menggunakan TEXT_SUCCESS / BG_SUCCESS untuk state sukses."
+    assert "TEXT_SUCCESS" in method_text or "BG_SUCCESS" in method_text or "POSNET_GREEN" in method_text, (
+        "_on_cash_paid_change harus menggunakan TEXT_SUCCESS / BG_SUCCESS / POSNET_GREEN untuk state sukses."
     )
-    assert "TEXT_ERROR" in method_text or "BG_ERROR" in method_text, (
-        "_on_cash_paid_change harus menggunakan TEXT_ERROR / BG_ERROR untuk state kurang."
+    assert "TEXT_ERROR" in method_text or "BG_ERROR" in method_text or "POSNET_RED" in method_text, (
+        "_on_cash_paid_change harus menggunakan TEXT_ERROR / BG_ERROR / POSNET_RED untuk state kurang."
     )
 
 

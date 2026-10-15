@@ -17,6 +17,13 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_SUCCESS,
     COLOR_YELLOW,
+    POSNET_NAVY,
+    POSNET_NAVY_HOVER,
+    POSNET_YELLOW,
+    POSNET_GREEN,
+    POSNET_GREEN_HOVER,
+    POSNET_RED,
+    TEXT_SLATE_200,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -28,7 +35,7 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label
-from desktop.spacing import SP_0, SP_10, SP_16, SP_20, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_16, SP_20
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_success
 
@@ -43,7 +50,7 @@ class PaymentDialog(StandardModal):
             title="Pembayaran Kasir POS",
             width=620,
             height=640,
-            icon_symbol="💳",
+            icon_symbol="",
             resizable=False
         )
 
@@ -61,17 +68,20 @@ class PaymentDialog(StandardModal):
         self.bind("<Escape>", lambda e: (self.destroy(), "break"))
 
     def _build_ui(self):
-        # Grand Total Badge on modal header
-        tot_badge = tk.Frame(self.header_frame, bg=BG_SIDEBAR_HOVER, padx=SP_16, pady=SP_6, relief="solid", bd=1)
+        # Grand Total Badge on modal header (POS.NET Navy + Yellow)
+        tot_badge = tk.Frame(self.header_frame, bg=POSNET_NAVY, padx=SP_16, pady=SP_6, relief="solid", bd=1)
         tot_badge.pack(side="right", padx=(SP_10, SP_0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=BORDER_TEAL_ACCENT, bg=BG_SIDEBAR_HOVER).pack(anchor="e")
-        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER).pack(anchor="e")
+        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(anchor="e")
+        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg=POSNET_YELLOW, bg=POSNET_NAVY).pack(anchor="e")
 
         # 1. ACTION BUTTON IN BOTTOM BAR
         btn_submit = create_btn_success(
-            self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter] ➔", size="md",
+            self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter]", size="md",
             command=self._do_submit
         )
+        btn_submit._normal_bg = POSNET_GREEN
+        btn_submit._hover_bg = POSNET_GREEN_HOVER
+        btn_submit.configure(bg=POSNET_GREEN, activebackground=POSNET_GREEN_HOVER)
         btn_submit.pack(side="right", padx=(SP_0, SP_8), ipady=scale_dpi(6))
 
         # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
@@ -85,14 +95,14 @@ class PaymentDialog(StandardModal):
         method_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         self.method_buttons = {}
-        methods = [("💵 Tunai [F4]", "CASH"), ("📱 QRIS [F8]", "QRIS"), ("💳 Debit [F7]", "DEBIT"), ("🤝 Kredit [Alt+K]", "CREDIT")]
+        methods = [("Tunai [F4]", "CASH"), ("QRIS [F8]", "QRIS"), ("Debit [F7]", "DEBIT"), ("Kredit [Alt+K]", "CREDIT")]
 
         for text, key in methods:
             btn = tk.Button(
                 method_frame, text=text, font=(FONT_NAME, 11, "bold"),
-                bg=COLOR_BLUE if key == "CASH" else BG_SURFACE_CARD,
+                bg=POSNET_NAVY if key == "CASH" else BG_SURFACE_CARD,
                 fg=TEXT_ON_DARK if key == "CASH" else TEXT_MUTED,
-                activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
+                activebackground=POSNET_NAVY_HOVER, activeforeground=TEXT_ON_DARK,
                 relief="flat" if key == "CASH" else "solid", bd=1,
                 cursor="hand2", padx=scale_dpi(12), pady=scale_dpi(12),
                 command=lambda m=key: self._select_method(m)
@@ -145,21 +155,35 @@ class PaymentDialog(StandardModal):
 
         # --- QRIS PANEL ---
         self.qris_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20, relief="solid", bd=1)
-        tk.Label(self.qris_panel, text="📱 QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_10, SP_6))
-        tk.Label(self.qris_panel, text="[ SIMULASI QR CODE AKTIF ]", font=(FONT_NAME, 14, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED, pady=SP_16).pack()
+        tk.Label(self.qris_panel, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_6, SP_4))
+        tk.Label(self.qris_panel, text="[ SIMULASI QR CODE AKTIF ]", font=(FONT_NAME, 13, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED, pady=SP_10).pack()
         tk.Label(self.qris_panel, text=f"Total: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack()
         lbl_qris_hint = tk.Label(self.qris_panel, text="Pindai menggunakan GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
-        lbl_qris_hint.pack(pady=(SP_4, SP_10))
+        lbl_qris_hint.pack(pady=(SP_4, SP_6))
         auto_wrap_label(lbl_qris_hint)
+
+        tk.Label(self.qris_panel, text="No. Referensi / RRN QRIS (Opsional):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
+        self.ent_qris_rrn = tk.Entry(
+            self.qris_panel, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_qris_rrn.pack(fill="x", pady=(SP_0, SP_4), ipady=4)
 
         # --- EDC PANEL ---
         self.edc_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20, relief="solid", bd=1)
-        self.lbl_edc_title = tk.Label(self.edc_panel, text="💳 PEMBAYARAN KARTU EDC", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
-        self.lbl_edc_title.pack(pady=(SP_10, SP_8))
+        self.lbl_edc_title = tk.Label(self.edc_panel, text="PEMBAYARAN KARTU EDC", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
+        self.lbl_edc_title.pack(pady=(SP_6, SP_4))
         tk.Label(self.edc_panel, text=f"Nominal Gesek: {format_rupiah(self.grand_total)}", font=(FONT_NAME, 14, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack()
         lbl_edc_hint = tk.Label(self.edc_panel, text="Silakan gesek / tap kartu debit/kredit pelanggan pada mesin EDC kasir.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
-        lbl_edc_hint.pack(pady=(SP_6, SP_10))
+        lbl_edc_hint.pack(pady=(SP_4, SP_6))
         auto_wrap_label(lbl_edc_hint)
+
+        tk.Label(self.edc_panel, text="Kode Approval / No. Referensi EDC (Opsional):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
+        self.ent_edc_rrn = tk.Entry(
+            self.edc_panel, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_edc_rrn.pack(fill="x", pady=(SP_0, SP_4), ipady=4)
 
         # Initial display
         self._select_method("CASH")
@@ -172,7 +196,7 @@ class PaymentDialog(StandardModal):
             is_active = (key == method)
             if is_active:
                 btn.configure(
-                    bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER,
+                    bg=POSNET_NAVY, fg=TEXT_ON_DARK, activebackground=POSNET_NAVY_HOVER,
                     activeforeground=TEXT_ON_DARK, relief="flat"
                 )
             else:
@@ -196,7 +220,7 @@ class PaymentDialog(StandardModal):
         elif method == "QRIS":
             self.qris_panel.pack(fill="both", expand=True)
         else:
-            self.lbl_edc_title.configure(text=f"💳 PEMBAYARAN {method} CARD")
+            self.lbl_edc_title.configure(text=f"PEMBAYARAN {method} CARD")
             self.edc_panel.pack(fill="both", expand=True)
 
     def _set_quick_cash(self, amount):
@@ -227,7 +251,21 @@ class PaymentDialog(StandardModal):
                 messagebox.showerror("Error", "Nominal uang tidak valid!", parent=self)
                 return
 
+        ref_no = None
+        if self.payment_method == "QRIS" and hasattr(self, "ent_qris_rrn"):
+            ref_no = self.ent_qris_rrn.get().strip() or None
+        elif self.payment_method in ("DEBIT", "CREDIT") and hasattr(self, "ent_edc_rrn"):
+            ref_no = self.ent_edc_rrn.get().strip() or None
+
         cb = self.on_checkout
         method = self.payment_method
         self.close_modal()
-        cb(method, pay_amount)
+        try:
+            import inspect
+            sig = inspect.signature(cb)
+            if "reference_no" in sig.parameters or len(sig.parameters) >= 3:
+                cb(method, pay_amount, ref_no)
+            else:
+                cb(method, pay_amount)
+        except Exception:
+            cb(method, pay_amount)

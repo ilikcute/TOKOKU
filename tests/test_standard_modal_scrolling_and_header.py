@@ -95,18 +95,26 @@ def test_activation_dialog_responsive_and_fits_1024(root_tk):
         dlg.destroy()
 
 
-def test_rbac_user_form_dialog_is_scrollable_and_safe(root_tk):
-    """Verifikasi bahwa UserFormDialog di RBAC menggunakan scrollable=True dan muat di layar."""
+def test_rbac_user_form_dialog_is_compact_and_safe(root_tk):
+    """Verifikasi bahwa UserFormDialog di RBAC presisi satu form tanpa scroll (scrollable=False) dan muat di layar."""
     if not root_tk:
         pytest.skip("No graphical display available")
 
     roles = [{"id": 1, "name": "Admin"}]
+    # Mode Tambah Pengguna Baru
     dlg = UserFormDialog(root_tk, user=None, roles=roles, stores=[])
-
-    # Card harus CTkScrollableFrame agar form tidak terpotong jika ada banyak field
-    assert isinstance(dlg.card, ctk.CTkScrollableFrame)
-    assert dlg.resizable() == (True, True)
+    assert isinstance(dlg.card, ctk.CTkFrame)
+    assert not isinstance(dlg.card, ctk.CTkScrollableFrame)
+    assert dlg.resizable() == (False, False)
     dlg.destroy()
+
+    # Mode Edit Pengguna
+    edit_user = {"id": 10, "username": "admin", "full_name": "Administrator", "role_name": "Admin", "is_active": True}
+    dlg_edit = UserFormDialog(root_tk, user=edit_user, roles=roles, stores=[])
+    assert isinstance(dlg_edit.card, ctk.CTkFrame)
+    assert not isinstance(dlg_edit.card, ctk.CTkScrollableFrame)
+    assert dlg_edit.resizable() == (False, False)
+    dlg_edit.destroy()
 
 
 def test_role_permission_dialog_geometry_and_resizable(root_tk):

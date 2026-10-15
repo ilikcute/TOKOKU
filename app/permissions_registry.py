@@ -290,7 +290,7 @@ APP_MODULE_PERMISSIONS = [
         "key": "settings_station",
         "label": "Konfigurasi Station & Terminal Kasir POS",
         "group": "Pengaturan Sistem",
-        "default_roles": ["Admin"]
+        "default_roles": ["Admin", "Supervisor"]
     },
     {
         "key": "settings_receipt",

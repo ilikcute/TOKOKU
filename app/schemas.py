@@ -624,6 +624,7 @@ class POSCheckoutSchema(BaseModel):
     customer_name: Optional[str] = "Umum"
     payment_method: PaymentMethodEnum
     pay_amount: float = Field(..., ge=0, description="Nominal uang yang dibayarkan (wajib >= 0)")
+    reference_no: Optional[str] = Field(None, description="Nomor referensi pembayaran / RRN QRIS / EDC")
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja (wajib minimal 1 item)")
 
 

@@ -678,6 +678,7 @@ class Transaction(Base):
     pay_amount = Column(Numeric(15, 2), nullable=False)
     change_amount = Column(Numeric(15, 2), default=0.00)
     status = Column(String(20), default="COMPLETED") # COMPLETED, REFUNDED, VOID
+    reference_no = Column(String(100), nullable=True) # RRN QRIS, EDC Trx ID, No Referensi Bank / VA
     is_synced = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.now, index=True)
 

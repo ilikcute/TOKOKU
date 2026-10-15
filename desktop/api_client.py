@@ -672,7 +672,7 @@ class APIClient:
             payload["customer_id"] = customer_id
         return self.request("POST", "/api/pos/checkout/preview", data=payload)
 
-    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None, customer_id=None):
+    def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None, customer_id=None, reference_no=None):
         payload = {
             "shift_id": shift_id,
             "store_id": store_id,
@@ -685,6 +685,8 @@ class APIClient:
             payload["customer_id"] = customer_id
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
+        if reference_no:
+            payload["reference_no"] = reference_no
         return self.request("POST", "/api/pos/checkout", data=payload)
 
 

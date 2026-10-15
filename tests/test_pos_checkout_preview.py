@@ -421,3 +421,50 @@ def test_pos_view_pre_checkout_stock_validation():
             mock_proc.assert_not_called()
 
         root.destroy()
+
+
+def test_pos_checkout_with_reference_no_and_reprint(setup_preview_test_data):
+    """Memverifikasi penyimpanan dan pembacaan kembali reference_no (RRN QRIS / EDC) saat checkout dan reprint."""
+    data = setup_preview_test_data
+    headers = data["headers"]
+
+    payload = {
+        "shift_id": data["shift_id"],
+        "store_id": data["store_id"],
+        "customer_name": "Pelanggan QRIS Test",
+        "payment_method": "QRIS",
+        "pay_amount": data["prod_1_price"],
+        "reference_no": "RRN-ASPI-9876543210",
+        "items": [
+            {
+                "product_id": data["prod_1_id"],
+                "qty": 1,
+                "sell_price": data["prod_1_price"],
+                "discount_amount": 0.0
+            }
+        ]
+    }
+
+    # 1. Checkout via API
+    res = client.post("/api/pos/checkout", json=payload, headers=headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    receipt = body["receipt"]
+    trx_no = receipt["transaction_no"]
+    assert receipt["reference_no"] == "RRN-ASPI-9876543210"
+    assert receipt["payment_method"] == "QRIS"
+
+    # 2. Ambil kembali struk via endpoint reprint / detail
+    reprint_res = client.get(f"/api/pos/transactions/{trx_no}", headers=headers)
+    assert reprint_res.status_code == 200, reprint_res.text
+    reprint_body = reprint_res.json()
+    assert reprint_body["reference_no"] == "RRN-ASPI-9876543210"
+
+    # 3. Ambil via list transaksi
+    list_res = client.get(f"/api/pos/transactions?q={trx_no}", headers=headers)
+    assert list_res.status_code == 200, list_res.text
+    items = list_res.json() if isinstance(list_res.json(), list) else list_res.json().get("items", [])
+    matching = [it for it in items if it["transaction_no"] == trx_no]
+    assert len(matching) == 1
+    assert matching[0]["reference_no"] == "RRN-ASPI-9876543210"
+

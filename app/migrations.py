@@ -684,6 +684,8 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-144", "Add accounts_payable.return_deduction_amount", "ALTER TABLE accounts_payable ADD COLUMN return_deduction_amount NUMERIC(15, 2) DEFAULT 0.00 NOT NULL;"),
         # 32. ⚡ AUDIT-M3: Kolom is_reward pada transaction_details (S2)
         MigrationStep("MIG-145", "Add transaction_details.is_reward", "ALTER TABLE transaction_details ADD COLUMN is_reward TINYINT(1) NOT NULL DEFAULT 0;"),
+        # 33. ⚡ QRIS / EDC REFERENCE NO (RRN): Nomor referensi pembayaran non-tunai
+        MigrationStep("MIG-146", "Add transactions.reference_no", "ALTER TABLE transactions ADD COLUMN reference_no VARCHAR(100) NULL;"),
     ]
     return steps
 

@@ -144,7 +144,8 @@ RECEIPT_JINJA_TEMPLATE = Template("""{% for h in header_lines %}{{ h }}
 {{ format_line("TOTAL AKHIR", grand_total_fmt, max_width) }}
 {{ sep_line }}
 {{ format_line("Pembayaran : " ~ payment_method, "", max_width) }}
-{{ format_line(pay_label, pay_amount_fmt, max_width) }}
+{% if reference_no %}{{ format_line(ref_label, reference_no, max_width) }}
+{% endif %}{{ format_line(pay_label, pay_amount_fmt, max_width) }}
 {{ format_line("Kembalian", change_amount_fmt, max_width) }}
 {{ dash_line }}
 {% for f in footer_lines %}{{ f }}
@@ -257,6 +258,8 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
         "grand_total_fmt": f"Rp {grand_total:,.0f}".replace(",", "."),
         "payment_method": payment_method,
         "pay_label": pay_label,
+        "reference_no": data.get("reference_no"),
+        "ref_label": "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :",
         "pay_amount_fmt": f"Rp {pay_amount:,.0f}".replace(",", "."),
         "change_amount_fmt": f"Rp {change_amount:,.0f}".replace(",", "."),
         "footer_lines": footer_lines,
@@ -426,6 +429,10 @@ class ReceiptFormatter:
                 pay_label = f"NON TUNAI ({payment_method})"
 
             lines.append(_format_row(pay_label, pay_amount))
+            ref_no = receipt_data.get("reference_no")
+            if ref_no:
+                ref_lbl = "RRN QRIS  :" if "QRIS" in pm_upper else "No. Ref   :"
+                lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
             if is_cash or change_amount > 0:
                 lines.append(_format_row("Kembalian", change_amount))
 
@@ -472,6 +479,10 @@ class ReceiptFormatter:
             lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
             pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
             lines.append(_format_row(pay_label, pay_amount))
+            ref_no = receipt_data.get("reference_no")
+            if ref_no:
+                ref_lbl = "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :"
+                lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
             lines.append(_format_row("Kembalian", change_amount))
             lines.append(dash_line)
 
@@ -730,3 +741,172 @@ class ReceiptFormatter:
         lines.append(center_line(f"Waktu Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", width))
 
         return "\n".join(lines)
+
+    @staticmethod
+    def format_qris_slip(qris_data: dict, paper_size: str = "58mm", max_width: Optional[int] = None) -> str:
+        return generate_qris_slip_string(qris_data, paper_size=paper_size, max_width=max_width)
+
+    @staticmethod
+    def format_cup_sticker(item: dict, order_info: Optional[dict] = None, width: int = 32) -> str:
+        return generate_cup_sticker_string(item, order_info=order_info, width=width)
+
+
+def generate_qris_slip_string(
+    qris_data: dict,
+    paper_size: str = "58mm",
+    max_width: Optional[int] = None
+) -> str:
+    """
+    Menghasilkan string bukti transaksi QRIS berstandar Bank Indonesia & ASPI
+    (terinspirasi dari RptStrukQris.rpt dan RptStrukQris-small.rpt Indomaret POS).
+    Dapat dicetak sebagai slip duplikat (Lembar Merchant / Lembar Konsumen)
+    pada printer kasir thermal 58mm (32 col) atau 80mm (48 col).
+    """
+    if max_width is None:
+        max_width = ReceiptWidth.CHARS_58 if paper_size == "58mm" else ReceiptWidth.CHARS_80
+
+    sep_double = "=" * max_width
+    sep_single = "-" * max_width
+
+    store_name = str(qris_data.get("store_name") or qris_data.get("merchant_name") or "TOKOKU RETAIL").strip()
+    store_addr = str(qris_data.get("store_address") or "").strip()
+
+    nmid = str(qris_data.get("nmid") or "ID1020023849182").strip()
+    acquirer = str(qris_data.get("acquirer") or qris_data.get("issuer") or "ASPI / QRIS MPM").strip()
+    tid = str(qris_data.get("terminal_id") or qris_data.get("tid") or "TID-POS-01").strip()
+    trx_no = str(qris_data.get("transaction_no") or qris_data.get("sale_number") or "-").strip()
+
+    created_at = qris_data.get("created_at")
+    if isinstance(created_at, str) and "T" in created_at:
+        date_str = created_at.replace("T", " ").split(".")[0]
+    elif not created_at:
+        date_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    else:
+        date_str = str(created_at)
+
+    rrn = str(qris_data.get("reference_no") or qris_data.get("rrn") or qris_data.get("trx_id") or "-").strip()
+    amount_val = Decimal(str(qris_data.get("amount") or qris_data.get("grand_total") or qris_data.get("pay_amount") or 0))
+    status_str = str(qris_data.get("status") or "BERHASIL / APPROVED").strip()
+    copy_label = str(qris_data.get("copy_label") or "*** BUKTI PEMBAYARAN QRIS ***").strip()
+
+    lines = []
+    lines.append(sep_double)
+    lines.append(center_line("QRIS STANDAR PEMBAYARAN", max_width))
+    lines.append(center_line("BANK INDONESIA / ASPI", max_width))
+    for chunk in textwrap.wrap(store_name, width=max_width):
+        lines.append(center_line(chunk, max_width))
+    if store_addr:
+        for chunk in textwrap.wrap(store_addr, width=max_width):
+            lines.append(center_line(chunk, max_width))
+    lines.append(sep_double)
+
+    if copy_label:
+        lines.append(center_line(copy_label, max_width))
+
+    lines.append(format_receipt_line("NMID", nmid, max_width=max_width))
+    lines.append(format_receipt_line("Acquirer", acquirer, max_width=max_width))
+    lines.append(format_receipt_line("Terminal ID", tid, max_width=max_width))
+    lines.append(format_receipt_line("No. Nota", trx_no, max_width=max_width))
+    lines.append(format_receipt_line("Tanggal", date_str, max_width=max_width))
+    lines.append(format_receipt_line("RRN / Trx ID", rrn, max_width=max_width))
+
+    pan = qris_data.get("customer_pan")
+    if pan:
+        lines.append(format_receipt_line("Customer PAN", str(pan), max_width=max_width))
+
+    lines.append(sep_single)
+    amt_fmt = f"Rp {amount_val:,.0f}".replace(",", ".")
+    lines.append(format_receipt_line("TOTAL BAYAR", amt_fmt, max_width=max_width))
+    lines.append(sep_single)
+    lines.append(format_receipt_line("STATUS", status_str, max_width=max_width))
+    lines.append(sep_single)
+
+    footer = qris_data.get("footer_msg") or "Simpan struk ini sebagai bukti pembayaran yang sah."
+    for chunk in textwrap.wrap(str(footer), width=max_width):
+        lines.append(center_line(chunk, max_width))
+    lines.append(sep_double)
+
+    return "\n".join(lines)
+
+
+def generate_cup_sticker_string(
+    item: dict,
+    order_info: Optional[dict] = None,
+    width: int = 32
+) -> str:
+    """
+    Menghasilkan teks stiker cup minuman / pesanan dapur F&B
+    (terinspirasi dari rptStruk-Sticker.rpt Point Coffee pada Indomaret POS).
+    Dirancang untuk printer kasir thermal atau thermal sticker roll 58mm (32 col).
+    """
+    info = order_info or {}
+    brand = str(info.get("store_name") or info.get("brand") or "TOKOKU CAFE & BAKERY").strip()
+    order_no = str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-").strip()
+    customer = str(info.get("customer_name") or "Umum").strip()
+    service_type = str(info.get("service_type") or info.get("order_type") or "TAKE AWAY").upper().strip()
+
+    created_at = info.get("created_at")
+    if not created_at:
+        date_str = datetime.now().strftime("%d/%m/%y %H:%M")
+    else:
+        date_str = str(created_at)[:16]
+
+    item_name = str(item.get("name") or item.get("product_name") or "MINUMAN").strip().upper()
+    variant = str(item.get("variant") or item.get("size") or "").strip().upper()
+    temp = str(item.get("temperature") or ("HOT" if "HOT" in item_name else ("ICE" if "ICE" in item_name else ""))).strip().upper()
+
+    idx = item.get("item_index", 1)
+    tot = item.get("total_items", 1)
+    item_seq_badge = f"[{idx}/{tot}]"
+
+    sep_double = "=" * width
+    sep_single = "-" * width
+
+    lines = []
+    lines.append(sep_double)
+    lines.append(center_line(brand, width))
+    lines.append(align_line(f"No: {order_no}", item_seq_badge, width))
+    lines.append(sep_double)
+
+    cust_line = f"Pelanggan: {customer}"
+    if service_type:
+        cust_line += f" ({service_type})"
+    for chunk in textwrap.wrap(cust_line, width=width):
+        lines.append(chunk)
+    lines.append(f"Waktu    : {date_str}")
+    lines.append(sep_single)
+
+    # Item Header
+    item_header = f"*** {item_name} ***"
+    for chunk in textwrap.wrap(item_header, width=width):
+        lines.append(center_line(chunk, width))
+
+    # Variant / Size / Ice
+    spec_parts = []
+    if variant:
+        spec_parts.append(variant)
+    if temp and temp not in variant:
+        spec_parts.append(temp)
+    if spec_parts:
+        lines.append(f"  Varian: {' / '.join(spec_parts)}")
+
+    # Modifiers / Customization (Sugar, Ice Level, Topping, etc.)
+    mods = item.get("modifiers") or item.get("options") or []
+    if isinstance(mods, str):
+        mods = [m.strip() for m in mods.split(",") if m.strip()]
+    for m in mods:
+        for chunk in textwrap.wrap(f"  • {m}", width=width):
+            lines.append(chunk)
+
+    notes = item.get("notes") or item.get("note")
+    if notes:
+        for chunk in textwrap.wrap(f"  Catatan: {notes}", width=width):
+            lines.append(chunk)
+
+    lines.append(sep_single)
+    tagline = str(info.get("tagline") or "Sajikan Dingin & Nikmati!").strip()
+    lines.append(center_line(tagline, width))
+    lines.append(sep_double)
+
+    return "\n".join(lines)
+

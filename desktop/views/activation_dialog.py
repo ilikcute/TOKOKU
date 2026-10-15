@@ -359,7 +359,7 @@ class ActivationDialog(StandardModal):
 
         # Info Kontak Developer di Bawah Panel Kanan
         tk.Label(
-            right_panel, text=f"Bantuan Developer: WA {DEVELOPER_PHONE} | {DEVELOPER_EMAIL}",
+            right_panel, text=f"No Developer: WA {DEVELOPER_PHONE} | {DEVELOPER_EMAIL}",
             font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD
         ).pack(side="bottom", anchor="w", pady=(SP_4, 0))
 

@@ -291,89 +291,170 @@ class UserFormDialog(StandardModal):
                 pass
 
         is_edit = bool(user)
+        title_txt = f"Edit Pengguna: {user.get('username', '')}" if is_edit else "Tambah Pengguna Baru"
+        subtitle_txt = (
+            f"Perbarui Kredensial, Role, & Status Akun: {user.get('full_name') or user.get('username', '')}"
+            if is_edit else
+            "Atur Kredensial Login, Role Hak Akses, & Lokasi Penugasan Toko"
+        )
+        # Sizing presisi tanpa scroll:
+        # Form pas dalam 1 layar kartu modal, ukuran disesuaikan secara proporsional.
+        # Mode Edit memiliki 1 field tambahan (Status Akun).
+        modal_w = 540
+        modal_h = 490 if is_edit else 445
+
         super().__init__(
             parent,
-            title="Edit Pengguna" if is_edit else "Tambah Pengguna Baru",
-            width=560,
-            height=560,
-            icon_symbol="👤",
-            subtitle="Atur Kredensial Login, Role Hak Akses, & Lokasi Toko",
-            resizable=True,
-            scrollable=True
+            title=title_txt,
+            width=modal_w,
+            height=modal_h,
+            icon_symbol="✏️" if is_edit else "👤",
+            subtitle=subtitle_txt,
+            resizable=False,
+            scrollable=False
         )
 
         self._build_ui()
 
     def _build_ui(self):
+        is_edit = bool(self.user)
+
         # 1. ACTION BUTTON IN BOTTOM BAR
+        save_btn_txt = "Perbarui Pengguna" if is_edit else "Simpan Pengguna"
         btn_save = create_btn_save(
-            self.bottom_bar, text="Simpan Pengguna", size="sm", command=self._do_save
+            self.bottom_bar, text=save_btn_txt, size="sm", command=self._do_save
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
-        # 2. MAIN CARD CONTAINER
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        # 2. MAIN FORM CONTAINER (1 Kartu Utuh Presisi Tanpa Border Ganda)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16)
         card.pack(fill="both", expand=True)
 
-        # 1. Username
-        tk.Label(card, text="Username *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=0, column=0, sticky="w", pady=SP_4)
-        self.ent_username = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_username.grid(row=0, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        card.columnconfigure(0, weight=0, minsize=140)
+        card.columnconfigure(1, weight=1)
+
+        curr_row = 0
+
+        # --- 1. USERNAME ---
+        u_label = "Username *" if not is_edit else "Username"
+        tk.Label(
+            card, text=u_label, font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=(SP_4, SP_2))
+
+        self.ent_username = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1,
+            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_username.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=(SP_4, SP_2), ipady=3)
         attach_focus_lifecycle(self.ent_username)
-        if self.user:
+
+        if is_edit:
             self.ent_username.insert(0, self.user.get("username", ""))
-            self.ent_username.configure(state="disabled")
+            self.ent_username.configure(state="disabled", disabledbackground=BG_INPUT_MUTED, disabledforeground=TEXT_MUTED)
+        curr_row += 1
 
-        # 2. Password
-        pwd_lbl = "Password Baru" if self.user else "Password *"
-        tk.Label(card, text=pwd_lbl, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=1, column=0, sticky="w", pady=SP_4)
-        self.ent_password = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_password.grid(row=1, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # --- 2. PASSWORD ---
+        pwd_lbl = "Password Baru" if is_edit else "Password *"
+        tk.Label(
+            card, text=pwd_lbl, font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=(SP_4, 0))
+
+        self.ent_password = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, show="*", highlightthickness=1,
+            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_password.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=(SP_4, 0), ipady=3)
         attach_focus_lifecycle(self.ent_password)
-        pwd_hint = "*Kosongkan jika tidak ingin mengubah password (min. 8 huruf+angka)" if self.user else "*Min. 8 karakter (kombinasi huruf & angka)"
-        tk.Label(card, text=pwd_hint, font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=2, column=1, sticky="w", padx=SP_6)
+        curr_row += 1
 
-        # 3. Nama Lengkap
-        row_offset = 3
-        tk.Label(card, text="Nama Lengkap *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset, column=0, sticky="w", pady=SP_4)
-        self.ent_fullname = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_fullname.grid(row=row_offset, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # Hint Password
+        pwd_hint = (
+            "* Kosongkan jika tidak ingin mengubah password (min. 8 huruf & angka)"
+            if is_edit else
+            "* Minimal 8 karakter (kombinasi huruf & angka)"
+        )
+        tk.Label(
+            card, text=pwd_hint, font=(FONT_NAME, 8, "italic"),
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=1, sticky="w", padx=(SP_8, 0), pady=(1, SP_4))
+        curr_row += 1
+
+        # --- 3. NAMA LENGKAP ---
+        tk.Label(
+            card, text="Nama Lengkap *", font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=SP_4)
+
+        self.ent_fullname = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1,
+            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_fullname.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_fullname)
-        if self.user:
+        if is_edit:
             self.ent_fullname.insert(0, self.user.get("full_name", ""))
+        curr_row += 1
 
-        # 4. Email
-        tk.Label(card, text="Email", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+1, column=0, sticky="w", pady=SP_4)
-        self.ent_email = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=28, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_email.grid(row=row_offset+1, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # --- 4. EMAIL ---
+        tk.Label(
+            card, text="Email", font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=SP_4)
+
+        self.ent_email = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1,
+            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_email.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=3)
         attach_focus_lifecycle(self.ent_email)
-        if self.user and self.user.get("email"):
+        if is_edit and self.user.get("email"):
             self.ent_email.insert(0, self.user.get("email", ""))
+        curr_row += 1
 
-        # 5. Role / Hak Akses
-        tk.Label(card, text="Hak Akses (Role) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+2, column=0, sticky="w", pady=SP_4)
-        self.cb_role = ttk.Combobox(card, state="readonly", width=26)
-        self.cb_role.grid(row=row_offset+2, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # --- 5. HAK AKSES (ROLE) ---
+        tk.Label(
+            card, text="Hak Akses (Role) *", font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=SP_4)
+
+        self.cb_role = ttk.Combobox(card, state="readonly", font=FONT_BODY)
+        self.cb_role.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=2)
 
         role_names = [r["name"] for r in self.roles] if self.roles else ["Admin", "Supervisor", "Cashier", "Warehouse"]
         self.cb_role["values"] = role_names
-        if self.user:
+        if is_edit:
             curr_role = self.user.get("role_name", "")
             if curr_role in role_names:
                 self.cb_role.set(curr_role)
             else:
                 self.cb_role.current(0)
+
+            # Proteksi Super Admin Utama: Role tidak dapat diubah ke role lain
+            if self.user.get("username", "").lower() == "admin":
+                self.cb_role.set("Admin")
+                self.cb_role.configure(state="disabled")
         else:
             self.cb_role.current(2 if len(role_names) > 2 else 0)
+        curr_row += 1
 
-        # 6. Cabang Toko
-        tk.Label(card, text="Cabang Toko", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+3, column=0, sticky="w", pady=SP_4)
-        self.cb_store = ttk.Combobox(card, state="readonly", width=26)
-        self.cb_store.grid(row=row_offset+3, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # --- 6. CABANG TOKO ---
+        tk.Label(
+            card, text="Cabang Toko", font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=curr_row, column=0, sticky="w", pady=SP_4)
+
+        self.cb_store = ttk.Combobox(card, state="readonly", font=FONT_BODY)
+        self.cb_store.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=2)
 
         store_vals = ["Semua Cabang (Pusat)"] + [f"{s['id']} - {s['name']}" for s in self.stores]
         self.cb_store["values"] = store_vals
-        if self.user and self.user.get("store_id"):
+        if is_edit and self.user.get("store_id"):
             matched = False
             for val in store_vals:
                 if val.startswith(f"{self.user['store_id']} -"):
@@ -384,13 +465,31 @@ class UserFormDialog(StandardModal):
                 self.cb_store.current(0)
         else:
             self.cb_store.current(0)
+        curr_row += 1
 
-        # 7. Status Akun
-        if self.user:
-            tk.Label(card, text="Status Akun", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w", width=16).grid(row=row_offset+4, column=0, sticky="w", pady=SP_4)
-            self.cb_status = ttk.Combobox(card, state="readonly", width=26, values=["Aktif", "Nonaktif"])
-            self.cb_status.grid(row=row_offset+4, column=1, sticky="w", padx=SP_6, pady=SP_4, ipady=3)
+        # --- 7. STATUS AKUN (KHUSUS MODE EDIT) ---
+        if is_edit:
+            tk.Label(
+                card, text="Status Akun *", font=FONT_LABEL, fg=TEXT_SECONDARY,
+                bg=BG_MODAL_CARD, anchor="w"
+            ).grid(row=curr_row, column=0, sticky="w", pady=SP_4)
+
+            self.cb_status = ttk.Combobox(card, state="readonly", font=FONT_BODY, values=["Aktif", "Nonaktif"])
+            self.cb_status.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=2)
             self.cb_status.set("Aktif" if self.user.get("is_active", True) else "Nonaktif")
+
+            # Proteksi Super Admin Utama: Tidak dapat dinonaktifkan
+            if self.user.get("username", "").lower() == "admin":
+                self.cb_status.set("Aktif")
+                self.cb_status.configure(state="disabled")
+            curr_row += 1
+
+        # Keyboard Navigation: Enter untuk menyimpan, fokus ke input awal
+        self.bind("<Return>", lambda e: self._do_save())
+        if is_edit:
+            self.ent_fullname.focus_set()
+        else:
+            self.ent_username.focus_set()
 
     def _do_save(self):
         u_name = self.ent_username.get().strip()

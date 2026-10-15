@@ -397,6 +397,24 @@ COLOR_CYAN_ACCENT = "#00b4d8"    # Cyan accent button
 COLOR_SKY_DARK = "#0284c7"       # Sky-600: Button / link sky dark
 COLOR_ROSE = "#fda4af"           # Rose-300: Debug / log accent
 
+# -----------------------------------------------------------------------------
+# 2.05 POS.NET RETAIL DESIGN TOKENS (Indomaret / Enterprise POS Palette)
+# -----------------------------------------------------------------------------
+POSNET_NAVY = "#002D62"        # Deep Retail Navy (Header, Total Banner, Active Methods)
+POSNET_NAVY_DARK = "#001A38"   # Darker Navy for Contrast Borders
+POSNET_NAVY_HOVER = "#0B468C"  # Hover state for Navy buttons
+POSNET_YELLOW = "#FACC15"      # High-contrast Golden Yellow for Grand Total & Clock
+POSNET_GREEN = "#15803D"       # Solid Retail Green for Change Banner & Pay Button
+POSNET_GREEN_HOVER = "#166534" # Darker green for hover
+POSNET_RED = "#DC2626"         # Solid Red for Underpayment / Warnings
+POSNET_RED_HOVER = "#991B1B"   # Darker red hover
+
+# Dark Container Contrast & Neutral Typography Tokens
+TEXT_SLATE_200 = "#e2e8f0"     # Slate-200: Subtitle / info teks di atas background dark header
+TEXT_SLATE_400 = "#94a3b8"     # Slate-400: Caption / hint teks di atas background dark header
+COLOR_SLATE_200 = TEXT_SLATE_200
+COLOR_SLATE_400 = TEXT_SLATE_400
+
 # Dashboard Chart Series Palette
 CHART_PALETTE = ["#059669", "#0284c7", "#7c3aed", "#d97706", "#dc2626", "#0891b2"]
 
