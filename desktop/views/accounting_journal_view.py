@@ -39,6 +39,7 @@ from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
+from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
@@ -96,7 +97,7 @@ class ManualJournalModal(tk.Toplevel):
 
         ctk.CTkLabel(r1, text="Tanggal:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(0, SP_4))
         self.ent_date = ctk.CTkEntry(r1, width=scale_dpi(110), font=ctk.CTkFont(family=FONT_NAME, size=11))
-        self.ent_date.insert(0, str(date.today()))
+        self.ent_date.insert(0, str(today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_4))
         create_btn_secondary(r1, text="📅", command=self._pick_date, width=scale_dpi(36)).pack(side="left", padx=(0, SP_16))
 
@@ -379,7 +380,7 @@ class AccountingJournalView(ctk.CTkFrame):
         filter_card.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
         # Date pickers
-        today = date.today()
+        today = today_wib()
         first_day = date(today.year, today.month, 1)
 
         ctk.CTkLabel(filter_card, text="Periode:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_12, SP_4), pady=SP_8)
@@ -722,7 +723,7 @@ class AccountingJournalView(ctk.CTkFrame):
             title="Simpan Buku Besar ke Excel",
             defaultextension=".xlsx",
             filetypes=[("Excel Files", "*.xlsx")],
-            initialfile=f"Buku_Besar_GL_{date.today().strftime('%Y%m%d')}.xlsx"
+            initialfile=f"Buku_Besar_GL_{today_wib().strftime('%Y%m%d')}.xlsx"
         )
         if not filepath:
             return

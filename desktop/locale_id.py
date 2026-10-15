@@ -87,6 +87,9 @@ def get_today_wib() -> datetime.date:
     """Mengembalikan tanggal hari ini (date) di zona waktu Asia/Jakarta (WIB)."""
     return get_now_wib().date()
 
+# Alias kemudahan impor
+today_wib = get_today_wib
+
 def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None) -> str:
     """
     Format tanggal standar Indonesia: '23 Agustus 2026'

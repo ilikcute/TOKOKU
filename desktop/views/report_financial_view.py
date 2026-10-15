@@ -52,6 +52,7 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
+from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline
@@ -160,7 +161,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         # Cut-off Date (Neraca & Neraca Saldo)
-        today = date.today()
+        today = today_wib()
         first_day = date(today.year, today.month, 1)
 
         tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -306,7 +307,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self._build_tab_notes()
 
     def _set_this_month(self):
-        today = date.today()
+        today = today_wib()
         first_day = date(today.year, today.month, 1)
         self.ent_start.delete(0, "end")
         self.ent_start.insert(0, str(first_day))
@@ -315,7 +316,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.load_data()
 
     def _set_this_year(self):
-        today = date.today()
+        today = today_wib()
         first_day = date(today.year, 1, 1)
         self.ent_start.delete(0, "end")
         self.ent_start.insert(0, str(first_day))
@@ -577,11 +578,12 @@ class ReportFinancialView(ctk.CTkFrame):
             else:
                 is_consolidated = True
 
-        as_of = self.ent_as_of.get().strip() or str(date.today())
-        start_date = self.ent_start.get().strip() or str(date(date.today().year, date.today().month, 1))
-        end_date = self.ent_end.get().strip() or str(date.today())
+        cur_today = today_wib()
+        as_of = self.ent_as_of.get().strip() or str(cur_today)
+        start_date = self.ent_start.get().strip() or str(date(cur_today.year, cur_today.month, 1))
+        end_date = self.ent_end.get().strip() or str(cur_today)
         year_val = self.sp_year.get().strip() if hasattr(self, "sp_year") and hasattr(self.sp_year, "get") else ""
-        year = int(year_val) if year_val.isdigit() else date.today().year
+        year = int(year_val) if year_val.isdigit() else cur_today.year
 
         return store_id, is_consolidated, as_of, start_date, end_date, year
 
@@ -816,7 +818,7 @@ class ReportFinancialView(ctk.CTkFrame):
         if not eq:
             return
 
-        year = eq.get("year", date.today().year)
+        year = eq.get("year", today_wib().year)
         self.lbl_eq_summary.configure(text=f"🔄 Laporan Perubahan Ekuitas Pemilik Tahun {year}")
 
         beg_eq = float(eq.get("beginning_equity", 0.0))
@@ -998,7 +1000,7 @@ class ReportFinancialView(ctk.CTkFrame):
             title="Simpan Laporan Keuangan ke Excel",
             defaultextension=".xlsx",
             filetypes=[("Excel Files", "*.xlsx")],
-            initialfile=f"Laporan_Keuangan_{date.today().strftime('%Y%m%d')}.xlsx"
+            initialfile=f"Laporan_Keuangan_{today_wib().strftime('%Y%m%d')}.xlsx"
         )
         if not filepath:
             return

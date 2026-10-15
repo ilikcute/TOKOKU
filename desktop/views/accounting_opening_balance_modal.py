@@ -26,6 +26,7 @@ from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_20
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
+from desktop.locale_id import today_wib
 from desktop.views.button_helper import create_btn_primary, create_btn_secondary
 
 logger = get_logger("tokoku.gui.accounting_opening_balance")
@@ -83,7 +84,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.cb_store.pack(side="left", padx=SP_4, pady=SP_12)
 
         ctk.CTkLabel(ctrl_frame, text="Tahun Buku:", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_16, SP_8), pady=SP_12)
-        current_year = date.today().year
+        current_year = today_wib().year
         self.sp_year = ctk.CTkComboBox(ctrl_frame, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=scale_dpi(100), state="readonly")
         self.sp_year.set(str(current_year))
         self.sp_year.pack(side="left", padx=SP_4, pady=SP_12)
@@ -204,7 +205,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
     def _fetch_opening_data(self):
         store_id = self._get_selected_store_id()
-        year = int(self.sp_year.get() or date.today().year)
+        year = int(self.sp_year.get() or today_wib().year)
 
         def _fetch():
             existing = api_client.get_opening_balance(store_id=store_id, year=year)
@@ -378,7 +379,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             return
 
         store_id = self._get_selected_store_id()
-        year = int(self.sp_year.get() or date.today().year)
+        year = int(self.sp_year.get() or today_wib().year)
 
         confirm_msg = (
             f"Posting Saldo Awal Tahun {year}?\n\n"
