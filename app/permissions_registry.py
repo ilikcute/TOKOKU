@@ -32,6 +32,12 @@ APP_MODULE_PERMISSIONS = [
         "group": "Penjualan (POS)",
         "default_roles": ["Admin", "Supervisor", "Cashier"]
     },
+    {
+        "key": "pos_void",
+        "label": "Otorisasi Void / Batal Transaksi Kasir",
+        "group": "Penjualan (POS)",
+        "default_roles": ["Admin", "Supervisor"]
+    },
 
     # -------------------------------------------------------------------------
     # 2. SESI SHIFT KASIR

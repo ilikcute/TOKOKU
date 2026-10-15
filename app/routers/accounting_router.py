@@ -1,13 +1,15 @@
 import io
 import csv
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Dict, Any, Union
 from datetime import datetime, date, timedelta
 from decimal import Decimal
-from app.utils.money import to_decimal, quantize_money
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 from app.database import get_db
 from app.models import (
@@ -45,10 +47,11 @@ from app.routers.financial_router import (
 )
 
 router = APIRouter(prefix="/api/accounting", tags=["Accounting - Accounts Payable & Receivable"])
+logger = logging.getLogger("tokoku.accounting.router")
 
 
 def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
-    today_val = today_val or date.today()
+    today_val = today_val or get_today_wib()
     days_left = (ap.due_date - today_val).days if ap.due_date else None
     return AccountsPayableOut(
         id=ap.id,
@@ -93,7 +96,7 @@ def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
 
 
 def _serialize_ar(ar: AccountsReceivable, today_val: Optional[date] = None):
-    today_val = today_val or date.today()
+    today_val = today_val or get_today_wib()
     days_left = (ar.due_date - today_val).days if ar.due_date else None
     return AccountsReceivableOut(
         id=ar.id,
@@ -210,10 +213,10 @@ def _finalize_page(query, page, limit, default_limit=50):
     return query, total_count, eff_limit
 
 
-def _new_installment_number(db, model, prefix, today_str=None):
+def _new_installment_number(db, model, prefix, today_str=None, store_id=None, with_salt=False):
     from app.services.document_number_service import generate_installment_number
     date_val = datetime.strptime(today_str, "%Y%m%d").date() if today_str else None
-    return generate_installment_number(db, model, prefix, date_obj=date_val)
+    return generate_installment_number(db, model, prefix, date_obj=date_val, store_id=store_id, with_salt=with_salt)
 
 # =============================================================================
 # 1. ACCOUNTS PAYABLE (UTANG USAHA KE SUPPLIER)
@@ -244,7 +247,7 @@ def list_accounts_payable(
         query = query.filter(AccountsPayable.supplier_id == supplier_id)
 
     query = _apply_status_filter(query, AccountsPayable, status)
-    today_val = date.today()
+    today_val = get_today_wib()
     query = _apply_overdue_filter(query, AccountsPayable, is_overdue, today_val)
 
     if start_date:
@@ -327,15 +330,11 @@ def pay_accounts_payable_installment(
             detail=f"Jumlah bayar + diskon (Rp {total_reduction:,.0f}) melebihi sisa utang saat ini (Rp {current_rem:,.0f})!"
         )
 
-    # Generate Nomor Bukti Kas Keluar
-    inst_no = _new_installment_number(db, PayableInstallment, "PAY-AP")
-
     # Cari shift aktif user jika ada
     active_shift = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
     ).order_by(ShiftLog.id.desc()).first()
-
 
     method_enum = PaymentMethodEnum.CASH
     if payload.payment_method:
@@ -344,36 +343,63 @@ def pay_accounts_payable_installment(
         except KeyError:
             method_enum = PaymentMethodEnum.CASH
 
-    inst = PayableInstallment(
-        installment_no=inst_no,
-        payable_id=ap.id,
-        payment_date=datetime.now(),
-        amount=Decimal(str(payload.amount)),
-        discount_amount=Decimal(str(payload.discount_amount or 0.0)),
-        penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
-        payment_method=method_enum,
-        bank_name=payload.bank_name,
-        reference_no=payload.reference_no,
-        notes=payload.notes,
-        created_by=current_user.id,
-        shift_id=active_shift.id if active_shift else None
+    # ⚡ CONC-AP-001: Tangani konkurensi nomor cicilan dengan retry loop dan nested savepoint
+    init_paid = ap.paid_amount
+    init_discount = ap.discount_amount
+    max_retries = 3
+
+    for attempt in range(max_retries):
+        use_salt = (attempt > 0)
+        inst_no = _new_installment_number(db, PayableInstallment, "PAY-AP", store_id=ap.store_id, with_salt=use_salt)
+        savepoint = db.begin_nested()
+        try:
+            inst = PayableInstallment(
+                installment_no=inst_no,
+                payable_id=ap.id,
+                payment_date=datetime.now(),
+                amount=Decimal(str(payload.amount)),
+                discount_amount=Decimal(str(payload.discount_amount or 0.0)),
+                penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
+                payment_method=method_enum,
+                bank_name=payload.bank_name,
+                reference_no=payload.reference_no,
+                notes=payload.notes,
+                created_by=current_user.id,
+                shift_id=active_shift.id if active_shift else None
+            )
+            db.add(inst)
+            db.flush()
+
+            ap.paid_amount = init_paid + inst.amount
+            ap.discount_amount = init_discount + inst.discount_amount
+            ap.recalculate_status()
+
+            post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
+            db.flush()
+            savepoint.commit()
+
+            db.commit()
+            db.refresh(inst)
+            return _serialize_ap_installment(inst)
+        except IntegrityError as ie:
+            savepoint.rollback()
+            ap.paid_amount = init_paid
+            ap.discount_amount = init_discount
+            ap.recalculate_status()
+            logger.warning(
+                f"Benturan nomor cicilan AP ({inst_no}) terdeteksi (attempt {attempt + 1}/{max_retries}): {ie}. "
+                f"Mencoba regenerasi nomor dokumen..."
+            )
+        except ValueError as ve:
+            savepoint.rollback()
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    db.rollback()
+    raise HTTPException(
+        status_code=409,
+        detail=f"Terjadi benturan nomor dokumen pembayaran cicilan AP secara konkuren setelah {max_retries} percobaan. Silakan coba kembali."
     )
-    db.add(inst)
-
-    # Update saldo utang dan status
-    ap.paid_amount += inst.amount
-    ap.discount_amount += inst.discount_amount
-    ap.recalculate_status()
-
-    # Auto-Journaling GL Hook (Double-Entry Engine: Utang Usaha D, Kas/Bank K)
-    try:
-        post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
-        db.commit()
-        db.refresh(inst)
-        return _serialize_ap_installment(inst)
-    except ValueError as ve:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(ve))
 
 
 # =============================================================================
@@ -487,15 +513,11 @@ def pay_accounts_receivable_installment(
             detail=f"Jumlah setoran + potongan (Rp {total_reduction:,.0f}) melebihi sisa piutang saat ini (Rp {current_rem:,.0f})!"
         )
 
-    # Generate Nomor Bukti Kas Masuk
-    inst_no = _new_installment_number(db, ReceivableInstallment, "PAY-AR")
-
     # Cari shift aktif kasir
     active_shift = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
     ).order_by(ShiftLog.id.desc()).first()
-
 
     method_enum = PaymentMethodEnum.CASH
     if payload.payment_method:
@@ -504,40 +526,70 @@ def pay_accounts_receivable_installment(
         except KeyError:
             method_enum = PaymentMethodEnum.CASH
 
-    inst = ReceivableInstallment(
-        installment_no=inst_no,
-        receivable_id=ar.id,
-        payment_date=datetime.now(),
-        amount=Decimal(str(payload.amount)),
-        discount_amount=Decimal(str(payload.discount_amount or 0.0)),
-        penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
-        payment_method=method_enum,
-        reference_no=payload.reference_no,
-        notes=payload.notes,
-        created_by=current_user.id,
-        shift_id=active_shift.id if active_shift else None
+    # ⚡ CONC-AR-001: Tangani konkurensi nomor cicilan dengan retry loop dan nested savepoint
+    init_paid = ar.paid_amount
+    init_discount = ar.discount_amount
+    init_penalty = ar.penalty_amount
+    init_cash_sales = to_decimal(active_shift.total_cash_sales) if (active_shift and method_enum == PaymentMethodEnum.CASH) else ZERO_MONEY
+    max_retries = 3
+
+    for attempt in range(max_retries):
+        use_salt = (attempt > 0)
+        inst_no = _new_installment_number(db, ReceivableInstallment, "PAY-AR", store_id=ar.store_id, with_salt=use_salt)
+        savepoint = db.begin_nested()
+        try:
+            inst = ReceivableInstallment(
+                installment_no=inst_no,
+                receivable_id=ar.id,
+                payment_date=datetime.now(),
+                amount=Decimal(str(payload.amount)),
+                discount_amount=Decimal(str(payload.discount_amount or 0.0)),
+                penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
+                payment_method=method_enum,
+                reference_no=payload.reference_no,
+                notes=payload.notes,
+                created_by=current_user.id,
+                shift_id=active_shift.id if active_shift else None
+            )
+            db.add(inst)
+            db.flush()
+
+            ar.paid_amount = init_paid + inst.amount
+            ar.discount_amount = init_discount + inst.discount_amount
+            ar.penalty_amount = init_penalty + inst.penalty_amount
+            ar.recalculate_status()
+
+            if active_shift and method_enum == PaymentMethodEnum.CASH:
+                active_shift.total_cash_sales = init_cash_sales + to_decimal(inst.amount)
+
+            post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
+            db.flush()
+            savepoint.commit()
+
+            db.commit()
+            db.refresh(inst)
+            return _serialize_ar_installment(inst)
+        except IntegrityError as ie:
+            savepoint.rollback()
+            ar.paid_amount = init_paid
+            ar.discount_amount = init_discount
+            ar.penalty_amount = init_penalty
+            if active_shift and method_enum == PaymentMethodEnum.CASH:
+                active_shift.total_cash_sales = init_cash_sales
+            logger.warning(
+                f"Benturan nomor cicilan AR ({inst_no}) terdeteksi (attempt {attempt + 1}/{max_retries}): {ie}. "
+                f"Mencoba regenerasi nomor dokumen..."
+            )
+        except ValueError as ve:
+            savepoint.rollback()
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    db.rollback()
+    raise HTTPException(
+        status_code=409,
+        detail=f"Terjadi benturan nomor dokumen pembayaran cicilan AR secara konkuren setelah {max_retries} percobaan. Silakan coba kembali."
     )
-    db.add(inst)
-
-    # Update saldo piutang dan status
-    ar.paid_amount += inst.amount
-    ar.discount_amount += inst.discount_amount
-    ar.penalty_amount += inst.penalty_amount
-    ar.recalculate_status()
-
-    # Tambah omset kas masuk ke shift kasir aktif jika cash
-    if active_shift and method_enum == PaymentMethodEnum.CASH:
-        active_shift.total_cash_sales = to_decimal(active_shift.total_cash_sales) + to_decimal(inst.amount)
-
-    # Auto-Journaling GL Hook (Double-Entry Engine: Kas/Bank D, Piutang Usaha K)
-    try:
-        post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
-        db.commit()
-        db.refresh(inst)
-        return _serialize_ar_installment(inst)
-    except ValueError as ve:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(ve))
 
 
 # =============================================================================
@@ -1081,7 +1133,7 @@ def export_efaktur_csv(
         gr_rows = gr_q.order_by(GoodsReceipt.receipt_date).all()
 
         for gr in gr_rows:
-            g_dt = gr.receipt_date or date.today()
+            g_dt = gr.receipt_date or get_today_wib()
             g_masa = g_dt.month
             g_tahun = g_dt.year
             tgl_str = g_dt.strftime("%d/%m/%Y")

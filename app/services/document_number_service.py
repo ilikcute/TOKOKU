@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
+from app.timezone import get_today_wib
+
 logger = logging.getLogger("tokoku.document_number")
 
 
@@ -58,7 +60,7 @@ def generate_document_number(
       akibat pembatalan / penghapusan tidak memicu duplikasi.
     - Melakukan loop verifikasi anti-tabrakan sebelum nomor dikembalikan.
     """
-    d_obj = date_obj or date.today()
+    d_obj = date_obj or get_today_wib()
     today_str = d_obj.strftime("%Y%m%d")
 
     # Format dasar prefix tanggal
@@ -159,7 +161,9 @@ def generate_voucher_number(
 def generate_procurement_number(
     db: Session,
     doc_type: str,
-    date_obj: Optional[date] = None
+    date_obj: Optional[date] = None,
+    store_id: Optional[int] = None,
+    with_salt: bool = False
 ) -> str:
     """
     Menghasilkan Nomor Dokumen Pengadaan (Procurement Modul 7):
@@ -190,7 +194,8 @@ def generate_procurement_number(
         prefix=prefix_str,
         date_obj=date_obj,
         pad_digits=4,
-        with_salt=False
+        store_id=store_id,
+        with_salt=with_salt
     )
 
 
@@ -198,11 +203,14 @@ def generate_installment_number(
     db: Session,
     model: Any,
     prefix: str,
-    date_obj: Optional[date] = None
+    date_obj: Optional[date] = None,
+    store_id: Optional[int] = None,
+    with_salt: bool = False
 ) -> str:
     """
     Menghasilkan nomor bukti pembayaran angsuran utang/piutang (Modul 5):
-    Contoh: AP-PAY-YYYYMMDD-XXXX atau AR-PAY-YYYYMMDD-XXXX
+    Contoh: AP-PAY-YYYYMMDD-XXXX atau AR-PAY-YYYYMMDD-XXXX.
+    Mendukung store_id dan with_salt untuk ketahanan konkurensi multi-kasir.
     """
     return generate_document_number(
         db=db,
@@ -211,7 +219,8 @@ def generate_installment_number(
         prefix=prefix,
         date_obj=date_obj,
         pad_digits=4,
-        with_salt=False
+        store_id=store_id,
+        with_salt=with_salt
     )
 
 

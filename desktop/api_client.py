@@ -346,6 +346,19 @@ class APIClient:
         """
         return self.request("POST", "/api/auth/verify-admin", data={"password": password})
 
+    def verify_supervisor(self, username, password, required_permission=None):
+        """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
+        
+        Memvalidasi kredensial supervisor/admin tanpa mengubah sesi token kasir yang sedang aktif.
+        """
+        data = {
+            "username": username,
+            "password": password
+        }
+        if required_permission:
+            data["required_permission"] = required_permission
+        return self.request("POST", "/api/auth/verify-supervisor", data=data)
+
     # --- STORES & RACKS ---
     def get_stores(self):
         return self.request("GET", "/api/stores")

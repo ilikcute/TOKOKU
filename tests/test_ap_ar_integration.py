@@ -511,4 +511,73 @@ def test_purchase_return_deducts_ap_return_deduction_amount_cleanly(client_and_t
     assert ap_data["remaining_amount"] == 150000.0
 
 
+def test_ap_installment_concurrency_retry_resilience(client_and_token, monkeypatch):
+    """
+    ⚡ CONC-AP-001: Memverifikasi mekanisme retry otomatis saat terjadi benturan nomor cicilan
+    secara bersamaan (simulasi race condition / collision pada _new_installment_number).
+    """
+    client, headers = client_and_token
+    import app.routers.accounting_router as ar_module
+
+    import uuid
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        supp = db.query(Supplier).first()
+        user = db.query(User).first()
+
+        ap = AccountsPayable(
+            payable_no=f"AP-TEST-CONC-{uuid.uuid4().hex[:6]}",
+            store_id=store.id,
+            supplier_id=supp.id,
+            due_date=date.today() + timedelta(days=30),
+            total_amount=Decimal("100000.00"),
+            paid_amount=Decimal("10000.00"),
+            remaining_amount=Decimal("90000.00"),
+            status=DebtStatusEnum.PARTIAL,
+            created_by=user.id
+        )
+        db.add(ap)
+        db.flush()
+
+        existing_inst = PayableInstallment(
+            installment_no=f"PAY-AP-EXISTING-{uuid.uuid4().hex[:6]}",
+            payable_id=ap.id,
+            payment_date=datetime.now(),
+            amount=Decimal("10000.00"),
+            payment_method=PaymentMethodEnum.CASH,
+            created_by=user.id
+        )
+        db.add(existing_inst)
+        db.commit()
+        ap_id = ap.id
+        colliding_no = existing_inst.installment_no
+
+    real_new_num = ar_module._new_installment_number
+    call_count = 0
+
+    def mock_collision_first_try(db, model, prefix, today_str=None, store_id=None, with_salt=False):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            # Panggilan pertama menghasilkan nomor yang sudah eksis di DB untuk memicu collision
+            return colliding_no
+        return real_new_num(db, model, prefix, today_str=today_str, store_id=store_id, with_salt=with_salt)
+
+    monkeypatch.setattr(ar_module, "_new_installment_number", mock_collision_first_try)
+
+    # Kirim pembayaran cicilan
+    res = client.post(f"/api/accounting/payables/{ap_id}/installments", json={
+        "amount": 10000.0,
+        "payment_method": "CASH",
+        "notes": "Test retry concurrency collision"
+    }, headers=headers)
+
+    # Harus berhasil 200 OK karena berhasil pulih di attempt ke-2!
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["amount"] == 10000.0
+    assert call_count >= 2
+
+
+
 

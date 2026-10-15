@@ -246,6 +246,69 @@ def test_equity_statement_rollforward(rep_db):
     assert eq["ending_equity"] == bs["equity"]["total_equity"]
 
 
+def test_equity_statement_with_monthly_eom_closing(rep_db):
+    """
+    ⚡ AUDIT-M5 (T1 Regresi): Uji Laporan Perubahan Ekuitas ketika tutup buku bulanan (EOM) dilakukan:
+    1. Periode Januari ditutup dengan post_eom_closing -> laba Januari (Rp 1.300.000) ditutup ke 3301.
+    2. Tambah transaksi di Februari 2026:
+       - Penjualan Kasir: Rp 5.000.000 (HPP Rp 3.000.000) -> Laba Februari Rp 2.000.000 (belum ditutup).
+    3. Laporan Perubahan Ekuitas untuk tahun 2026 harus melaporkan:
+       - net_income = Rp 1.300.000 (EOM ditutup) + Rp 2.000.000 (berjalan) = Rp 3.300.000 (BUKAN Rp 2jt saja!).
+       - ending_equity = 220jt + 3.3jt - 1jt (prive) = Rp 222.300.000.
+       - ending_equity WAJIB sama persis dengan Total Ekuitas pada Neraca (bs["equity"]["total_equity"]).
+       - Catatan Atas Laporan Keuangan (CALK) integrity check "equity_reconciled" bernilai True!
+    """
+    from app.services.journal_service import post_eom_closing
+
+    # 1. Eksekusi EOM Closing untuk Januari 2026
+    je_eom = post_eom_closing(
+        db=rep_db,
+        store_id=1,
+        year=2026,
+        month=1,
+        user_id=1
+    )
+    rep_db.commit()
+    assert je_eom is not None
+
+    # 2. Posting transaksi Februari 2026 (belum ditutup)
+    post_entry(
+        db=rep_db,
+        store_id=1,
+        entry_date=date(2026, 2, 10),
+        source_type=JournalSourceTypeEnum.EOD_SALES,
+        source_ref="EOD-TEST-FEB-01",
+        description="Penjualan Harian 10 Feb",
+        lines=[
+            {"account_code": "1101", "debit": Decimal("5000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "4101", "debit": Decimal("0.00"), "credit": Decimal("5000000.00")},
+            {"account_code": "5101", "debit": Decimal("3000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1301", "debit": Decimal("0.00"), "credit": Decimal("3000000.00")},
+        ],
+        created_by=1
+    )
+    rep_db.commit()
+
+    # 3. Tarik Laporan Perubahan Ekuitas
+    eq = get_equity_statement(rep_db, year=2026, store_id=1)
+    bs = get_balance_sheet(rep_db, as_of_date=date(2026, 12, 31), store_id=1)
+    notes = get_notes_to_financial_statements(rep_db, year=2026, store_id=1)
+
+    # Verifikasi laba tahun berjalan tidak hilang
+    assert eq["closed_eom_earnings"] == Decimal("1300000.00")
+    assert eq["unclosed_earnings"] == Decimal("2000000.00")
+    assert eq["net_income"] == Decimal("3300000.00")
+
+    assert eq["beginning_equity"] == Decimal("220000000.00")
+    assert eq["withdrawals"] == Decimal("1000000.00")
+    assert eq["ending_equity"] == Decimal("222300000.00")
+
+    # Invarian kesetaraan ekuitas terhadap neraca dan rekonsiliasi CALK
+    assert eq["ending_equity"] == bs["equity"]["total_equity"]
+    assert notes["integrity_checks"]["equity_reconciled"] is True
+    assert notes["integrity_checks"]["balance_sheet_balanced"] is True
+
+
 def test_cash_flow_statement_direct_method(rep_db):
     """
     Uji Arus Kas Metode Langsung:

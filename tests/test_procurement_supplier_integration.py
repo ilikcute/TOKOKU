@@ -292,3 +292,121 @@ def test_cannot_reject_approved_pr_and_cannot_approve_rejected_pr():
     msg2 = appr_resp2.json().get("error", {}).get("message", "") or appr_resp2.json().get("detail", "")
     assert "sudah ditolak (REJECTED), sehingga tidak dapat disetujui" in msg2
 
+
+def test_bpb_and_ret_concurrency_retry_resilience():
+    """
+    Memverifikasi ketahanan S1: Saat terjadi race condition nomor BPB atau RET
+    antara dua station simultan, sistem otomatis melakukan retry (max_retries=3)
+    dengan salt sehingga transaksi tetap berhasil tanpa 500 error mentah.
+    """
+    from unittest.mock import patch
+    import app.services.document_number_service as dns_module
+
+    # 1. Terbitkan PO baru
+    po_payload = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "expected_delivery_date": str(date.today()),
+        "payment_term": "TEMPO",
+        "notes": "PO for Concurrency BPB/RET Test",
+        "items": [
+            {"product_id": 1, "ordered_qty": 20, "buy_price": 2800}
+        ]
+    }
+    resp_po = client.post("/api/procurement/orders", json=po_payload)
+    assert resp_po.status_code == 200, resp_po.text
+    po_id = resp_po.json()["id"]
+
+    # 2. Catat satu BPB yang sudah ada di DB untuk dijadikan kandidat nomor benturan
+    bpb_payload_existing = {
+        "po_id": po_id,
+        "store_id": 1,
+        "supplier_id": 1,
+        "delivery_note_no": "SJ-EXISTING-01",
+        "notes": "BPB Pre-existing",
+        "items": [
+            {"product_id": 1, "received_qty": 5, "buy_price": 2800}
+        ]
+    }
+    resp_exist = client.post("/api/procurement/receipts", json=bpb_payload_existing)
+    assert resp_exist.status_code == 200, resp_exist.text
+    existing_receipt_no = resp_exist.json()["receipt_no"]
+
+    # 3. Buat BPB kedua dengan simulasi benturan nomor pada attempt pertama
+    real_gen = dns_module.generate_procurement_number
+    bpb_call_count = 0
+
+    def mock_gen_bpb(db, doc_type, date_obj=None, store_id=None, with_salt=False):
+        nonlocal bpb_call_count
+        if doc_type == "BPB":
+            bpb_call_count += 1
+            if bpb_call_count == 1:
+                # Simulasi tabrakan: kembalikan nomor BPB yang sudah ada di database
+                return existing_receipt_no
+        return real_gen(db, doc_type, date_obj=date_obj, store_id=store_id, with_salt=with_salt)
+
+    bpb_payload_retry = {
+        "po_id": po_id,
+        "store_id": 1,
+        "supplier_id": 1,
+        "delivery_note_no": "SJ-CONCURRENT-02",
+        "notes": "BPB With Concurrent Collision Retry",
+        "items": [
+            {"product_id": 1, "received_qty": 5, "buy_price": 2800}
+        ]
+    }
+
+    with patch.object(dns_module, "generate_procurement_number", side_effect=mock_gen_bpb):
+        resp_retry = client.post("/api/procurement/receipts", json=bpb_payload_retry)
+        assert resp_retry.status_code == 200, resp_retry.text
+        data_retry = resp_retry.json()
+        # Harus berhasil dengan nomor baru yang berbeda dan retry terpanggil
+        assert bpb_call_count >= 2
+        assert data_retry["receipt_no"] != existing_receipt_no
+        new_receipt_id = data_retry["id"]
+
+    # 4. Tes hal serupa untuk Retur Pembelian (RET)
+    # Buat satu RET resmi dulu
+    ret_payload_exist = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "receipt_id": new_receipt_id,
+        "reason": "Kemasan Rusak",
+        "items": [
+            {"product_id": 1, "return_qty": 1, "buy_price": 2800}
+        ]
+    }
+    resp_ret_exist = client.post("/api/procurement/returns", json=ret_payload_exist)
+    assert resp_ret_exist.status_code == 200, resp_ret_exist.text
+    existing_return_no = resp_ret_exist.json()["return_no"]
+
+    # Buat RET kedua dengan simulasi benturan nomor pada attempt pertama
+    ret_call_count = 0
+
+    def mock_gen_ret(db, doc_type, date_obj=None, store_id=None, with_salt=False):
+        nonlocal ret_call_count
+        if doc_type == "RET":
+            ret_call_count += 1
+            if ret_call_count == 1:
+                # Simulasi tabrakan: kembalikan nomor RET yang sudah ada di database
+                return existing_return_no
+        return real_gen(db, doc_type, date_obj=date_obj, store_id=store_id, with_salt=with_salt)
+
+    ret_payload_retry = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "receipt_id": new_receipt_id,
+        "reason": "Kemasan Bocor",
+        "items": [
+            {"product_id": 1, "return_qty": 1, "buy_price": 2800}
+        ]
+    }
+
+    with patch.object(dns_module, "generate_procurement_number", side_effect=mock_gen_ret):
+        resp_ret_retry = client.post("/api/procurement/returns", json=ret_payload_retry)
+        assert resp_ret_retry.status_code == 200, resp_ret_retry.text
+        data_ret_retry = resp_ret_retry.json()
+        assert ret_call_count >= 2
+        assert data_ret_retry["return_no"] != existing_return_no
+
+

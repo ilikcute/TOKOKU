@@ -66,6 +66,8 @@ from desktop.views.station_config_dialog import StationConfigDialog
 from desktop.views.telegram_config_dialog import TelegramConfigDialog
 from desktop.views.shortcuts_dialog import ShortcutsDialog
 from desktop.views.about_dialog import AboutDialog
+from desktop.views.standby_dialog import StandbyDialog
+from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 
 # RBAC Menu & Centralized Navigation Registry (Single Source of Truth)
 from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
@@ -114,11 +116,15 @@ class MainWindow(tk.Tk):
         self.active_shift = None
         self.stores = []
         self.active_view_key = None
+        self.last_activity_time = time.time()
+        self.is_standby_active = False
 
         self._build_menu_bar()
         self._build_header()
+        self._build_footer_ticker()
         self._build_app_body()
         self._bind_global_shortcuts()
+        self._setup_idle_activity_listeners()
 
         # Update initial auth UI state (menus disabled when logged out)
         self._update_auth_ui_state()
@@ -374,6 +380,80 @@ class MainWindow(tk.Tk):
             fg="#0f766e", bg="#f0fdfa", padx=6, pady=1, relief="flat"
         )
         self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
+
+    # =========================================================================
+    # 2.5 FOOTER RUNNING TEXT TICKER & STATUS BAR (Terinspirasi lblRunningText POSMain)
+    # =========================================================================
+    def _build_footer_ticker(self):
+        self.footer_ticker_bar = tk.Frame(self, bg="#0f172a", height=28)
+        self.footer_ticker_bar.pack(side="bottom", fill="x")
+        self.footer_ticker_bar.pack_propagate(False)
+
+        # Left Badge: 📢 INFO TOKO
+        badge_lbl = tk.Label(
+            self.footer_ticker_bar, text="📢 INFO TOKO",
+            font=(FONT_NAME, 8, "bold"), fg="#ffffff", bg="#0f766e",
+            padx=8, pady=2
+        )
+        badge_lbl.pack(side="left", fill="y")
+
+        # Right Status / Quick Actions:
+        right_box = tk.Frame(self.footer_ticker_bar, bg="#0f172a")
+        right_box.pack(side="right", fill="y", padx=6)
+
+        # Quick Mode Siaga Button
+        self.btn_ticker_standby = tk.Button(
+            right_box, text="🔒 Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
+            bg="#1e293b", fg="#fbbf24", activebackground="#334155", activeforeground="#ffffff",
+            relief="flat", cursor="hand2", padx=6, pady=1,
+            command=self.enter_standby_mode
+        )
+        self.btn_ticker_standby.pack(side="right", padx=(4, 0), pady=2)
+
+        # Server Status Badge
+        self.lbl_server_status = tk.Label(
+            right_box, text="🟢 Server :8000 Online", font=(FONT_NAME, 7),
+            fg="#94a3b8", bg="#0f172a", padx=4
+        )
+        self.lbl_server_status.pack(side="right", pady=2)
+
+        # Center Running Text Container
+        ticker_frame = tk.Frame(self.footer_ticker_bar, bg="#0f172a")
+        ticker_frame.pack(side="left", fill="both", expand=True, padx=8)
+
+        self.lbl_running_text = tk.Label(
+            ticker_frame, text="", font=(FONT_NAME, 8),
+            fg="#38bdf8", bg="#0f172a", anchor="w"
+        )
+        self.lbl_running_text.pack(side="left", fill="both", expand=True)
+
+        self._ticker_messages = [
+            "Selamat bertugas! Pastikan seluruh barang ter-scan dengan benar dan struk diserahkan ke pelanggan.",
+            "Tips Keamanan: Tekan [Ctrl+L] untuk mengunci terminal ke Mode Siaga saat meninggalkan meja kasir sejenak.",
+            "Promosi Aktif: Cek katalog promo [F3] dan diskon member otomatis saat memasukkan nomor pelanggan.",
+            "Mode Layar Penuh: Tekan [F11] untuk beralih antara Mode Kiosk Fullscreen dan Jendela Biasa.",
+            "Penting: Periksa keaslian uang tunai pecahan besar dan jaga kebersihan laci kasir (cash drawer)."
+        ]
+        self._ticker_index = 0
+        self._update_ticker_message()
+
+    def _update_ticker_message(self):
+        if not hasattr(self, "lbl_running_text") or not self.lbl_running_text.winfo_exists():
+            return
+        custom_memo = client_config.get("store_memo")
+        if custom_memo:
+            self.lbl_running_text.configure(text=f"📢 MEMO TOKO: {custom_memo}")
+        elif self._ticker_messages:
+            msg = self._ticker_messages[self._ticker_index % len(self._ticker_messages)]
+            self.lbl_running_text.configure(text=msg)
+            self._ticker_index += 1
+        self.after(8000, self._update_ticker_message)
+
+    def set_store_memo(self, memo_text):
+        """Menyetel memo/pengumuman toko khusus untuk ditampilkan di running text."""
+        client_config["store_memo"] = memo_text
+        if hasattr(self, "lbl_running_text") and self.lbl_running_text.winfo_exists():
+            self.lbl_running_text.configure(text=f"📢 MEMO TOKO: {memo_text}" if memo_text else "")
 
     # =========================================================================
     # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)
@@ -980,7 +1060,59 @@ class MainWindow(tk.Tk):
         self.bind("<F4>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
         self.bind("<F11>", lambda e: self.toggle_kiosk_fullscreen())
+        # Mode Siaga / Standby Screen [Ctrl+L] (Terinspirasi FrmSiaga POSMain)
+        self.bind("<Control-l>", lambda e: self.enter_standby_mode())
+        self.bind("<Control-L>", lambda e: self.enter_standby_mode())
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
+
+    def _setup_idle_activity_listeners(self):
+        """Mendaftarkan listener pergerakan/tombol untuk reset idle timer Mode Siaga."""
+        self.bind_all("<Key>", self._on_user_activity, add="+")
+        self.bind_all("<Button>", self._on_user_activity, add="+")
+        self.after(5000, self._check_idle_timeout)
+
+    def _on_user_activity(self, event=None):
+        self.last_activity_time = time.time()
+
+    def _check_idle_timeout(self):
+        """Pengecekan berkala inaktivitas pengguna untuk mengaktifkan Mode Siaga otomatis."""
+        try:
+            if self.current_user and not getattr(self, "is_standby_active", False):
+                timeout_sec = client_config.get("idle_timeout_seconds", 300) # 5 menit default
+                if timeout_sec > 0 and (time.time() - getattr(self, "last_activity_time", time.time())) >= timeout_sec:
+                    logger.info(f"Inaktivitas terminal terdeteksi ({timeout_sec}s). Mengaktifkan Mode Siaga...")
+                    self.enter_standby_mode()
+        except Exception as e:
+            logger.debug(f"Error checking idle timeout: {e}")
+        finally:
+            self.after(5000, self._check_idle_timeout)
+
+    def enter_standby_mode(self):
+        """Mengaktifkan Mode Siaga (Terminal Kasir Terkunci) saat idle atau ditekan manual."""
+        if not self.current_user:
+            return
+        if getattr(self, "is_standby_active", False):
+            return
+
+        logger.info(f"Mengaktifkan Mode Siaga untuk user '{self.current_user.get('username')}'.")
+        self.is_standby_active = True
+        StandbyDialog(
+            self,
+            current_user=self.current_user,
+            active_shift=self.active_shift,
+            on_unlock=self._on_standby_unlock,
+            on_logout=self._do_logout
+        )
+
+    def _on_standby_unlock(self):
+        """Callback saat Mode Siaga berhasil dibuka kuncinya."""
+        logger.info("Mode Siaga berhasil dibuka kuncinya.")
+        self.is_standby_active = False
+        self.last_activity_time = time.time()
+        if self.active_view_key == "pos":
+            pos_v = self.views.get("pos")
+            if pos_v and hasattr(pos_v, "focus_scanner"):
+                pos_v.focus_scanner()
 
     def _shortcut_f1(self):
         # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F1] (Pencarian Produk)

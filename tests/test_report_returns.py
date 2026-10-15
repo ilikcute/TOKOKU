@@ -102,10 +102,10 @@ def test_api_purchase_returns_endpoint_with_filters(client_with_token):
         supp = db.query(Supplier).first()
         prod = db.query(Product).first()
 
-        ret = db.query(PurchaseReturn).first()
+        ret = db.query(PurchaseReturn).filter(PurchaseReturn.return_no == "RET-TEST-FILTER-001").first()
         if not ret:
             ret = PurchaseReturn(
-                return_no="RET-20260831-0001",
+                return_no="RET-TEST-FILTER-001",
                 store_id=store.id,
                 supplier_id=supp.id,
                 return_date=date.today(),
@@ -133,7 +133,7 @@ def test_api_purchase_returns_endpoint_with_filters(client_with_token):
 
     # Panggil GET /api/procurement/returns dengan start_date & q
     today_str = date.today().strftime("%Y-%m-%d")
-    res = client.get(f"/api/procurement/returns?store_id={store_id}&start_date={today_str}&q=RET", headers=headers)
+    res = client.get(f"/api/procurement/returns?store_id={store_id}&start_date={today_str}&q=RET-TEST-FILTER", headers=headers)
     assert res.status_code == 200, res.text
     data = res.json()
     assert isinstance(data, list)

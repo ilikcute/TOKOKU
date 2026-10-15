@@ -1,0 +1,115 @@
+import pytest
+from fastapi.testclient import TestClient
+from main import app
+from app.database import SessionLocal
+from app.models import User, Role
+from app.auth import get_password_hash
+
+client = TestClient(app)
+
+@pytest.fixture(scope="module")
+def setup_users():
+    with SessionLocal() as db:
+        # Ensure supervisor role exists
+        spv_role = db.query(Role).filter(Role.name == "Supervisor").first()
+        if not spv_role:
+            spv_role = Role(name="Supervisor", permissions='["pos_void", "pos", "shift_close"]')
+            db.add(spv_role)
+            db.commit()
+
+        cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
+        if not cashier_role:
+            cashier_role = Role(name="Cashier", permissions='["pos"]')
+            db.add(cashier_role)
+            db.commit()
+
+        # Create supervisor user
+        spv_user = db.query(User).filter(User.username == "spv_test").first()
+        if not spv_user:
+            spv_user = User(
+                username="spv_test",
+                password_hash=get_password_hash("spvpass123"),
+                full_name="Budi Supervisor",
+                role_id=spv_role.id,
+                is_active=True
+            )
+            db.add(spv_user)
+
+        # Create cashier user
+        cashier_user = db.query(User).filter(User.username == "kasir_test").first()
+        if not cashier_user:
+            cashier_user = User(
+                username="kasir_test",
+                password_hash=get_password_hash("kasirpass123"),
+                full_name="Siti Kasir",
+                role_id=cashier_role.id,
+                is_active=True
+            )
+            db.add(cashier_user)
+
+        db.commit()
+    yield
+
+def test_verify_supervisor_success(setup_users):
+    """Test Quick Supervisor Override with valid supervisor credentials"""
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "spv_test",
+        "password": "spvpass123",
+        "required_permission": "pos_void"
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["username"] == "spv_test"
+    assert data["role"] == "Supervisor"
+
+def test_verify_supervisor_admin_success(setup_users):
+    """Test Quick Supervisor Override with Admin user credentials"""
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "admin",
+        "password": "admin123",
+        "required_permission": "pos_void"
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["username"] == "admin"
+
+def test_verify_supervisor_wrong_password(setup_users):
+    """Test Quick Supervisor Override with incorrect password"""
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "spv_test",
+        "password": "wrong_password",
+        "required_permission": "pos_void"
+    })
+    assert resp.status_code == 401
+    err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
+    assert "tidak cocok" in err_msg.lower()
+
+def test_verify_supervisor_rejected_for_regular_cashier(setup_users):
+    """Test that regular cashier without supervisor role or void perm cannot approve override"""
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "kasir_test",
+        "password": "kasirpass123",
+        "required_permission": "pos_void"
+    })
+    assert resp.status_code == 403
+    err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
+    assert "bukan supervisor" in err_msg.lower()
+
+def test_verify_supervisor_nonexistent_user():
+    """Test verify supervisor with unknown username"""
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "user_tidak_ada_xyz",
+        "password": "some_password"
+    })
+    assert resp.status_code == 401
+    err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
+    assert "tidak valid" in err_msg.lower()
+
+def test_dialog_classes_importable():
+    """Test that the new dialogs can be imported cleanly in desktop views"""
+    from desktop.views.standby_dialog import StandbyDialog
+    from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
+    assert StandbyDialog is not None
+    assert SupervisorOverrideDialog is not None

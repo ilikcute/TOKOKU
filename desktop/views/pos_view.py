@@ -40,6 +40,7 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
+from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel
@@ -1782,43 +1783,65 @@ class POSView(tk.Frame):
             self._recalculate_promos()
             self.render_cart()
 
+    def _check_void_permission(self):
+        """Memeriksa apakah kasir aktif berhak melakukan void transaksi langsung."""
+        if not self.main_app or not self.main_app.current_user:
+            return False
+        role_str = str(self.main_app.current_user.get("role") or "").lower()
+        if "admin" in role_str or "supervisor" in role_str:
+            return True
+        return self.main_app.has_permission("pos_void")
+
     def _clear_cart(self):
         if hasattr(self, "dismissed_reward_promo_ids"):
             self.dismissed_reward_promo_ids.clear()
         if self.cart:
+            # 🛡️ Otorisasi Supervisor untuk Void Transaksi Keranjang Kasir (Terinspirasi FrmLoginAS POSMain)
+            if not self._check_void_permission():
+                SupervisorOverrideDialog(
+                    self,
+                    action_name="Void / Batal Transaksi Seluruh Keranjang",
+                    required_permission="pos_void",
+                    on_authorized=self._on_clear_cart_supervisor_approved
+                )
+                return
+
             if messagebox.askyesno("Kosongkan Keranjang", "Hapus seluruh barang dari keranjang belanja?", parent=self):
-                self.cart.clear()
-                self._sync_bogo_rewards()
-                self._recalculate_promos()
-                self.render_cart()
-                self.ent_cash_paid.delete(0, "end")
-                self.lbl_change.configure(text="Rp 0", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_lbl_kemb_title"):
-                    self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_box_change"):
-                    self._box_change["bg"] = POSNET_GREEN
-                    for child in self._box_change.winfo_children():
-                        try:
-                            child["bg"] = POSNET_GREEN
-                        except Exception:
-                            pass
-                self.focus_scanner()
+                self._do_clear_cart_confirmed()
         else:
-            self.ent_cash_paid.delete(0, "end")
-            self.lbl_change.configure(text="Rp 0", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-            if hasattr(self, "_lbl_kemb_title"):
-                self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-            if hasattr(self, "_box_change"):
-                self._box_change["bg"] = POSNET_GREEN
-                for child in self._box_change.winfo_children():
-                    try:
-                        child["bg"] = POSNET_GREEN
-                    except Exception:
-                        pass
-            self.ent_customer.delete(0, "end")
-            self.ent_customer.insert(0, "Umum")
-            self._on_customer_change()
-            self.focus_scanner()
+            self._do_clear_cart_confirmed()
+
+    def _on_clear_cart_supervisor_approved(self, supervisor_info):
+        spv_name = supervisor_info.get("full_name") or supervisor_info.get("username") or "Supervisor"
+        logger.info(f"[AUDIT] Void transaksi kasir disetujui oleh Supervisor: {spv_name}")
+        self._do_clear_cart_confirmed(supervisor_name=spv_name)
+
+    def _do_clear_cart_confirmed(self, supervisor_name=None):
+        self.cart.clear()
+        self._sync_bogo_rewards()
+        self._recalculate_promos()
+        self.render_cart()
+        self.ent_cash_paid.delete(0, "end")
+        self.lbl_change.configure(text="Rp 0", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
+        if hasattr(self, "_lbl_kemb_title"):
+            self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
+        if hasattr(self, "_box_change"):
+            self._box_change["bg"] = POSNET_GREEN
+            for child in self._box_change.winfo_children():
+                try:
+                    child["bg"] = POSNET_GREEN
+                except Exception:
+                    pass
+        self.ent_customer.delete(0, "end")
+        self.ent_customer.insert(0, "Umum")
+        self._on_customer_change()
+        self.focus_scanner()
+        if supervisor_name:
+            messagebox.showinfo(
+                "Transaksi Dibatalkan",
+                f"Keranjang belanja berhasil dibatalkan dengan otorisasi Supervisor: {supervisor_name}.",
+                parent=self
+            )
 
     def _toggle_pending_sales(self):
         """M4: Push cart ke pending (jika ada isi), atau recall pending via dialog pilih."""
@@ -1986,7 +2009,7 @@ class POSView(tk.Frame):
         dlg.configure(bg=BG_MAIN)
         dlg.transient(self)
         dlg.grab_set()
-        center_window(dlg, modal_w, modal_h, parent=parent_pos if "parent_pos" in locals() else self)
+        center_window(dlg, modal_w, modal_h, parent=self)
 
         tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=8, anchor="w")
 

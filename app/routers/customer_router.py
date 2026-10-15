@@ -14,6 +14,7 @@ from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
 )
 from app.auth import get_current_user, require_permission
+from app.timezone import get_today_wib
 from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
 
 logger = logging.getLogger("tokoku.customer")
@@ -230,7 +231,7 @@ def create_customer(
         lifetime_points=int(payload.points_balance or 0),
         total_spent=0.00,
         total_transactions=0,
-        join_date=date.today(),
+        join_date=get_today_wib(),
         notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
         is_active=True
     )

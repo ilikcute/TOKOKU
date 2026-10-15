@@ -13,6 +13,7 @@ from datetime import date, datetime
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base
+from app.timezone import get_today_wib
 from app.models import (
     StockOpnameSession, WarehouseStore, User, OpnameTypeEnum, OpnameStatusEnum,
     CashMovement, CashMovementEnum, ShiftLog, ShiftStatusEnum,
@@ -75,7 +76,7 @@ def test_generate_kkso_number_sequential_and_gap_handling(setup_db):
     """
     Memverifikasi KKSO increment berurutan dan tidak bentrok jika ada record yang terhapus / batal.
     """
-    today_str = date.today().strftime("%Y%m%d")
+    today_str = get_today_wib().strftime("%Y%m%d")
 
     with TestSessionLocal() as db:
         user = db.query(User).first()
@@ -121,7 +122,7 @@ def test_generate_kkso_number_sequential_and_gap_handling(setup_db):
 
 def test_generate_voucher_number(setup_db):
     """Memverifikasi penomoran voucher kas kasir memiliki prefix sesuai tipe dan salt unik."""
-    today_str = date.today().strftime("%Y%m%d")
+    today_str = get_today_wib().strftime("%Y%m%d")
 
     with TestSessionLocal() as db:
         # Kas Keluar (EXPENSE) -> prefix KK
@@ -143,7 +144,7 @@ def test_generate_voucher_number(setup_db):
 
 def test_generate_procurement_number(setup_db):
     """Memverifikasi penomoran modul procurement: PR, PO, BPB, RET."""
-    today_str = date.today().strftime("%Y%m%d")
+    today_str = get_today_wib().strftime("%Y%m%d")
 
     with TestSessionLocal() as db:
         pr_no = generate_procurement_number(db, "PR")
@@ -158,13 +159,20 @@ def test_generate_procurement_number(setup_db):
         ret_no = generate_procurement_number(db, "RET")
         assert ret_no == f"RET-{today_str}-0001"
 
+        # Tes ketahanan salt saat retry benturan
+        bpb_salt = generate_procurement_number(db, "BPB", store_id=1, with_salt=True)
+        assert bpb_salt.startswith(f"BPB-{today_str}-1-0001-")
+
+        ret_salt = generate_procurement_number(db, "RET", store_id=1, with_salt=True)
+        assert ret_salt.startswith(f"RET-{today_str}-1-0001-")
+
         with pytest.raises(ValueError):
             generate_procurement_number(db, "UNKNOWN_DOC")
 
 
 def test_generate_installment_number(setup_db):
     """Memverifikasi penomoran angsuran utang/piutang."""
-    today_str = date.today().strftime("%Y%m%d")
+    today_str = get_today_wib().strftime("%Y%m%d")
 
     with TestSessionLocal() as db:
         ap_no = generate_installment_number(db, PayableInstallment, "AP-PAY")

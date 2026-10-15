@@ -29,6 +29,7 @@ from app.models import (
     DebtStatusEnum
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+from app.timezone import get_today_wib
 
 logger = logging.getLogger("tokoku.accounting.reports")
 
@@ -167,7 +168,7 @@ def get_trial_balance(
     Menyusun Neraca Saldo per tanggal tertentu:
     Memverifikasi keseimbangan mutlak: Total Mutasi Debit == Total Mutasi Kredit.
     """
-    as_of = as_of_date or date.today()
+    as_of = as_of_date or get_today_wib()
     acc_map = get_account_balances(db, as_of_date=as_of, store_id=store_id)
 
     rows = []
@@ -240,7 +241,7 @@ def get_income_statement(
     9. Laba/Rugi Bersih = Laba Usaha + Pendapatan Lain - Beban Lain
     """
     effective_store_id = None if consolidated else store_id
-    today = date.today()
+    today = get_today_wib()
     s_date = start_date or date(today.year, today.month, 1)
     e_date = end_date or today
 
@@ -384,7 +385,7 @@ def get_balance_sheet(
     - Prive / Bagi Laba Pemilik (3401, 3402 - kontra pengurang)
     """
     effective_store_id = None if consolidated else store_id
-    as_of = as_of_date or date.today()
+    as_of = as_of_date or get_today_wib()
 
     # 1. Ambil saldo akun Neraca (ASET, KEWAJIBAN, EKUITAS) per as_of
     acc_map = get_account_balances(
@@ -548,13 +549,14 @@ def get_equity_statement(
     year: int,
     store_id: Optional[int] = None,
     consolidated: bool = False,
-    income_statement: Optional[Dict[str, Any]] = None
+    income_statement: Optional[Dict[str, Any]] = None,
+    as_of_date: Optional[date] = None
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Perubahan Ekuitas untuk tahun buku tertentu:
     1. Modal Awal (per 1 Januari tahun Y)
     2. (+) Tambahan Setoran Modal Pemilik selama tahun Y (mutasi akun 3101)
-    3. (+/-) Laba/Rugi Bersih Tahun Berjalan
+    3. (+/-) Laba/Rugi Bersih Tahun Berjalan (Laba Ditutup EOM ke 3301 + Laba Belum Ditutup)
     4. (-) Prive / Dividen Pemilik (3401 Prive + 3402 Bagi Laba)
     5. = Modal Akhir (per 31 Desember tahun Y)
        Validasi: Modal Akhir == Total Ekuitas pada Neraca per 31 Desember tahun Y.
@@ -562,7 +564,7 @@ def get_equity_statement(
     effective_store_id = None if consolidated else store_id
     prior_year_end = date(year - 1, 12, 31)
     current_year_start = date(year, 1, 1)
-    current_year_end = date(year, 12, 31)
+    current_year_end = as_of_date or date(year, 12, 31)
 
     # 1. Saldo Ekuitas Awal Tahun (as of prior_year_end + OPENING_BALANCE di tahun berjalan)
     prior_balances = get_account_balances(
@@ -620,6 +622,26 @@ def get_equity_statement(
     additional_capital = quantize_money(to_decimal(additional_capital_q.scalar() or 0.0))
 
     # 3. Laba/Rugi Bersih Tahun Berjalan
+    # ⚡ AUDIT-M5 (T1 Fix):
+    # a. Akumulasi laba/rugi yang SUDAH ditutup ke akun 3301 (Laba Ditahan) via EOM_CLOSING selama tahun berjalan
+    closed_eom_q = db.query(
+        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).join(
+        Account, Account.id == JournalLine.account_id
+    ).filter(
+        Account.code == "3301",
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+        JournalEntry.entry_date >= current_year_start,
+        JournalEntry.entry_date <= current_year_end
+    )
+    if effective_store_id:
+        closed_eom_q = closed_eom_q.filter(JournalEntry.store_id == effective_store_id)
+    closed_eom_earnings = quantize_money(to_decimal(closed_eom_q.scalar() or 0.0))
+
+    # b. Laba/rugi yang BELUM ditutup (Unclosed Net Income dari sisa periode berjalan)
     if income_statement is not None:
         income_stmt = income_statement
     else:
@@ -630,7 +652,10 @@ def get_equity_statement(
             store_id=effective_store_id,
             consolidated=consolidated
         )
-    net_income = income_stmt["net_income"]
+    unclosed_earnings = income_stmt["net_income"]
+
+    # Total Laba Bersih Tahun Berjalan = Laba Ditutup (EOM) + Laba Belum Ditutup
+    net_income = quantize_money(closed_eom_earnings + unclosed_earnings)
 
     # 4. Prive / Dividen Pemilik (3401 & 3402) selama tahun Y
     prive_q = db.query(
@@ -659,6 +684,8 @@ def get_equity_statement(
         "beginning_equity": initial_equity,
         "additional_capital": additional_capital,
         "net_income": net_income,
+        "closed_eom_earnings": closed_eom_earnings,
+        "unclosed_earnings": unclosed_earnings,
         "withdrawals": withdrawals,
         "ending_equity": ending_equity
     }
@@ -684,7 +711,7 @@ def get_cash_flow_statement(
     Invarian: Mutasi Bersih Kas == Saldo Kas Akhir - Saldo Kas Awal.
     """
     effective_store_id = None if consolidated else store_id
-    today = date.today()
+    today = get_today_wib()
     s_date = start_date or date(today.year, today.month, 1)
     e_date = end_date or today
 
@@ -954,7 +981,8 @@ def get_notes_to_financial_statements(
         year=year,
         store_id=effective_store_id,
         consolidated=consolidated,
-        income_statement=shared_income_stmt
+        income_statement=shared_income_stmt,
+        as_of_date=as_of
     )
 
     integrity_checks = {

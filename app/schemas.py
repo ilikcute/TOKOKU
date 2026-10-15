@@ -26,6 +26,11 @@ class LoginSchema(BaseModel):
 class VerifyAdminSchema(BaseModel):
     password: str
 
+class VerifySupervisorSchema(BaseModel):
+    username: str
+    password: str
+    required_permission: Optional[str] = None
+
 class UserCreateSchema(BaseModel):
     username: str
     password: str
@@ -1466,6 +1471,8 @@ class EquityStatementOut(BaseModel):
     beginning_equity: Decimal
     additional_capital: Decimal
     net_income: Decimal
+    closed_eom_earnings: Optional[Decimal] = None
+    unclosed_earnings: Optional[Decimal] = None
     withdrawals: Decimal
     ending_equity: Decimal
 

@@ -1,3 +1,4 @@
+import time
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
@@ -5,6 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 from decimal import Decimal
+
+from app.timezone import get_today_wib
 
 from app.database import get_db
 from app.models import (
@@ -426,7 +429,7 @@ def create_purchase_request(
         if len(supp_set) == 1:
             supp_id = next(iter(supp_set))
 
-    req_date = date.today()
+    req_date = get_today_wib()
     req_due = None
     if payload.required_date:
         try:
@@ -705,7 +708,7 @@ def create_purchase_order(
                     detail="Format payment_due_date tidak valid. Gunakan format YYYY-MM-DD."
                 )
         if not due_date and supp.payment_terms_days:
-            due_date = date.today() + timedelta(days=supp.payment_terms_days)
+            due_date = get_today_wib() + timedelta(days=supp.payment_terms_days)
 
     subtotal = 0.0
     for itm in payload.items:
@@ -720,7 +723,7 @@ def create_purchase_order(
 
     for attempt in range(max_retries):
         try:
-            po_no = generate_procurement_number(db, "PO")
+            po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt > 0))
 
             new_po = PurchaseOrder(
                 po_no=po_no,
@@ -729,7 +732,7 @@ def create_purchase_order(
                 store_id=payload.store_id,
                 supplier_id=payload.supplier_id,
                 user_id=current_user.id,
-                order_date=date.today(),
+                order_date=get_today_wib(),
                 expected_delivery_date=exp_date,
                 payment_term=p_term,
                 payment_due_date=due_date,
@@ -929,218 +932,228 @@ def create_goods_receipt(
     supplier_id = po.supplier_id
 
     from app.services.document_number_service import generate_procurement_number
-    receipt_no = generate_procurement_number(db, "BPB")
+    max_retries = 3
 
-    rec_date = date.today()
-    if payload.receipt_date:
+    for attempt in range(max_retries):
         try:
-            rec_date = datetime.strptime(payload.receipt_date, "%Y-%m-%d").date()
-        except Exception:
-            pass
-
-    product_ids = list({itm.product_id for itm in payload.items})
-    products_map = {}
-    if product_ids:
-        products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(product_ids)).all()}
-
-    total_amt = 0.0
-    for itm in payload.items:
-        b_price = itm.buy_price or 0.0
-        if b_price == 0:
-            prod = products_map.get(itm.product_id)
-            if prod: b_price = float(prod.buy_price)
-        total_amt += itm.received_qty * b_price
-
-    # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
-    # Default 0.00 => seluruh perilaku (nilai BPB maupun AP) sama seperti sebelumnya.
-    gr_tax_percent = float(payload.tax_percent or 0.0)
-    gr_tax_amount = round(total_amt * gr_tax_percent / 100.0, 2)
-    gr_grand_total = round(total_amt + gr_tax_amount, 2)
-
-    new_gr = GoodsReceipt(
-        receipt_no=receipt_no,
-        idempotency_key=payload.idempotency_key,
-        po_id=payload.po_id,
-        store_id=payload.store_id,
-        supplier_id=supplier_id,
-        user_id=current_user.id,
-        delivery_note_no=payload.delivery_note_no,
-        receipt_date=rec_date,
-        total_amount=total_amt,
-        tax_percent=gr_tax_percent,
-        tax_amount=gr_tax_amount,
-        notes=payload.notes
-    )
-    db.add(new_gr)
-    db.flush()
-
-    # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & PROPER RACK FILTER
-    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
-
-    for itm in sorted_items:
-        prod = products_map.get(itm.product_id)
-        if not prod:
-            continue
-
-        b_price = itm.buy_price or float(prod.buy_price)
-        if b_price > 0:
-            prod.buy_price = b_price # Update harga beli terkini
-
-        line_sub = itm.received_qty * b_price
-
-        gr_detail = GoodsReceiptDetail(
-            receipt_id=new_gr.id,
-            product_id=itm.product_id,
-            rack_shelf_id=itm.rack_shelf_id,
-            received_qty=itm.received_qty,
-            buy_price=b_price,
-            subtotal=line_sub,
-            notes=itm.notes
-        )
-        db.add(gr_detail)
-
-        # 1. Tambah saldo stok ke ProductStock dengan Pessimistic Lock
-        stock_q = db.query(ProductStock).filter(
-            ProductStock.product_id == itm.product_id,
-            ProductStock.warehouse_store_id == payload.store_id
-        )
-        if itm.rack_shelf_id is not None:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
-        else:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
-
-        stock_rec = stock_q.with_for_update().first()
-
-        if stock_rec:
-            stock_rec.stock_qty += itm.received_qty
-        else:
-            stock_rec = ProductStock(
-                product_id=itm.product_id,
-                warehouse_store_id=payload.store_id,
-                rack_shelf_id=itm.rack_shelf_id,
-                stock_qty=itm.received_qty
+            use_salt = (attempt > 0)
+            receipt_no = generate_procurement_number(
+                db, "BPB", store_id=payload.store_id, with_salt=use_salt
             )
-            db.add(stock_rec)
 
-        # 2. Perbarui rata-rata bergerak (Moving Average Costing)
-        receive_cost(
-            db=db,
-            store_id=payload.store_id,
-            product_id=itm.product_id,
-            qty=itm.received_qty,
-            unit_price=b_price
-        )
+            rec_date = get_today_wib()
+            if payload.receipt_date:
+                try:
+                    rec_date = datetime.strptime(payload.receipt_date, "%Y-%m-%d").date()
+                except Exception:
+                    pass
 
-        # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
-        mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
-        db.add(StockMovement(
-            movement_no=mov_no,
-            product_id=itm.product_id,
-            to_store_id=payload.store_id,
-            to_rack_id=itm.rack_shelf_id,
-            qty=itm.received_qty,
-            unit_cost=b_price,
-            movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
-            reference_no=receipt_no,
-            notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {payload.supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
-            created_by=current_user.id
-        ))
+            product_ids = list({itm.product_id for itm in payload.items})
+            products_map = {}
+            if product_ids:
+                products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(product_ids)).all()}
 
-        # 3. Update Qty Received pada PO Detail jika ada
-        if payload.po_id:
-            po_det = db.query(PurchaseOrderDetail).filter(
-                PurchaseOrderDetail.po_id == payload.po_id,
-                PurchaseOrderDetail.product_id == itm.product_id
-            ).with_for_update().first()
-            if po_det:
-                po_det.received_qty += itm.received_qty
+            total_amt = 0.0
+            for itm in payload.items:
+                b_price = itm.buy_price or 0.0
+                if b_price == 0:
+                    prod = products_map.get(itm.product_id)
+                    if prod: b_price = float(prod.buy_price)
+                total_amt += itm.received_qty * b_price
 
-    # 4. Update status PO jika seluruh item telah diterima dengan Pessimistic Lock
-    po = None
-    if payload.po_id:
-        po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
+            # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
+            # Default 0.00 => seluruh perilaku (nilai BPB maupun AP) sama seperti sebelumnya.
+            gr_tax_percent = float(payload.tax_percent or 0.0)
+            gr_tax_amount = round(total_amt * gr_tax_percent / 100.0, 2)
+            gr_grand_total = round(total_amt + gr_tax_amount, 2)
 
-        if po:
-            all_received = True
-            has_received = False
-            for d in po.details:
-                if d.received_qty > 0:
-                    has_received = True
-                if d.received_qty < d.ordered_qty:
-                    all_received = False
+            new_gr = GoodsReceipt(
+                receipt_no=receipt_no,
+                idempotency_key=payload.idempotency_key,
+                po_id=payload.po_id,
+                store_id=payload.store_id,
+                supplier_id=supplier_id,
+                user_id=current_user.id,
+                delivery_note_no=payload.delivery_note_no,
+                receipt_date=rec_date,
+                total_amount=total_amt,
+                tax_percent=gr_tax_percent,
+                tax_amount=gr_tax_amount,
+                notes=payload.notes
+            )
+            db.add(new_gr)
+            db.flush()
 
-            if all_received:
-                po.status = POStatusEnum.RECEIVED
-            elif has_received:
-                po.status = POStatusEnum.PARTIAL_RECEIVED
+            # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & PROPER RACK FILTER
+            sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
-    # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin PO adalah TEMPO
-    is_tempo = False
-    if po and po.payment_term:
-        term_str = getattr(po.payment_term, "value", str(po.payment_term)).upper()
-        if term_str == "TEMPO" or po.payment_term == PaymentTermEnum.TEMPO:
-            is_tempo = True
+            for itm in sorted_items:
+                prod = products_map.get(itm.product_id)
+                if not prod:
+                    continue
 
-    if is_tempo:
-        supp = po.supplier
+                b_price = itm.buy_price or float(prod.buy_price)
+                if b_price > 0:
+                    prod.buy_price = b_price # Update harga beli terkini
 
-        due_dt = po.payment_due_date
-        if not due_dt:
-            terms_days = supp.payment_terms_days if (supp and supp.payment_terms_days) else 30
-            due_dt = rec_date + timedelta(days=terms_days)
+                line_sub = itm.received_qty * b_price
 
-        ap_record = AccountsPayable(
-            payable_no=f"AP-{receipt_no}",
-            store_id=payload.store_id,
-            supplier_id=supplier_id,
-            purchase_order_id=po.id,
-            goods_receipt_id=new_gr.id,
-            invoice_date=rec_date,
-            due_date=due_dt,
-            # ⚡ PPN-001 (FASE 5): utang ke supplier = nilai barang + PPN masukan.
-            # Bila tax_percent = 0 (tanpa faktur pajak), nilainya tetap seperti
-            # sebelumnya sehingga tidak ada perubahan perilaku.
-            total_amount=gr_grand_total,
-            paid_amount=0.00,
-            discount_amount=0.00,
-            remaining_amount=gr_grand_total,
-            status=DebtStatusEnum.UNPAID,
-            notes=(
-                f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po.po_no})"
-                + (f" termasuk PPN masukan {gr_tax_percent:g}% = Rp {gr_tax_amount:,.2f}".replace(",", ".")
-                   if gr_tax_amount > 0 else "")
-            ),
-            created_by=current_user.id
-        )
-        db.add(ap_record)
+                gr_detail = GoodsReceiptDetail(
+                    receipt_id=new_gr.id,
+                    product_id=itm.product_id,
+                    rack_shelf_id=itm.rack_shelf_id,
+                    received_qty=itm.received_qty,
+                    buy_price=b_price,
+                    subtotal=line_sub,
+                    notes=itm.notes
+                )
+                db.add(gr_detail)
 
-    # 6. Auto-Journaling GL Hook (Double-Entry Engine: Persediaan D, PPN Masukan D, Utang K)
-    post_from_goods_receipt(db=db, receipt=new_gr, user_id=current_user.id)
+                # 1. Tambah saldo stok ke ProductStock dengan Pessimistic Lock
+                stock_q = db.query(ProductStock).filter(
+                    ProductStock.product_id == itm.product_id,
+                    ProductStock.warehouse_store_id == payload.store_id
+                )
+                if itm.rack_shelf_id is not None:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+                else:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
 
-    try:
-        db.commit()
+                stock_rec = stock_q.with_for_update().first()
 
-    except IntegrityError as ie:
-        db.rollback()
-        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
-            winning_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
-            if winning_gr:
-                return {
-                    "message": f"Penerimaan Barang '{winning_gr.receipt_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
-                    "id": winning_gr.id,
-                    "receipt_no": winning_gr.receipt_no
-                }
-        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+                if stock_rec:
+                    stock_rec.stock_qty += itm.received_qty
+                else:
+                    stock_rec = ProductStock(
+                        product_id=itm.product_id,
+                        warehouse_store_id=payload.store_id,
+                        rack_shelf_id=itm.rack_shelf_id,
+                        stock_qty=itm.received_qty
+                    )
+                    db.add(stock_rec)
 
-    return {
-        "message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.",
-        "id": new_gr.id,
-        "receipt_no": receipt_no,
-        # ⚡ PPN-001 (FASE 5): PPN masukan yang tercatat pada BPB ini
-        "tax_percent": gr_tax_percent,
-        "tax_amount": gr_tax_amount,
-        "grand_total": gr_grand_total,
-    }
+                # 2. Perbarui rata-rata bergerak (Moving Average Costing)
+                receive_cost(
+                    db=db,
+                    store_id=payload.store_id,
+                    product_id=itm.product_id,
+                    qty=itm.received_qty,
+                    unit_price=b_price
+                )
+
+                # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
+                mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+                db.add(StockMovement(
+                    movement_no=mov_no,
+                    product_id=itm.product_id,
+                    to_store_id=payload.store_id,
+                    to_rack_id=itm.rack_shelf_id,
+                    qty=itm.received_qty,
+                    unit_cost=b_price,
+                    movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                    reference_no=receipt_no,
+                    notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {payload.supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
+                    created_by=current_user.id
+                ))
+
+                # 3. Update Qty Received pada PO Detail jika ada
+                if payload.po_id:
+                    po_det = db.query(PurchaseOrderDetail).filter(
+                        PurchaseOrderDetail.po_id == payload.po_id,
+                        PurchaseOrderDetail.product_id == itm.product_id
+                    ).with_for_update().first()
+                    if po_det:
+                        po_det.received_qty += itm.received_qty
+
+            # 4. Update status PO jika seluruh item telah diterima dengan Pessimistic Lock
+            po_lock = None
+            if payload.po_id:
+                po_lock = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
+
+                if po_lock:
+                    all_received = True
+                    has_received = False
+                    for d in po_lock.details:
+                        if d.received_qty > 0:
+                            has_received = True
+                        if d.received_qty < d.ordered_qty:
+                            all_received = False
+
+                    if all_received:
+                        po_lock.status = POStatusEnum.RECEIVED
+                    elif has_received:
+                        po_lock.status = POStatusEnum.PARTIAL_RECEIVED
+
+            # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin PO adalah TEMPO
+            is_tempo = False
+            po_ref = po_lock or po
+            if po_ref and po_ref.payment_term:
+                term_str = getattr(po_ref.payment_term, "value", str(po_ref.payment_term)).upper()
+                if term_str == "TEMPO" or po_ref.payment_term == PaymentTermEnum.TEMPO:
+                    is_tempo = True
+
+            if is_tempo:
+                supp = po_ref.supplier
+
+                due_dt = po_ref.payment_due_date
+                if not due_dt:
+                    terms_days = supp.payment_terms_days if (supp and supp.payment_terms_days) else 30
+                    due_dt = rec_date + timedelta(days=terms_days)
+
+                ap_record = AccountsPayable(
+                    payable_no=f"AP-{receipt_no}",
+                    store_id=payload.store_id,
+                    supplier_id=supplier_id,
+                    purchase_order_id=po_ref.id,
+                    goods_receipt_id=new_gr.id,
+                    invoice_date=rec_date,
+                    due_date=due_dt,
+                    total_amount=gr_grand_total,
+                    paid_amount=0.00,
+                    discount_amount=0.00,
+                    remaining_amount=gr_grand_total,
+                    status=DebtStatusEnum.UNPAID,
+                    notes=(
+                        f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po_ref.po_no})"
+                        + (f" termasuk PPN masukan {gr_tax_percent:g}% = Rp {gr_tax_amount:,.2f}".replace(",", ".")
+                           if gr_tax_amount > 0 else "")
+                    ),
+                    created_by=current_user.id
+                )
+                db.add(ap_record)
+
+            # 6. Auto-Journaling GL Hook (Double-Entry Engine: Persediaan D, PPN Masukan D, Utang K)
+            post_from_goods_receipt(db=db, receipt=new_gr, user_id=current_user.id)
+
+            db.commit()
+            db.refresh(new_gr)
+
+            return {
+                "message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.",
+                "id": new_gr.id,
+                "receipt_no": receipt_no,
+                "tax_percent": gr_tax_percent,
+                "tax_amount": gr_tax_amount,
+                "grand_total": gr_grand_total,
+            }
+
+        except IntegrityError as ie:
+            db.rollback()
+            if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+                winning_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
+                if winning_gr:
+                    return {
+                        "message": f"Penerimaan Barang '{winning_gr.receipt_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                        "id": winning_gr.id,
+                        "receipt_no": winning_gr.receipt_no
+                    }
+            if attempt < max_retries - 1 and ("receipt_no" in str(ie).lower() or "payable_no" in str(ie).lower() or "unique" in str(ie).lower()):
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor BPB pada database: {str(ie)}")
+        except Exception:
+            db.rollback()
+            raise
 
 
 # =============================================================================
@@ -1323,150 +1336,179 @@ def create_purchase_return(
             raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
 
     from app.services.document_number_service import generate_procurement_number
-    return_no = generate_procurement_number(db, "RET")
+    max_retries = 3
 
-    total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
-
-    # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
-    # Warisi tarif PPN dari dokumen BPB terkait, atau gunakan override dari payload jika diisi secara eksplisit.
-    ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
-    ret_tax_amount = round(total_amt * ret_tax_percent / 100.0, 2)
-    ret_grand_total = round(total_amt + ret_tax_amount, 2)
-
-    ret_product_ids = list({itm.product_id for itm in payload.items})
-    ret_products_map = {}
-    if ret_product_ids:
-        ret_products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(ret_product_ids)).all()}
-
-    new_ret = PurchaseReturn(
-        return_no=return_no,
-        idempotency_key=payload.idempotency_key,
-        receipt_id=payload.receipt_id,
-        po_id=po_id,
-        store_id=payload.store_id,
-        supplier_id=supplier_id,
-        user_id=current_user.id,
-        return_date=ret_dt,
-        total_amount=total_amt,
-        tax_percent=ret_tax_percent,
-        tax_amount=ret_tax_amount,
-        reason=payload.reason,
-        notes=payload.notes,
-        status="COMPLETED"
-    )
-    db.add(new_ret)
-    db.flush()
-
-    # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
-    sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
-
-    for itm in sorted_items:
-        prod = ret_products_map.get(itm.product_id)
-        if not prod:
-            db.rollback()
-            raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
-
-        line_sub = itm.return_qty * itm.buy_price
-        line_tax = round(line_sub * ret_tax_percent / 100.0, 2)
-
-        ret_detail = PurchaseReturnDetail(
-            return_id=new_ret.id,
-            product_id=itm.product_id,
-            rack_shelf_id=itm.rack_shelf_id,
-            return_qty=itm.return_qty,
-            buy_price=itm.buy_price,
-            subtotal=line_sub,
-            tax_amount=line_tax,
-            reason=itm.reason or payload.reason
-        )
-        db.add(ret_detail)
-
-        # 1. Kurangi stok di ProductStock dengan Pessimistic Lock
-        stock_q = db.query(ProductStock).filter(
-            ProductStock.product_id == itm.product_id,
-            ProductStock.warehouse_store_id == payload.store_id
-        )
-        if itm.rack_shelf_id is not None:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
-        else:
-            stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
-
-        stock_rec = stock_q.with_for_update().first()
-
-        current_avail = stock_rec.stock_qty if stock_rec else 0
-        if current_avail < itm.return_qty:
-            db.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail=f"Stok tidak mencukupi untuk retur '{prod.name}' ({prod.barcode})! "
-                       f"Tersedia: {current_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
+    for attempt in range(max_retries):
+        try:
+            use_salt = (attempt > 0)
+            return_no = generate_procurement_number(
+                db, "RET", store_id=payload.store_id, with_salt=use_salt
             )
 
-        stock_rec.stock_qty -= itm.return_qty
+            gr = db.query(GoodsReceipt).filter(GoodsReceipt.id == payload.receipt_id).first()
+            if not gr:
+                raise HTTPException(status_code=404, detail=f"Dokumen BPB ID #{payload.receipt_id} tidak ditemukan!")
 
-        # 1.5 Kurangi kuantitas persediaan moving average
-        relieved_cost = relieve_cost(
-            db=db,
-            store_id=payload.store_id,
-            product_id=itm.product_id,
-            qty=itm.return_qty
-        )
+            # Sinkronkan supplier & PO dari dokumen BPB terkait
+            supplier_id = gr.supplier_id
+            po_id = gr.po_id
 
-        # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
-        mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
-        db.add(StockMovement(
-            movement_no=mov_no,
-            product_id=itm.product_id,
-            from_store_id=payload.store_id,
-            from_rack_id=itm.rack_shelf_id,
-            qty=-itm.return_qty,
-            unit_cost=relieved_cost,
-            movement_type=MovementTypeEnum.SUPPLIER_RETURN,
-            reference_no=return_no,
-            notes=f"Retur Pembelian #{return_no} ke Supplier ID {payload.supplier_id}. Alasan: {payload.reason or '-'}",
-            created_by=current_user.id
-        ))
+            ret_dt = get_today_wib()
+            if payload.return_date:
+                try:
+                    ret_dt = datetime.strptime(payload.return_date.strip(), "%Y-%m-%d").date()
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
 
-    # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
-    if new_ret.receipt_id:
-        ap_rec = db.query(AccountsPayable).filter(
-            AccountsPayable.goods_receipt_id == new_ret.receipt_id,
-            AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
-        ).with_for_update().first()
-        if ap_rec:
-            ap_ret_curr = float(ap_rec.return_deduction_amount or 0.0)
-            ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
-            deduction = min(ap_rem_curr, ret_grand_total)
-            ap_rec.return_deduction_amount = Decimal(str(round(ap_ret_curr + deduction, 2)))
-            ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {deduction:,.2f}"
-            ap_rec.recalculate_status()
+            total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
 
-    # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D, Persediaan K, PPN Masukan K)
-    post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id)
+            # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
+            # Warisi tarif PPN dari dokumen BPB terkait, atau gunakan override dari payload jika diisi secara eksplisit.
+            ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
+            ret_tax_amount = round(total_amt * ret_tax_percent / 100.0, 2)
+            ret_grand_total = round(total_amt + ret_tax_amount, 2)
 
-    try:
-        db.commit()
-    except IntegrityError as ie:
-        db.rollback()
-        if payload.idempotency_key and "idempotency_key" in str(ie).lower():
-            winning_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
-            if winning_ret:
-                win_total = float(winning_ret.total_amount or 0.0)
-                win_tax = float(winning_ret.tax_amount or 0.0)
-                return {
-                    "message": f"Retur Pembelian '{winning_ret.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
-                    "id": winning_ret.id,
-                    "return_no": winning_ret.return_no,
-                    "tax_percent": float(winning_ret.tax_percent or 0.0),
-                    "tax_amount": win_tax,
-                    "grand_total": round(win_total + win_tax, 2)
-                }
-        raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+            ret_product_ids = list({itm.product_id for itm in payload.items})
+            ret_products_map = {}
+            if ret_product_ids:
+                ret_products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(ret_product_ids)).all()}
 
-    return {
-        "message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!",
-        "return_no": return_no,
-        "tax_percent": ret_tax_percent,
-        "tax_amount": ret_tax_amount,
-        "grand_total": ret_grand_total
-    }
+            new_ret = PurchaseReturn(
+                return_no=return_no,
+                idempotency_key=payload.idempotency_key,
+                receipt_id=payload.receipt_id,
+                po_id=po_id,
+                store_id=payload.store_id,
+                supplier_id=supplier_id,
+                user_id=current_user.id,
+                return_date=ret_dt,
+                total_amount=total_amt,
+                tax_percent=ret_tax_percent,
+                tax_amount=ret_tax_amount,
+                reason=payload.reason,
+                notes=payload.notes,
+                status="COMPLETED"
+            )
+            db.add(new_ret)
+            db.flush()
+
+            # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
+            sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+
+            for itm in sorted_items:
+                prod = ret_products_map.get(itm.product_id)
+                if not prod:
+                    db.rollback()
+                    raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
+
+                line_sub = itm.return_qty * itm.buy_price
+                line_tax = round(line_sub * ret_tax_percent / 100.0, 2)
+
+                ret_detail = PurchaseReturnDetail(
+                    return_id=new_ret.id,
+                    product_id=itm.product_id,
+                    rack_shelf_id=itm.rack_shelf_id,
+                    return_qty=itm.return_qty,
+                    buy_price=itm.buy_price,
+                    subtotal=line_sub,
+                    tax_amount=line_tax,
+                    reason=itm.reason or payload.reason
+                )
+                db.add(ret_detail)
+
+                # 1. Kurangi stok di ProductStock dengan Pessimistic Lock
+                stock_q = db.query(ProductStock).filter(
+                    ProductStock.product_id == itm.product_id,
+                    ProductStock.warehouse_store_id == payload.store_id
+                )
+                if itm.rack_shelf_id is not None:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+                else:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+
+                stock_rec = stock_q.with_for_update().first()
+
+                current_avail = stock_rec.stock_qty if stock_rec else 0
+                if current_avail < itm.return_qty:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Stok tidak mencukupi untuk retur '{prod.name}' ({prod.barcode})! "
+                               f"Tersedia: {current_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
+                    )
+
+                stock_rec.stock_qty -= itm.return_qty
+
+                # 1.5 Kurangi kuantitas persediaan moving average
+                relieved_cost = relieve_cost(
+                    db=db,
+                    store_id=payload.store_id,
+                    product_id=itm.product_id,
+                    qty=itm.return_qty
+                )
+
+                # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
+                mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+                db.add(StockMovement(
+                    movement_no=mov_no,
+                    product_id=itm.product_id,
+                    from_store_id=payload.store_id,
+                    from_rack_id=itm.rack_shelf_id,
+                    qty=-itm.return_qty,
+                    unit_cost=relieved_cost,
+                    movement_type=MovementTypeEnum.SUPPLIER_RETURN,
+                    reference_no=return_no,
+                    notes=f"Retur Pembelian #{return_no} ke Supplier ID {payload.supplier_id}. Alasan: {payload.reason or '-'}",
+                    created_by=current_user.id
+                ))
+
+            # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
+            if new_ret.receipt_id:
+                ap_rec = db.query(AccountsPayable).filter(
+                    AccountsPayable.goods_receipt_id == new_ret.receipt_id,
+                    AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+                ).with_for_update().first()
+                if ap_rec:
+                    ap_ret_curr = float(ap_rec.return_deduction_amount or 0.0)
+                    ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
+                    deduction = min(ap_rem_curr, ret_grand_total)
+                    ap_rec.return_deduction_amount = Decimal(str(round(ap_ret_curr + deduction, 2)))
+                    ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {deduction:,.2f}"
+                    ap_rec.recalculate_status()
+
+            # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D, Persediaan K, PPN Masukan K)
+            post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id)
+
+            db.commit()
+            db.refresh(new_ret)
+
+            return {
+                "message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!",
+                "return_no": return_no,
+                "tax_percent": ret_tax_percent,
+                "tax_amount": ret_tax_amount,
+                "grand_total": ret_grand_total
+            }
+
+        except IntegrityError as ie:
+            db.rollback()
+            if payload.idempotency_key and "idempotency_key" in str(ie).lower():
+                winning_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
+                if winning_ret:
+                    win_total = float(winning_ret.total_amount or 0.0)
+                    win_tax = float(winning_ret.tax_amount or 0.0)
+                    return {
+                        "message": f"Retur Pembelian '{winning_ret.return_no}' telah diproses oleh request simultan (Concurrent Idempotency Resolution).",
+                        "id": winning_ret.id,
+                        "return_no": winning_ret.return_no,
+                        "tax_percent": float(winning_ret.tax_percent or 0.0),
+                        "tax_amount": win_tax,
+                        "grand_total": round(win_total + win_tax, 2)
+                    }
+            if attempt < max_retries - 1 and ("return_no" in str(ie).lower() or "unique" in str(ie).lower()):
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor Retur pada database: {str(ie)}")
+        except Exception:
+            db.rollback()
+            raise

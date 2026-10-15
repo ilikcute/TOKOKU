@@ -8,7 +8,7 @@ import json
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
-from app.schemas import Token, LoginSchema, VerifyAdminSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
+from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
     get_current_user, require_permission, DUMMY_BCRYPT_HASH
@@ -243,6 +243,83 @@ def verify_admin(
         "ok": True,
         "username": current_user.username,
         "role": current_user.role.name if current_user.role else ""
+    }
+
+@router.post("/verify-supervisor")
+def verify_supervisor(
+    payload: VerifySupervisorSchema,
+    db: Session = Depends(get_db)
+):
+    """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
+    
+    Tidak mengubah sesi login kasir yang sedang aktif.
+    """
+    clean_username = payload.username.strip()
+    user = db.query(User).filter(User.username == clean_username).first()
+    now = datetime.now()
+
+    if not user:
+        verify_password(payload.password, DUMMY_BCRYPT_HASH)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Username atau kata sandi tidak valid!"
+        )
+
+    # Cek lockout
+    if user.locked_until and user.locked_until > now:
+        remaining_seconds = int((user.locked_until - now).total_seconds())
+        remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Akun terkunci sementara. Coba lagi dalam {remaining_minutes} menit."
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    if not verify_password(payload.password, user.password_hash):
+        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+        if user.failed_login_attempts >= 5:
+            user.locked_until = now + timedelta(minutes=15)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Username atau kata sandi tidak cocok!"
+        )
+
+    # Reset failure counter
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.commit()
+
+    role_name = user.role.name if user.role else "Cashier"
+    user_perms = []
+    if role_name.lower() == "admin":
+        user_perms = [p["key"] for p in get_all_registered_permissions()]
+    elif user.role and user.role.permissions:
+        try:
+            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
+        except Exception:
+            user_perms = get_default_role_permissions(role_name)
+    else:
+        user_perms = get_default_role_permissions(role_name)
+
+    is_admin_or_spv = role_name.lower() in ("admin", "supervisor")
+    has_req_perm = payload.required_permission in user_perms if payload.required_permission else True
+
+    if not is_admin_or_spv and not has_req_perm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
+        )
+
+    logger.info(f"[SECURITY] Quick Supervisor Override disetujui oleh '{user.username}' (Role: {role_name}).")
+    return {
+        "ok": True,
+        "user_id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "role": role_name
     }
 
 # -----------------------------------------------------------------------------

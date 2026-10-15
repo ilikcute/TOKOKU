@@ -53,15 +53,30 @@ def get_account_by_code(db: Session, code: str) -> Account:
 
 
 def is_period_locked(db: Session, store_id: int, year: int, month: int) -> bool:
-    """Mengecek apakah periode bulan & tahun tersebut sudah ditutup buku (EOM_CLOSING)."""
-    closed = db.query(JournalEntry).filter(
+    """Mengecek apakah periode bulan & tahun tersebut sudah ditutup buku (EOM_CLOSING atau MonthlyClosing)."""
+    # 1. Cek dari JournalEntry EOM_CLOSING
+    closed_je = db.query(JournalEntry.id).filter(
         JournalEntry.store_id == store_id,
         JournalEntry.period_year == year,
         JournalEntry.period_month == month,
         JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
         JournalEntry.status == JournalEntryStatusEnum.POSTED
     ).first()
-    return closed is not None
+    if closed_je is not None:
+        return True
+
+    # 2. Cek dari MonthlyClosing record
+    try:
+        from app.models import MonthlyClosing, ClosingStatusEnum
+        closed_mc = db.query(MonthlyClosing.id).filter(
+            MonthlyClosing.store_id == store_id,
+            MonthlyClosing.period_year == year,
+            MonthlyClosing.period_month == month,
+            MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+        ).first()
+        return closed_mc is not None
+    except Exception:
+        return False
 
 
 def post_entry(
@@ -188,24 +203,26 @@ def post_entry(
         created_by=created_by,
         created_at=datetime.now()
     )
+    savepoint = db.begin_nested()
     try:
-        with db.begin_nested():
-            db.add(new_entry)
-            db.flush()
+        db.add(new_entry)
+        db.flush()
 
-            for l_data in active_lines:
-                jl = JournalLine(
-                    journal_entry_id=new_entry.id,
-                    account_id=l_data["account_id"],
-                    store_id=store_id,
-                    debit=l_data["debit"],
-                    credit=l_data["credit"],
-                    description=l_data["description"]
-                )
-                db.add(jl)
+        for l_data in active_lines:
+            jl = JournalLine(
+                journal_entry_id=new_entry.id,
+                account_id=l_data["account_id"],
+                store_id=store_id,
+                debit=l_data["debit"],
+                credit=l_data["credit"],
+                description=l_data["description"]
+            )
+            db.add(jl)
 
-            db.flush()
+        db.flush()
+        savepoint.commit()
     except IntegrityError as ie:
+        savepoint.rollback()
         # ⚡ CONC-005: Idempotensi race-safe jika dua request simultan memposting dengan source_ref sama
         existing = db.query(JournalEntry).filter(
             JournalEntry.store_id == store_id,
@@ -864,17 +881,29 @@ def post_eom_closing(
 ) -> JournalEntry:
     """
     Eksekusi Jurnal Penutupan Bulanan (Closing Entries / EOM_CLOSING):
-    1. Tutup Akun Pendapatan (4101, 4201, 4202) -> Kredit ke 3201 (Ikhtisar LR).
-    2. Tutup Akun Pendapatan Kontra (4102, 4103, 4104) -> Debit ke 3201 (Ikhtisar LR).
-    3. Tutup Akun HPP & Beban (5101, 6101-6105, 6201) -> Debit ke 3201 (Ikhtisar LR).
-    4. Tutup Saldo Ikhtisar Laba Rugi (3201) ke 3301 Laba Ditahan (Laba / Rugi Bersih).
+    Menggunakan pola Compound Closing Entry (Jurnal Penutup Majemuk Langsung):
+    1. Menutup Akun Pendapatan (4101, 4201, 4202) -> Debit sebesar saldo kredit berjalan.
+    2. Menutup Akun Pendapatan Kontra (4102, 4103, 4104) -> Kredit sebesar saldo debit berjalan.
+    3. Menutup Akun HPP & Beban (5101, 6101-6105, 6201) -> Kredit sebesar saldo debit berjalan.
+    4. Mengalokasikan selisih bersih (Laba/Rugi Bersih) langsung ke Akun 3301 Laba Ditahan
+       (Kredit jika Laba Bersih, Debit jika Rugi Bersih).
+    
+    Catatan Arsitektur:
+    Akun perantara 3201 (Ikhtisar Laba Rugi) dipertahankan di CoA untuk kompatibilitas standar
+    akuntansi manual/pelaporan, namun sistem terkomputerisasi TOKOKU mengonsolidasikan mutasi
+    nominal langsung ke 3301 dalam satu jurnal atomik untuk memastikan efisiensi dan rekonsiliasi
+    Laporan Perubahan Ekuitas yang deterministik.
     """
     import calendar
     _, last_day = calendar.monthrange(year, month)
     closing_dt = date(year, month, last_day)
     ref_key = f"EOM-{store_id}-{year}{month:02d}"
 
-    # Cek jika sudah pernah dibuat
+    # ⚡ CONC-EOM-001: Serialisasikan eksekusi tutup buku bulanan per toko agar bebas race condition
+    from app.models import WarehouseStore
+    db.query(WarehouseStore.id).filter(WarehouseStore.id == store_id).with_for_update().first()
+
+    # Cek jika sudah pernah dibuat (Idempotent check pasca acquire lock)
     existing = db.query(JournalEntry).filter(
         JournalEntry.store_id == store_id,
         JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
