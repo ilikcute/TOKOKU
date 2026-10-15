@@ -368,89 +368,89 @@ def create_btn_cancel(parent, text="Batal", command=None, size="sm", **kwargs):
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_delete(parent, text="Hapus", command=None, size="sm", **kwargs):
+def create_btn_delete(parent, text="Hapus", command=None, size="md", **kwargs):
     """
     Tombol Hapus Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 🗑️
     - Menggunakan varian 'danger' (Red-600)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_DELETE, text, default_verb="Hapus")
     variant = kwargs.pop("variant", "danger")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_add(parent, text="Tambah", command=None, size="sm", **kwargs):
+def create_btn_add(parent, text="Tambah", command=None, size="md", **kwargs):
     """
     Tombol Tambah Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi ➕
     - Menggunakan varian 'success' (Emerald-700)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_ADD, text, default_verb="Tambah")
     variant = kwargs.pop("variant", "success")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_edit(parent, text="Edit", command=None, size="sm", **kwargs):
+def create_btn_edit(parent, text="Edit", command=None, size="md", **kwargs):
     """
     Tombol Edit / Ubah Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi ✏️
     - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_EDIT, text, default_verb="")
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_refresh(parent, text="Segarkan", command=None, size="sm", **kwargs):
+def create_btn_refresh(parent, text="Segarkan", command=None, size="md", **kwargs):
     """
     Tombol Segarkan / Refresh Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 🔄
     - Menggunakan varian 'secondary' (Slate)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_REFRESH, text, default_verb="")
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_print(parent, text="Cetak", command=None, size="sm", **kwargs):
+def create_btn_print(parent, text="Cetak", command=None, size="md", **kwargs):
     """
     Tombol Cetak Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 🖨️
     - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_PRINT, text, default_verb="")
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_export(parent, text="Ekspor", command=None, size="sm", **kwargs):
+def create_btn_export(parent, text="Ekspor", command=None, size="md", **kwargs):
     """
     Tombol Ekspor Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 📥
     - Menggunakan varian 'outline'
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_EXPORT, text, default_verb="")
     variant = kwargs.pop("variant", "outline")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_search(parent, text="Cari", command=None, size="sm", **kwargs):
+def create_btn_search(parent, text="Cari", command=None, size="md", **kwargs):
     """
     Tombol Cari Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 🔍
     - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_SEARCH, text, default_verb="")
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_close(parent, text="Tutup", command=None, size="sm", **kwargs):
+def create_btn_close(parent, text="Tutup", command=None, size="md", **kwargs):
     """
     Tombol Tutup Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi ✕
     - Menggunakan varian 'secondary' (Slate)
-    - Ukuran default 'sm'
+    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
     final_text = format_action_text(ACTION_ICON_CLOSE, text, default_verb="")
     variant = kwargs.pop("variant", "secondary")
