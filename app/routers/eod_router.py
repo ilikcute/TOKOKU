@@ -16,6 +16,7 @@ from app.models import (
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_role
 from app.services.journal_service import post_eod_batch, post_eom_closing
+from app.timezone import get_today_wib
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
 
@@ -353,7 +354,7 @@ def get_pending_eod_status(
     Mengembalikan daftar tanggal operasional di mana pernah ada shift dibuka (ShiftLog)
     tetapi belum dilakukan rekonsiliasi penutupan harian (DailyClosing).
     """
-    today_dt = date.today()
+    today_dt = get_today_wib()
     today_str = today_dt.strftime("%Y-%m-%d")
     target_store_id = store_id or 1
 

@@ -21,6 +21,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, case
 from sqlalchemy.exc import IntegrityError
+from app.timezone import get_today_wib
 
 from app.models import (
     Account, JournalEntry, JournalLine,
@@ -99,7 +100,17 @@ def post_entry(
             f"Tidak dapat memposting jurnal ke periode {p_year}-{p_month:02d} karena periode telah ditutup buku (EOM LOCKED)!"
         )
 
-    # 3. Validasi Baris Jurnal
+    # 3. Validasi & Pengambilan Akun secara Batch (Anti N+1 Query)
+    raw_codes = {str(l.get("account_code")).strip() for l in lines if l.get("account_code")}
+    acc_map = {}
+    if raw_codes:
+        acc_rows = db.query(Account).filter(Account.code.in_(raw_codes)).all()
+        if not acc_rows and db.query(Account).count() == 0:
+            from app.services.account_seed import seed_default_chart_of_accounts
+            seed_default_chart_of_accounts(db)
+            acc_rows = db.query(Account).filter(Account.code.in_(raw_codes)).all()
+        acc_map = {acc.code: acc for acc in acc_rows}
+
     active_lines = []
     tot_debit = Decimal("0.00")
     tot_credit = Decimal("0.00")
@@ -115,11 +126,18 @@ def post_entry(
         if d_val > Decimal("0.00") and c_val > Decimal("0.00"):
             raise ValueError(f"Baris jurnal index {idx} tidak valid: tidak boleh memiliki debit dan kredit sekaligus!")
 
-        acc_code = l.get("account_code")
+        acc_code = str(l.get("account_code") or "").strip()
         if not acc_code:
             raise ValueError(f"Baris jurnal index {idx} tidak memiliki account_code!")
 
-        acc = get_account_by_code(db, str(acc_code).strip())
+        acc = acc_map.get(acc_code)
+        if not acc:
+            # Fallback jika ada akun yang belum terpetakan
+            acc = get_account_by_code(db, acc_code)
+            acc_map[acc_code] = acc
+
+        if not acc.is_active:
+            raise ValueError(f"Akun CoA '{acc_code} - {acc.name}' sedang non-aktif!")
 
         tot_debit += d_val
         tot_credit += c_val
@@ -481,7 +499,7 @@ def post_from_goods_receipt(db: Session, receipt: GoodsReceipt, user_id: int) ->
         return None
 
     ref_key = receipt.receipt_no
-    entry_dt = receipt.receipt_date.date() if isinstance(receipt.receipt_date, datetime) else (receipt.receipt_date or date.today())
+    entry_dt = receipt.receipt_date.date() if isinstance(receipt.receipt_date, datetime) else (receipt.receipt_date or get_today_wib())
 
     lines = [
         {
@@ -532,7 +550,7 @@ def post_from_purchase_return(db: Session, ret: PurchaseReturn, user_id: int) ->
         return None
 
     ref_key = ret.return_no
-    entry_dt = ret.return_date or date.today()
+    entry_dt = ret.return_date or get_today_wib()
 
     lines = [
         {
@@ -589,7 +607,7 @@ def post_from_ap_payment(db: Session, installment: PayableInstallment, user_id: 
         ap_rec = db.query(AccountsPayable).filter(AccountsPayable.id == installment.payable_id).first()
     store_id = ap_rec.store_id if ap_rec else 1
 
-    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else date.today()
+    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
     ref_key = installment.installment_no
 
     lines = [
@@ -639,7 +657,7 @@ def post_from_ar_payment(db: Session, installment: ReceivableInstallment, user_i
         ar_rec = db.query(AccountsReceivable).filter(AccountsReceivable.id == installment.receivable_id).first()
     store_id = ar_rec.store_id if ar_rec else 1
 
-    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else date.today()
+    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
     ref_key = installment.installment_no
 
     lines = [
@@ -695,7 +713,7 @@ def post_from_sales_return(db: Session, sr: SalesReturn, user_id: int) -> Journa
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)
 
-    entry_dt = sr.return_date or date.today()
+    entry_dt = sr.return_date or get_today_wib()
     ref_key = sr.return_no
 
     refund_meth = getattr(sr, "refund_method", PaymentMethodEnum.CASH) or PaymentMethodEnum.CASH
@@ -762,7 +780,7 @@ def post_from_stock_opname(
     if val <= Decimal("0.00"):
         return None
 
-    entry_dt = session_opname.end_time.date() if session_opname.end_time else date.today()
+    entry_dt = session_opname.end_time.date() if session_opname.end_time else get_today_wib()
     ref_key = session_opname.opname_no
 
     if diff_amount < Decimal("0.00"):

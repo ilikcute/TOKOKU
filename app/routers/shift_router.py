@@ -8,6 +8,7 @@ import uuid
 from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
+from app.timezone import get_today_wib, get_now_wib_naive
 
 from app.database import get_db
 from app.models import (
@@ -101,7 +102,7 @@ def get_active_shift(
     d_sales = _safe_float(shift.total_debit_sales)
     cr_sales = _safe_float(shift.total_credit_sales)
 
-    today_dt = date.today()
+    today_dt = get_today_wib()
     shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
     is_cross_day = bool(shift_start_dt != today_dt)
     days_open = max(0, (today_dt - shift_start_dt).days)
@@ -141,7 +142,7 @@ def open_shift(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    today_dt = date.today()
+    today_dt = get_today_wib()
 
     # ⚡ CONC-003: LEVEL 0 GLOBAL LOCK (Store-Level Canonical Serialization Anchor)
     # Kunci baris toko target dengan with_for_update() secara kontinu hingga commit
@@ -457,7 +458,7 @@ def close_shift(
     is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
     is_owner = (shift.user_id == current_user.id)
 
-    today_dt = date.today()
+    today_dt = get_today_wib()
     shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
     is_cross_day = bool(shift_start_dt != today_dt)
 
@@ -610,7 +611,7 @@ def reconcile_shift(
         )
 
     # Periksa apakah tanggal operasional shift ini sudah dikunci permanen oleh Tutup Hari (EOD)
-    shift_date = shift.start_time.date() if shift.start_time else date.today()
+    shift_date = shift.start_time.date() if shift.start_time else get_today_wib()
     locked_eod = db.query(DailyClosing).filter(
         DailyClosing.store_id == shift.store_id,
         DailyClosing.closing_date == shift_date,
@@ -803,7 +804,7 @@ def get_shift_detail(
 
     expected_cash = init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses
 
-    today_dt = date.today()
+    today_dt = get_today_wib()
     shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
     is_cross_day = bool(shift_start_dt != today_dt)
     days_open = max(0, (today_dt - shift_start_dt).days) if shift.status == ShiftStatusEnum.OPEN else 0
@@ -875,7 +876,7 @@ def list_shifts(
     
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
     results = []
-    today_dt = date.today()
+    today_dt = get_today_wib()
     for s in shifts:
         c_sales = _safe_float(s.total_cash_sales)
         q_sales = _safe_float(s.total_qris_sales)
