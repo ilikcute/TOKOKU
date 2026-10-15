@@ -22,7 +22,7 @@ from app.schemas import (
     GoodsReceiptCreateSchema,
     PurchaseReturnCreateSchema
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from app.services.moving_average_service import receive_cost, relieve_cost
 from app.services.journal_service import post_from_goods_receipt, post_from_purchase_return
@@ -191,7 +191,7 @@ def get_supplier(
 @router.post("/suppliers", response_model=SupplierOut)
 def create_supplier(
     payload: SupplierCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("master_suppliers")),
     db: Session = Depends(get_db)
 ):
     code_clean = payload.code.strip().upper()
@@ -231,7 +231,7 @@ def create_supplier(
 def update_supplier(
     supplier_id: int,
     payload: SupplierUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_suppliers")),
     db: Session = Depends(get_db)
 ):
     supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
@@ -276,7 +276,7 @@ def update_supplier(
 @router.delete("/suppliers/{supplier_id}")
 def delete_supplier(
     supplier_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("master_suppliers")),
     db: Session = Depends(get_db)
 ):
     supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
@@ -307,7 +307,7 @@ def list_purchase_requests(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission(["purchase_request", "purchase_order"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseRequest).options(
@@ -400,7 +400,7 @@ def list_purchase_requests(
 @router.post("/requests")
 def create_purchase_request(
     payload: PRCreateSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_permission("purchase_request")),
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC-004: Idempotency Protection for Purchase Request
@@ -495,7 +495,7 @@ def create_purchase_request(
 def approve_purchase_request(
     request_id: int,
     payload: PRApprovalSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("purchase_request")),
     db: Session = Depends(get_db)
 ):
     pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
@@ -578,7 +578,7 @@ def list_purchase_orders(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission(["purchase_order", "purchase_receipt"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseOrder).options(
@@ -662,7 +662,7 @@ def list_purchase_orders(
 @router.post("/orders")
 def create_purchase_order(
     payload: POCreateSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("purchase_order")),
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC-005: Idempotency Protection for Purchase Order
@@ -793,7 +793,7 @@ def list_goods_receipts(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission(["purchase_receipt", "report_purchase_bpb"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(GoodsReceipt).outerjoin(Supplier).outerjoin(PurchaseOrder).options(
@@ -900,7 +900,7 @@ def list_goods_receipts(
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def create_goods_receipt(
     payload: GoodsReceiptCreateSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("purchase_receipt")),
     db: Session = Depends(get_db)
 ):
     # CONC-003: Idempotency Protection for Goods Receipt (Evaluasi awal sebelum validasi state)
@@ -1156,7 +1156,7 @@ def list_purchase_returns(
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     summary: bool = False,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission(["purchase_return", "report_purchase_return"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseReturn).outerjoin(PurchaseReturn.supplier).outerjoin(PurchaseReturn.user).options(
@@ -1283,7 +1283,7 @@ def list_purchase_returns(
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def create_purchase_return(
     payload: PurchaseReturnCreateSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("purchase_return")),
     db: Session = Depends(get_db)
 ):
     # CONC-003: Idempotency Protection for Purchase Return (Evaluasi awal sebelum validasi state)

@@ -27,7 +27,7 @@ from app.schemas import (
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
-from app.auth import get_current_user, get_current_user_optional, require_role, require_permission
+from app.auth import get_current_user, get_current_user_optional, require_permission
 from decimal import Decimal
 from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
 from app.services.journal_service import post_from_stock_opname
@@ -84,7 +84,7 @@ def authenticate_opname_session_access(
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
 def start_stock_opname_session(
     payload: StockOpnameStartRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC-007: Kunci baris toko dengan with_for_update() untuk mencegah benturan start sesi KKSO paralel
@@ -279,7 +279,7 @@ def list_stock_opname_sessions(
     store_id: Optional[int] = None,
     status_filter: Optional[str] = None,
     limit: int = 100,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["inventory_opname", "inventory_kkso_report"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(StockOpnameSession).options(
@@ -556,7 +556,7 @@ def add_product_to_stock_opname(
 @router.post("/opname/{session_id}/lock-draft")
 def lock_stock_opname_to_draft(
     session_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     """
@@ -589,7 +589,7 @@ def lock_stock_opname_to_draft(
 def submit_stock_opname_revision(
     session_id: int,
     payload: StockOpnameRevisionCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     """
@@ -684,7 +684,7 @@ def submit_stock_opname_revision(
 @router.get("/opname/{session_id}/revisions", response_model=List[StockOpnameRevisionOut])
 def get_stock_opname_revisions(
     session_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["inventory_opname", "inventory_kkso_report"])),
     db: Session = Depends(get_db)
 ):
     revisions = db.query(StockOpnameRevision).options(
@@ -725,7 +725,7 @@ def get_stock_opname_revisions(
 @router.get("/opname/{session_id}/reconciliation", response_model=StockOpnameReconciliationOut)
 def get_stock_opname_reconciliation(
     session_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["inventory_opname", "inventory_kkso_report"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).options(
@@ -925,7 +925,7 @@ def get_stock_opname_reconciliation(
 def finalize_stock_opname_session(
     session_id: int,
     payload: StockOpnameFinalizeRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
@@ -1081,7 +1081,7 @@ def finalize_stock_opname_session(
 @router.post("/opname/{session_id}/cancel")
 def cancel_stock_opname_session(
     session_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -1100,7 +1100,7 @@ def cancel_stock_opname_session(
 @router.post("/stock-opname")
 def stock_opname(
     payload: StockOpnameRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("inventory_opname")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == payload.product_id).first()
@@ -1307,7 +1307,7 @@ def get_stock_card(
     store_id: int = 1,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager", "Kasir", "Cashier"])),
+    current_user: User = Depends(require_permission(["report_stock_card", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1340,7 +1340,7 @@ def get_daily_stock_balances_api(
     date_to: Optional[str] = None,
     product_id: Optional[int] = None,
     limit: int = 200,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["report_stock_card", "report_movement_summary", "inventory_recalculation"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1402,7 +1402,7 @@ def get_monthly_stock_balances_api(
     store_id: int = 1,
     year: Optional[int] = None,
     month: Optional[int] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier", "Warehouse"])),
+    current_user: User = Depends(require_permission(["report_movement_summary", "report_stock_card", "inventory_recalculation"])),
     db: Session = Depends(get_db)
 ):
     """

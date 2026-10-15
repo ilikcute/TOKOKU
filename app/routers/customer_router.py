@@ -13,7 +13,7 @@ from app.models import Customer, CustomerTierEnum, Transaction, User
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
 
 logger = logging.getLogger("tokoku.customer")
@@ -162,7 +162,7 @@ def get_customer_detail(
 @router.post("", response_model=CustomerOut)
 def create_customer(
     payload: CustomerCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """Create new customer with strict uniqueness validation (phone, code, NIK)."""
@@ -282,7 +282,7 @@ def create_customer(
 def update_customer(
     customer_id: int,
     payload: CustomerUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """Update customer profile with uniqueness checking."""
@@ -379,7 +379,7 @@ def update_customer(
 @router.delete("/{customer_id}")
 def delete_customer(
     customer_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """Soft delete customer."""
@@ -397,7 +397,7 @@ def delete_customer(
 def adjust_customer_points(
     customer_id: int,
     payload: CustomerAdjustPoints,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """Adjust customer loyalty points balance with audit reason."""
@@ -473,7 +473,7 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
 @router.post("/{customer_id}/recalculate-stats", response_model=CustomerOut)
 def recalculate_customer_stats(
     customer_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """Sinkronisasi ulang total belanja, transaksi, dan poin pelanggan dari riwayat transaksi."""
@@ -593,7 +593,7 @@ def recalculate_all_customers_stats(
     background_tasks: BackgroundTasks,
     async_mode: bool = Query(False, description="Jika true, jalankan pemrosesan di background task tanpa memblokir request"),
     chunk_size: int = Query(200, ge=1, le=5000, description="Ukuran batch chunk commit bertahap"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
     """

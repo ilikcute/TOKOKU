@@ -5,14 +5,14 @@ from typing import List, Optional
 from app.database import get_db
 from app.models import POSTerminal, WarehouseStore, User
 from app.schemas import TerminalCreateSchema, TerminalUpdateSchema, TerminalOut
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 
 router = APIRouter(prefix="/api/terminals", tags=["POS Terminals & Hardware Configuration"])
 
 @router.get("", response_model=List[TerminalOut])
 def get_all_terminals(
     store_id: Optional[int] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
     """Mengambil seluruh daftar terminal / station POS terdaftar (Admin & Supervisor)."""
@@ -46,7 +46,7 @@ def get_all_terminals(
 @router.get("/{id}", response_model=TerminalOut)
 def get_terminal_detail(
     id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
     """Mengambil detail station POS berdasarkan ID."""
@@ -74,7 +74,7 @@ def get_terminal_detail(
 @router.post("", response_model=TerminalOut, status_code=status.HTTP_201_CREATED)
 def create_terminal(
     payload: TerminalCreateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
     """Mendaftarkan station POS / hardware baru ke sistem database."""
@@ -128,7 +128,7 @@ def create_terminal(
 def update_terminal(
     id: int,
     payload: TerminalUpdateSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
     """Memperbarui konfigurasi identitas station POS."""
@@ -180,7 +180,7 @@ def update_terminal(
 @router.delete("/{id}")
 def delete_terminal(
     id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
     """Menghapus data station POS."""

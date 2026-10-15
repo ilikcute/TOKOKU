@@ -5,7 +5,7 @@ from typing import List, Optional
 from app.database import get_db
 from app.models import WarehouseStore, RackShelf, Product, ProductStock, User
 from app.schemas import StoreCreate, StoreUpdate, StoreOut, RackCreate, RackOut, RackPlanogramOut, RackPlanogramItem
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from sqlalchemy import func, or_
 
 router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
@@ -179,7 +179,7 @@ def get_rack_planogram(
 @router.post("/racks", response_model=RackOut)
 def create_rack(
     payload: RackCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_racks")),
     db: Session = Depends(get_db)
 ):
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
@@ -208,7 +208,7 @@ def create_rack(
 @router.delete("/racks/{rack_id}")
 def delete_rack(
     rack_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_racks")),
     db: Session = Depends(get_db)
 ):
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
@@ -239,7 +239,7 @@ def list_stores(
 @router.post("", response_model=StoreOut)
 def create_store(
     payload: StoreCreate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
     existing = db.query(WarehouseStore).filter(WarehouseStore.code == payload.code).first()
@@ -274,7 +274,7 @@ def get_store(
 def update_store(
     store_id: int,
     payload: StoreUpdate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
@@ -306,7 +306,7 @@ def update_store(
 @router.delete("/{store_id}")
 def delete_store(
     store_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()

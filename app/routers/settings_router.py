@@ -21,7 +21,7 @@ from app.models import (
     AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment
 )
 
-from app.auth import get_current_user, require_role, require_permission, verify_password
+from app.auth import get_current_user, require_permission, verify_password
 from app.seed_data import seed_initial_data
 
 logger = logging.getLogger(__name__)

@@ -16,7 +16,7 @@ from app.models import (
     DailyClosing, ClosingStatusEnum, WarehouseStore, SalesReturn
 )
 from app.schemas import OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut
-from app.auth import get_current_user, require_role, verify_password
+from app.auth import get_current_user, require_permission, verify_password
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.shift")
@@ -391,7 +391,7 @@ def list_cash_movements_history(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     limit: int = 200,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["shift_cash_move", "shift_open", "shift_close"])),
     db: Session = Depends(get_db)
 ):
     """Riwayat mutasi kas masuk dan keluar seluruh toko dengan filter tanggal dan jenis mutasi."""
@@ -588,7 +588,7 @@ def close_shift(
 def reconcile_shift(
     shift_id: int,
     payload: ReconcileShiftSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["shift_close", "eod_z_report"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -856,7 +856,7 @@ def list_shifts(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     limit: int = 200,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["shift_open", "shift_close", "eod_z_report"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(ShiftLog).options(

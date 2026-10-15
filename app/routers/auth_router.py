@@ -11,7 +11,7 @@ from app.models import User, Role, WarehouseStore
 from app.schemas import Token, LoginSchema, VerifyAdminSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
-    get_current_user, require_role, require_permission, DUMMY_BCRYPT_HASH
+    get_current_user, require_permission, DUMMY_BCRYPT_HASH
 )
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
@@ -170,13 +170,13 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.post("/verify-admin")
 def verify_admin(
     payload: VerifyAdminSchema,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission(["settings_database_reset", "settings_db"])),
     db: Session = Depends(get_db)
 ):
     """Re-autentikasi Admin untuk operasi sensitif (mis. restore database).
 
     Wajib dipanggil dengan token JWT aktif milik akun ber-role 'Admin':
-    - Role non-Admin -> 403 (via require_role, exact match).
+    - Role non-Admin -> 403 (via require_permission, exact match).
     - Password salah -> 400 + penghitungan lockout (konsisten dengan /login).
     """
     now = datetime.now()
@@ -448,28 +448,24 @@ def update_user(
             detail="Anda tidak dapat menonaktifkan akun Anda sendiri demi mencegah penguncian sistem!"
         )
 
-    if user.username.lower() == "admin" and payload.role_id is not None:
-        admin_role = db.query(Role).filter(Role.name.ilike("admin")).first()
-        if admin_role and payload.role_id != admin_role.id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Role untuk akun Super Admin utama tidak dapat diubah menjadi non-Admin!"
-            )
-
-    if user.id == current_user.id and payload.role_id is not None:
-        new_role = db.query(Role).filter(Role.id == payload.role_id).first()
-        if new_role and new_role.name.lower() != "admin" and current_user.role and current_user.role.name.lower() == "admin":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Anda tidak dapat menurunkan hak akses Admin pada akun Anda sendiri!"
-            )
-
     if payload.role_id is not None:
         role = db.query(Role).filter(Role.id == payload.role_id).first()
         if not role:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
+            )
+        if user.username.lower() == "admin":
+            admin_role = db.query(Role).filter(Role.name.ilike("admin")).first()
+            if admin_role and payload.role_id != admin_role.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Role untuk akun Super Admin utama tidak dapat diubah menjadi non-Admin!"
+                )
+        if user.id == current_user.id and role.name.lower() != "admin" and current_user.role and current_user.role.name.lower() == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Anda tidak dapat menurunkan hak akses Admin pada akun Anda sendiri!"
             )
         user.role_id = payload.role_id
 
@@ -497,7 +493,7 @@ def update_user(
 @router.post("/users/{user_id}/unlock")
 def unlock_user(
     user_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(User.id == user_id).first()

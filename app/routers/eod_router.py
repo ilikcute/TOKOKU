@@ -14,7 +14,7 @@ from app.models import (
     TransactionDetail, SalesReturn
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_eod_batch, post_eom_closing
 from app.timezone import get_today_wib
 
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM
 @router.post("/close-day")
 def close_the_day(
     payload: CloseTheDaySchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("eod_z_report")),
     db: Session = Depends(get_db)
 ):
     try:
@@ -501,7 +501,7 @@ def get_pending_eod_dates(
 def list_daily_closings(
     store_id: Optional[int] = None,
     limit: int = 365,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(DailyClosing)
@@ -534,7 +534,7 @@ def list_daily_closings(
 @router.get("/{closing_no}")
 def get_z_report(
     closing_no: str,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     c = db.query(DailyClosing).filter(DailyClosing.closing_no == closing_no).first()
@@ -577,7 +577,7 @@ def preview_monthly_closing(
     store_id: int,
     period_year: int,
     period_month: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["eom_closing", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -683,7 +683,7 @@ def preview_monthly_closing(
 @router.post("/close-month")
 def close_the_month(
     payload: CloseTheMonthSchema,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("eom_closing")),
     db: Session = Depends(get_db)
 ):
     """
@@ -934,7 +934,7 @@ def close_the_month(
 def list_monthly_closings(
     store_id: Optional[int] = None,
     limit: int = 24,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["eom_closing", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -972,7 +972,7 @@ def list_monthly_closings(
 @router.get("/monthly-report/{closing_no}")
 def get_monthly_report(
     closing_no: str,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["eom_closing", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     """

@@ -16,7 +16,7 @@ from app.models import (
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
-from app.auth import get_current_user, require_role, require_permission
+from app.auth import get_current_user, require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings
@@ -81,7 +81,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
 def scan_product(
     code: str,
     store_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission("pos")),
     db: Session = Depends(get_db)
 ):
     code_str = code.strip()
@@ -1248,7 +1248,7 @@ def list_transactions(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["pos_history", "report_sales", "pos"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
@@ -1376,7 +1376,7 @@ def get_transactions_summary(
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
     q: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["report_sales", "pos_history"])),
     db: Session = Depends(get_db)
 ):
     """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Standardized across all modes)"""
@@ -1542,7 +1542,7 @@ def list_transaction_details(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["report_sales", "pos_history"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1678,7 +1678,7 @@ def get_sales_by_items_summary(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["report_sales", "pos_history"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -2018,7 +2018,7 @@ def get_sales_by_items_summary(
 @router.get("/transactions/{transaction_no}")
 def get_transaction_receipt(
     transaction_no: str,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["pos", "pos_history", "report_sales"])),
     db: Session = Depends(get_db)
 ):
     t = db.query(Transaction).options(
@@ -2368,7 +2368,7 @@ def list_sales_returns(
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     summary: bool = False,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Cashier"])),
+    current_user: User = Depends(require_permission(["pos_return", "report_sales_return"])),
     db: Session = Depends(get_db)
 ):
     """

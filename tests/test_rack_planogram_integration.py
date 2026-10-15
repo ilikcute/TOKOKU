@@ -39,12 +39,14 @@ def setup_database():
     app.dependency_overrides[require_role(["Admin", "Supervisor"])] = override_require_admin
     app.dependency_overrides[require_role(["Admin"])] = override_require_admin
 
-    # Setup initial store, category, and unit
+    # Setup initial role, user, store, category, and unit
     db = TestingSessionLocal()
+    role = Role(id=1, name="Admin")
+    admin = User(id=1, username="admin", password_hash="dummy", full_name="Admin Test", is_active=True, role_id=1)
     store = WarehouseStore(id=1, code="TKO-01", name="Toko Utama Test", is_active=True)
     cat = Category(id=1, name="Snack & Makanan Ringan", is_active=True)
     unit = Unit(id=1, code="PCS", name="Pieces", symbol="pcs", is_active=True)
-    db.add_all([store, cat, unit])
+    db.add_all([role, admin, store, cat, unit])
     db.commit()
     db.close()
 

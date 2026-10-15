@@ -21,7 +21,7 @@ from app.schemas import (
     PromotionCreate, PromotionUpdate, PromotionOut, PromoSimulationRequest, PromotionSimulateRequest,
     BulkImportProductItem, BulkImportProductsRequest
 )
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from app.routers.pos_router import invalidate_promo_cache
 from app.services.document_number_service import generate_promotion_code
 
@@ -69,7 +69,7 @@ def list_categories(
 @router.post("/categories", response_model=CategoryOut)
 def create_category(
     payload: CategoryCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
     existing = db.query(Category).filter(Category.name == payload.name).first()
@@ -90,7 +90,7 @@ def create_category(
 def update_category(
     cat_id: int,
     payload: CategoryUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
     cat = db.query(Category).filter(Category.id == cat_id).first()
@@ -117,7 +117,7 @@ def update_category(
 @router.delete("/categories/{cat_id}")
 def delete_category(
     cat_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
     cat = db.query(Category).filter(Category.id == cat_id).first()
@@ -174,7 +174,7 @@ def list_units(
 @router.post("/units", response_model=UnitOut)
 def create_unit(
     payload: UnitCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_units")),
     db: Session = Depends(get_db)
 ):
     code_clean = payload.code.strip().upper()
@@ -210,7 +210,7 @@ def create_unit(
 def update_unit(
     unit_id: int,
     payload: UnitUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_units")),
     db: Session = Depends(get_db)
 ):
     unit = db.query(Unit).filter(Unit.id == unit_id).first()
@@ -242,7 +242,7 @@ def update_unit(
 @router.delete("/units/{unit_id}")
 def delete_unit(
     unit_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("master_units")),
     db: Session = Depends(get_db)
 ):
     unit = db.query(Unit).filter(Unit.id == unit_id).first()
@@ -262,7 +262,7 @@ def get_price_tag_queue(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
     query = db.query(PriceTagQueue)
@@ -312,7 +312,7 @@ def get_price_tag_queue(
 @router.post("/price-tags/queue")
 def add_to_price_tag_queue(
     payload: PriceTagQueueCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == payload.product_id).first()
@@ -336,7 +336,7 @@ def add_to_price_tag_queue(
 @router.post("/price-tags/mark-printed")
 def mark_price_tags_printed(
     payload: Union[PriceTagMarkPrintedRequest, List[int]] = Body(...),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])),
+    current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
     if isinstance(payload, list):
@@ -359,7 +359,7 @@ def mark_price_tags_printed(
 @router.delete("/price-tags/queue/{queue_id}")
 def delete_price_tag_queue(
     queue_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
     q = db.query(PriceTagQueue).filter(PriceTagQueue.id == queue_id).first()
@@ -370,7 +370,7 @@ def delete_price_tag_queue(
 
 @router.delete("/price-tags/clear-completed")
 def clear_completed_price_tags(
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Warehouse"])),
+    current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
     deleted = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED).delete()
@@ -605,7 +605,7 @@ def simulate_promotion(
 @router.post("/promotions")
 def create_promotion(
     payload: PromotionCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_promos")),
     db: Session = Depends(get_db)
 ):
     name = (payload.name or "").strip()
@@ -699,7 +699,7 @@ def create_promotion(
 def update_promotion(
     promo_id: int,
     payload: PromotionUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_promos")),
     db: Session = Depends(get_db)
 ):
     pr = db.query(Promotion).filter(Promotion.id == promo_id).first()
@@ -757,7 +757,7 @@ def update_promotion(
 @router.delete("/promotions/{promo_id}")
 def delete_promotion(
     promo_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_promos")),
     db: Session = Depends(get_db)
 ):
     pr = db.query(Promotion).filter(Promotion.id == promo_id).first()
@@ -1233,7 +1233,7 @@ def get_product(
 @router.post("", response_model=ProductOut)
 def create_product(
     payload: ProductCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     existing = db.query(Product).filter(Product.barcode == payload.barcode).first()
@@ -1372,7 +1372,7 @@ def create_product(
 def update_product(
     product_id: int,
     payload: ProductUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == product_id).first()
@@ -1466,7 +1466,7 @@ def update_product(
 @router.delete("/{product_id}")
 def delete_product(
     product_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == product_id).first()
@@ -1482,7 +1482,7 @@ def delete_product(
 @router.post("/bulk-set-taxable")
 def bulk_set_product_taxable(
     payload: ProductTaxableBulkUpdate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     """
@@ -1534,7 +1534,7 @@ def bulk_set_product_taxable(
 @router.post("/bulk-import")
 def bulk_import_products(
     payload: BulkImportProductsRequest,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     items = [item.model_dump(exclude_unset=True) for item in payload.items]

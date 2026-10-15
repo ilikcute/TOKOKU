@@ -32,7 +32,8 @@ from app.schemas import (
     JournalEntryManualCreate, OpeningBalanceCreate,
     JournalEntryOut, PaginatedJournalEntriesOut
 )
-from app.auth import get_current_user, require_role, require_permission
+from app.auth import get_current_user, require_permission
+from app.timezone import get_today_wib
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
     post_entry, post_opening_balance
@@ -228,7 +229,7 @@ def list_accounts_payable(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ap")),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh utang toko ke supplier dengan filter komprehensif"""
@@ -282,7 +283,7 @@ def list_accounts_payable(
 @router.get("/payables/{payable_id}", response_model=AccountsPayableOut)
 def get_payable_detail(
     payable_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ap")),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian utang supplier beserta histori cicilannya"""
@@ -301,7 +302,7 @@ def get_payable_detail(
 def pay_accounts_payable_installment(
     payable_id: int,
     payload: PayableInstallmentCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ap")),
     db: Session = Depends(get_db)
 ):
     """Mencatat pembayaran cicilan atau pelunasan utang ke supplier"""
@@ -389,7 +390,7 @@ def list_accounts_receivable(
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah baris per halaman"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ar")),
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh piutang konsumen/pelanggan dengan filter komprehensif"""
@@ -404,7 +405,7 @@ def list_accounts_receivable(
         query = query.filter(AccountsReceivable.customer_id == customer_id)
 
     query = _apply_status_filter(query, AccountsReceivable, status)
-    today_val = date.today()
+    today_val = get_today_wib()
     query = _apply_overdue_filter(query, AccountsReceivable, is_overdue, today_val)
 
     if start_date:
@@ -442,7 +443,7 @@ def list_accounts_receivable(
 @router.get("/receivables/{receivable_id}", response_model=AccountsReceivableOut)
 def get_receivable_detail(
     receivable_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ar")),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian piutang konsumen beserta histori setoran cicilannya"""
@@ -461,7 +462,7 @@ def get_receivable_detail(
 def pay_accounts_receivable_installment(
     receivable_id: int,
     payload: ReceivableInstallmentCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_ar")),
     db: Session = Depends(get_db)
 ):
     """Mencatat setoran cicilan atau pelunasan piutang oleh pelanggan"""
@@ -545,11 +546,11 @@ def pay_accounts_receivable_installment(
 @router.get("/summary")
 def get_accounting_summary(
     store_id: Optional[int] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission(["accounting_ap", "accounting_ar"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil metrik ringkasan eksekutif untuk utang dan piutang toko"""
-    today_val = date.today()
+    today_val = get_today_wib()
 
     # Query Utang (AP)
     ap_q = db.query(AccountsPayable)
@@ -627,7 +628,7 @@ def get_tax_summary(
     store_id: Optional[int] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("report_tax_recap")),
     db: Session = Depends(get_db)
 ):
     """
@@ -764,7 +765,7 @@ def get_tax_details(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     taxable_only: bool = False,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("report_tax_recap")),
     db: Session = Depends(get_db)
 ):
     """
@@ -955,7 +956,7 @@ def export_efaktur_csv(
     end_date: Optional[str] = None,
     doc_type: str = Query("keluaran", pattern="^(keluaran|masukan|retur|semua)$"),
     format: str = Query("json", pattern="^(json|csv)$"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("report_tax_recap")),
     db: Session = Depends(get_db)
 ):
     """
@@ -1142,7 +1143,7 @@ def list_accounts(
     account_type: Optional[str] = None,
     is_active: Optional[bool] = None,
     q: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil daftar seluruh Bagan Akun Standar (CoA)."""
@@ -1166,7 +1167,7 @@ def list_accounts(
 @router.post("/accounts", response_model=AccountOut)
 def create_account(
     payload: AccountCreate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
     """Menambahkan akun CoA baru ke sistem."""
@@ -1207,7 +1208,7 @@ def create_account(
 def update_account(
     account_id: int,
     payload: AccountUpdate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
     """Mengubah metadata akun CoA (nama, kelompok laporan, status aktif)."""
@@ -1243,7 +1244,7 @@ def list_journal_entries(
     q: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """Mengambil daftar Jurnal Umum (Journal Entries) dengan filter dan paginasi."""
@@ -1301,7 +1302,7 @@ def list_journal_entries(
 @router.get("/journals/{journal_id}", response_model=JournalEntryOut)
 def get_journal_entry_detail(
     journal_id: int,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian single Jurnal Umum beserta baris debit/kreditnya."""
@@ -1316,7 +1317,7 @@ def get_journal_entry_detail(
 @router.post("/journals/manual", response_model=JournalEntryOut, summary="Manual Journal Entry (Forwarded to financial_router)")
 def create_manual_journal_entry(
     payload: JournalEntryManualCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """

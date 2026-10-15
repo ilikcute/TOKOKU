@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, require_permission
 from app.sync_service import (
     get_sync_status,
     sync_mysql_to_sqlite_mirror,
@@ -23,7 +23,7 @@ def api_get_sync_status(current_user: User = Depends(get_current_user)):
 @router.post("/mirror-to-sqlite")
 def api_trigger_mirror_sync(
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(require_role(["Admin"]))
+    current_user: User = Depends(require_permission("settings_db"))
 ):
     """
     Trigger manual / otomatis untuk menyinkronkan seluruh Master Data
@@ -39,7 +39,7 @@ def api_trigger_mirror_sync(
 
 @router.post("/upload-offline-trxs")
 def api_trigger_upload_offline_trxs(
-    current_user: User = Depends(require_role(["Admin"]))
+    current_user: User = Depends(require_permission("settings_db"))
 ):
     """
     Mengunggah transaksi & pelanggan yang dibuat saat mode offline di SQLite

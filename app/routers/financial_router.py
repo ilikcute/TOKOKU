@@ -36,7 +36,7 @@ from app.schemas import (
     TrialBalanceOut, BalanceSheetOut, IncomeStatementOut, EquityStatementOut,
     CashFlowStatementOut, NotesToFinancialStatementsOut
 )
-from app.auth import get_current_user, require_role, require_permission
+from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_entry, post_opening_balance
 from app.services.financial_report_service import (
     get_trial_balance as svc_get_trial_balance,
@@ -96,7 +96,7 @@ def get_chart_of_accounts(
     account_type: Optional[str] = None,
     is_active: Optional[bool] = None,
     q: Optional[str] = None,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil seluruh daftar Bagan Akun Standar (CoA)."""
@@ -120,7 +120,7 @@ def get_chart_of_accounts(
 @router.post("/coa", response_model=AccountOut)
 def create_chart_of_account(
     payload: AccountCreate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
     """Menambahkan akun CoA baru (hanya Admin). Akun berstatus non-system."""
@@ -161,7 +161,7 @@ def create_chart_of_account(
 def update_chart_of_account(
     account_id: int,
     payload: AccountUpdate,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
     """Mengubah metadata akun CoA (nama, report_group, is_cash, is_active)."""
@@ -188,7 +188,7 @@ def update_chart_of_account(
 @router.delete("/coa/{account_id}")
 def delete_chart_of_account(
     account_id: int,
-    current_user: User = Depends(require_role(["Admin"])),
+    current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
     """Menghapus akun non-sistem (hanya jika belum memiliki transaksi di jurnal)."""
@@ -219,7 +219,7 @@ def list_journals(
     q: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """Mengambil daftar Jurnal Umum dengan envelope pagination."""
@@ -279,7 +279,7 @@ def list_journals(
 @router.get("/journal/{identifier}", response_model=JournalEntryOut)
 def get_journal_detail(
     identifier: str,
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """Mengambil rincian single Jurnal Umum berdasarkan entry_no atau id."""
@@ -299,7 +299,7 @@ def get_journal_detail(
 @router.post("/journal", response_model=JournalEntryOut)
 def create_manual_journal(
     payload: JournalEntryManualCreate,
-    current_user: User = Depends(require_role(["Admin", "Supervisor"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """Membuat Jurnal Penyesuaian Manual (MANUAL_ADJUSTMENT)."""
@@ -341,7 +341,7 @@ def create_manual_journal(
 def get_opening_balance(
     year: int = Query(..., description="Tahun buku (misal 2026)"),
     store_id: int = Query(..., description="ID Toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("accounting_opening_balance")),
     db: Session = Depends(get_db)
 ):
     """Mengambil record Jurnal Saldo Awal per toko per tahun buku."""
@@ -410,7 +410,7 @@ def set_opening_balance(
 def get_trial_balance_report(
     as_of: Optional[str] = Query(None, description="Tanggal Neraca Saldo (YYYY-MM-DD)"),
     store_id: Optional[int] = Query(None, description="ID Toko (opsional)"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission(["accounting_journal", "report_financial"])),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Neraca Saldo (Trial Balance) per tanggal tertentu."""
@@ -429,7 +429,7 @@ def get_balance_sheet_report(
     as_of: Optional[str] = Query(None, description="Tanggal Neraca (YYYY-MM-DD)"),
     store_id: Optional[int] = Query(None, description="ID Toko"),
     consolidated: bool = Query(False, description="Konsolidasi seluruh toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("report_financial")),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Posisi Keuangan (Neraca / Balance Sheet)."""
@@ -449,7 +449,7 @@ def get_income_statement_report(
     end_date: Optional[str] = Query(None, description="Tanggal Akhir (YYYY-MM-DD)"),
     store_id: Optional[int] = Query(None, description="ID Toko"),
     consolidated: bool = Query(False, description="Konsolidasi seluruh toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("report_financial")),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Laba Rugi (Income Statement / P&L)."""
@@ -476,7 +476,7 @@ def get_equity_statement_report(
     year: int = Query(..., description="Tahun Buku (misal 2026)"),
     store_id: Optional[int] = Query(None, description="ID Toko"),
     consolidated: bool = Query(False, description="Konsolidasi seluruh toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("report_financial")),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Perubahan Ekuitas (Statement of Changes in Equity)."""
@@ -489,7 +489,7 @@ def get_cash_flow_report(
     end_date: Optional[str] = Query(None, description="Tanggal Akhir (YYYY-MM-DD)"),
     store_id: Optional[int] = Query(None, description="ID Toko"),
     consolidated: bool = Query(False, description="Konsolidasi seluruh toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("report_financial")),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Arus Kas Metode Langsung (Cash Flow Statement - Direct Method)."""
@@ -516,7 +516,7 @@ def get_notes_report(
     year: int = Query(..., description="Tahun Buku (misal 2026)"),
     store_id: Optional[int] = Query(None, description="ID Toko"),
     consolidated: bool = Query(False, description="Konsolidasi seluruh toko"),
-    current_user: User = Depends(require_role(["Admin", "Supervisor", "Manager"])),
+    current_user: User = Depends(require_permission("report_financial")),
     db: Session = Depends(get_db)
 ):
     """Menampilkan Catatan Atas Laporan Keuangan (CALK / Notes to Financial Statements)."""
