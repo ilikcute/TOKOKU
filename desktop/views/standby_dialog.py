@@ -26,7 +26,7 @@ class StandbyDialog(tk.Toplevel):
     def __init__(self, parent, current_user, active_shift=None, on_unlock=None, on_logout=None):
         super().__init__(parent)
         self.title("Mode Siaga (Standby) - TOKOKU POS")
-        self.geometry("460x420")
+        self.geometry("480x420")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
@@ -44,7 +44,7 @@ class StandbyDialog(tk.Toplevel):
         self.is_verifying = False
 
         self._build_ui()
-        center_window(self, 460, 420, parent)
+        center_window(self, 480, 420, parent)
 
     def _on_close_attempt(self):
         # Do not allow closing without unlocking or logging out
@@ -87,13 +87,13 @@ class StandbyDialog(tk.Toplevel):
         s_num = self.active_shift.get("shift_number") or "-"
 
         tk.Label(
-            info_box, text=f"👤 Kasir Aktif: {c_name} ({c_role})",
+            info_box, text=f"Kasir Aktif: {c_name} ({c_role})",
             font=(FONT_NAME, 8, "bold"), fg=TEXT_PRIMARY, bg="#f8fafc"
         ).pack(anchor="w")
 
         time_now = datetime.now().strftime("%H:%M:%S WIB")
         tk.Label(
-            info_box, text=f"⏱️ Waktu Terkunci: {time_now} | Sesi Shift: #{s_num}",
+            info_box, text=f"Waktu Terkunci: {time_now} | Sesi Shift: #{s_num}",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg="#f8fafc"
         ).pack(anchor="w", pady=(2, 0))
 
@@ -125,7 +125,7 @@ class StandbyDialog(tk.Toplevel):
         self.btn_logout.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         self.btn_unlock = create_btn_primary(
-            btn_box, text="🔓 Buka Kunci [Enter]", size="md", command=self._do_unlock
+            btn_box, text="Buka Kunci [Enter]", size="md", command=self._do_unlock
         )
         self.btn_unlock.pack(side="right", fill="x", expand=True, padx=(6, 0))
 

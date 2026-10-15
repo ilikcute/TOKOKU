@@ -111,7 +111,7 @@ class SupervisorOverrideDialog(tk.Toplevel):
         self.btn_cancel.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         self.btn_submit = create_btn_primary(
-            btn_box, text="Setujui Aksi ➔", size="md", command=self._do_verify
+            btn_box, text="Setujui Aksi [Enter]", size="md", command=self._do_verify
         )
         self.btn_submit.pack(side="right", fill="x", expand=True, padx=(6, 0))
 

@@ -38,7 +38,7 @@ from desktop.styles import (
     set_window_icon,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_10, SP_12, SP_14, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background, post_to_ui
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
@@ -60,8 +60,8 @@ class InventoryRecalculationDialog(StandardModal):
         super().__init__(
             parent,
             title="Engine Rekalkulasi & Sinkronisasi Saldo Persediaan",
-            width=1080,
-            height=620,
+            width=1100,
+            height=640,
             icon_symbol="🔧",
             resizable=True
         )
@@ -108,55 +108,62 @@ class InventoryRecalculationDialog(StandardModal):
         cfg_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
         cfg_frame.pack(fill="x", pady=(SP_0, SP_10))
 
-        # Row 1: Cabang Toko & Tanggal Kustom
+        # Row 1: Cabang Toko
         r1 = tk.Frame(cfg_frame, bg=BG_INPUT_MUTED)
         r1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(r1, text="Cabang Toko:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_6))
-        self.cb_store = ttk.Combobox(r1, state="readonly", width=30)
-        self.cb_store.pack(side="left", padx=(SP_0, SP_24))
+        tk.Label(r1, text="Cabang Toko:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left", padx=(SP_0, SP_6))
+        self.cb_store = ttk.Combobox(r1, state="readonly", width=34)
+        self.cb_store.pack(side="left")
 
-        self.lbl_custom_date = tk.Label(r1, text="Tanggal Mulai (YYYY-MM-DD):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
-        self.lbl_custom_date.pack(side="left", padx=(SP_0, SP_6))
-
-        self.ent_start_date = tk.Entry(
-            r1, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, width=14
-        )
-        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
-        self.ent_start_date.pack(side="left")
-        self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
-
-        # Row 2: Cakupan Audit Radio Buttons
+        # Row 2: Cakupan Audit Radio Buttons (Preset Scopes)
         r2 = tk.Frame(cfg_frame, bg=BG_INPUT_MUTED)
-        r2.pack(fill="x")
+        r2.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(r2, text="Cakupan Audit:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_10))
+        tk.Label(r2, text="Cakupan Audit:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left", padx=(SP_0, SP_6))
 
         self.scope_var = tk.StringVar(value="30_DAYS")
         rb_30 = tk.Radiobutton(
             r2, text="30 Hari Terakhir (Disarankan)", variable=self.scope_var, value="30_DAYS",
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PRIMARY, command=self._on_scope_change
         )
-        rb_30.pack(side="left", padx=(SP_0, SP_12))
+        rb_30.pack(side="left", padx=(SP_0, SP_14))
 
         rb_90 = tk.Radiobutton(
             r2, text="90 Hari Terakhir", variable=self.scope_var, value="90_DAYS",
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PURPLE_VIBRANT, command=self._on_scope_change
         )
-        rb_90.pack(side="left", padx=(SP_0, SP_12))
-
-        rb_custom = tk.Radiobutton(
-            r2, text="Rentang Tanggal Kustom", variable=self.scope_var, value="CUSTOM",
-            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, command=self._on_scope_change
-        )
-        rb_custom.pack(side="left", padx=(SP_0, SP_12))
+        rb_90.pack(side="left", padx=(SP_0, SP_14))
 
         rb_full = tk.Radiobutton(
             r2, text="Penuh Dari Awal Transaksi (Disaster Recovery)", variable=self.scope_var, value="FULL",
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, command=self._on_scope_change
         )
         rb_full.pack(side="left")
+
+        # Row 3: Tanggal Kustom (Disandingkan langsung dengan input tanggalnya)
+        r3 = tk.Frame(cfg_frame, bg=BG_INPUT_MUTED)
+        r3.pack(fill="x")
+
+        # Spacer sejajar dengan label "Cakupan Audit:"
+        tk.Label(r3, text="", bg=BG_INPUT_MUTED, width=14).pack(side="left", padx=(SP_0, SP_6))
+
+        rb_custom = tk.Radiobutton(
+            r3, text="Rentang Tanggal Kustom", variable=self.scope_var, value="CUSTOM",
+            font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, command=self._on_scope_change
+        )
+        rb_custom.pack(side="left", padx=(SP_0, SP_10))
+
+        self.lbl_custom_date = tk.Label(r3, text="Tanggal Mulai (YYYY-MM-DD):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_custom_date.pack(side="left", padx=(SP_0, SP_6))
+
+        self.ent_start_date = tk.Entry(
+            r3, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, width=14
+        )
+        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.ent_start_date.pack(side="left")
+        self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
 
         # --- C. PROGRESS BAR & STATUS ---
         prog_top = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -209,9 +216,11 @@ class InventoryRecalculationDialog(StandardModal):
         mode = self.scope_var.get()
         if mode == "CUSTOM":
             self.ent_start_date.configure(state="normal", bg=BG_SURFACE_CARD)
+            self.lbl_custom_date.configure(fg=TEXT_PRIMARY)
             self.ent_start_date.focus_set()
         else:
             self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
+            self.lbl_custom_date.configure(fg=TEXT_MUTED)
 
     def _load_stores(self):
         def _task():
