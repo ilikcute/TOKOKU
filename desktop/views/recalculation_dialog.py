@@ -38,7 +38,7 @@ from desktop.styles import (
     set_window_icon,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
-from desktop.spacing import SP_0, SP_10, SP_12, SP_14, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background, post_to_ui
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
@@ -127,13 +127,13 @@ class InventoryRecalculationDialog(StandardModal):
             r2, text="30 Hari Terakhir (Disarankan)", variable=self.scope_var, value="30_DAYS",
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PRIMARY, command=self._on_scope_change
         )
-        rb_30.pack(side="left", padx=(SP_0, SP_14))
+        rb_30.pack(side="left", padx=(SP_0, SP_12))
 
         rb_90 = tk.Radiobutton(
             r2, text="90 Hari Terakhir", variable=self.scope_var, value="90_DAYS",
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_PURPLE_VIBRANT, command=self._on_scope_change
         )
-        rb_90.pack(side="left", padx=(SP_0, SP_14))
+        rb_90.pack(side="left", padx=(SP_0, SP_12))
 
         rb_full = tk.Radiobutton(
             r2, text="Penuh Dari Awal Transaksi (Disaster Recovery)", variable=self.scope_var, value="FULL",
