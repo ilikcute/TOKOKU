@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, and_, desc, func
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional
+from typing import List, Optional, Dict
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 
@@ -498,7 +498,7 @@ def create_purchase_request(
 def approve_purchase_request(
     request_id: int,
     payload: PRApprovalSchema,
-    current_user: User = Depends(require_permission("purchase_request")),
+    current_user: User = Depends(require_permission("purchase_request_approval")),
     db: Session = Depends(get_db)
 ):
     pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
@@ -1323,6 +1323,60 @@ def create_purchase_return(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diretur tidak boleh kosong!")
+
+    # ⚡ AUDIT-M5 / S1: Validasi kuantitas retur terhadap kuantitas yang sebenarnya diterima pada BPB (receipt_id)
+    requested_qty_by_prod: Dict[int, int] = {}
+    for itm in payload.items:
+        if itm.return_qty <= 0:
+            raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
+        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, 0) + int(itm.return_qty)
+
+    gr_details = db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr.id).all()
+    received_map: Dict[int, int] = {}
+    for d in gr_details:
+        received_map[d.product_id] = received_map.get(d.product_id, 0) + int(d.received_qty)
+
+    already_returned_rows = (
+        db.query(
+            PurchaseReturnDetail.product_id,
+            func.coalesce(func.sum(PurchaseReturnDetail.return_qty), 0).label("returned_qty")
+        )
+        .join(PurchaseReturn, PurchaseReturn.id == PurchaseReturnDetail.return_id)
+        .filter(
+            PurchaseReturn.receipt_id == gr.id,
+            PurchaseReturn.status != "CANCELLED"
+        )
+        .group_by(PurchaseReturnDetail.product_id)
+        .all()
+    )
+    already_returned_map = {r.product_id: int(r.returned_qty) for r in already_returned_rows}
+
+    prods = db.query(Product).filter(Product.id.in_(list(requested_qty_by_prod.keys()))).all()
+    prod_names = {p.id: p.name for p in prods}
+
+    for prod_id, req_qty in requested_qty_by_prod.items():
+        p_name = prod_names.get(prod_id, f"ID #{prod_id}")
+        if prod_id not in received_map:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk '{p_name}' tidak terdapat pada dokumen penerimaan barang (BPB #{gr.receipt_no})!"
+            )
+        already_ret = already_returned_map.get(prod_id, 0)
+        received_qty = received_map[prod_id]
+        remaining = received_qty - already_ret
+        if remaining <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk '{p_name}' pada BPB '{gr.receipt_no}' sudah diretur seluruhnya ({already_ret}/{received_qty})!"
+            )
+        if req_qty > remaining:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Jumlah retur ({req_qty}) melebihi sisa kuantitas yang dapat diretur ({remaining}) "
+                    f"untuk produk '{p_name}' pada BPB '{gr.receipt_no}' (Diterima: {received_qty}, Sudah diretur: {already_ret})!"
+                )
+            )
 
     # Sinkronkan supplier & PO dari dokumen BPB terkait
     supplier_id = gr.supplier_id

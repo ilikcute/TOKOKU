@@ -841,6 +841,10 @@ class ProcurementPRView(tk.Frame):
         btn_submit.configure(command=_submit)
 
     def approve_selected_pr(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_request_approval"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki hak akses persetujuan PR ('purchase_request_approval').", parent=self)
+            return
+
         sel = self.tree_pr.selection()
         if not sel:
             messagebox.showinfo("Pilih PR", "Pilih baris Pengajuan (PR) yang ingin disetujui!", parent=self)
@@ -872,6 +876,10 @@ class ProcurementPRView(tk.Frame):
                 messagebox.showerror("Gagal", str(e), parent=self)
 
     def reject_selected_pr(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_request_approval"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki hak akses persetujuan PR ('purchase_request_approval').", parent=self)
+            return
+
         sel = self.tree_pr.selection()
         if not sel:
             messagebox.showinfo("Pilih PR", "Pilih baris Pengajuan (PR) yang ingin ditolak!", parent=self)

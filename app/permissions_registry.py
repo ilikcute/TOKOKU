@@ -129,6 +129,12 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
     {
+        "key": "purchase_request_approval",
+        "label": "Persetujuan / Approval Pengajuan Pembelian (PR)",
+        "group": "Pembelian & Pengadaan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
         "key": "purchase_order",
         "label": "Purchase Order (PO Supplier Resmi)",
         "group": "Pembelian & Pengadaan",
