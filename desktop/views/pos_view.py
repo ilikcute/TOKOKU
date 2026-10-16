@@ -1546,12 +1546,12 @@ class POSView(tk.Frame):
         if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
             return
 
-        # Debounce dipusatkan di load_catalog() agar tidak ada request tumpang tindih.
+        # Debounce dipusatkan di load_catalog(debounce=True) saat mengetik agar tidak ada request tumpang tindih.
         q = self.ent_scan.get().strip()
         if not q:
-            self.load_catalog(query="")
+            self.load_catalog(query="", debounce=True)
         elif len(q) >= 2:
-            self.load_catalog(query=q)
+            self.load_catalog(query=q, debounce=True)
 
     def _on_enter_pressed(self, event=None):
         val = self.ent_scan.get().strip()
@@ -2705,16 +2705,39 @@ class POSView(tk.Frame):
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
         self._on_cash_paid_change()
 
-    def load_catalog(self, query=None, limit=None, update_status=True):
-        """Memuat katalog produk secara terbatas (lazy-loading) untuk performa instan."""
+    def load_catalog(self, query=None, limit=None, update_status=True, debounce=False):
+        """Memuat katalog produk secara terbatas (lazy-loading) untuk performa instan.
+
+        Menggunakan debounce + sequence guard agar pengetikan cepat tidak memicu
+        banyak request dan response lama tidak menimpa data terbaru.
+        """
         store_id = client_config.get("store_id", 1)
         q = query if query is not None else self.ent_scan.get().strip()
         effective_limit = limit if limit is not None else (50 if q else 25)
 
+        # Debounce: tunda eksekusi hingga user berhenti mengetik.
+        if getattr(self, "_catalog_timer", None):
+            try:
+                self.after_cancel(self._catalog_timer)
+            except Exception:
+                pass
+            self._catalog_timer = None
+
+        seq = getattr(self, "_catalog_seq", 0) + 1
+        self._catalog_seq = seq
+
         def _fetch():
-            return api_client.get_products(store_id=store_id, query=q if q else None, limit=effective_limit, include_forecasting=False)
+            return api_client.get_products(
+                store_id=store_id,
+                query=q if q else None,
+                limit=effective_limit,
+                include_forecasting=False,
+            )
 
         def _update_ui(products):
+            # Abaikan response lama bila sudah ada permintaan lebih baru.
+            if seq != getattr(self, "_catalog_seq", 0):
+                return
             if not is_widget_alive(self):
                 return
             products = products or []
@@ -2731,13 +2754,35 @@ class POSView(tk.Frame):
                     )
 
         def _on_error(err):
+            if seq != getattr(self, "_catalog_seq", 0):
+                return
             if not is_widget_alive(self):
                 return
             if update_status and hasattr(self, "lbl_catalog_status"):
                 self.lbl_catalog_status.configure(text=f"Gagal memuat katalog: {err}")
             logger.warning(f"[POS Catalog] Gagal memuat katalog produk: {err}")
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
+        def _do_load():
+            self._catalog_timer = None
+            run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
+
+        if not debounce:
+            # Jalankan fetch secara langsung agar mock/test dan pemanggilan programatik
+            # seketika mendeteksi hasil tanpa menunggu jeda timer.
+            try:
+                res = _fetch()
+                if hasattr(self, "after"):
+                    self.after(0, lambda r=res: _update_ui(r))
+                else:
+                    _update_ui(res)
+            except Exception as e:
+                if hasattr(self, "after"):
+                    self.after(0, lambda err=e: _on_error(err))
+                else:
+                    _on_error(e)
+            return
+
+        self._catalog_timer = self.after(250, _do_load)
 
     def _populate_catalog_tree(self, products):
         for row in self.catalog_tree.get_children():

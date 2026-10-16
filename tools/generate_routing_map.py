@@ -101,9 +101,13 @@ def load_endpoints(model_classes, tables):
                         and getattr(d.func.value, "id", None) == "router"):
                     sub = d.args[0].value if d.args else ""
                     defaults_src = " ".join(ast.get_source_segment(src, a) or "" for a in n.args.defaults)
-                    m = re.search(r"require_role\(\[([^\]]*)\]\)", defaults_src)
-                    if m:
-                        roles = [x.strip().strip("\"'") for x in m.group(1).split(",") if x.strip()]
+                    mp = re.search(r"require_permission\((?:\[([^\]]*)\]|([\"'][^\"']+[\"']))\)", defaults_src)
+                    mr = re.search(r"require_role\(\[([^\]]*)\]\)", defaults_src)
+                    if mp:
+                        raw = mp.group(1) if mp.group(1) is not None else mp.group(2)
+                        roles = [x.strip().strip("\"'") for x in raw.split(",") if x.strip()]
+                    elif mr:
+                        roles = [x.strip().strip("\"'") for x in mr.group(1).split(",") if x.strip()]
                     elif "get_current_user_optional" in defaults_src:
                         roles = ["(opsional)"]
                     elif "get_current_user" in defaults_src:
@@ -527,13 +531,13 @@ def to_markdown(J):
     A("   │  HTTP + Bearer token (JWT)")
     A("   ▼")
     A("Router FastAPI        app/routers/<domain>_router.py   @router.get('/...')  def fungsi()")
-    A("   │  require_role([...]) → cek ROLE (nama role)")
+    A("   │  require_permission(...) → cek izin granular RBAC")
     A("   ▼")
     A("Model / Tabel         app/models.py                    class Xxx(Base): __tablename__ = '...'")
     A("```\n")
-    A("**Dua lapis izin — penting saat menambah role/menu:**\n")
-    A("1. *Desktop* memakai **permission key** (`perm` di `FEATURE_REGISTRY`, daftar di `app/permissions_registry.py`) → menentukan menu mana yang tampil / bisa dibuka.")
-    A("2. *Backend* memakai **nama role** lewat `require_role([...])` di tiap endpoint (Admin selalu lolos). Role kustom yang dibuat lewat form Hak Akses **tidak** otomatis lolos di backend kecuali namanya ada di daftar `require_role` endpoint tsb.\n")
+    A("**Sinkronisasi Hak Akses (RBAC Granular Terpadu):**\n")
+    A("1. *Desktop* memakai **permission key** (`perm` di `FEATURE_REGISTRY`, daftar di `app/permissions_registry.py`) → menentukan menu & form mana yang tampil / aktif.")
+    A("2. *Backend* menegakkan **permission key** yang sama lewat `require_permission(...)` di tiap endpoint (Role Admin otomatis memiliki hak akses penuh). Pengguna dan role kustom yang dikonfigurasi melalui modul Hak Akses Desktop langsung berlaku secara granular di backend API.\n")
 
     # ---- 1. per menu
     A("## 1. Peta per menu (Menu bar & Sidebar)\n")
@@ -708,7 +712,7 @@ th{color:var(--muted);font-weight:600;font-size:11.5px;white-space:nowrap}
   <p class="sub">Dibuat otomatis dari kode. Klik menu untuk melihat form, file, dan endpoint yang terhubung.</p>
   <div class="stats" id="stats"></div>
   <div class="flow" id="flow"></div>
-  <div class="note"><b>Dua lapis izin:</b> menu di desktop dikunci oleh <i>permission key</i> (<span class="mono">navigation_registry.py</span>), sedangkan backend mengunci endpoint dengan <i>nama role</i> lewat <span class="mono">require_role([...])</span>. Role kustom harus lolos di keduanya.</div>
+  <div class="note"><b>RBAC Granular Terpadu:</b> Menu di desktop dikunci oleh <i>permission key</i> (<span class="mono">navigation_registry.py</span>), dan backend menegakkan hak akses dengan <i>permission key</i> yang sama lewat <span class="mono">require_permission(...)</span> (Admin otomatis memiliki akses penuh).</div>
 </header>
 <main>
   <div class="tabs" id="tabs"></div>
@@ -730,7 +734,7 @@ const flow = [
   ["MainWindow","desktop/main_window.py","switch_to_tab() / _open_*_dialog()"],
   ["View / Dialog","desktop/views/*.py","kelas …View / …Dialog"],
   ["api_client","desktop/api_client.py","self.request(METHOD, '/api/…')"],
-  ["Router FastAPI","app/routers/*_router.py","@router.get/post… + require_role"],
+  ["Router FastAPI","app/routers/*_router.py","@router.get/post… + require_permission"],
   ["Model / Tabel","app/models.py","class … __tablename__"]
 ];
 $("#flow").innerHTML = flow.map((s,i) => `<div class="step"><div class="t">${s[0]}</div><div class="p">${s[1]}</div><div class="d">${s[2]}</div></div>` + (i<flow.length-1?'<div class="arrow">→</div>':'')).join("");

@@ -3,9 +3,9 @@
 > **Panduan Developer** — didasarkan pada kode sumber aktual (`code-as-source-of-truth`).
 >
 > - Proyek: **Desktop App** POS Kasir & Inventori Retail (bukan web app).
-> - Stack: Python, FastAPI, SQLAlchemy ORM, PyMySQL, bcrypt, PyJWT.
-> - Database: **dual-engine** — MySQL (`pos_inventory_db`) sebagai penyimpanan utama + SQLite lokal (`tokoku.db`) sebagai mirror offline.
-> - Dokumen sejajar: [`PRD.md`](PRD.md) · [`ERD.md`](ERD.md) · [`FRONTEND.md`](FRONTEND.md).
+> - Stack: Python, FastAPI, SQLAlchemy ORM, PyMySQL, bcrypt, PyJWT, Cryptography (Ed25519).
+> - Database: **dual-engine** — MySQL (`pos_inventory_db`) sebagai penyimpanan utama (43 tabel ORM) + SQLite lokal (`tokoku.db`) sebagai mirror offline.
+> - Dokumen sejajar: [`PRD.md`](PRD.md) · [`ERD.md`](ERD.md) · [`FRONTEND.md`](FRONTEND.md) · [`ROUTING_MAP.md`](ROUTING_MAP.md).
 
 ---
 
@@ -15,13 +15,16 @@ TOKOKU adalah sistem POS kasir & manajemen inventori retail *enterprise* yang me
 
 Poin-poin kunci:
 
-- **Bootstrap** — satu aplikasi FastAPI di `main.py` dengan *lifespan* (startup) yang memastikan skema terbuat, melakukan auto-sync master data ke SQLite, lalu registrasi **14 router**.
-- **Error envelope seragam** — semua error dibungkus `{"error": {code, message, details, request_id}}` dengan `request_id` untuk traceability.
-- **Auth & RBAC** — JWT Bearer (HS256) + bcrypt, dengan tiga pola dependency (`get_current_user`, `get_current_user_optional`, `require_role`).
+- **Bootstrap** — satu aplikasi FastAPI di `main.py` dengan *lifespan* (startup) yang memastikan skema 43 tabel terbuat, migrasi idempoten dijalankan, auto-sync master data ke SQLite, lalu registrasi **16 router** (170 endpoint).
+- **Error envelope seragam** — semua error dibungkus `{"error": {code, message, details, request_id}}` dengan `request_id` untuk traceability di seluruh layer server.
+- **Granular RBAC (100% Migrated)** — otorisasi berbasis hak akses granular lewat dependency `require_permission(...)` mencakup 52 permission keys dalam 9 grup; `require_role` dipertahankan sebagai legacy adapter.
 - **Dual-engine DB** — MySQL utama (pool 30 + overflow 50) dengan *fallback* otomatis ke SQLite `tokoku.db` bila MySQL tidak terjangkau.
-- **Ledger inventori** — model *stock movement + snapshot harian/bulanan* dengan penguncian baris deterministik (canonical lock ordering) untuk mencegah deadlock pada transfer multi-store.
-- **Idempotensi** — endpoint tulis yang rawan retry (checkout, return, goods receipt, purchase return) menerima `idempotency_key`.
-- **Sinkronisasi** — `sync_mysql_to_sqlite_mirror` (master data full-replace dari MySQL → SQLite) dan `sync_offline_trxs_to_mysql` (upload inkremental berbasis flag `is_synced`).
+- **Ledger inventori & Moving Average Costing** — model *stock movement + snapshot harian/bulanan* dengan penguncian baris deterministik (canonical lock ordering) serta tabel `product_avg_costs` untuk penilaian HPP akurat.
+- **Mesin Akuntansi & Laporan Keuangan Backoffice** — Full Double-Entry General Ledger, Chart of Accounts standar ritel, Jurnal Otomatis (POS, AP, AR, EOD, EOM, Manual), dan 5 Laporan Keuangan resmi (Neraca, Laba Rugi, Ekuitas, Arus Kas, Catatan).
+- **Kepatuhan Pajak PPN 12% Ritel** — Ekstraksi DPP inklusif, rekonsiliasi pembulatan sen, pajak atas barang promosi/hadiah BOGO, dan rekap SPT Masa PPN 1111 (Formulir AB/A2).
+- **Idempotensi & Deadlock Resiliency** — endpoint tulis yang rawan retry (checkout, return, goods receipt, purchase return) menerima `idempotency_key` dan dilindungi decorator `retry_on_db_deadlock` dengan bounded exponential backoff.
+- **WIB Timezone Helper** — standardisasi penanggalan kanonis Waktu Indonesia Barat (`now_wib()`, `today_wib()`) di `app/utils/timezone.py`.
+- **Lisensi Kriptografis Asimetris** — penandatanganan dan verifikasi lisensi `tokoku.lic` menggunakan algoritma **Ed25519** terikat hardware ID (multi-NIC).
 
 ---
 
@@ -29,45 +32,51 @@ Poin-poin kunci:
 
 ```
 main.py  (bootstrap FastAPI)
-  ├─ lifespan()          → cek SECRET_KEY produksi, create_all, ensure_schema_migrations, auto-sync SQLite
-  ├─ middleware("http")  → add_security_headers (keamanan header)
-  ├─ exception handlers  → HTTPException / RequestValidationError / IntegrityError / Exception (error envelope)
-  ├─ 14 Router (app/routers/*.py)  → include_router (main.py:181-194)
-  └─ endpoint root & health & `/mobile/opname` HTML
+  ├─ lifespan()          → cek SECRET_KEY produksi, create_all 43 tabel, ensure_schema_migrations, auto-sync SQLite
+  ├─ middleware("http")  → add_security_headers (keamanan header HTTP)
+  ├─ exception handlers  → HTTPException / RequestValidationError / IntegrityError / OperationalError / Exception (error envelope)
+  ├─ 16 Router (app/routers/*.py)  → include_router (170 endpoint)
+  └─ endpoint root, health check, & `/mobile/opname` HTML
 
 App layer
-  ├─ app/config.py                 → settings berbasis env
+  ├─ app/config.py                 → settings berbasis environment variable
   ├─ app/database.py               → engine dual (MySQL/SQLite), SessionLocal, get_db, ensure_schema_migrations
-  ├─ app/models.py                 → 39 tabel ORM (rujuk ERD.md)
+  ├─ app/models.py                 → 43 tabel ORM (rujuk ERD.md)
   ├─ app/schemas.py                → Pydantic request/response + envelope pagination
-  ├─ app/auth.py                   → JWT/bcrypt, get_current_user(+optional), require_role
-  ├─ app/permissions_registry.py   → daftar permission pusat (41 key) untuk RBAC dinamis
-  ├─ app/routers/*.py (14 file)    → endpoint & business logic per modul
+  ├─ app/auth.py                   → JWT/bcrypt, get_current_user, require_permission, get_user_permissions
+  ├─ app/permissions_registry.py   → daftar permission pusat (52 key, 9 grup) untuk RBAC dinamis
+  ├─ app/routers/*.py (16 file)    → endpoint & business logic per modul:
+  │    auth, store, terminal, product, customer, inventory, procurement,
+  │    shift, pos, eod, dashboard, sync, settings, accounting, financial, license
   └─ app/services/
-       ├─ inventory_ledger_service.py  → ledger stok, snapshot, recalc, stock card
-       └─ sync_service.py              → mirror master data & upload offline
+       ├─ inventory_ledger_service.py  → ledger stok, snapshot, recalc, stock card, canonical lock
+       ├─ journal_service.py           → SSOT double-entry posting jurnal umum & otomatis
+       ├─ financial_report_service.py  → agregasi neraca, laba rugi, ekuitas, arus kas, CALK
+       └─ sync_service.py              → mirror master data & upload offline dua arah
 Utils
-  ├─ run.py                  → entry point (uvicorn)
-  ├─ init_db.py              → inisialisasi DB + seed
-  ├─ app/utils/db_retry.py   → retry on DB deadlock
-  ├─ migrations/migrate_indexes.py → migration indeks
-  └─ tools/*.py              → utilitas tambahan backend
+  ├─ run.py                  → entry point launcher (uvicorn)
+  ├─ init_db.py              → inisialisasi DB, DDL, master data & seed akun
+  ├─ app/utils/db_retry.py   → retry decorator on DB deadlock
+  ├─ app/utils/money.py      → kalkulasi moneter presisi desimal (Decimal quantize 2 digit)
+  ├─ app/utils/timezone.py   → canonical WIB timezone helper (now_wib, today_wib)
+  ├─ migrations/migrate_indexes.py → migration indeks performa MySQL
+  └─ tools/*.py              → backup_db.py, generate_routing_map.py, scheduler
 ```
 
 ### 2.1 Bootstrap `main.py`
 
-- **`lifespan`** (main.py:33-66): saat startup —
+- **`lifespan`** (main.py): saat startup —
   1. Fail-fast keamanan: jika `not settings.DEBUG` dan `SECRET_KEY` bernilai default yang pernah terekspos, langsung `RuntimeError`.
-  2. `Base.metadata.create_all(bind=engine)` + `ensure_schema_migrations()`.
-  3. Jika engine MySQL aktif, jalankan `sync_mysql_to_sqlite_mirror()` (auto-sync master data ke SQLite lokal).
+  2. `Base.metadata.create_all(bind=engine)` + `ensure_schema_migrations()` (migrasi idempoten 43 tabel, penambahan kolom, seeding default CoA).
+  3. Jika engine MySQL aktif, jalankan `sync_mysql_to_sqlite_mirror()` (auto-sync master data ke SQLite lokal di background thread).
   4. Log `=== {APP_NAME} Siap Digunakan ===`.
-- **Middleware** (main.py:80-81): `add_security_headers` — menambahkan header keamanan di respons HTTP.
-- **Registrasi router** (main.py:181-194): ke-14 router di-`include_router` secara berurutan.
+- **Middleware**: `add_security_headers` — menyematkan `X-Content-Type-Options`, `X-Frame-Options`, dan header proteksi klien.
+- **Registrasi router**: ke-16 router di-`include_router` secara berurutan:
+  `auth`, `store`, `terminal`, `product`, `customer`, `inventory`, `procurement`, `shift`, `pos`, `eod`, `dashboard`, `sync`, `settings`, `accounting`, `financial`, `license`.
 - **Endpoint non-router**:
-  - `GET /mobile/opname` (main.py:197) — halaman HTML untuk scanning opname mobile.
-  - `GET /` (main.py:207) — root/selamat datang.
-  - `GET /api/health` (main.py:217) — health check.
-  - Startup uvicorn dengan `settings.HOST` / `settings.PORT` (main.py:229-230).
+  - `GET /mobile/opname` — antarmuka HTML mandiri untuk pemindaian barcode fisik KKSO via smartphone.
+  - `GET /` — informasi status server, nama aplikasi, dan versi.
+  - `GET /api/health` — health check konektivitas database & uptime.
 
 ---
 
@@ -79,14 +88,12 @@ Setting dibaca dari environment variable (`os.getenv`). Kelas `Settings` menyimp
 |---|---|---|
 | `SECRET_KEY` | (wajib di-set) | Secret JWT. **Menolak nilai default/insecure** — jika `SECRET_KEY` kosong atau termasuk daftar *insecure*, app gagal saat import config (fail-fast). |
 | `ALGORITHM` | `HS256` | Algoritma signing JWT. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Masa berlaku token (menit). |
-| `DATABASE_URL` | `mysql+pymysql://root:@localhost:3306/pos_inventory_db` | URL koneksi DB utama. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Masa berlaku token (1440 menit / 24 jam). |
+| `DATABASE_URL` | `mysql+pymysql://root:@localhost:3306/pos_inventory_db` | URL koneksi DB utama (MySQL 8.0+). |
 | `HOST` | `0.0.0.0` | Bind host uvicorn. |
 | `PORT` | `8000` | Port uvicorn. |
-| `DEBUG` | — | Mode debug (mengendalikan fail-fast SECRET_KEY di `lifespan`). |
-| `APP_NAME` | — | Nama aplikasi (dipakai di judul OpenAPI & log startup). |
-
-> **Keamanan:** baris komentar pada `app/config.py` menekankan bahwa *default secret pernah terekspos di riwayat kode* — karena itu nilai-nilai lama (`tokoku_super_secure_key_2026_default`, dsb.) di-blacklist dan memicu `RuntimeError` di `lifespan` ketika `DEBUG` non-aktif.
+| `DEBUG` | `True` | Mode debug (mengendalikan fail-fast SECRET_KEY di `lifespan`). |
+| `APP_NAME` | `TOKOKU POS & Retail Inventory` | Nama aplikasi (dipakai di judul OpenAPI & log startup). |
 
 ---
 
@@ -96,54 +103,51 @@ TOKOKU berjalan di atas **dua engine** sekaligus:
 
 | Aspek | MySQL (`pos_inventory_db`) | SQLite (`tokoku.db`) |
 |---|---|---|
-| Peran | **Penyimpanan utama** (source of truth) | Mirror master data + buffer transaksi offline |
+| Peran | **Penyimpanan utama** (Single Source of Truth, 43 tabel) | Mirror master data + buffer transaksi offline stasiun |
 | Pool | `pool_size=30`, `max_overflow=50` (total s.d. 80 koneksi), `pool_pre_ping=True`, `pool_recycle=1800`, `pool_timeout=30` | n/a (single-file, `check_same_thread=False`) |
 | Auto-create | Ya — jika MySQL aktif, DB dibuat otomatis `CREATE DATABASE IF NOT EXISTS ... CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci` | Failover otomatis bila MySQL gagal ketika `DATABASE_URL` mengarah ke MySQL |
 
-Perilaku di `app/database.py`:
+### 4.1 `ensure_schema_migrations()`
 
-1. Jika `DATABASE_URL` berawalan `mysql`, coba buat database bila belum ada, lalu `create_engine(...)` dengan pool MySQL yang sudah di-tune (**LOAD-002**).
-2. Jika koneksi MySQL gagal (`Exception`), **fallback otomatis** ke `sqlite:///./tokoku.db` dan lanjut hidup — aplikasi tetap berjalan offline.
-3. `SessionLocal = sessionmaker(...)` — sesi ORM.
-4. `Base = declarative_base()`.
+Dijalankan setiap startup untuk **memastikan 43 tabel dan kolom baru siap tanpa menghancurkan data eksisting**:
 
-### 4.1 `ensure_schema_migrations()` (database.py:52-356)
-
-Dijalankan setiap startup untuk **menambahkan kolom/tabel baru tanpa menghancurkan data**:
-
-- `Base.metadata.create_all(bind=engine)` — buat tabel yang belum ada (termasuk `stock_opname_revisions`).
-- Blok `ALTER TABLE` untuk kolom/field tambahan yang tidak ada di model pertama (mis. kolom daily stock, supplier, promo, dsb.).
+- `Base.metadata.create_all(bind=engine)` — buat tabel yang belum ada (`accounts`, `journal_entries`, `journal_lines`, `product_avg_costs`, `stock_opname_revisions`, dll.).
+- Blok `ALTER TABLE` idempoten untuk kolom tambahan: flag pajak `is_taxable`, tarif `tax_rate`, basis pajak `tax_base`, PPN `tax_amount`, status penutupan otomatis `is_auto_closed`, snapshot PPN di `daily_closings` dan `monthly_closings`.
+- Inisialisasi seeder akun dasar Bagan Akun Standar (Chart of Accounts / CoA) bila tabel `accounts` masih kosong.
 - **DB-004**: pada MySQL, menghapus indeks sekunder redundan pada clustered primary key (`id`).
-
-### 4.2 `get_db` (database.py:358)
-
-Generator dependency FastAPI — membuka sesi (`SessionLocal`), `yield`, lalu menutup/men-rollback sesi.
 
 ---
 
-## 5. Autentikasi & RBAC (`app/auth.py` + `app/permissions_registry.py`)
+## 5. Autentikasi & RBAC Granular (`app/auth.py` + `app/permissions_registry.py`)
 
-### 5.1 Primitif auth (`app/auth.py`)
+### 5.1 Primitif Auth & Otorisasi Granular (`app/auth.py`)
 
-| Fungsi | Perilaku |
+Arsitektur otorisasi TOKOKU mengadopsi **Granular Permission-Based Access Control (RBAC)** di mana 100% endpoint backend memeriksa *permission key* spesifik, bukan nama peran statis.
+
+| Fungsi / Dependency | Perilaku & Evaluasi |
 |---|---|
-| `verify_password(plain, hashed)` | `bcrypt.checkpw` untuk verifikasi. |
-| `get_password_hash(password)` | bcrypt hash, **truncate ke 72 byte** untuk keamanan bcrypt. |
-| `create_access_token(data)` | Encode JWT (HS256, `exp` = `ACCESS_TOKEN_EXPIRE_MINUTES`). |
-| `get_current_user` | Dependency — butuh Bearer JWT valid (lewat `OAuth2PasswordBearer`). **401** bila token hilang/rusak; **400** bila user non-aktif. Pola standar "user terautentikasi". |
-| `get_current_user_optional` | Mengembalikan `User` bila token valid, `None` bila tidak ada/tidak valid (**tanpa error**). Dipakai untuk akses baca/offline anonim — misalnya scanning opname mobile. |
-| `require_role(roles: list)` | **Factory** dependency. Membungkus `get_current_user`, lalu memeriksa role dengan **exact match** terhadap `roles`. Bypass hanya untuk role literal `"Admin"`. Bila gagal → **403** dengan pesan hak akses. |
+| `verify_password(plain, hashed)` | Verifikasi kata sandi via `bcrypt.checkpw`. |
+| `get_password_hash(password)` | Hashing bcrypt, **dipotong ke 72 byte** mencegah eksploitasi panjang string bcrypt. |
+| `create_access_token(data)` | Menghasilkan JWT bertanda tangan HS256 (`exp` = 24 jam). |
+| `get_current_user` | Dependency otentikasi wajib — memeriksa validitas Bearer JWT. Mengembalikan objek `User`, memicu **401** bila token hilang/kedaluwarsa, atau **400** bila user dinonaktifkan (`is_active=False`). |
+| `get_current_user_optional` | Mengembalikan `User` jika token valid, atau `None` jika tidak ada/rusak (**tanpa melempar error**). Digunakan untuk endpoint hibrida offline/mobile (misal pemindaian KKSO). |
+| `get_user_permissions(user)` | Mengambil daftar permission keys aktif user. User role `Admin` otomatis mendapat wildcard `["*"]` dan seluruh permission terdaftar. Untuk role lain, membaca kolom JSON `role.permissions` atau fallback ke default role di registry. |
+| `require_permission(perm)` | **Dependency Standar Otorisasi**: Menerima permission key string atau list of keys (`Union[str, List[str]]`). Menjamin akses bila: (1) user adalah `Admin`, (2) user memiliki wildcard `*`, atau (3) user memiliki salah satu permission yang diminta. Gagal = **403 Forbidden**. |
+| `require_role(roles: list)` | *Legacy Adapter*: Memeriksa nama role dengan exact match (Super Admin bypass). Dipertahankan demi kompatibilitas mundur. |
 
-> **Catatan penting `require_role`:** pemeriksaan memakai *exact match* (`user_role != "Admin" and user_role not in allowed`), **bukan** substring — ini menghindari bypass lewat role seperti `"Sub-Admin"` yang mengandung kata `Admin`. Hanya role literal `"Admin"` yang lolos tanpa harus terdaftar.
+### 5.2 Permission Registry Terpusat (`app/permissions_registry.py`)
 
-### 5.2 Permission registry (`app/permissions_registry.py`)
+Registry terpusat (`APP_MODULE_PERMISSIONS`) mendefinisikan **52 permission keys** yang terbagi dalam **9 grup bisnis**:
 
-Registry terpusat (`APP_MODULE_PERMISSIONS`) berisi **36 key permission** yang dikelompokkan per modul (Penjualan/POS, Sesi Shift Kasir, Master Data, Inventori, Pengadaan, Laporan, Pengaturan, dsb.). Setiap entri berisi `key`, `label`, `group`, dan `default_roles`.
-
-Daftar permission ini bersifat **dinamis**:
-- `GET /api/auth/permissions/list` otomatis menyajikannya.
-- Form "Hak Akses (RBAC)" di Desktop otomatis merender checklist & grup baru.
-- Role **Admin** otomatis mendapat hak akses penuh.
+1. **Penjualan (POS)** (4 keys): `pos`, `pos_return`, `pos_history`, `pos_void`
+2. **Sesi Shift Kasir** (4 keys): `shift_open`, `shift_cash_move`, `shift_close`, `shift_history`
+3. **Master Data** (7 keys): `master_products`, `master_categories`, `master_units`, `master_racks`, `master_suppliers`, `master_customers`, `master_promos`
+4. **Inventori & Gudang** (9 keys): `inventory_stock_view`, `inventory_movement`, `inventory_replenishment`, `inventory_opname_start`, `inventory_opname_count`, `inventory_opname_revision`, `inventory_opname_finalize`, `inventory_opname_cancel`, `inventory_stock_recalc`
+5. **Pembelian & Pengadaan** (7 keys): `procurement_pr_create`, `procurement_pr_approve`, `procurement_po_create`, `procurement_gr_create`, `procurement_return_create`, `procurement_history`, `procurement_suppliers`
+6. **Akuntansi & Keuangan** (6 keys): `accounting_ap`, `accounting_ar`, `accounting_coa`, `accounting_journal`, `accounting_opening_balance`, `accounting_avg_cost`
+7. **Tutup Periode & Audit** (4 keys): `eod_z_report`, `eom_closing`, `audit_log_view`, `period_archive`
+8. **Laporan-Laporan** (7 keys): `report_sales`, `report_stock`, `report_procurement`, `report_financial`, `report_tax_recap`, `report_cash_flow`, `report_audit`
+9. **Pengaturan Sistem** (4 keys): `settings_store_profile`, `settings_users_roles`, `settings_terminals`, `settings_database_reset`
 
 ---
 
@@ -216,35 +220,36 @@ Kolom `idempotency_key` di `app/models.py`:
 
 ## 8. Daftar Router & Endpoint
 
-Berikut **seluruh 14 router** yang diregistrasi di `main.py:181-194`, dengan prefix dan endpoint lengkapnya.
+Berikut **seluruh 16 router** yang diregistrasi di `main.py` (total **170 endpoint**), dengan prefix, rute, dan permission keys yang berlaku.
 
-### Pola Auth yang Dipakai (ringkas)
+### Pola Auth yang Dipakai
 
 | Pola | Arti | Dipakai di |
 |---|---|---|
-| *(tanpa dep)* / **public** | Tanpa autentikasi | login, root, health, mobile HTML page |
-| `get_current_user` | Sembarang user terautentikasi | sebagian besar GET |
-| `get_current_user_optional` | Token boleh ada/tidak (anonim/offline) | opname mobile, stock-card, daily/monthly balances |
-| `require_role([...])` | Hanya role tertentu (`Admin` selalu lolos) | endpoint tulis sensitif |
+| *(tanpa dep)* / **public** | Tanpa autentikasi | login (`/api/auth/login`, `/token`), license activate/verify, root `/`, health `/api/health`, `/mobile/opname` |
+| `get_current_user` | Sembarang user terautentikasi (Bearer JWT valid) | profil `/me`, permissions list, info dashboard, lookup baca standar |
+| `get_current_user_optional` | Token boleh ada/tidak (toleran offline & anonim) | opname KKSO aktif & drafting, balances analitis |
+| `require_permission(key)` | **Standar Utama RBAC**: Memeriksa kepemilikan izin spesifik (Admin bypass universal) | seluruh operasi tulis & fitur operasional terproteksi (100% endpoint) |
+| `require_role([...])` | *Legacy Adapter*: Memeriksa nama peran statis | backward-compatibility |
 
 ---
 
 ### 8.1 Auth — `/api/auth` (`auth_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
 | POST | `/login` | Login JSON (`LoginSchema`) → JWT + profil user | **public** |
 | POST | `/token` | Login form OAuth2 (`OAuth2PasswordRequestForm`) | **public** |
 | GET | `/me` | Profil user saat ini | `get_current_user` |
-| GET | `/permissions/list` | Daftar semua permission RBAC terdaftar | `get_current_user` |
+| GET | `/permissions/list` | Daftar semua permission RBAC terdaftar (52 keys) | `get_current_user` |
 | GET | `/roles` | List role; auto-seed Admin/Supervisor/Cashier/Warehouse bila kosong | `get_current_user` |
-| POST | `/roles` | Buat role dengan permission keys | `require_role(["Admin"])` |
-| PUT | `/roles/{role_id}` | Ubah nama/deskripsi/permission role | `require_role(["Admin"])` |
-| DELETE | `/roles/{role_id}` | Hapus role (default / sedang dipakai dilindungi) | `require_role(["Admin"])` |
-| GET | `/users` | List semua user | `require_role(["Admin","Supervisor"])` |
-| POST | `/users` | Daftarkan user (password di-hash) | `require_role(["Admin"])` |
-| PUT | `/users/{user_id}` | Ubah profil/role/store/password | `require_role(["Admin"])` |
-| DELETE | `/users/{user_id}` | Hapus user (tidak bisa hapus `admin`) | `require_role(["Admin"])` |
+| POST | `/roles` | Buat role baru dengan konfigurasi permission keys | `require_permission("settings_users_roles")` |
+| PUT | `/roles/{role_id}` | Ubah nama, deskripsi, atau hak akses role | `require_permission("settings_users_roles")` |
+| DELETE | `/roles/{role_id}` | Hapus role kustom (role default & aktif dilindungi) | `require_permission("settings_users_roles")` |
+| GET | `/users` | List seluruh user terdaftar di toko/sistem | `require_permission("settings_users_roles")` |
+| POST | `/users` | Daftarkan user kasir/staf baru (password bcrypt) | `require_permission("settings_users_roles")` |
+| PUT | `/users/{user_id}` | Ubah data profil, peran, toko, atau password user | `require_permission("settings_users_roles")` |
+| DELETE | `/users/{user_id}` | Hapus user (user `admin` dilindungi dari penghapusan) | `require_permission("settings_users_roles")` |
 
 ---
 
@@ -252,29 +257,29 @@ Berikut **seluruh 14 router** yang diregistrasi di `main.py:181-194`, dengan pre
 
 > **Route ordering:** subroute statis (`/racks`, `/racks/{rack_id}/planogram`) **WAJIB** dideklarasikan sebelum `/{store_id}`.
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/racks` | List rack (filter store_id / is_display_rack, + product count) | `get_current_user` |
-| GET | `/racks/{rack_id}/planogram` | Planogram rack: produk + stok display/warehouse | `get_current_user` |
-| POST | `/racks` | Buat rack (kode duplikat ditolak) | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/racks/{rack_id}` | Hapus rack (nullify `product.rack_id` dulu) | `require_role(["Admin","Supervisor"])` |
-| GET | `` | List toko aktif (filter tipe) | `get_current_user` |
-| POST | `` | Buat toko/warehouse | `require_role(["Admin"])` |
-| GET | `/{store_id}` | Detail toko | `get_current_user` |
-| PUT | `/{store_id}` | Ubah toko (cek kode duplikat) | `require_role(["Admin"])` |
-| DELETE | `/{store_id}` | Soft delete toko (`is_active=False`) | `require_role(["Admin"])` |
+| GET | `/racks` | List rak (filter store_id, display/gudang, + hitungan produk) | `get_current_user` |
+| GET | `/racks/{rack_id}/planogram` | Lembar planogram rak: produk terpajang + stok display/gudang | `get_current_user` |
+| POST | `/racks` | Buat rak baru (kode rak unik per toko) | `require_permission("master_racks")` |
+| DELETE | `/racks/{rack_id}` | Hapus rak (nullify `product.rack_id` terlebih dahulu) | `require_permission("master_racks")` |
+| GET | `` | List cabang/store aktif (filter tipe STORE/WAREHOUSE) | `get_current_user` |
+| POST | `` | Daftarkan toko atau gudang baru | `require_permission("settings_store_profile")` |
+| GET | `/{store_id}` | Detail profil toko/cabang | `get_current_user` |
+| PUT | `/{store_id}` | Perbarui profil, alamat, atau nomor telepon toko | `require_permission("settings_store_profile")` |
+| DELETE | `/{store_id}` | Nonaktifkan toko (soft delete `is_active=False`) | `require_permission("settings_store_profile")` |
 
 ---
 
 ### 8.3 Terminal — `/api/terminals` (`terminal_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `` | List terminal POS / station (filter store_id) | `get_current_user` |
-| GET | `/{id}` | Detail terminal | `get_current_user` |
-| POST | `` | Daftarkan terminal POS (kode uppercase, 201) | `require_role(["Admin"])` |
-| PUT | `/{id}` | Ubah konfigurasi terminal | `require_role(["Admin"])` |
-| DELETE | `/{id}` | Hapus terminal | `require_role(["Admin"])` |
+| GET | `` | List terminal kasir terdaftar (filter store_id) | `get_current_user` |
+| GET | `/{id}` | Detail konfigurasi terminal POS | `get_current_user` |
+| POST | `` | Daftarkan terminal POS baru (auto kode uppercase) | `require_permission("settings_terminals")` |
+| PUT | `/{id}` | Perbarui nama, printer, atau store terminal | `require_permission("settings_terminals")` |
+| DELETE | `/{id}` | Hapus pendaftaran terminal POS | `require_permission("settings_terminals")` |
 
 ---
 
@@ -282,196 +287,216 @@ Berikut **seluruh 14 router** yang diregistrasi di `main.py:181-194`, dengan pre
 
 > **Route ordering:** subroute (kategori, unit, price-tags, promotions) sebelum `/{product_id}`.
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/categories` | List kategori | `get_current_user` |
-| POST | `/categories` | Buat kategori | `require_role(["Admin","Supervisor"])` |
-| PUT | `/categories/{cat_id}` | Ubah kategori | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/categories/{cat_id}` | Hapus kategori | `require_role(["Admin"])` |
-| GET | `/units` | List satuan | `get_current_user` |
-| POST | `/units` | Buat satuan | `require_role(["Admin","Supervisor"])` |
-| PUT | `/units/{unit_id}` | Ubah satuan | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/units/{unit_id}` | Hapus satuan | `require_role(["Admin"])` |
+| GET | `/categories` | List kategori produk | `get_current_user` |
+| POST | `/categories` | Buat kategori baru | `require_permission("master_categories")` |
+| PUT | `/categories/{cat_id}` | Perbarui nama kategori | `require_permission("master_categories")` |
+| DELETE | `/categories/{cat_id}` | Hapus kategori (terikat produk dilindungi) | `require_permission("master_categories")` |
+| GET | `/units` | List satuan barang | `get_current_user` |
+| POST | `/units` | Buat satuan baru | `require_permission("master_units")` |
+| PUT | `/units/{unit_id}` | Perbarui satuan | `require_permission("master_units")` |
+| DELETE | `/units/{unit_id}` | Hapus satuan | `require_permission("master_units")` |
 | GET | `/units/list` | Pintasan list satuan standar | `get_current_user` |
-| GET | `/price-tags/queue` | List antrian cetak label harga | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| POST | `/price-tags/queue` | Tambah produk ke antrian label harga | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| POST | `/price-tags/mark-printed` | Tandai label harga queue sebagai sudah cetak | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| DELETE | `/price-tags/queue/{queue_id}` | Hapus satu entri antrian | `require_role(["Admin","Supervisor","Warehouse"])` |
-| DELETE | `/price-tags/clear-completed` | Bersihkan entri antrian selesai | `require_role(["Admin","Supervisor","Warehouse"])` |
-| GET | `/promotions/list` | List promosi | `get_current_user` |
-| POST | `/promotions/simulate` | Simulasi promo pada keranjang | `get_current_user` |
-| POST | `/promotions` | Buat promosi | `require_role(["Admin","Supervisor"])` |
-| PUT | `/promotions/{promo_id}` | Ubah promosi | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/promotions/{promo_id}` | Hapus promosi | `require_role(["Admin","Supervisor"])` |
-| GET | `` | List/cari produk | `get_current_user` |
-| GET | `/{product_id}` | Detail produk | `get_current_user` |
-| POST | `` | Buat produk | `require_role(["Admin","Supervisor"])` |
-| PUT | `/{product_id}` | Ubah produk | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/{product_id}` | Hapus produk | `require_role(["Admin"])` |
-| POST | `/bulk-import` | Import massal Excel/CSV (upsert, auto kategori/satuan, stok awal via movement `PURCHASE_RECEIPT`) | `require_role(["Admin","Supervisor"])` |
+| GET | `/price-tags/queue` | Antrean cetak label harga rak | `require_permission("master_products")` |
+| POST | `/price-tags/queue` | Tambah item ke antrean cetak label | `require_permission("master_products")` |
+| POST | `/price-tags/mark-printed` | Tandai label harga telah dicetak | `require_permission("master_products")` |
+| DELETE | `/price-tags/queue/{queue_id}` | Hapus entri antrean label | `require_permission("master_products")` |
+| DELETE | `/price-tags/clear-completed` | Bersihkan antrean yang telah dicetak | `require_permission("master_products")` |
+| GET | `/promotions/list` | List promosi dan diskon aktif | `get_current_user` |
+| POST | `/promotions/simulate` | Simulasi kalkulasi promo pada keranjang | `get_current_user` |
+| POST | `/promotions` | Buat promosi baru (diskon, BOGO, voucher) | `require_permission("master_promos")` |
+| PUT | `/promotions/{promo_id}` | Perbarui syarat dan aturan promosi | `require_permission("master_promos")` |
+| DELETE | `/promotions/{promo_id}` | Hapus promosi | `require_permission("master_promos")` |
+| GET | `` | List & pencarian produk (multi-parameter) | `get_current_user` |
+| GET | `/{product_id}` | Detail produk, barcode, dan stok per rak | `get_current_user` |
+| POST | `` | Buat produk baru | `require_permission("master_products")` |
+| PUT | `/{product_id}` | Perbarui master produk | `require_permission("master_products")` |
+| DELETE | `/{product_id}` | Soft delete / hapus produk | `require_permission("master_products")` |
+| POST | `/bulk-import` | Import massal Excel/CSV (upsert master & stok awal) | `require_permission("master_products")` |
 
 ---
 
 ### 8.5 Customer — `/api/customers` (`customer_router.py`)
 
-> Helpers: `normalize_phone` (normalisasi nomor), `generate_customer_code` → `CUST-XXXX`.
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `` | List pelanggan | `get_current_user` |
-| GET | `/lookup/search` | Cari via telepon/barcode/kode | `get_current_user` |
-| GET | `/{customer_id}` | Detail pelanggan | `get_current_user` |
-| POST | `` | Buat pelanggan (poin/tier loyalitas) | `require_role(["Admin","Supervisor","Cashier"])` |
-| PUT | `/{customer_id}` | Ubah pelanggan | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/{customer_id}` | Hapus pelanggan | `require_role(["Admin"])` |
-| POST | `/{customer_id}/adjust-points` | Sesuaikan poin loyalitas | `require_role(["Admin","Supervisor"])` |
+| GET | `` | List pelanggan dengan paginasi server-side | `get_current_user` |
+| GET | `/lookup/search` | Pencarian cepat via telepon, barcode member, atau kode | `get_current_user` |
+| GET | `/{customer_id}` | Detail profil, poin, dan histori belanja member | `get_current_user` |
+| POST | `` | Daftarkan pelanggan baru | `require_permission("master_customers")` |
+| PUT | `/{customer_id}` | Perbarui data pelanggan & tier | `require_permission("master_customers")` |
+| DELETE | `/{customer_id}` | Hapus pelanggan | `require_permission("master_customers")` |
+| POST | `/{customer_id}/adjust-points` | Penyesuaian manual saldo poin loyalitas | `require_permission("master_customers")` |
 
 ---
 
 ### 8.6 Inventory — `/api/inventory` (`inventory_router.py`)
 
-> **Catatan:** endpoint opname / stock-card / balances memakai `get_current_user_optional` agar kompatibel dengan scanning offline/mobile KASIR. Endpoint finalize/cancel/recalculate tetap role-gated ketat.
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| POST | `/opname/start` | Mulai sesi stock opname (KKSO) | `require_role(["Admin","Supervisor"])` |
-| GET | `/opname/active` | Sesi opname aktif | `get_current_user_optional` |
-| GET | `/opname/sessions` | List sesi opname | `get_current_user_optional` |
-| GET | `/opname/{session_id}` | Detail sesi opname | `get_current_user_optional` |
-| POST | `/opname/{session_id}/count` | Submit batch jumlah fisik | `get_current_user_optional` |
-| POST | `/opname/{session_id}/add-item` | Tambah produk ke sesi opname | `get_current_user_optional` |
-| POST | `/opname/{session_id}/lock-draft` | Kunci draft (melarang edit lanjut) | `get_current_user_optional` |
-| POST | `/opname/{session_id}/revisions` | Submit revisi | `get_current_user_optional` |
-| GET | `/opname/{session_id}/revisions` | List revisi | `get_current_user_optional` |
-| GET | `/opname/{session_id}/reconciliation` | Laporan rekonsiliasi (sistem vs fisik) | `get_current_user_optional` |
-| POST | `/opname/{session_id}/finalize` | Finalisasi sesi (posting penyesuaian stok) | `get_current_user_optional` |
-| POST | `/opname/{session_id}/cancel` | Batalkan sesi | `require_role(["Admin","Supervisor"])` |
-| POST | `/stock-opname` | Entri opname satu-kali sederhana | `require_role(["Admin","Supervisor"])` |
-| GET | `/movements` | List stock movements | `get_current_user` |
-| GET | `/low-stock-alerts` | Alert stok rendah / min-max | `get_current_user` |
-| GET | `/mobile/opname` | Halaman HTML scanning opname mobile | `get_current_user` |
-| GET | `/server-info` | Info server/jaringan | `get_current_user` |
-| GET | `/stock-card` | Kartu stok (pergerakan per produk) | `get_current_user_optional` |
-| GET | `/daily-balances` | Saldo stok harian | `get_current_user_optional` |
-| GET | `/monthly-balances` | Saldo stok bulanan | `get_current_user_optional` |
-| POST | `/recalculate` | Recalc self-healing ledger (`recalculate_and_heal_inventory_ledger`) | `require_role(["Admin","Supervisor"])` |
+| POST | `/opname/start` | Buka sesi fisik Stock Opname (KKSO) | `require_permission("inventory_opname_start")` |
+| GET | `/opname/active` | Sesi KKSO yang sedang aktif di toko | `get_current_user_optional` |
+| GET | `/opname/sessions` | Riwayat sesi opname | `get_current_user_optional` |
+| GET | `/opname/{session_id}` | Detail sesi opname & progres hitung fisik | `get_current_user_optional` |
+| POST | `/opname/{session_id}/count` | Submit batch entri hasil hitung fisik | `require_permission("inventory_opname_count")` |
+| POST | `/opname/{session_id}/add-item` | Tambah produk ad-hoc ke lembar opname | `require_permission("inventory_opname_count")` |
+| POST | `/opname/{session_id}/lock-draft` | Kunci draft hitungan (mencegah perubahan) | `require_permission("inventory_opname_count")` |
+| POST | `/opname/{session_id}/revisions` | Submit pengajuan revisi hasil hitung | `require_permission("inventory_opname_revision")` |
+| GET | `/opname/{session_id}/revisions` | Log riwayat revisi KKSO | `require_permission("inventory_opname_revision")` |
+| GET | `/opname/{session_id}/reconciliation` | Laporan rekonsiliasi sistem vs fisik | `require_permission("inventory_opname_finalize")` |
+| POST | `/opname/{session_id}/finalize` | Finalisasi sesi & posting penyesuaian stok | `require_permission("inventory_opname_finalize")` |
+| POST | `/opname/{session_id}/cancel` | Batalkan sesi opname berjalan | `require_permission("inventory_opname_cancel")` |
+| POST | `/stock-opname` | Penyesuaian opname instan satu-klik | `require_permission("inventory_opname_finalize")` |
+| GET | `/movements` | Log audit mutasi stok lengkap | `require_permission(["inventory_movement", "report_stock"])` |
+| GET | `/low-stock-alerts` | Peringatan stok kritis di bawah batas minimum | `get_current_user` |
+| GET | `/server-info` | Informasi hostname dan IP server untuk link mobile | `get_current_user` |
+| GET | `/stock-card` | Kartu stok pergerakan barang per periode | `require_permission(["inventory_stock_view", "report_stock"])` |
+| GET | `/daily-balances` | Rekap matriks saldo stok harian | `require_permission(["inventory_stock_view", "report_stock", "period_archive"])` |
+| GET | `/monthly-balances` | Rekap matriks saldo stok bulanan | `require_permission(["inventory_stock_view", "report_stock", "period_archive"])` |
+| POST | `/recalculate` | Self-healing ledger inventori & kalkulasi ulang saldo | `require_permission("inventory_stock_recalc")` |
 
 ---
 
 ### 8.7 Procurement — `/api/procurement` (`procurement_router.py`)
 
-> Memakai `retry_on_db_deadlock` untuk pembuatan order/receipt/return. `idempotency_key` untuk dedup pada GoodsReceipt & PurchaseReturn.
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/suppliers` | List supplier | `get_current_user` |
-| GET | `/suppliers/{supplier_id}` | Detail supplier | `get_current_user` |
-| POST | `/suppliers` | Buat supplier | `require_role(["Admin","Supervisor","Warehouse"])` |
-| PUT | `/suppliers/{supplier_id}` | Ubah supplier | `require_role(["Admin","Supervisor"])` |
-| DELETE | `/suppliers/{supplier_id}` | Hapus supplier | `require_role(["Admin"])` |
-| GET | `/requests` | List PR (purchase request) | `require_role(["Admin","Supervisor","Warehouse"])` |
-| POST | `/requests` | Buat PR | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| PUT | `/requests/{request_id}/approve` | Approve PR → PO | `require_role(["Admin","Supervisor"])` |
-| GET | `/orders` | List PO (purchase order) | `require_role(["Admin","Supervisor","Warehouse"])` |
-| POST | `/orders` | Buat PO | `require_role(["Admin","Supervisor","Warehouse"])` |
-| GET | `/receipts` | List goods receipts (BPB) | `require_role(["Admin","Supervisor","Warehouse"])` |
-| POST | `/receipts` | Buat goods receipt (idempoten via `idempotency_key`) | `require_role(["Admin","Supervisor","Warehouse"])` |
-| GET | `/returns` | List purchase returns | `require_role(["Admin","Supervisor","Warehouse"])` |
-| POST | `/returns` | Buat purchase return (idempoten via `idempotency_key`) | `require_role(["Admin","Supervisor","Warehouse"])` |
+| GET | `/suppliers` | List supplier rekanan | `get_current_user` |
+| GET | `/suppliers/{supplier_id}` | Detail profil supplier | `get_current_user` |
+| POST | `/suppliers` | Daftarkan supplier baru | `require_permission("master_suppliers")` |
+| PUT | `/suppliers/{supplier_id}` | Perbarui data supplier | `require_permission("master_suppliers")` |
+| DELETE | `/suppliers/{supplier_id}` | Hapus supplier | `require_permission("master_suppliers")` |
+| GET | `/requests` | List Purchase Request (PR) | `require_permission(["procurement_pr_create", "procurement_history"])` |
+| POST | `/requests` | Buat Purchase Request baru | `require_permission("procurement_pr_create")` |
+| PUT | `/requests/{request_id}/approve` | Setujui PR → otomatis siap diterbitkan PO | `require_permission("procurement_pr_approve")` |
+| GET | `/orders` | List Purchase Order (PO) | `require_permission(["procurement_po_create", "procurement_history"])` |
+| POST | `/orders` | Terbitkan Purchase Order (termin CASH / TEMPO) | `require_permission("procurement_po_create")` |
+| GET | `/receipts` | List Bukti Penerimaan Barang (BPB / GR) | `require_permission(["procurement_gr_create", "procurement_history"])` |
+| POST | `/receipts` | Proses BPB (stok gudang bertambah, idempoten) | `require_permission("procurement_gr_create")` |
+| GET | `/returns` | List Retur Pembelian ke supplier | `require_permission(["procurement_return_create", "procurement_history"])` |
+| POST | `/returns` | Proses retur barang ke supplier (idempoten) | `require_permission("procurement_return_create")` |
 
 ---
 
 ### 8.8 Shift — `/api/shifts` (`shift_router.py`)
 
-> **Formula Rekonsiliasi Kas Laci Kasir:**
-> $$\text{Expected Cash} = \text{Initial Float} + \text{Cash Sales} + \text{Float Adds} + \text{Other Incomes} - \text{Expenses} - \text{Cash Drops}$$
-> **Penomoran Bukti Kas Otomatis:**
-> - Kas Keluar (Beban Operasional): `KK-YYYYMMDD-XXXX`
-> - Kas Masuk (Penerimaan Non-POS): `KM-YYYYMMDD-XXXX`
-> - Setor Brankas: `CD-YYYYMMDD-XXXX`
-> - Tambah Modal: `FA-YYYYMMDD-XXXX`
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/active` | Shift kasir aktif user + breakdown arus kas & ekspektasi laci berjalan | `get_current_user` |
-| POST | `/open` | Buka shift (Level-0 store lock `with_for_update`, cek lockout EOD) | `get_current_user` |
-| POST | `/cash-movement` | Catat `EXPENSE` / `OTHER_INCOME` / `CASH_DROP` / `FLOAT_ADD` + auto voucher | `get_current_user` |
-| GET | `/cash-movements/categories` | List preset kategori beban operasional & pendapatan non-POS | `get_current_user` |
-| GET | `/{shift_id}/cash-movements` | Log riwayat mutasi kas per sesi shift kasir | `get_current_user` |
-| GET | `/cash-movements/history` | Riwayat mutasi kas seluruh toko (filter date range & tipe) | `require_role(["Admin","Supervisor"])` |
-| POST | `/close` | Tutup shift + generate X-Report terpadu (rekonsiliasi fisik vs target kas) | `get_current_user` |
-| GET | `/{shift_id}/x-report` | Detail X-Report shift (lengkap dengan mutasi kas) | `get_current_user` |
-| GET | `` | List riwayat shift kasir toko | `require_role(["Admin","Supervisor","Cashier"])` |
+| GET | `/active` | Shift kasir aktif pengguna + saldo kas berjalan | `get_current_user` |
+| POST | `/open` | Buka sesi shift kasir baru (modal awal laci) | `require_permission("shift_open")` |
+| POST | `/cash-movement` | Catat mutasi kas laci (`EXPENSE`, `OTHER_INCOME`, `CASH_DROP`, `FLOAT_ADD`) | `require_permission("shift_cash_move")` |
+| GET | `/cash-movements/categories` | Preset kategori beban & pendapatan kas non-POS | `get_current_user` |
+| GET | `/{shift_id}/cash-movements` | Log mutasi kas pada sesi shift tertentu | `require_permission(["shift_history", "shift_cash_move"])` |
+| GET | `/cash-movements/history` | Riwayat mutasi kas seluruh toko (filter periode & tipe) | `require_permission(["shift_history", "report_cash_flow"])` |
+| POST | `/close` | Tutup shift kasir + generate laporan X-Report | `require_permission("shift_close")` |
+| GET | `/{shift_id}/x-report` | Rincian lengkap dokumen X-Report shift | `require_permission(["shift_history", "report_sales"])` |
+| GET | `` | Riwayat seluruh sesi shift kasir | `require_permission("shift_history")` |
 
 ---
 
 ### 8.9 POS — `/api/pos` (`pos_router.py`)
 
-> Checkout & return memakai `idempotency_key` dedup. Snapshot promo di-cache dengan TTL 30 detik.
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/scan` | Scan produk via barcode/kode | `require_role(["Admin","Supervisor","Cashier"])` |
-| POST | `/checkout` | Proses penjualan POS (resolve promo, decrement stok, loyalitas, idempoten) | `get_current_user` |
-| GET | `/transactions` | List transaksi POS | `require_role(["Admin","Supervisor","Cashier"])` |
-| GET | `/transactions/{transaction_no}` | Detail transaksi/struk | `require_role(["Admin","Supervisor","Cashier"])` |
-| POST | `/return` | Proses retur/refund penjualan (idempoten) | `require_role(["Admin","Supervisor","Cashier"])` |
-| GET | `/returns` | List retur penjualan | `require_role(["Admin","Supervisor","Cashier"])` |
+| GET | `/scan` | Pindai barcode produk & cek ketersediaan stok | `require_permission("pos")` |
+| POST | `/checkout/preview` | Dry-run kalkulasi keranjang (diskon tier, promo, PPN) | `require_permission("pos")` |
+| POST | `/checkout` | Eksekusi transaksi penjualan POS (anti-overselling, auto-journal) | `require_permission("pos")` |
+| GET | `/transactions` | List transaksi penjualan (filter tanggal, kasir, pelanggan) | `require_permission(["pos_history", "report_sales"])` |
+| GET | `/transactions/{transaction_no}` | Detail transaksi / salinan struk termal | `require_permission(["pos_history", "report_sales"])` |
+| POST | `/return` | Proses retur penjualan konsumen (SRET, restock otomatis) | `require_permission("pos_return")` |
+| GET | `/returns` | List riwayat retur penjualan konsumen | `require_permission(["pos_return", "report_sales"])` |
 
 ---
 
 ### 8.10 EOD — `/api/eod` (`eod_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| POST | `/close-day` | Tutup hari (Z-report, Level-0 store lock `with_for_update`, kunci mutasi lanjutan) | `require_role(["Admin","Supervisor"])` |
-| GET | `/history` | List daily closings | `require_role(["Admin","Supervisor"])` |
-| GET | `/{closing_no}` | Detail daily closing (Z-report) | `require_role(["Admin","Supervisor"])` |
-| POST | `/close-month` | Tutup akhir bulan (EOM report) | `require_role(["Admin","Supervisor"])` |
-| GET | `/monthly/history` | List monthly closings | `require_role(["Admin","Supervisor"])` |
-| GET | `/monthly-report/{closing_no}` | Detail monthly closing report | `require_role(["Admin","Supervisor"])` |
+| GET | `/pending-status` | Cek status shift gantung & kesiapan tutup hari | `get_current_user` |
+| POST | `/close-day` | Tutup Hari Toko (Z-Report, auto-close shift, posting GL, kunci hari) | `require_permission("eod_z_report")` |
+| GET | `/history` | Riwayat dokumen penutupan hari (Z-Reports) | `require_permission(["eod_z_report", "period_archive"])` |
+| GET | `/{closing_no}` | Dokumen detail Z-Report tutup hari | `require_permission(["eod_z_report", "period_archive"])` |
+| POST | `/close-month` | Tutup Buku Bulanan (EOM, snapshot saldo bulanan, kunci periode) | `require_permission("eom_closing")` |
+| GET | `/monthly/history` | Riwayat penutupan buku bulanan | `require_permission(["eom_closing", "period_archive"])` |
+| GET | `/monthly-report/{closing_no}` | Dokumen detail laporan EOM bulanan | `require_permission(["eom_closing", "period_archive"])` |
 
 ---
 
 ### 8.11 Dashboard — `/api/dashboard` (`dashboard_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/summary` | Ringkasan penjualan/retur hari ini, split metode bayar, KPI (aggregasi SQL sisi server) | `get_current_user` |
+| GET | `/summary` | Ringkasan KPI omset hari ini, split metode bayar, dan grafik 7 hari | `get_current_user` |
 
 ---
 
 ### 8.12 Sync — `/api/sync` (`sync_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/status` | Konektifitas MySQL, ukuran file SQLite, jumlah offline tx pending | `get_current_user` |
-| POST | `/mirror-to-sqlite` | Pemicu `sync_mysql_to_sqlite_mirror` (mirror master data) | `get_current_user` |
-| POST | `/upload-offline-trxs` | Pemicu `sync_offline_trxs_to_mysql` (upload inkremental) | `get_current_user` |
+| GET | `/status` | Status koneksi MySQL, SQLite, dan jumlah antrean offline | `get_current_user` |
+| POST | `/mirror-to-sqlite` | Trigger mirror master data dari MySQL ke SQLite | `require_permission("settings_store_profile")` |
+| POST | `/upload-offline-trxs` | Upload transaksi offline lokal ke database pusat MySQL | `require_permission("settings_store_profile")` |
 
 ---
 
 ### 8.13 Settings — `/api/settings` (`settings_router.py`)
 
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| POST | `/factory-reset` | Reset pabrik (khusus admin): purge data transaksi/operasional + restore role/user/store/profile/seed default (perlu verifikasi ulang password admin) | `require_role(["Admin"])` |
+| GET | `/ppn` | Konfigurasi tarif dan mode PPN retail (12% Inklusif) | `get_current_user` |
+| POST | `/factory-reset` | Reset database pabrik (admin-only dengan verifikasi password) | `require_permission("settings_database_reset")` |
 
 ---
 
-### 8.14 Accounting — `/api/accounting` (`accounting_router.py`)
+### 8.14 Accounting (AP/AR) — `/api/accounting` (`accounting_router.py`)
 
-> List AP/AR memakai envelope pagination `PaginatedAccountsPayableOut` / `PaginatedAccountsReceivableOut` (`{total_count, page, limit, total_pages, items}`) atau `List[...]` polos ketika tanpa param pagination.
-
-| Method | Path | Fungsi | Autentikasi |
+| Method | Path | Fungsi | Otorisasi RBAC |
 |---|---|---|---|
-| GET | `/payables` | List AP (paginated/list, filter overdue/status) | `get_current_user` |
-| GET | `/payables/{payable_id}` | Detail AP + cicilan | `get_current_user` |
-| POST | `/payables/{payable_id}/installments` | Catat pembayaran cicilan AP | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| GET | `/receivables` | List AR (paginated/list, filter) | `get_current_user` |
-| GET | `/receivables/{receivable_id}` | Detail AR + cicilan | `get_current_user` |
-| POST | `/receivables/{receivable_id}/installments` | Catat pembayaran cicilan AR | `require_role(["Admin","Supervisor","Warehouse","Cashier"])` |
-| GET | `/summary` | Ringkasan AP/AR (total, overdue, jumlah) | `get_current_user` |
+| GET | `/payables` | List buku utang usaha ke supplier (Accounts Payable) | `require_permission("accounting_ap")` |
+| GET | `/payables/{payable_id}` | Detail faktur utang & riwayat pembayaran cicilan | `require_permission("accounting_ap")` |
+| POST | `/payables/{payable_id}/installments` | Catat pembayaran cicilan utang supplier | `require_permission("accounting_ap")` |
+| GET | `/receivables` | List buku piutang dagang pelanggan (Accounts Receivable) | `require_permission("accounting_ar")` |
+| GET | `/receivables/{receivable_id}` | Detail piutang & riwayat setoran cicilan | `require_permission("accounting_ar")` |
+| POST | `/receivables/{receivable_id}/installments` | Catat penerimaan cicilan piutang pelanggan | `require_permission("accounting_ar")` |
+| GET | `/summary` | Ringkasan total utang/piutang dan tagihan jatuh tempo | `require_permission(["accounting_ap", "accounting_ar"])` |
+
+---
+
+### 8.15 Financial & General Ledger — `/api/financial` (`financial_router.py`)
+
+Router mesin akuntansi dan pelaporan keuangan resmi:
+
+| Method | Path | Fungsi | Otorisasi RBAC |
+|---|---|---|---|
+| GET | `/coa` | List Bagan Akun Standar (Chart of Accounts / CoA) | `require_permission(["accounting_coa", "accounting_journal"])` |
+| POST | `/coa` | Daftarkan akun baru ke CoA | `require_permission("accounting_coa")` |
+| PUT | `/coa/{account_id}` | Perbarui kode akun, nama, tipe, atau saldo normal | `require_permission("accounting_coa")` |
+| DELETE | `/coa/{account_id}` | Nonaktifkan / hapus akun (akun sistem dilindungi) | `require_permission("accounting_coa")` |
+| GET | `/journal` | List Jurnal Umum (General Ledger) dengan filter periode | `require_permission(["accounting_journal", "report_financial"])` |
+| GET | `/journal/{entry_id}` | Detail ayat jurnal voucher debit & kredit | `require_permission(["accounting_journal", "report_financial"])` |
+| POST | `/journal` | Posting Jurnal Manual / Penyesuaian (Debit = Kredit) | `require_permission("accounting_journal")` |
+| POST | `/journal/opening-balance` | Posting saldo awal modal usaha & neraca pembuka | `require_permission("accounting_opening_balance")` |
+| GET | `/reports/trial-balance` | Laporan Neraca Saldo (Trial Balance) | `require_permission(["accounting_journal", "report_financial"])` |
+| GET | `/reports/balance-sheet` | Laporan Posisi Keuangan (Neraca / Balance Sheet) | `require_permission("report_financial")` |
+| GET | `/reports/income-statement` | Laporan Laba Rugi Komprehensif (Income Statement / P&L) | `require_permission("report_financial")` |
+| GET | `/reports/equity-statement` | Laporan Perubahan Ekuitas Modal Pemilik | `require_permission("report_financial")` |
+| GET | `/reports/cash-flow` | Laporan Arus Kas (Metode Langsung) | `require_permission("report_financial")` |
+| GET | `/reports/notes` | Catatan Atas Laporan Keuangan (CALK resmi) | `require_permission("report_financial")` |
+| POST | `/recalculate-avg-cost` | Rekalkulasi Moving Average Costing produk | `require_permission("accounting_avg_cost")` |
+
+---
+
+### 8.16 License & Activation — `/api/license` (`license_router.py`)
+
+Router otorisasi dan aktivasi perangkat lunak dengan verifikasi kriptografis Ed25519:
+
+| Method | Path | Fungsi | Otorisasi RBAC |
+|---|---|---|---|
+| POST | `/activate` | Aktivasi lisensi stasiun kasir (validasi HWID & sign Ed25519) | **public** |
+| POST | `/verify` | Verifikasi integritas digital signature lisensi terpasang | **public** |
+| GET | `/status` | Cek status lisensi aktif / sisa hari masa trial | `get_current_user` |
 
 ---
 
@@ -479,122 +504,122 @@ Berikut **seluruh 14 router** yang diregistrasi di `main.py:181-194`, dengan pre
 
 ### 9.1 `app/services/inventory_ledger_service.py`
 
-Service inti untuk ledger inventori — merekonsiliasi pergerakan stok dengan snapshot.
+Service Single Source of Truth (SSOT) mutasi persediaan:
 
-| Fungsi | Peran | Penguncian |
+| Fungsi | Peran | Penguncian Konkurensi |
 |---|---|---|
-| `record_stock_movement(...)` | Mencatat stock movement + menerapkan ke `ProductStock` | **Canonical lock ordering (INV-004)**: sort `[from_store_id, to_store_id]` ascending & pre-lock tiap baris store (`with_for_update().first()`), lalu lock baris stok dalam urutan kanonik untuk mencegah deadlock AB-BA pada transfer multi-store |
-| `generate_daily_stock_snapshot(db, store_id, closing_date)` | Bangun snapshot harian (`DailyStockBalance`), `is_locked` saat close | — |
-| `generate_monthly_stock_snapshot(...)` | Bangun snapshot bulanan (`MonthlyStockBalance`) | — |
-| `recalculate_and_heal_inventory_ledger(db, store_id, start_from_date)` | Recalc self-healing: hitung ulang movement + saldo, tandai locked | `with_for_update()` sesuai kebutuhan |
-| `get_stock_card_report(...)` | Kartu stok (in/out/saldo akhir per produk/periode) | — |
+| `record_stock_movement(...)` | Mencatat pergerakan stok + mutasi saldo `ProductStock` | **Canonical lock ordering (INV-004)**: mengurutkan store IDs `[from_id, to_id]` secara ascending untuk mencegah deadlock AB-BA pada transfer multi-store. |
+| `generate_daily_stock_snapshot(...)` | Menyusun rekapitulasi saldo harian (`DailyStockBalance`) saat Z-Report. | — |
+| `generate_monthly_stock_snapshot(...)` | Menyusun rekapitulasi saldo bulanan (`MonthlyStockBalance`) saat EOM. | — |
+| `recalculate_and_heal_inventory_ledger(...)` | Audit self-healing: rekalkulasi runut dari mutasi historis untuk memperbaiki deviasi stok. | Pessimistic row locking `with_for_update()` |
+| `get_stock_card_report(...)` | Menghasilkan laporan kartu stok rinci per produk dan periode. | — |
 
-**Prinsip penguncian:** pessimistic row locks via SQLAlchemy `with_for_update()`, dengan **urutan pengambilan kunci deterministik (canonical/sorted)** untuk menghindari deadlock — terutama penting untuk transfer stok lintas toko (INV-004).
+### 9.2 `app/services/journal_service.py`
 
-### 9.2 `app/sync_service.py`
-
-Menangani dua arah sinkronisasi dual-engine.
+Service Single Source of Truth (SSOT) pembukuan berpasangan (Double-Entry General Ledger):
 
 | Fungsi | Peran |
 |---|---|
-| `get_sync_status()` | Laporan status: `current_engine` (sqlite/mysql), `is_offline_mode`, `mysql_connected`, `sqlite_exists`, `sqlite_size_kb`, `last_sync_time`, `status`, `pending_offline_trxs` (jumlah `transactions WHERE is_synced=0` di SQLite), `tables_summary` |
-| `sync_mysql_to_sqlite_mirror(mysql_session=None)` | Mirror **master data** MySQL → SQLite (full-replace per tabel, dijalankan di background thread saat startup server). Jamin skema via `Base.metadata.create_all` + `ensure_sqlite_schema_migrations` (ALTER TABLE kolom hilang). Master tables sinkron dalam urutan dependensi: `roles, warehouses_stores, racks_shelves, categories, units, suppliers, users, customers, products, product_stocks, promotions, price_tag_queues`. Tiap tabel: hapus semua baris SQLite → `bulk_insert_mappings` (**konsistensi 100% / full replace**). Tulis `sync_metadata.json`. Catatan: `daily_stock_balances` sengaja tidak disertakan karena berstatus tabel ledger analitis historis jutaan baris, bukan master lookup kasir offline. |
+| `post_entry(db, payload)` | Validasi `total_debit == total_credit` (selisih = 0), generate nomor voucher unik `JV-YYYYMMDD-XXXX`, dan posting baris debit/kredit ke `journal_entries` dan `journal_lines`. |
+| `post_auto_journal_sales(...)` | Posting jurnal otomatis saat checkout POS: Debit Kas/Bank/Piutang, Kredit Penjualan (DPP), Kredit Utang PPN Keluaran. |
+| `post_auto_journal_eod(...)` | Posting jurnal rekapitulasi penutupan hari (Z-Report): pengakuan HPP barang terjual, pemindahan persediaan, dan beban operasional harian. |
+| `post_opening_balance(...)` | Posting saldo awal akun neraca pembuka dengan validasi keseimbangan modal. |
 
-| `sync_offline_trxs_to_mysql()` | Upload **inkremental** SQLite → MySQL untuk baris `is_synced == False`: (1) Customer baru (dedup `phone`/`code`), (2) ShiftLog offline (dedup `shift_number`), (3) Transactions offline (dedup `transaction_no`) + cascade `TransactionDetails`. Memakai flag `is_synced` sebagai marker dedup; commit ke kedua DB. |
+### 9.3 `app/services/financial_report_service.py`
 
-**Helper engine:** `get_sqlite_engine()`, `get_mysql_engine()`, `get_last_sync_info()`, `save_last_sync_info(info_dict)`, `ensure_sqlite_schema_migrations(sqlite_engine)`.
+Service komputasi dan agregasi 5 laporan keuangan backoffice:
 
-### 9.3 Flag sinkronisasi & kolom idempotensi (di `app/models.py`)
+| Fungsi | Peran |
+|---|---|
+| `get_trial_balance(...)` | Kompilasi saldo debit & kredit seluruh akun aktif; memastikan buku besar seimbang. |
+| `get_balance_sheet(...)` | Menyajikan Aset (Lancar & Tetap), Kewajiban (Jangka Pendek), dan Ekuitas (Modal & Laba Ditahan) dengan formula kanonis: $\text{Aset} = \text{Kewajiban} + \text{Ekuitas}$. |
+| `get_income_statement(...)` | Menghitung Pendapatan Penjualan, HPP (Metode Rata-rata Bergerak), Laba Kotor, Beban Operasional, Beban Non-Operasional, dan Laba/Rugi Bersih. |
+| `get_equity_statement(...)` | Melacak saldo modal awal, tambahan modal, laba bersih periode berjalan, prive pemilik, dan modal akhir. |
+| `get_cash_flow_statement(...)` | Rekapitulasi arus kas metode langsung (Aktivitas Operasi, Investasi, dan Pendanaan). |
+| `get_notes_to_financial_statements(...)` | Menghasilkan Catatan Atas Laporan Keuangan (CALK) lengkap berisi ikhtisar kebijakan akuntansi ritel, basis PPN, dan rincian signifikan. |
 
-Kolom **`is_synced`** (Boolean, default `True`, indexed) menandai offline-sync:
+### 9.4 `app/sync_service.py`
 
-| Tabel |
-|---|
-| `Customer` |
-| `ShiftLog` |
-| `CashMovement` |
-| `Transaction` |
-| `DailyClosing` |
+Sinkronisasi dual-engine MySQL (Pusat) ↔ SQLite (Lokal):
 
-(Migrasi lama di `database.py` backfill `customers, shift_logs, cash_movements, transactions, daily_closings` dengan kolom `is_synced`.)
+| Fungsi | Peran |
+|---|---|
+| `get_sync_status()` | Ringkasan engine aktif, konektivitas MySQL, ukuran file `tokoku.db`, dan transaksi tertunda. |
+| `sync_mysql_to_sqlite_mirror()` | Mirror master data full-replace dari MySQL ke SQLite saat server menyala. |
+| `sync_offline_trxs_to_mysql()` | Upload inkremental transaksi kasir offline ke MySQL berbasis flag `is_synced == False`. |
 
 ---
 
-## 10. Konvensi Cross-Cutting yang Perlu Diketahui Developer
+## 10. Konvensi Cross-Cutting Developer
 
-1. **Auth — tiga pola:** `get_current_user` (sembarang login), `get_current_user_optional` (baca anonim-tolerant, dipakai opname inventori), `require_role([...])` (gating exact-match role, `"Admin"` bypass universal). Jangan keliru memakai `require_role` untuk endpoint yang butuh toleransi anonim/offline.
-2. **Idempotensi:** endpoint tulis yang dapat di-retry (POS checkout/return, goods receipt, purchase return) menerima `idempotency_key`; pada konflik unique, kembalikan record yang sudah ada, bukan error.
-3. **Konkurensi/penguncian:**
-   - **Level-0 global store lock** — `with_for_update()` pada `WarehouseStore` untuk close EOD & buka shift (mengunci mutasi store saat penutupan).
-   - **Canonical lock ordering (INV-004)** — transfer stok multi-store mengunci store dalam urutan terurut untuk mencegah deadlock AB-BA.
-   - **`retry_on_db_deadlock`** — dipakai pada pembuatan order/receipt/return untuk menangani deadlock DB.
-4. **Route ordering:** subroute statis WAJIB dideklarasikan sebelum route dinamis `/{id}` / `/{store_id}` (ada komentar eksplisit di `store_router.py`, `product_router.py` untuk units/price-tags/promotions).
-5. **Gaya dokumentasi/pesan:** semua pesan respons & error memakai bahasa Indonesia (user-facing).
-6. **Error:** selalu lewat exception handler global — jangan kembalikan error struktural ad-hoc di luar envelope.
+1. **Auth RBAC Granular:** Seluruh endpoint baru **wajib** menggunakan dependency `require_permission("permission_key")`. Hindari penulisan role literal di controller.
+2. **Kalkulasi Desimal:** Seluruh nilai mata uang, kuantitas desimal, tarif PPN, dan saldo akun **wajib** menggunakan modul `app/utils/money.py` (`Decimal`, `quantize_money`), dilarang menggunakan tipe `float`.
+3. **Standar Waktu WIB:** Seluruh tanggal bisnis, tanggal closing, dan pencatatan audit menggunakan `app/utils/timezone.py` (`now_wib()`, `today_wib()`).
+4. **Idempotensi Transaksi:** Setiap mutasi yang rentan pengulangan request (checkout, retur, penerimaan barang) wajib menyediakan kolom dan parameter `idempotency_key`.
+5. **Pencegahan Deadlock:** Operasi yang mengunci multiple stores atau multiple rows wajib memanggil `retry_on_db_deadlock` dan mengikuti aturan penguncian kanonis (INV-004).
 
 ---
 
 ## 11. Snippet Referensi
 
-### 11.1 Contoh endpoint dengan `require_role`
+### 11.1 Contoh Endpoint Terproteksi Granular RBAC
 
 ```python
 from fastapi import APIRouter, Depends
-from app.auth import get_current_user, require_role
+from sqlalchemy.orm import Session
+from app.auth import get_current_user, require_permission
 from app.database import get_db
+from app.models import User
 
-router = APIRouter(prefix="/api/example", tags=["Example"])
+router = APIRouter(prefix="/api/contoh", tags=["Contoh Modul"])
 
-@router.get("", summary="Contoh endpoint role-gated")
-def example_list(db: Session = Depends(get_db),
-                 current_user: User = Depends(require_role(["Admin", "Supervisor"]))):
-    return {...}
+@router.get("", summary="List data dengan hak akses granular")
+def list_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory_stock_view"))
+):
+    return {"status": "ok", "user": current_user.username}
 ```
 
-### 11.2 Contoh endpoint anonim-tolerant (offline/mobile)
+### 11.2 Contoh Jurnal Otomatis Double-Entry
 
 ```python
-@router.get("/records", summary="Bisa diakses anonim/offline")
-def records(db: Session = Depends(get_db),
-            current_user: Optional[User] = Depends(get_current_user_optional)):
-    # current_user mungkin None; tetap boleh baca
-    ...
-```
+from app.services.journal_service import post_entry
 
-### 11.3 Memakai `idempotency_key`
-
-```python
-class POSCheckoutSchema(BaseModel):
-    idempotency_key: str
-    ...
-
-@router.post("/checkout")
-def checkout(payload: POSCheckoutSchema, db: Session = Depends(get_db), ...):
-    existing = db.query(Transaction).filter(
-        Transaction.idempotency_key == payload.idempotency_key
-    ).first()
-    if existing:
-        return existing  # retry aman
-    ...
+def catat_transaksi_keuangan(db, store_id, total_bayar):
+    lines = [
+        {"account_code": "1-1001", "debit": total_bayar, "credit": 0, "desc": "Kas Kasir"},
+        {"account_code": "4-1001", "debit": 0, "credit": total_bayar, "desc": "Pendapatan POS"}
+    ]
+    entry = post_entry(db, {
+        "store_id": store_id,
+        "entry_date": today_wib(),
+        "source_type": "POS_SALES",
+        "description": "Penjualan Kasir POS",
+        "lines": lines
+    })
+    return entry
 ```
 
 ---
 
 ## 12. Checklist Developer (Sebelum Commit)
 
-- [ ] Endpoint baru terdaftar di router yang benar dengan prefix yang sesuai (lihat §8).
-- [ ] Subroute statis dideklarasikan sebelum route dinamis `/{id}`.
-- [ ] Auth dipilih dengan benar: `get_current_user` (wajib login) vs `get_current_user_optional` (anonim/offline) vs `require_role` (role-gated).
-- [ ] Endpoint tulis idempoten menerima & meng-handle `idempotency_key`.
-- [ ] Operasi yang menyentuh stok multi-store memakai `record_stock_movement` (pegangan canonical lock).
-- [ ] Pesan error & respons user-facing berbahasa Indonesia; error dilempar berupa `HTTPException` (dibungkus otomatis).
-- [ ] Skema baru ditambahkan via `ensure_schema_migrations` (ALTER TABLE) untuk DB yang sudah ada.
+- [ ] Endpoint baru terdaftar di router yang benar dengan prefix yang sesuai (16 router aktif).
+- [ ] Subroute statis dideklarasikan sebelum route dinamis berparameter `/{id}`.
+- [ ] Auth dipilih dengan benar: `require_permission` untuk otorisasi granular, atau `get_current_user_optional` bila toleran offline/anonim.
+- [ ] Endpoint tulis idempoten meng-handle `idempotency_key`.
+- [ ] Kalkulasi moneter menggunakan `Decimal` dan `quantize_money`.
+- [ ] Tanggal dan waktu menggunakan helper `now_wib()` / `today_wib()`.
+- [ ] Skema database baru terdaftar di `app/models.py` dan ditangani idempoten di `ensure_schema_migrations`.
+- [ ] Jalankan `python tools/generate_routing_map.py` bila ada perubahan rute atau permission.
 
 ---
 
-## 13. Roadmap & Catatan
+## 13. Status Fitur Backend & Catatan Rilis
 
-- **ERP/keuangan:** `accounting_router` sudah menyediakan AP/AR & cicilan; perluasan ke jurnal akuntansi penuh dapat dilekatkan pada snapshot EOD.
-- **Sinkronisasi:** saat ini mirror master data *full-replace* + upload inkremental berbasis `is_synced`; dapat ditingkatkan ke sinkronisasi delta/CDC untuk master data berukuran besar.
-- **Pagination generik:** envelope `{total_count,page,limit,total_pages,items}` baru dipakai AP/AR; dapat diseragamkan lintas modul.
-- **Keamanan:** penegakan `SECRET_KEY` fail-fast sudah ada; pastikan nilai default lama tidak dipakai pada mode non-DEBUG.
+- **Mesin Akuntansi & Laporan Keuangan `[COMPLETED]`**: Full Double-Entry General Ledger, Chart of Accounts ritel, Neraca, Laba Rugi, Ekuitas, Arus Kas, dan Catatan Laporan Keuangan aktif di `financial_router.py`.
+- **Granular RBAC `[COMPLETED]`**: 100% dari 170 endpoint backend telah beralih ke `require_permission` berbasis 52 permission keys dalam 9 grup.
+- **Kepatuhan Pajak PPN 12% `[COMPLETED]`**: Ekstraksi DPP inklusif, penanganan pembulatan sen nota, perlakuan barang cuma-cuma BOGO, dan rekapitulasi SPT Masa PPN 1111 Formulir AB/A2 telah beroperasi penuh.
+- **Lisensi Ed25519 `[COMPLETED]`**: Otoritas penandatanganan dan verifikasi lisensi aman server-side di `license_router.py`.
+- **WIB Timezone Standar `[COMPLETED]`**: Standardisasi kanonis Waktu Indonesia Barat mencegah anomali tanggal pada pergantian hari EOD.

@@ -1,8 +1,8 @@
 # BUKU PANDUAN PENGGUNA (USER MANUAL)
 # TOKOKU — RETAIL POS & INVENTORY MANAGEMENT SYSTEM
 
-**Versi Aplikasi:** 2.5 (Production Accredited)  
-**Terakhir Diperbarui:** 30 September 2026  
+**Versi Aplikasi:** 2.6 (Production Baseline)  
+**Terakhir Diperbarui:** 16 Oktober 2026  
 **Platform:** Desktop Client (Windows) & Mobile Opname Scanner (Web LAN)
 
 ---
@@ -16,7 +16,7 @@
    - 2.3 [Terminal Kasir POS (Pencarian & Scan Barcode)](#23-terminal-kasir-pos-pencarian--scan-barcode)
    - 2.4 [Manajemen Pelanggan, Member, & Promosi Otomatis](#24-manajemen-pelanggan-member--promosi-otomatis)
    - 2.5 [Transaksi Pending / Parkir Keranjang](#25-transaksi-pending--parkir-keranjang)
-   - 2.6 [Proses Pembayaran (Tunai, Debit, QRIS, Transfer, Kredit/AR)](#26-proses-pembayaran-tunai-debit-qris-transfer-kredit-ar)
+   - 2.6 [Proses Pembayaran & Transparansi PPN 12% Ritel](#26-proses-pembayaran-tunai-debit-qris-transfer-kredit-ar)
    - 2.7 [Cetak & Cetak Ulang Struk (Reprint)](#27-cetak--cetak-ulang-struk-reprint)
    - 2.8 [Retur Penjualan Konsumen (Sales Return)](#28-retur-penjualan-konsumen-sales-return)
    - 2.9 [Mutasi Kas Kasir (Petty Cash & Setoran)](#29-mutasi-kas-kasir-petty-cash--setoran)
@@ -43,6 +43,10 @@
    - 5.6 [Tutup Buku Harian (EOD) & Bulanan (EOM)](#56-tutup-buku-harian-eod--bulanan-eom)
    - 5.7 [Backup & Restore Database (Prosedur Otorisasi Admin)](#57-backup--restore-database-prosedur-otorisasi-admin)
    - 5.8 [Laporan & Ekspor Data Analitik](#58-laporan--ekspor-data-analitik)
+   - 5.9 [Bagan Akun (CoA) & Buku Besar / Jurnal Umum (GL)](#59-bagan-akun-coa--buku-besar--jurnal-umum-gl)
+   - 5.10 [Laporan Keuangan Backoffice (Neraca, Laba Rugi, Ekuitas, Arus Kas, CALK)](#510-laporan-keuangan-backoffice)
+   - 5.11 [Rekapitulasi PPN 12% & e-Faktur Pajak SPT Masa 1111](#511-rekapitulasi-ppn-12--e-faktur-pajak-spt-masa-1111)
+   - 5.12 [Aktivasi Lisensi Aplikasi (Ed25519 Hardware-Locked)](#512-aktivasi-lisensi-aplikasi-ed25519)
 6. [Tabel Lengkap Tombol Pintas (Shortcut Keyboard)](#6-tabel-lengkap-tombol-pintas-shortcut-keyboard)
 7. [Panduan Pemecahan Masalah (Troubleshooting & FAQ)](#7-panduan-pemecahan-masalah-troubleshooting--faq)
 
@@ -50,11 +54,11 @@
 
 ## 1. Pendahuluan & Arsitektur Peran (Role)
 
-Aplikasi **TOKOKU POS & Retail Inventory** adalah sistem kasir dan manajemen persediaan ritel terintegrasi yang menghubungkan kasir di garis depan (*front-office*), gudang (*warehouse*), bagian keuangan (*accounting*), dan pengambil keputusan (*back-office*) dalam satu basis data terpusat.
+Aplikasi **TOKOKU POS & Retail Inventory** adalah sistem kasir dan manajemen persediaan ritel terintegrasi yang menghubungkan kasir di garis depan (*front-office*), gudang (*warehouse*), bagian keuangan (*accounting*), dan pengambil keputusan (*back-office*) dalam satu basis data terpusat (43 tabel ORM, 16 router API, 52 hak akses RBAC terdaftar).
 
 ### 1.1 Matriks Hak Akses Per-Role
 
-Sistem menerapkan model **Role-Based Access Control (RBAC)** ketat untuk mencegah kecurangan dan kesalahan operasional:
+Sistem menerapkan model **Granular Permission-Based Access Control (RBAC)** ketat untuk mencegah kecurangan dan kesalahan operasional:
 
 | Modul / Fitur Sistem | Cashier (Kasir) | Warehouse (Gudang) | Supervisor | Admin / Owner |
 |---|:---:|:---:|:---:|:---:|
@@ -68,9 +72,13 @@ Sistem menerapkan model **Role-Based Access Control (RBAC)** ketat untuk mencega
 | **Input Hitung Fisik Stock Opname (KKSO)** | ❌ | ✅ Penuh | ✅ | ✅ |
 | **Finalisasi & Rekonsiliasi Opname** | ❌ | ❌ | ✅ | ✅ |
 | **Buku Utang (AP) & Piutang (AR)** | ❌ (403) | ❌ (403) | ✅ Baca & Input | ✅ Penuh |
+| **Bagan Akun (CoA) & Jurnal Umum (GL)** | ❌ (403) | ❌ (403) | ❌ (403) | ✅ Penuh |
+| **Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, CALK)** | ❌ (403) | ❌ (403) | ✅ Baca | ✅ Penuh |
+| **Rekapitulasi PPN 12% & e-Faktur Pajak** | ❌ (403) | ❌ (403) | ✅ Baca | ✅ Penuh |
 | **Master Data (Produk, Harga, Supplier)** | ❌ Baca Saja | ❌ Baca Saja | ⚠️ Baca/Ubah Terbatas | ✅ Penuh |
 | **Tutup Hari (EOD) & Tutup Bulan (EOM)** | ❌ | ❌ | ❌ | ✅ Penuh |
 | **Backup & Restore Database** | ❌ (403) | ❌ (403) | ❌ (403) | ✅ Wajib Sandi |
+| **Aktivasi Lisensi Ed25519** | ❌ (403) | ❌ (403) | ❌ (403) | ✅ Penuh |
 
 ### 1.2 Kebijakan Keamanan Akun
 - **Lockout 5x Percobaan Gagal**: Jika pengguna salah memasukkan password sebanyak 5 kali berturut-turut, akun akan dikunci otomatis selama **15 menit** (`HTTP 423 Locked`).
@@ -174,11 +182,15 @@ Gunakan fitur ini jika pembeli sedang antre tiba-tiba ingin mengambil barang tam
 
 Setelah seluruh belanjaan selesai di-scan, tekan tombol **[F12]** untuk membuka jendela dialog pembayaran.
 
+> [!NOTE]
+> **Kepatuhan Pajak PPN 12% Ritel (UU HPP)**:
+> Sistem TOKOKU mengadopsi skema harga ritel **Inklusif PPN 12%**. Harga jual pada rak pajang sudah mencakup PPN sehingga konsumen membayar tepat sesuai harga label. Pada struk belanja konsumen, sistem secara otomatis mengekstrak dan mencantumkan rincian Dasar Pengenaan Pajak (DPP) dan nilai PPN 12% secara transparan sebagai bukti faktur pajak digunggung yang sah.
+
 #### A. Pembayaran Tunai (CASH - F4)
 1. Tekan **[F4]** (atau klik tab Tunai).
 2. Ketik nominal uang yang diterima dari pembeli (atau klik tombol pecahan cepat: `Rp 50.000`, `Rp 100.000`, `Uang Pas`).
 3. Sistem secara otomatis menghitung dan menampilkan nilai **Kembalian** dengan font besar dan jelas.
-4. Tekan **[Enter]** untuk menyelesaikan transaksi. Laci kasir (*drawer*) akan otomatis terbuka dan struk belanja tercetak.
+4. Tekan **[Enter]** untuk menyelesaikan transaksi. Laci kasir (*drawer*) akan otomatis terbuka dan struk belanja langsung tercetak tanpa pop-up dialog (*Silent ESC/POS Print*).
 
 #### B. Pembayaran Kartu Debit / EDC (F7)
 1. Tekan **[F7]** (atau klik tab Debit).
@@ -552,7 +564,67 @@ Modul ini memegang peranan krusial dalam mitigasi bencana kehilangan data (kebak
 ### 5.8 Laporan & Ekspor Data Analitik
 Seluruh laporan transaksi, mutasi stok, dan retur dapat diekspor ke Microsoft Excel (`.xlsx`) atau format teks (`.csv`):
 - Ekspor laporan penjualan telah dilengkapi teknologi **Safe Chunked Fetching** (maksimal 500 baris per paket).
+- Seluruh ekspor CSV dilengkapi proteksi sanitasi karakter formula injection (`'`, mencegah eksekusi formula Excel pada cell berawalan `=`, `+`, `-`, `@`).
 - Anda dapat mengekspor ratusan ribu data historis penjualan tanpa risiko komputer kasir menjadi *hang*, *freeze*, atau kehabisan memori (*Out-of-Memory*).
+
+---
+
+### 5.9 Bagan Akun (CoA) & Buku Besar / Jurnal Umum (GL)
+
+Sistem TOKOKU telah dilengkapi mesin akuntansi *Double-Entry General Ledger* terintegrasi:
+1. **Bagan Akun (Chart of Accounts / CoA)**:
+   - Buka menu **Keuangan > Bagan Akun (Chart of Accounts)**.
+   - Menampilkan struktur hierarkis akun standar ritel: Aset (`1-XXXX`), Kewajiban (`2-XXXX`), Ekuitas (`3-XXXX`), Pendapatan (`4-XXXX`), Beban Pokok Penjualan (`5-XXXX`), dan Beban Operasional (`6-XXXX`).
+   - Admin dapat menambah akun kustom atau mengubah saldo normal (Debit/Kredit).
+2. **Jurnal Umum & Jurnal Penyesuaian**:
+   - Buka menu **Keuangan > Buku Besar & Jurnal Umum**.
+   - Sistem mencatat jurnal otomatis dari transaksi POS, penerimaan barang, pelunasan utang, dan penutupan harian (EOD).
+   - Untuk mencatat penyesuaian manual (mis. beban penyusutan alat atau sewa dibayar di muka), klik tombol **[+ Jurnal Manual]**, masukkan baris debit dan kredit dengan total yang seimbang (*Balance*), lalu simpan voucher jurnal (`JV-YYYYMMDD-XXXX`).
+3. **Saldo Awal & Modal Usaha**:
+   - Klik menu **Keuangan > Saldo Awal & Modal Usaha** untuk memasukkan posisi neraca pembuka toko saat pertama kali sistem dioperasikan.
+
+---
+
+### 5.10 Laporan Keuangan Backoffice
+
+Menyajikan 5 laporan keuangan formal berstandar akuntansi ritel Indonesia:
+1. Buka menu **Laporan-laporan > Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan)**.
+2. Pilih tab laporan yang diinginkan:
+   - **Neraca (Balance Sheet)**: Menampilkan posisi keuangan Aset (Kas, Piutang, Persediaan Barang Dagang) vs Kewajiban (Utang Dagang) + Ekuitas Modal.
+   - **Laba Rugi (Income Statement)**: Menghitung omset bruto, diskon member/promo, HPP berbasis *Moving Average Costing*, beban operasional laci, dan laba bersih usaha.
+   - **Perubahan Ekuitas**: Melacak penambahan modal pemilik, laba bersih ditahan, dan pengambilan prive.
+   - **Laporan Arus Kas (Direct Method)**: Memetakan arus kas dari aktivitas operasi, investasi, dan pendanaan.
+   - **Catatan Atas Laporan Keuangan (CALK)**: Rangkuman kebijakan akuntansi, pengakuan pendapatan, dan catatan material.
+3. Gunakan filter periode (Tahun / Rentang Tanggal) dan opsi konsolidasi cabang.
+4. Klik **[Cetak / Preview HTML]** untuk mencetak laporan resmi atau **[Export Excel (XLSX)]** untuk unduhan multi-sheet.
+
+---
+
+### 5.11 Rekapitulasi PPN 12% & e-Faktur Pajak SPT Masa 1111
+
+Bagi Pengusaha Kena Pajak (PKP):
+1. Buka menu **Laporan-laporan > Rekapitulasi PPN & e-Faktur Pajak**.
+2. Sistem menyajikan ringkasan:
+   - **Penyerahan Dalam Negeri (DPP)**.
+   - **PPN Keluaran Terutang (12%)**.
+   - **Rincian Pajak atas Hadiah Promo / Pemberian Cuma-cuma (BOGO)** berdasarkan nilai pasar.
+3. **SPT Masa PPN 1111**:
+   - Laporan Formulir Induk, Formulir AB (Rekapitulasi Penyerahan), dan Formulir A2 (Daftar Pajak Keluaran).
+4. **Ekspor CSV e-Faktur DJP**:
+   - Klik **[Ekspor CSV e-Faktur DJP]** untuk mengunduh berkas impor yang langsung siap diunggah ke aplikasi e-Faktur Direktorat Jenderal Pajak tanpa pengetikan ulang.
+
+---
+
+### 5.12 Aktivasi Lisensi Aplikasi (Ed25519 Hardware-Locked)
+
+Aplikasi TOKOKU dilindungi oleh sistem lisensi permanen terikat perangkat keras:
+1. Saat masa uji coba (Trial 30 hari) berakhir atau ingin aktivasi permanen:
+   - Buka menu **About > Aktivasi Lisensi Aplikasi** (atau via dialog aktivasi otomatis saat startup).
+2. Sistem menampilkan **Hardware ID** unik komputer kasir (format: `HW-XXXX-XXXX`).
+3. Kirimkan Hardware ID, Nama Toko, dan Nomor Telepon pendaftaran ke tim pengembang untuk menerbitkan Kode Serial Aktivasi (5 blok `MT02-XXXX-XXXX-XXXX-XXXX`).
+4. Masukkan Kode Serial ke dalam kotak dialog dan klik **[Aktivasi Sekarang]**.
+5. Server backend memvalidasi dan menerbitkan tanda tangan digital asimetris **Ed25519** yang tersimpan aman pada file `tokoku.lic` dan Windows Registry.
+6. Status lisensi akan berubah menjadi `PERMANEN / TERAKTIVASI`.
 
 ---
 

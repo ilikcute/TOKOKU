@@ -5,50 +5,50 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 2.5 |
-| **Tanggal** | 2026-09-30 |
-| **Basis Skema** | Skema **runtime aktual** — `app/models.py` (SQLAlchemy 2.x), **39 tabel** |
+| **Versi Dokumen** | 2.6 |
+| **Tanggal** | 2026-10-16 |
+| **Basis Skema** | Skema **runtime aktual** — `app/models.py` (SQLAlchemy 2.x), **43 tabel** |
 | **Database** | MySQL 8.0+ / MariaDB 10.4+ (`pos_inventory_db`, InnoDB) — kompatibel SQLite (mirror offline) |
-| **Status** | Production Ready (Audited 30 September 2026) |
+| **Status** | Production Ready (Audited & Updated 16 Oktober 2026) |
 
 ---
 
 ## 1. Ringkasan & Sumber Data
 
-Dokumen ini memetakan **relasi antar tabel** sistem TOKOKU di aplikasi di `app/models.py`. Skema dibentuk lewat `Base.metadata.create_all()`, dilengkapi migrasi idempoten `ensure_schema_migrations()` (penambahan kolom, enum, dan indeks).
+Dokumen ini memetakan **relasi antar tabel** sistem TOKOKU di aplikasi di `app/models.py`. Skema dibentuk lewat `Base.metadata.create_all()`, dilengkapi migrasi idempoten `ensure_schema_migrations()` (penambahan kolom, enum, PPN ritel 12%, akuntansi double-entry, dan indeks).
 
 Statistik cepat:
 
 | Aspek | Nilai |
 |---|---|
-| Jumlah tabel | **39** |
+| Jumlah tabel | **43** |
 | Tabel master/organisasi | 10 |
-| Tabel inventori & stok | 8 |
+| Tabel inventori & stok | 9 (termasuk `product_avg_costs`) |
 | Tabel promosi | 1 |
 | Tabel POS/operasional/penutupan | 6 |
 | Tabel procurement & retur | 10 |
-| Tabel accounting (AP/AR) | 4 |
-| Unique constraint komposit | ≥ 6 |
+| Tabel akuntansi & keuangan | 7 (`accounts`, `journal_entries`, `journal_lines`, `accounts_payable`, `payable_installments`, `accounts_receivable`, `receivable_installments`) |
+| Unique constraint komposit | ≥ 8 |
 | Kolom `idempotency_key` (anti double-submit) | 4 (transactions, goods_receipts, purchase_returns, sales_returns) |
 
-Terdata 8 Modul dengan detail Modul dan table didalamnya sebagai berikut 
+Terdata 8 Modul dengan detail Modul dan table didalamnya sebagai berikut:
 
-Modul 1: Otentikasi, Hak Akses & Lokasi Store (4 Tabel)
-roles, warehouses_stores, users, pos_terminals
-Modul 2: Katalog Produk, Planogram, Mitra & Promosi (8 Tabel)
-categories, units, racks_shelves, suppliers, customers, products, promotions, price_tag_queues
-Modul 3: Manajemen Inventori & Mutasi Stok (4 Tabel)
-product_stocks, stock_movements, daily_stock_balances, monthly_stock_balances
-Modul 4: Transaksi Kasir (POS), Shift & Tutup Buku (6 Tabel)
-shift_logs, cash_movements, transactions, transaction_details, daily_closings, monthly_closings
-Modul 5: Pengadaan Barang / Procurement (6 Tabel)
-purchase_requests, purchase_request_details, purchase_orders, purchase_order_details, goods_receipts, goods_receipt_details
-Modul 6: Retur Pembelian & Penjualan (4 Tabel)
-purchase_returns, purchase_return_details, sales_returns, sales_return_details
-Modul 7: Akuntansi Hutang & Piutang / AP & AR (4 Tabel)
-accounts_payable, payable_installments, accounts_receivable, receivable_installments
-Modul 8: Stock Opname Fisik & Revisi Persetujuan (3 Tabel)
-stock_opname_sessions, stock_opname_items, stock_opname_revisions
+Modul 1: Otentikasi, Hak Akses & Lokasi Store (4 Tabel)  
+`roles`, `warehouses_stores`, `users`, `pos_terminals`  
+Modul 2: Katalog Produk, Planogram, Mitra & Promosi (8 Tabel)  
+`categories`, `units`, `racks_shelves`, `suppliers`, `customers`, `products`, `promotions`, `price_tag_queues`  
+Modul 3: Manajemen Inventori & Mutasi Stok (5 Tabel)  
+`product_stocks`, `stock_movements`, `daily_stock_balances`, `monthly_stock_balances`, `product_avg_costs`  
+Modul 4: Transaksi Kasir (POS), Shift & Tutup Buku (6 Tabel)  
+`shift_logs`, `cash_movements`, `transactions`, `transaction_details`, `daily_closings`, `monthly_closings`  
+Modul 5: Pengadaan Barang / Procurement (6 Tabel)  
+`purchase_requests`, `purchase_request_details`, `purchase_orders`, `purchase_order_details`, `goods_receipts`, `goods_receipt_details`  
+Modul 6: Retur Pembelian & Penjualan (4 Tabel)  
+`purchase_returns`, `purchase_return_details`, `sales_returns`, `sales_return_details`  
+Modul 7: Akuntansi, Buku Besar (General Ledger), AP & AR (7 Tabel)  
+`accounts`, `journal_entries`, `journal_lines`, `accounts_payable`, `payable_installments`, `accounts_receivable`, `receivable_installments`  
+Modul 8: Stock Opname Fisik & Revisi Persetujuan (3 Tabel)  
+`stock_opname_sessions`, `stock_opname_items`, `stock_opname_revisions`
 
 
 ---
@@ -78,7 +78,7 @@ stock_opname_sessions, stock_opname_items, stock_opname_revisions
 
 ## 3. Diagram ERD per Domain
 
-### 3.0 Big Picture (39 Tabel — IKHTISAR)
+### 3.0 Big Picture (43 Tabel — IKHTISAR)
 
 ```mermaid
 erDiagram
@@ -102,6 +102,9 @@ erDiagram
     WAREHOUSES_STORES ||--o{ SALES_RETURNS : ""
     WAREHOUSES_STORES ||--o{ ACCOUNTS_PAYABLE : ""
     WAREHOUSES_STORES ||--o{ ACCOUNTS_RECEIVABLE : ""
+    WAREHOUSES_STORES ||--o{ PRODUCT_AVG_COSTS : ""
+    WAREHOUSES_STORES ||--o{ JOURNAL_ENTRIES : ""
+    WAREHOUSES_STORES ||--o{ JOURNAL_LINES : ""
     USERS ||--o{ STOCK_MOVEMENTS : ""
     USERS ||--o{ SHIFT_LOGS : ""
     USERS ||--o{ CASH_MOVEMENTS : ""
@@ -112,6 +115,7 @@ erDiagram
     USERS ||--o{ PURCHASE_RETURNS : ""
     USERS ||--o{ SALES_RETURNS : ""
     USERS ||--o{ STOCK_OPNAME_SESSIONS : ""
+    USERS ||--o{ JOURNAL_ENTRIES : ""
     CATEGORIES ||--o{ PRODUCTS : ""
     UNITS ||--o{ PRODUCTS : ""
     RACKS_SHELVES ||--o{ PRODUCTS : ""
@@ -136,12 +140,14 @@ erDiagram
     PRODUCTS ||--o{ GOODS_RECEIPT_DETAILS : ""
     PRODUCTS ||--o{ PURCHASE_RETURN_DETAILS : ""
     PRODUCTS ||--o{ SALES_RETURN_DETAILS : ""
+    PRODUCTS ||--o{ PRODUCT_AVG_COSTS : ""
     SHIFT_LOGS ||--o{ CASH_MOVEMENTS : ""
     SHIFT_LOGS ||--o{ TRANSACTIONS : ""
     SHIFT_LOGS ||--o{ PAYABLE_INSTALLMENTS : ""
     SHIFT_LOGS ||--o{ RECEIVABLE_INSTALLMENTS : ""
     TRANSACTIONS ||--o{ TRANSACTION_DETAILS : ""
     DAILY_CLOSINGS o|--o{ TRANSACTIONS : ""
+    DAILY_CLOSINGS o|--o{ JOURNAL_ENTRIES : ""
     MONTHLY_CLOSINGS o|--o{ DAILY_CLOSINGS : ""
     PURCHASE_REQUESTS o|--o{ PURCHASE_ORDERS : ""
     PURCHASE_REQUESTS ||--o{ PURCHASE_REQUEST_DETAILS : ""
@@ -156,12 +162,14 @@ erDiagram
     GOODS_RECEIPTS o|--o{ ACCOUNTS_PAYABLE : ""
     ACCOUNTS_PAYABLE ||--o{ PAYABLE_INSTALLMENTS : ""
     ACCOUNTS_RECEIVABLE ||--o{ RECEIVABLE_INSTALLMENTS : ""
+    JOURNAL_ENTRIES ||--o{ JOURNAL_LINES : ""
+    ACCOUNTS ||--o{ JOURNAL_LINES : ""
     STOCK_OPNAME_SESSIONS ||--o{ STOCK_OPNAME_ITEMS : ""
     STOCK_OPNAME_SESSIONS ||--o{ STOCK_OPNAME_REVISIONS : ""
     STOCK_OPNAME_ITEMS ||--o{ STOCK_OPNAME_REVISIONS : ""
 ```
 
-*Diagram ikhtisar di atas sengaja hanya menampilkan kardinalitas pemilik (parent) untuk keterbacaan; detail kolom & kartinalitas lengkap ada di diagram per-domain (3.1–3.7) dan Bab 4.*
+*Diagram ikhtisar di atas sengaja hanya menampilkan kardinalitas pemilik (parent) untuk keterbacaan; detail kolom & kardinalitas lengkap ada di diagram per-domain (3.1–3.8) dan Bab 4.*
 
 ### 3.1 Domain Master & Organisasi
 
@@ -332,6 +340,7 @@ erDiagram
     MONTHLY_CLOSINGS o|--o{ DAILY_CLOSINGS : "menggabungkan"
     WAREHOUSES_STORES ||--o{ MONTHLY_CLOSINGS : "tutup bulan"
     USERS ||--o{ MONTHLY_CLOSINGS : "ditutup oleh"
+    DAILY_CLOSINGS o|--o{ JOURNAL_ENTRIES : "jurnal harian EOD"
     SHIFT_LOGS {
         int id PK
         string shift_number
@@ -343,6 +352,8 @@ erDiagram
         numeric expected_cash_end
         numeric actual_cash_counted
         numeric discrepancy_amount
+        boolean is_auto_closed "Tutup otomatis bila lintas hari"
+        boolean is_reconciled "Rekonsiliasi supervisor"
     }
     CASH_MOVEMENTS {
         int id PK
@@ -364,8 +375,14 @@ erDiagram
         int store_id FK
         int user_id FK
         int customer_id FK "NULL = Umum"
-        string payment_method "CASH|QRIS|DEBIT|CREDIT"
+        numeric subtotal
+        numeric discount_promo
+        numeric dpp "Dasar Pengenaan Pajak"
+        numeric tax "PPN 12%"
         numeric grand_total
+        string payment_method "CASH|QRIS|DEBIT|CREDIT"
+        numeric pay_amount
+        numeric change_amount
         string status "COMPLETED|REFUNDED|VOID"
     }
     TRANSACTION_DETAILS {
@@ -377,6 +394,13 @@ erDiagram
         numeric sell_price
         numeric discount_amount
         numeric subtotal
+        boolean is_taxable "Kena PPN"
+        numeric tax_rate "Tarif PPN (0.12)"
+        numeric tax_base "DPP baris"
+        numeric tax_amount "PPN baris"
+        numeric unit_cost "HPP Moving Average per unit"
+        numeric line_cost "Total HPP (unit_cost * qty)"
+        boolean is_reward "Bonus promo Beli X Gratis Y"
     }
     DAILY_CLOSINGS {
         int id PK
@@ -384,10 +408,15 @@ erDiagram
         int store_id FK
         int monthly_closing_id FK
         date closing_date
+        numeric grand_total_sales
         numeric total_other_income "Akumulasi Penerimaan Non-POS (+)"
         numeric total_expenses "Akumulasi Beban Operasional (-)"
         numeric total_cash_drops "Akumulasi Setor Brankas (-)"
         numeric total_float_adds "Akumulasi Tambah Modal (+)"
+        numeric total_dpp "Total DPP Penjualan Kena Pajak"
+        numeric total_tax "Total PPN Keluaran Hari Ini"
+        numeric total_taxable_net_sales "Netto Kena Pajak"
+        numeric total_non_taxable_sales "Penjualan Bebas PPN"
         string status "CLOSED|AUDITED|LOCKED"
     }
     MONTHLY_CLOSINGS {
@@ -396,6 +425,11 @@ erDiagram
         int store_id FK
         int period_year
         int period_month
+        numeric total_inventory_cost_value "Valuasi Stok Akhir Bulan (HPP Moving Average)"
+        numeric total_dpp "Total DPP Bulanan"
+        numeric total_tax "Total PPN Keluaran Bulanan"
+        numeric total_taxable_net_sales "Total Penjualan Kena Pajak"
+        numeric total_non_taxable_sales "Total Penjualan Non-PPN"
         string status "LOCKED"
     }
 ```
@@ -519,10 +553,17 @@ erDiagram
 
 ---
 
-### 3.7 Domain Accounting (Buku Hutang & Buku Piutang)
+### 3.7 Domain Accounting (Buku Besar / GL, Bagan Akun, Moving Average HPP, AP & AR)
 
 ```mermaid
 erDiagram
+    WAREHOUSES_STORES ||--o{ JOURNAL_ENTRIES : "toko"
+    WAREHOUSES_STORES ||--o{ JOURNAL_LINES : "toko"
+    WAREHOUSES_STORES ||--o{ PRODUCT_AVG_COSTS : "biaya rata-rata toko"
+    PRODUCTS ||--o{ PRODUCT_AVG_COSTS : "hpp produk"
+    DAILY_CLOSINGS o|--o{ JOURNAL_ENTRIES : "jurnal batch EOD"
+    JOURNAL_ENTRIES ||--o{ JOURNAL_LINES : "baris debit-kredit"
+    ACCOUNTS ||--o{ JOURNAL_LINES : "kode akun CoA"
     SUPPLIERS ||--o{ ACCOUNTS_PAYABLE : "utang ke supplier"
     PURCHASE_ORDERS o|--o{ ACCOUNTS_PAYABLE : "asal PO"
     GOODS_RECEIPTS o|--o{ ACCOUNTS_PAYABLE : "asal BPB"
@@ -534,9 +575,56 @@ erDiagram
     CUSTOMERS o|--o{ ACCOUNTS_RECEIVABLE : "piutang member"
     TRANSACTIONS o|--o{ ACCOUNTS_RECEIVABLE : "dari penjualan kredit"
     WAREHOUSES_STORES ||--o{ ACCOUNTS_RECEIVABLE : "piutang cabang"
-    ACCOUNTS_RECEIVABLE ||--o{ RECEIVABLE_INSTALLMENTS : "eicilan penagihan"
+    ACCOUNTS_RECEIVABLE ||--o{ RECEIVABLE_INSTALLMENTS : "cicilan penagihan"
     SHIFT_LOGS o|--o{ RECEIVABLE_INSTALLMENTS : "dikaitkan shift"
     USERS ||--o{ RECEIVABLE_INSTALLMENTS : "penagih"
+    ACCOUNTS {
+        int id PK
+        string code UK "Kode Akun (cth: 1101, 4101)"
+        string name "Nama Akun"
+        string account_type "ASET|KEWAJIBAN|EKUITAS|PENDAPATAN|BEBAN"
+        string normal_balance "DEBIT|KREDIT"
+        string report_group "Sub-kelas laporan"
+        boolean is_cash "Akun Kas/Bank"
+        boolean is_active
+        boolean is_system "Akun bawaan sistem"
+        string parent_code FK "Akun induk"
+    }
+    JOURNAL_ENTRIES {
+        int id PK
+        string entry_no UK "JV-YYYYMMDD-XXXX"
+        int store_id FK
+        date entry_date
+        int period_year
+        int period_month
+        string source_type "EOD_BATCH|MANUAL|OPENING_BALANCE|REVERSAL"
+        string source_ref "Referensi dokumen asal"
+        int daily_closing_id FK "Terkait EOD"
+        text description
+        numeric total_debit "Seimbang dengan total_credit"
+        numeric total_credit
+        string status "POSTED|DRAFT|VOID"
+        boolean is_adjustment
+        int created_by FK
+    }
+    JOURNAL_LINES {
+        int id PK
+        int journal_entry_id FK
+        int account_id FK
+        int store_id FK
+        numeric debit "Nilai Debit (>= 0)"
+        numeric credit "Nilai Kredit (>= 0)"
+        string description "Keterangan baris"
+    }
+    PRODUCT_AVG_COSTS {
+        int id PK
+        int store_id FK
+        int product_id FK
+        int qty_on_hand "Saldo stok berjalan"
+        numeric avg_cost "HPP Moving Average per unit"
+        numeric total_value "Valuasi persediaan (qty * avg_cost)"
+        datetime updated_at
+    }
     ACCOUNTS_PAYABLE {
         int id PK
         string payable_no UK "AP-YYYYMMDD-XXXX"
@@ -562,24 +650,27 @@ erDiagram
     }
 ```
 
-**Mekanisme**: pembayaran/cicilan dicatat di `*_installments` yang memiliki FK ke `shift_logs` — sehingga penerimaan uang dan pembayaran utang turut masuk omset/reset laci shift. Status buku (`BELUM_LUNAS/SEBAGIAN/LUNAS`) dihitung ulang aplikasi dari akumulasi cicilan.
+**Mekanisme**:
+1. **Valuasi Persediaan (Perpetual Moving Average)**: Setiap penerimaan barang (BPB) memperbarui `product_avg_costs.avg_cost` secara atomik dengan rumus biaya rata-rata tertimbang.
+2. **Double-Entry Journal Engine**: Setiap penutupan hari (EOD) otomatis memposting batch jurnal seimbang (`SUM(debit) = SUM(kredit)`) ke `journal_entries` dan `journal_lines` untuk penjualan, kas, piutang, HPP, diskon, dan PPN.
+3. **Pembayaran Hutang & Piutang**: Pembayaran/cicilan dicatat di `*_installments` dengan FK ke `shift_logs`, memperbarui status buku (`BELUM_LUNAS/SEBAGIAN/LUNAS`) secara atomik.
 
 ---
 
-## 4. Kamus Tabel (39 Tabel)
+## 4. Kamus Tabel (43 Tabel)
 
 | # | Tabel | PK | Foreign Keys (kolom → target) | Relasi (1:N) |
 |---|---|---|---|---|
 | 1 | `roles` | `id` | — | → `users` |
-| 2 | `warehouses_stores` | `id` | — | → `users`, `racks_shelves`, `pos_terminals`, stok, shift, transaksi, closing, procurement, accounting |
-| 3 | `users` | `id` | `role_id→roles`, `warehouse_store_id→warehouses_stores` | → shift, transaksi, mutasi, opname, PO, BPB, retur, cicilan |
+| 2 | `warehouses_stores` | `id` | — | → `users`, `racks_shelves`, `pos_terminals`, stok, shift, transaksi, closing, procurement, accounting, jurnal |
+| 3 | `users` | `id` | `role_id→roles`, `warehouse_store_id→warehouses_stores` | → shift, transaksi, mutasi, opname, PO, BPB, retur, cicilan, jurnal |
 | 4 | `pos_terminals` | `id` | `store_id→warehouses_stores` | — |
 | 5 | `racks_shelves` | `id` | `warehouse_store_id→warehouses_stores` | → `product_stocks`, `products` (rak utama), `stock_movements`, ops |
 | 6 | `categories` | `id` | — (flat, tanpa parent) | → `products`, `promotions` |
 | 7 | `units` | `id` | — | → `products` |
 | 8 | `suppliers` | `id` | — | → `products`, PR, PO, BPB, retur, AP |
 | 9 | `customers` | `id` | — | → `transactions`, `sales_returns`, AR |
-| 10 | `products` | `id` | `category_id→categories`, `unit_id→units`, `rack_id→racks_shelves`, `supplier_id→suppliers` | → stok, mutasi, saldo, price-tag, opname, promo, detail trx/detil procurement |
+| 10 | `products` | `id` | `category_id→categories`, `unit_id→units`, `rack_id→racks_shelves`, `supplier_id→suppliers` | → stok, mutasi, saldo, price-tag, opname, promo, detail trx/detil procurement, `product_avg_costs` |
 | 11 | `promotions` | `id` | `product_id→products`, `category_id→categories`, `reward_product_id→products` | — |
 | 12 | `product_stocks` | `id` | `product_id→products`, `warehouse_store_id→warehouses_stores`, `rack_shelf_id→racks_shelves` | — |
 | 13 | `stock_movements` | `id` | `product_id→products`, `from_store_id→warehouses_stores`, `from_rack_id→racks_shelves`, `to_store_id→warehouses_stores`, `to_rack_id→racks_shelves`, `created_by→users` | — |
@@ -593,13 +684,13 @@ erDiagram
 | 21 | `cash_movements` | `id` | `shift_id→shift_logs`, `created_by→users` | — |
 | 22 | `transactions` | `id` | `shift_id→shift_logs`, `daily_closing_id→daily_closings`, `store_id→warehouses_stores`, `user_id→users`, `customer_id→customers` | → `transaction_details`, `sales_returns`, AR |
 | 23 | `transaction_details` | `id` | `transaction_id→transactions`, `product_id→products`, `rack_shelf_id→racks_shelves` | — |
-| 24 | `daily_closings` | `id` | `store_id→warehouses_stores`, `monthly_closing_id→monthly_closings`, `closed_by→users` | → `transactions` |
+| 24 | `daily_closings` | `id` | `store_id→warehouses_stores`, `monthly_closing_id→monthly_closings`, `closed_by→users` | → `transactions`, `journal_entries` |
 | 25 | `monthly_closings` | `id` | `store_id→warehouses_stores`, `closed_by→users` | → `daily_closings` |
 | 26 | `purchase_requests` | `id` | `store_id→warehouses_stores`, `supplier_id→suppliers`, `requester_id→users`, `approver_id→users` | → PR_details; → `purchase_orders` (opsional 1-1) |
 | 27 | `purchase_request_details` | `id` | `request_id→purchase_requests`, `product_id→products` | — |
 | 28 | `purchase_orders` | `id` | `request_id→purchase_requests`, `store_id→warehouses_stores`, `supplier_id→suppliers`, `user_id→users` | → PO_details, `goods_receipts`, `purchase_returns`, AP |
 | 29 | `purchase_order_details` | `id` | `po_id→purchase_orders`, `product_id→products` | — |
-| 30 | `goods_receipts` | `id` | `po_id→purchase_orders`, `store_id→warehouses_stores`, `supplier_id→suppliers`, `user_id→users` | → GR_details, `purchase_returns`, AP |
+| 30 | `goods_receipts` | `id` | `po_id→purchase_orders`, `store_id→warehouses_stores`, `supplier_id→suppliers`, `user_id→users` | → GR_details, `purchase_returns`, AP, `product_avg_costs` |
 | 31 | `goods_receipt_details` | `id` | `receipt_id→goods_receipts`, `product_id→products`, `rack_shelf_id→racks_shelves` | — |
 | 32 | `purchase_returns` | `id` | `receipt_id→goods_receipts`, `po_id→purchase_orders`, `store_id→warehouses_stores`, `supplier_id→suppliers`, `user_id→users` | → retur_details |
 | 33 | `purchase_return_details` | `id` | `return_id→purchase_returns`, `product_id→products`, `rack_shelf_id→racks_shelves` | — |
@@ -609,6 +700,10 @@ erDiagram
 | 37 | `payable_installments` | `id` | `payable_id→accounts_payable`, `created_by→users`, `shift_id→shift_logs` | — |
 | 38 | `accounts_receivable` | `id` | `store_id→warehouses_stores`, `customer_id→customers`, `transaction_id→transactions`, `created_by→users` | → receivable_installments |
 | 39 | `receivable_installments` | `id` | `receivable_id→accounts_receivable`, `created_by→users`, `shift_id→shift_logs` | — |
+| 40 | `accounts` | `id` | `parent_code→accounts(code)` | → `journal_lines` |
+| 41 | `journal_entries` | `id` | `store_id→warehouses_stores`, `daily_closing_id→daily_closings`, `created_by→users` | → `journal_lines` |
+| 42 | `journal_lines` | `id` | `journal_entry_id→journal_entries`, `account_id→accounts`, `store_id→warehouses_stores` | — |
+| 43 | `product_avg_costs` | `id` | `store_id→warehouses_stores`, `product_id→products` | — |
 
 ---
 
@@ -616,22 +711,22 @@ erDiagram
 
 ### 5.1 Rantai Relasi Utama
 
-**Alur Penjualan & Modal (End-to-End):**
+**Alur Penjualan, Pajak PPN & Piutang (End-to-End):**
 ```
 warehouses_stores ─┬─ shift_logs(user) ── cash_movements
                    │        │
             ┌──────┴────────┴────────────────────┐
             ▼                                     ▼
-   transactions(shift_id, store_id, user_id, customer_id)
+   transactions(shift_id, store_id, user_id, customer_id, dpp, tax, grand_total)
             │
             ▼
-   transaction_details ──► product_stocks (decrement th. retail / rack) & stock_movements (CASHIER_SALE)
-            │
-            ├── sales_returns ──► sales_return_details ──► product_stocks (increment) & stock_movements (SALES_RETURN)
+   transaction_details ──► product_stocks (decrement) & stock_movements (CASHIER_SALE)
+            │              (unit_cost, line_cost, is_taxable, tax_amount)
+            ├── sales_returns ──► sales_return_details ──► product_stocks (+) & stock_movements (SALES_RETURN)
             └── accounts_receivable ──► receivable_installments
 ```
 
-**Alur Pengadaan & Hutang (End-to-End):**
+**Alur Pengadaan, HPP Moving Average & Hutang (End-to-End):**
 ```
 suppliers ── purchase_requests(requester/approver) ──┐
              ┌──────────────────────────────────────┘
@@ -640,14 +735,24 @@ suppliers ── purchase_requests(requester/approver) ──┐
              │
              ▼
    goods_receipts(po_id) ── goods_receipt_details ──► product_stocks(+) & stock_movements (PURCHASE_RECEIPT)
-             │   (termin TEMPO →)
-             ▼
+             │   │                                 ▲
+             │   └─────────────────────────────────┴─► product_avg_costs (rekalkulasi HPP Moving Average)
+             ▼   (termin TEMPO →)
    accounts_payable ── payable_installments(shift_id)
              ▲
         purchase_returns ← goods_receipts / purchase_orders
 ```
 
-**Alur Penutupan Periode:**
+**Alur Penutupan Periode & Jurnal Umum (General Ledger):**
+```
+shift_logs (CLOSED) ──► daily_closings (EOD Z-Report) ──► monthly_closings (EOM Report)
+                              │
+                              ▼
+                        journal_entries (batch harian) ──► journal_lines
+                                                                ▲
+                                                                │
+                        accounts (Chart of Accounts) ───────────┘
+```
 ```
 shift_logs(OPEN) → transactions → shift_logs(CLOSED)
      → daily_closings(Z-Report, LOCKED): mengunci transactions + snapshot daily_stock_balances
@@ -851,10 +956,10 @@ CREATE TABLE unit_conversions (
 
 | Prioritas | Item | Area | Estimasi | Catatan |
 |---|---|---|---|---|
-| 🔴 Tinggi | INT-01 (satu sumber skema) | Integritas | 1–2 hari | Regenerate SQL / syncing docs |
+| ✅ Selesai | INT-01 (satu sumber skema) | Integritas | Selesai | `app/models.py` disinkronkan ke DDL & ERD 43 tabel |
 | 🔴 Tinggi | INT-03 (retur per-item) | Integritas | 2–3 hari | DDL + refactor return flow + migrasi data |
 | 🔴 Tinggi | REL-01 (multi-payment) | Relasi | 3–5 hari | DDL + checkout + dialog bayar + laporan |
-| 🔴 Tinggi | SEC-01 (enkripsi kredensial config) | Keamanan | 1–2 hari | DPAPI Windows + migrasi config |
+| ✅ Selesai | SEC-01 (enkripsi kredensial config) | Keamanan | Selesai | Terenkripsi via `station_secrets.enc` (AES/Fernet) |
 | 🔴 Tinggi | INT-05 (kebijakan ON DELETE) | Integritas | 2–3 hari | Soft-delete + FK pada skema baru |
 | 🟡 Sedang | INT-02 (Alembic) | Integritas | 3–5 hari | Setup baseline + workflow tim |
 | 🟡 Sedang | INT-04 (CHECK constraints) | Integritas | 1 hari | DDL + uji |

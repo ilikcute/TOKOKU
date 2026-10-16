@@ -406,8 +406,8 @@ class MasterPromoView(tk.Frame):
         dlg = StandardModal(
             self,
             title="Edit Promosi & Diskon" if is_edit else "Tambah Promosi & Diskon Baru",
-            width=820,
-            height=700,
+            width=860,
+            height=720,
             icon_symbol="🏷️",
             subtitle="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
             resizable=True
@@ -625,12 +625,13 @@ class MasterPromoView(tk.Frame):
         card3 = tk.LabelFrame(content_frame, text=" 3. KEBIJAKAN STACKING, TIER MEMBER & JAGAAN MARGIN ", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card3.pack(fill="x", pady=(0, 8))
 
-        f_stack = tk.Frame(card3, bg=BG_SURFACE_CARD)
-        f_stack.pack(fill="x", pady=2)
+        # Row 1: Kebijakan Stacking & Floor Price Protection
+        f_stack1 = tk.Frame(card3, bg=BG_SURFACE_CARD)
+        f_stack1.pack(fill="x", pady=2)
 
         var_stackable = tk.BooleanVar(value=bool(promo.get("is_stackable", False)) if is_edit else False)
         chk_stackable = tk.Checkbutton(
-            f_stack, text="Boleh Digabung dengan Diskon Member (Stackable)",
+            f_stack1, text="Boleh Digabung dengan Diskon Member (Stackable)",
             variable=var_stackable, font=(FONT_NAME, 8, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD
         )
@@ -638,23 +639,27 @@ class MasterPromoView(tk.Frame):
 
         var_floor = tk.BooleanVar(value=bool(promo.get("floor_price_protection", True)) if is_edit else True)
         chk_floor = tk.Checkbutton(
-            f_stack, text="Proteksi Floor Price (Batas bawah harga tidak boleh di bawah HPP modal)",
+            f_stack1, text="Proteksi Floor Price (Batas bawah harga tidak boleh di bawah HPP modal)",
             variable=var_floor, font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD
         )
         chk_floor.pack(side="left", padx=(SP_16, SP_0))
 
+        # Row 2: Integrasi Price Tag POS
+        f_stack2 = tk.Frame(card3, bg=BG_SURFACE_CARD)
+        f_stack2.pack(fill="x", pady=(4, 2))
+
         var_auto_pt = tk.BooleanVar(value=bool(promo.get("auto_price_tag", True)) if is_edit else True)
         chk_auto_pt = tk.Checkbutton(
-            f_stack, text="Otomatis Antrean Cetak Price Tag Promo",
+            f_stack2, text="Otomatis Antrean Cetak Price Tag Promo",
             variable=var_auto_pt, font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD
         )
-        chk_auto_pt.pack(side="left", padx=(SP_16, SP_0))
+        chk_auto_pt.pack(side="left")
 
-        # Target Member Tier & Simulation Test Tier
+        # Row 3: Target Member Tier & Simulation Test Tier
         f_tier = tk.Frame(card3, bg=BG_SURFACE_CARD)
-        f_tier.pack(fill="x", pady=(6, 0))
+        f_tier.pack(fill="x", pady=(4, 0))
         tk.Label(f_tier, text="Target Tier Member:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
         cb_tier = ttk.Combobox(f_tier, values=["ALL", "REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly", width=12, font=(FONT_NAME, 8))
         cb_tier.pack(side="left", padx=(SP_0, SP_16))

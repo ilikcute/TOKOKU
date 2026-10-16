@@ -7,11 +7,15 @@
 | **Fitur** | CoA, Jurnal Umum (GL), Laporan Posisi Keuangan (Neraca), Laporan Laba Rugi, Laporan Perubahan Ekuitas, Laporan Arus Kas, Catatan Atas Laporan Keuangan |
 | **Tanggal** | 2026-10-01 |
 | **Revisi** | 2026-10-01 — diselaraskan dengan [`ISTILAHAKUNTANSI.md`](ISTILAHAKUNTANSI.md) (akun kontra, saldo normal, komponen laporan) + keputusan EOD menghasilkan **file arsip jurnal harian**; **perbaikan konsistensi posting**: 4103 Diskon diposting di batch EOD (bukan real-time), sumber baris kas EOD = `Σ Transaction.grand_total` per metode (bukan total shift, hindari dobel-retur) |
-| **Status** | 📝 RENCANA (belum diimplementasikan) |
-| **Tipe** | Greenfield (tidak ada F-row PRD sebelumnya; hanya catatan roadmap `docs/BACKEND.md:597`) |
-| **Dokumen terkait** | [`PRD.md`](PRD.md) · [`BACKEND.md`](BACKEND.md) · [`ERD.md`](ERD.md) · [`FRONTEND.md`](FRONTEND.md) · [`WORKFLOW.md`](WORKFLOW.md) · [`ISTILAHAKUNTANSI.md`](ISTILAHAKUNTANSI.md) |
+| **Status** | ✅ SELESAI / IMPLEMENTED (Milestones 1–5 Berhasil Diimplementasikan Penuh di Codebase) |
+| **Tipe** | Greenfield — 4 tabel ORM baru, router `financial_router.py`, views CoA/Journal/Financial, 100% Granular RBAC |
+| **Dokumen terkait** | [`PRD.md`](PRD.md) · [`BACKEND.md`](BACKEND.md) · [`ERD.md`](ERD.md) · [`FRONTEND.md`](FRONTEND.md) · [`WORKFLOW.md`](WORKFLOW.md) · [`ISTILAHAKUNTANSI.md`](ISTILAHAKUNTANSI.md) · [`ROUTING_MAP.md`](ROUTING_MAP.md) |
 
 ---
+
+> [!NOTE]
+> **Status Pelaksanaan (Oktober 2026)**:
+> Seluruh arsitektur, skema tabel (`accounts`, `journal_entries`, `journal_lines`, `product_avg_costs`), router API (`financial_router.py`), services (`journal_service.py`, `financial_report_service.py`), serta antarmuka desktop (`accounting_coa_view.py`, `accounting_journal_view.py`, `accounting_opening_balance_modal.py`, `report_financial_view.py`) telah selesai dibangun, terintegrasi penuh ke dalam sistem TOKOKU, dan lulus pengujian otomatis. Dokumen ini dipertahankan sebagai referensi spesifikasi teknis dan perancangan awal.
 
 ## 1. Ringkasan & Pertanyaan Awal
 

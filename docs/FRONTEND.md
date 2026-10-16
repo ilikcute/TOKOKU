@@ -5,12 +5,12 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 2.5 |
-| **Tanggal** | 2026-09-30 |
+| **Versi Dokumen** | 2.6 |
+| **Tanggal** | 2026-10-16 |
 | **Basis Dokumen** | Kode **aktual** pada folder `desktop/` (code-as-source-of-truth) |
 | **Platform UI** | **Desktop App** (Tkinter + CustomTkinter + ttkbootstrap) — BUKAN web app |
-| **Backend** | FastAPI lokal (dijalankan otomatis oleh `desktop_app.py`) |
-| **Pelengkap** | `PRD.md` (fitur/bisnis), `ERD.md` (skema data 39 tabel) |
+| **Backend** | FastAPI lokal (dijalankan otomatis oleh `desktop_app.py`, 16 router, 170 endpoint) |
+| **Pelengkap** | [`PRD.md`](PRD.md) · [`ERD.md`](ERD.md) (43 tabel) · [`ROUTING_MAP.md`](ROUTING_MAP.md) (68 fitur, 94 kelas form) |
 
 ---
 
@@ -25,37 +25,45 @@ TOKOKU/
 ├─ desktop_app.py              # Entry point: cek dependensi, auto-start backend, buka MainWindow
 └─ desktop/
    ├─ main_window.py           # MainWindow(tk.Tk): menu, header, sidebar, view-stack, shortcut
-   ├─ styles.py                # Design tokens (font & warna) + helper styling/theme
+   ├─ styles.py                # Design tokens (font, warna semantic) + helper styling/theme
+   ├─ spacing.py               # Spacing tokens terstandarisasi (termasuk SP_14 = 14px)
    ├─ config.py                # station_config.json -> client_config (konfigurasi stasiun kasir)
-   ├─ api_client.py            # APIClient: semua panggilan HTTP + async runner (run_in_background)
-   ├─ locale_id.py             # Format Indonesia: Rupiah, tanggal, WIB
-   ├─ license_core.py          # Aktivasi lisensi, hardware fingerprint, anti rollback
-   ├─ export_helper.py         # Export CSV (utf-8-sig, ;)
-   ├─ thermal_printer.py       # Cetak struk/label via spooler Windows (ESC/POS, TSPL)
-   ├─ receipt_formatter.py     # Format teks struk 58mm / 80mm
-   ├─ telegram_notifier.py     # Notifikasi Telegram (penjualan, shift, EOD, dll)
+   ├─ api_client.py            # APIClient: 161 metode HTTP + async runner (run_in_background)
+   ├─ locale_id.py             # Format Indonesia: Rupiah, tanggal, WIB (now_wib, today_wib)
+   ├─ license_core.py          # Lisensi Ed25519, hardware fingerprint multi-NIC, anti rollback
+   ├─ export_helper.py         # Export CSV (utf-8-sig, ;, sanitasi formula injection) & XLSX
+   ├─ thermal_printer.py       # Cetak struk/label via spooler Windows (ESC/POS silent print, TSPL)
+   ├─ receipt_formatter.py     # Format teks struk 58mm / 80mm, X/Z-Report, kas voucher
+   ├─ telegram_notifier.py     # Notifikasi Telegram (11 kategori event bisnis)
    └─ views/
       ├─ __init__.py           # Re-export helper (button, paginator)
-      ├─ button_helper.py      # UIButton + create_btn_* (primary/success/danger/...)
-      ├─ modal_helper.py       # StandardModal (Toplevel seragam dengan header teal)
-      ├─ pagination_helper.py  # TablePaginator (15/25/50/100/Semua + guard performa)
-      ├─ datepicker_modal.py   # Picker tanggal
-      └─ *55 view file*        # Satu file per layar/domain (mis. pos_view, inventory_view)
+      ├─ button_helper.py      # UIButton + create_btn_* (primary/success/danger/...) default size 'md'
+      ├─ modal_helper.py       # StandardModal (Toplevel seragam dengan header teal & ESC binding)
+      ├─ pagination_helper.py  # TablePaginator (15/25/50/100/Semua + guard performa >500)
+      ├─ datepicker_modal.py   # Modern Tkinter calendar date picker modal
+      ├─ accounting_coa_view.py # Bagan Akun Standar (Chart of Accounts / CoA)
+      ├─ accounting_journal_view.py # Buku Besar & Jurnal Umum (General Ledger)
+      ├─ accounting_opening_balance_modal.py # Saldo Awal & Modal Usaha
+      ├─ report_financial_view.py # Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan)
+      ├─ report_tax_recap_view.py # Rekapitulasi PPN & e-Faktur Pajak SPT Masa 1111
+      ├─ activation_dialog.py  # Dialog aktivasi lisensi kasir Ed25519
+      ├─ *63 view file total*  # 68 fitur menu navigasi & 94 kelas form/dialog
       └─ utils/
-         └─ barcode_generator.py  # Generate gambar barcode (Code-128)
+         └─ barcode_generator.py  # Generate gambar barcode Code-128
 ```
 
-### 1.2 Statistik Singkat (2026-09-30)
+### 1.2 Statistik Singkat (2026-10-16)
 
 | Aspek | Nilai |
 |---|---|
-| Instansiasi view di `main_window.py` (`self.views`) | 31 view unik + banyak alias (mis. `master_data`, `accounts_payable`) |
-| File `.py` di `desktop/views/` | **55** |
-| Fitur Menu Navigasi (`FEATURE_REGISTRY`) | **62** |
-| Kelas Form & View | **82** |
-| Method `api_client` | **134** |
-| Panggilan HTTP/endpoint ditangani `api_client` | **136** |
-| Model Tabel Database | **39** |
+| Instansiasi view di `main_window.py` (`self.views`) | 36 view unik + alias modul |
+| File `.py` di `desktop/views/` | **63** |
+| Fitur Menu Navigasi (`FEATURE_REGISTRY`) | **68** |
+| Kelas Form & View | **94** |
+| Method `api_client` | **161** |
+| Panggilan HTTP/endpoint backend | **170** |
+| Model Tabel Database | **43** (rujuk `ERD.md`) |
+| Permission Keys RBAC | **52** dalam 9 grup (rujuk `app/permissions_registry.py`) |
 | Baris kode terbesar | `inventory_view.py` (3549), `pricetag_view.py` (2140), `pos_view.py` (1665), `main_window.py` (1356) |
 
 ---
@@ -257,6 +265,24 @@ Pola tabel wajib:
 - `setup_treeview_zebra_striping(tree)`.
 - `<Double-1>` untuk aksi (edit/lihat); `<KeyRelease>` pada search untuk filter live.
 - Scrollbar vertikal `ttk.Scrollbar` di samping tree.
+
+### 4.4 Skala Spasi Standar — `desktop/spacing.py`
+
+Modul murni (tanpa ketergantungan `tkinter`) sebagai satu sumber kebenaran konstanta jarak dan spasi antarmuka. Wajib digunakan untuk seluruh nilai `padx`, `pady`, dan `gap`:
+
+| Token | Nilai | Penggunaan Rekomendasi |
+|---|---|---|
+| `SP_0` / `SP_2` | 0px / 2px | Reset padding / `BUTTON_GAP_DENSE` (antar tombol rapat) |
+| `SP_4` / `SP_6` | 4px / 6px | `ROW_GAP_Y` (jarak baris) / `BUTTON_GAP` (jarak antar tombol standar) |
+| `SP_8` / `SP_10` | 8px / 10px | `FORM_ROW_PADY` (jarak vertikal form) / `FIELD_GAP_X` (label ke input) |
+| `SP_12` / `SP_14` | 12px / 14px | Padding internal kartu dan cell / pemisah proporsional |
+| `SP_16` / `SP_20` | 16px / 20px | `PAGE_PADDING` horizontal / margin kontainer besar |
+| `SP_24` / `SP_32` | 24px / 32px | Pemisah seksi utama halaman dashboard / POS |
+
+Helper layout:
+- `pad(h, v=None)` — Tuple padding seragam `(h, v)`.
+- `hpad(v)` — Padding horizontal saja `(v, SP_0)`.
+- `vpad(v)` — Padding vertikal saja `(SP_0, v)`.
 
 ---
 
@@ -562,6 +588,37 @@ Group accounting (hutang/piutang):
 | `get_accounts_receivable` / `get_accounts_receivable_detail` / `pay_accounts_receivable_installment` | `/api/accounting/receivables...` | buku piutang + cicilan |
 | `get_accounting_summary` | `GET /api/accounting/summary` | ringkasan utang/piutang |
 
+Group buku besar & laporan keuangan (financial):
+
+| Method | Path | Tujuan |
+|---|---|---|
+| `get_coa(is_active, account_type)` / `create_account(data)` / `update_account(id, data)` / `delete_account(id)` | `/api/financial/coa...` | Bagan Akun Standar (CoA) CRUD |
+| `get_journal(...)` / `get_all_journal(...)` / `get_journal_entry(id)` / `create_manual_journal(data)` | `/api/financial/journal...` | Buku Besar & Jurnal Umum (GL) |
+| `get_trial_balance(store_id, as_of)` | `GET /api/financial/trial-balance` | Neraca Saldo (Trial Balance) |
+| `get_opening_balance(store_id, year)` / `post_opening_balance(data)` | `/api/financial/opening-balance...` | Saldo Awal Neraca & Modal |
+| `get_balance_sheet(store_id, as_of, consolidated)` | `GET /api/financial/reports/balance-sheet` | Laporan Neraca (Posisi Keuangan) |
+| `get_income_statement(store_id, start, end, consolidated)` | `GET /api/financial/reports/income-statement` | Laporan Laba Rugi Komprehensif |
+| `get_equity_statement(store_id, year, consolidated)` | `GET /api/financial/reports/equity` | Laporan Perubahan Ekuitas Modal |
+| `get_cash_flow_statement(store_id, start, end, consolidated)` | `GET /api/financial/reports/cash-flow` | Laporan Arus Kas (Direct Method) |
+| `get_financial_notes(store_id, year, consolidated)` | `GET /api/financial/reports/notes` | Catatan Atas Laporan Keuangan (CALK) |
+| `recalculate_average_cost(store_id, start_date)` | `POST /api/financial/recalculate-avg-cost` | Rekalkulasi Moving Average Costing |
+
+Group PPN ritel & e-faktur pajak:
+
+| Method | Path | Tujuan |
+|---|---|---|
+| `get_ppn_config()` | `GET /api/settings/ppn` | Konfigurasi tarif & mode PPN 12% |
+| `get_tax_recap(store_id, start_date, end_date)` | `GET /api/accounting/tax-recap` | Rekapitulasi Pajak & SPT Masa 1111 |
+| `get_tax_details(store_id, start_date, end_date, ...)` | `GET /api/accounting/tax-details` | Rincian DPP & PPN per transaksi |
+| `export_efaktur_csv(store_id, start_date, end_date, doc_type)` | `GET /api/accounting/efaktur/export-csv` | Ekspor CSV standar e-Faktur DJP |
+
+Group lisensi & aktivasi:
+
+| Method | Path | Tujuan |
+|---|---|---|
+| `activate_license(app_code, install_date, user_name, phone, hwid, serial)` | `POST /api/license/activate` | Aktivasi lisensi stasiun kasir |
+| `verify_license(app_code, hwid, serial, signature, ...)` | `POST /api/license/verify` | Verifikasi integritas tanda tangan Ed25519 |
+
 Group sync & settings:
 
 | Method | Path | Tujuan |
@@ -569,7 +626,7 @@ Group sync & settings:
 | `get_sync_status` | `GET /api/sync/status` | status mirror SQLite |
 | `trigger_offline_mirror` | `POST /api/sync/mirror-to-sqlite` | salin ke SQLite offline |
 | `upload_offline_transactions` | `POST /api/sync/upload-offline-trxs` | unggah transaksi offline |
-| `factory_reset_database` | `POST /api/settings/factory-reset` | reset basis data |
+| `factory_reset_database` | `POST /api/settings/factory-reset` | reset basis data pabrik |
 | `get_server_network_info` | `GET /api/inventory/server-info` | info jaringan server |
 
 ---
@@ -630,7 +687,7 @@ Semua shortcut (kecuali Escape) **membutuhkan login** — membuka `LoginDialog` 
 ### 8.2 Ekspor — `export_helper.py`
 
 ```python
-export_records_to_csv(filepath, headers, rows)   # utf-8-sig + delimiter ';' (Excel ID)
+export_records_to_csv(filepath, headers, rows)   # utf-8-sig + delimiter ';' (Excel ID) + sanitasi formula injection
 format_decimal_for_export(val)                    # Decimal -> string rapi
 format_wib_datetime(dt_val)                       # ISO -> WIB, format Indonesia
 ```
@@ -642,10 +699,11 @@ Untuk laporan kaya format gunakan **`openpyxl`** (sudah di requirements; contoh 
 - Konektor siap pakai: `send_sale_notification`, `send_shift_open_notification`, `send_shift_close_notification`, `send_cash_movement_notification`, `send_eod_notification`, `send_eom_notification`, `send_goods_receipt_notification`, `send_purchase_return_notification`, `send_sales_return_notification`, `send_low_stock_notification`, `send_backup_notification`, `send_activation_notification`.
 - Kredensial/recipient disimpan via `client_config["telegram_*"]` (lihat `telegram_config_dialog.py`).
 
-### 8.4 Lisensi — `license_core.py`
+### 8.4 Lisensi & Kriptografi Asimetris — `license_core.py`
 
-- Hardware fingerprint (`get_machine_hardware_id`, multi-MAC), blok aktivasi 5 bagian, storage ganda (Windows registry + file backup), anti clock-rollback (trial tersembunyi).
-- Status lisensi: `ACTIVATED` / `TRIAL` / `EXPIRED` — dicek saat launch (`check_license_status`); bila `EXPIRED` aplikasi terkunci hingga aktivasi.
+- Hardware fingerprint (`get_machine_hardware_id`, multi-MAC), blok aktivasi 5 bagian, storage ganda (Windows registry + file backup `tokoku.lic`), anti clock-rollback (trial tersembunyi).
+- **Kriptografi Asimetris Ed25519**: Verifikasi digital signature menggunakan public key `MASTER_ED25519_PUBLIC_KEY_HEX` yang tertanam di client, memastikan lisensi diterbitkan secara sah oleh tim pengembang tanpa risiko kebocoran private key.
+- Status lisensi: `ACTIVATED` / `TRIAL` / `EXPIRED` — dicek saat launch (`check_license_status`); bila `EXPIRED` aplikasi terkunci hingga aktivasi melalui `ActivationDialog`.
 
 ### 8.5 Sistem Logging & Diagnostik Terpadu — `app/logger.py` & `desktop/views/log_viewer_dialog.py`
 

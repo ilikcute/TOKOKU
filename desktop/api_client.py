@@ -426,6 +426,12 @@ class APIClient:
     def get_stores(self):
         return self._cached_get("stores", lambda: self.request("GET", "/api/stores"))
 
+    def get_store(self, store_id: int):
+        return self.request("GET", f"/api/stores/{store_id}")
+
+    def get_store_profile(self, store_id: int):
+        return self.get_store(store_id)
+
     def create_store(self, store_data):
         res = self.request("POST", "/api/stores", data=store_data)
         self.invalidate_cache("stores")

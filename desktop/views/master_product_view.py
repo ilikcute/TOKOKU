@@ -774,7 +774,7 @@ class MasterProductView(tk.Frame):
         margin_card.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
-            margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=4, pady=2
         )
         lbl_margin_badge.pack(side="left", fill="x", expand=True, anchor="w")
@@ -829,10 +829,18 @@ class MasterProductView(tk.Frame):
                             text=f"PPN {r_label}: {format_rupiah(tax_amt)} (Termasuk di harga jual)"
                         )
                         if diff > 0:
-                            lbl_margin_badge.configure(
-                                text=f"✅ Margin: +{pct:.2f}% (Gross {format_rupiah(diff)}) • DPP: +{dpp_pct:.2f}% (Nett {format_rupiah(dpp_diff)})",
-                                fg=COLOR_GREEN, bg=BG_SUCCESS
-                            )
+                            s_gross = "+" if pct > 0 else ""
+                            s_net = "+" if dpp_pct > 0 else ""
+                            if dpp_diff < 0:
+                                lbl_margin_badge.configure(
+                                    text=f"⚠️ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                                )
+                            else:
+                                lbl_margin_badge.configure(
+                                    text=f"✅ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    fg=COLOR_GREEN, bg=BG_SUCCESS
+                                )
                         elif diff == 0:
                             lbl_margin_badge.configure(
                                 text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
@@ -1334,7 +1342,7 @@ class MasterProductView(tk.Frame):
         margin_card.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
-            margin_card, text="Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=4, pady=2
         )
         lbl_margin_badge.pack(side="left", fill="x", expand=True, anchor="w")
@@ -1389,10 +1397,18 @@ class MasterProductView(tk.Frame):
                             text=f"PPN {r_label}: {format_rupiah(tax_amt)} (Termasuk di harga jual)"
                         )
                         if diff > 0:
-                            lbl_margin_badge.configure(
-                                text=f"✅ Margin: +{pct:.2f}% (Gross {format_rupiah(diff)}) • DPP: +{dpp_pct:.2f}% (Nett {format_rupiah(dpp_diff)})",
-                                fg=COLOR_GREEN, bg=BG_SUCCESS
-                            )
+                            s_gross = "+" if pct > 0 else ""
+                            s_net = "+" if dpp_pct > 0 else ""
+                            if dpp_diff < 0:
+                                lbl_margin_badge.configure(
+                                    text=f"⚠️ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                                )
+                            else:
+                                lbl_margin_badge.configure(
+                                    text=f"✅ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    fg=COLOR_GREEN, bg=BG_SUCCESS
+                                )
                         elif diff == 0:
                             lbl_margin_badge.configure(
                                 text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",

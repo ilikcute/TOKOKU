@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Nama Dokumen** | Design System Terpusat TOKOKU POS & Inventory |
-| **Versi Dokumen** | 2.5 |
-| **Tanggal** | 2026-09-30 |
-| **Basis Kode** | `desktop/design_system.py`, `desktop/spacing.py`, `desktop/styles.py` |
-| **Status** | Terakreditasi Audit 30 September 2026 |
+| **Versi Dokumen** | 2.6 |
+| **Tanggal** | 2026-10-16 |
+| **Basis Kode** | `desktop/design_system.py`, `desktop/spacing.py`, `desktop/styles.py`, `desktop/button_helper.py` |
+| **Status** | Terakreditasi Audit Oktober 2026 |
 
 ---
 
@@ -24,7 +24,7 @@ warna `#334155`, dst).
 
 ## 1. Spacing Scale (Skala Spasi)
 
-Basis grid 8px + nilai pragmatis `2/4/6/10`:
+Basis grid 8px + nilai pragmatis `2/4/6/10/14`:
 
 | Token    | Nilai | Penggunaan umum                     |
 |----------|-------|-------------------------------------|
@@ -35,6 +35,7 @@ Basis grid 8px + nilai pragmatis `2/4/6/10`:
 | `SP_8`   | 8     | gap antar seksi / paginasi / form row |
 | `SP_10`  | 10    | jarak label -> input (FIELD_GAP_X)  |
 | `SP_12`  | 12    | padding dalam kartu                 |
+| `SP_14`  | 14    | padding cell tabel / pemisah proporsional |
 | `SP_16`  | 16    | padding luar halaman / modal        |
 | `SP_20`  | 20    | padding sedang / header modal gap   |
 | `SP_24`  | 24    | pemisah seksi besar                 |
@@ -147,10 +148,14 @@ Modul `desktop/design_system.py` menyediakan fungsi builder baku agar antarmuka 
   - `build_toolbar(parent)`: Menghasilkan `(card, inner)` toolbar.
   - `toolbar_row(inner)`: Baris horizontal di dalam toolbar.
   - `toolbar_title(parent, text, icon_symbol)`: Judul seksi dengan ikon dan label standar.
+- **Tombol Standar (`button_helper.py`)**:
+  - `UIButton`: Tombol Tkinter dengan transisi visual hover dan ukuran proporsional.
+  - `create_btn_primary`, `create_btn_success`, `create_btn_danger`, `create_btn_warning`, `create_btn_secondary`, `create_btn_dark`, `create_btn_outline`.
+  - Default size: **`md`** (9pt Segoe UI Bold). Ukuran lain: `sm` (8pt), `lg` (10pt), `xl` (11pt).
 - **Tabel & Data Treeview**:
   - `build_tree_card(parent)`: Menghasilkan `(card, tree_box)` dengan `TREE_VIEW_PADDING`.
   - `setup_treeview_zebra_striping(tree)`: Menetapkan warna selang-seling baris ganjil/genap (`BG_ROW_ODD`, `BG_ROW_EVEN`).
-  - `TablePaginator`: Kontrol navigasi halaman standar (15/25/50/100/Semua) memakai `UIButton` outline.
+  - `TablePaginator`: Kontrol navigasi halaman standar (15/25/50/100/Semua) memakai `UIButton` outline, dilengkapi mode kompak (`compact=True`) untuk dialog kecil dan guard performa batas 500 baris.
 - **Form Modal & Dialog (`StandardModal`)**:
   - `build_modal_form_canvas(modal)`: Frame putih seragam di dalam kartu dialog modal.
   - `build_form_grid(parent, label_width=160)`: Konfigurasi grid 2-kolom (label dan input field).
@@ -158,6 +163,7 @@ Modul `desktop/design_system.py` menyediakan fungsi builder baku agar antarmuka 
   - `add_form_row(parent, row, label_text, widget)`: Menempatkan label dan widget form pada baris seragam.
   - `ds_entry(parent, bold=False, placeholder=None)`: Entry field dengan lifecycle border focus dan font standar.
   - `add_action_button(modal_or_bar, button)`: Menempatkan tombol aksi di kanan action bar bawah modal.
+  - Responsif: otomatis dibatasi maksimal 90% lebar/tinggi layar untuk resolusi 1366×768.
 - **Cetak Fisik & Grid Khusus**:
   - `DashedGridCell`: Komponen Canvas dengan garis potong putus-putus (*dashed line*) di luar dan kartu border solid hitam 1px di dalam sel untuk lembar A4 label rak (Price Tag).
 

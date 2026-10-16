@@ -49,46 +49,53 @@
 
 ```
 TOKOKU/
-├─ main.py                     # Bootstrap FastAPI: lifespan, middleware, exception handler, 14 router, root/health
+├─ main.py                     # Bootstrap FastAPI: lifespan, middleware, exception handler, 16 router (170 endpoint), root/health
 ├─ run.py                      # Entry server: uvicorn main:app (HOST:PORT dari app/config.py)
 ├─ desktop_app.py              # Entry Desktop: cek dependensi, auto-start server background bila localhost, buka GUI
-├─ init_db.py                  # create_all + seed data awal
+├─ init_db.py                  # create_all 43 tabel + seed data awal & CoA
 ├─ run_production_migrator.py  # Entry migrasi data produksi (legacy)
 ├─ run_migration_tool.bat      # Jalankan migrasi produksi (exe bila ada, fallback python)
 ├─ run_pos.bat                 # Jalankan desktop station (activate venv + desktop_app.py)
-├─ requirements.txt            # Dependensi runtime + dev (pytest, pyinstaller, httpx)
+├─ requirements.txt            # Dependensi runtime + dev (pytest, pyinstaller, httpx, openpyxl, cryptography)
 ├─ .env / .env.example         # Konfigurasi (TIDAK boleh di-commit; .env ter-ignore)
 ├─ .gitignore                  # Whitelist file sensitif & artefak (DB, log, backup, lisensi, config lokal)
 │
 ├─ app/                        # BACKEND (FastAPI)
 │  ├─ config.py                # Settings env: SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES, DATABASE_URL, HOST, PORT, DEBUG, APP_NAME
 │  ├─ database.py              # Dual-engine: MySQL utama (pool 30+50) fallback SQLite tokoku.db; SessionLocal; get_db; ensure_schema_migrations()
-│  ├─ models.py                # 39 tabel ORM (rujuk ERD.md)
-│  ├─ schemas.py               # Pydantic request/response (Create/Update/Out; envelope pagination AP/AR)
-│  ├─ auth.py                  # bcrypt hash/verify, JWT create/decode, get_current_user, get_current_user_optional, require_role
-│  ├─ permissions_registry.py  # 41 key permission terpusat (RBAC dinamis, /api/auth/permissions/list)
-│  ├─ seed_data.py             # Seed awal (role, user, store, kategori, dsb.)
-│  ├─ routers/                 # 14 router API (auth, store, terminal, product, customer, inventory, procurement, shift, pos, eod, dashboard, sync, settings, accounting)
+│  ├─ models.py                # 43 tabel ORM (rujuk ERD.md — termasuk CoA, GL, Moving Average Costing)
+│  ├─ schemas.py               # Pydantic request/response (Create/Update/Out; envelope pagination AP/AR & GL)
+│  ├─ auth.py                  # bcrypt hash/verify, JWT HS256, get_current_user, require_permission (RBAC), get_user_permissions
+│  ├─ permissions_registry.py  # 52 key permission terpusat dalam 9 grup (RBAC dinamis, /api/auth/permissions/list)
+│  ├─ seed_data.py             # Seed awal (role, user, store, kategori, CoA default, dsb.)
+│  ├─ routers/                 # 16 router API: auth, store, terminal, product, customer, inventory, procurement,
+│  │                           # shift, pos, eod, dashboard, sync, settings, accounting, financial, license (170 endpoint)
 │  ├─ services/
 │  │  ├─ inventory_ledger_service.py  # record_stock_movement (canonical lock), daily/monthly snapshot, recalc, stock card
+│  │  ├─ journal_service.py           # SSOT Double-Entry General Ledger auto/manual journal posting
+│  │  ├─ financial_report_service.py  # Komputasi Neraca, Laba Rugi, Ekuitas, Arus Kas, CALK
 │  │  └─ (sync_service di app/sync_service.py)  # mirror MySQL→SQLite & upload offline→MySQL
 │  ├─ sync_service.py          # get_sync_status, sync_mysql_to_sqlite_mirror, sync_offline_trxs_to_mysql
-│  ├─ utils/db_retry.py        # retry_on_db_deadlock
+│  ├─ utils/
+│  │  ├─ db_retry.py           # retry_on_db_deadlock (exponential backoff)
+│  │  ├─ money.py              # Decimal-safe math & quantize_money (2 digit desimal)
+│  │  └─ timezone.py           # Canonical WIB timezone helper (now_wib, today_wib)
 │  ├─ templates/               # HTML (mobile_opname.html)
 │  └─ __init__.py
 │
 ├─ desktop/                    # FRONTEND (Desktop App Tkinter/CustomTkinter)
-│  ├─ api_client.py            # APIClient (requests/urllib fallback), 134 method, error mapping 401/403/409/503/504
+│  ├─ api_client.py            # APIClient (requests/urllib fallback), 161 method, error mapping 401/403/409/503/504
 │  ├─ config.py                # client_config: server_url (default http://localhost:8000)
 │  ├─ styles.py                # Design tokens (FONT_*, BG_*, TEXT_*, COLOR_*, BORDER_*) + helper styling
-│  ├─ locale_id.py             # Label/format Indonesia
-│  ├─ main_window.py           # MainWindow + navigasi sidebar (225/54px)
-│  ├─ export_helper.py         # Ekspor Excel/CSV
-│  ├─ license_core.py          # Validasi lisensi
-│  ├─ telegram_notifier.py     # Notifikasi Telegram
-│  ├─ thermal_printer.py / receipt_formatter.py  # Cetak struk (thermal/direk)
-│  ├─ utils/barcode_generator.py
-│  └─ views/                   # 55 view/dialog file (termasuk helper & dialog modals; lihat FRONTEND.md)
+│  ├─ spacing.py               # Skala spasi standar (SP_0 s.d. SP_32, SP_14 = 14px)
+│  ├─ locale_id.py             # Label/format Indonesia (Rupiah, tanggal, WIB)
+│  ├─ main_window.py           # MainWindow + navigasi sidebar (225/54px) & menu bar 10 cascade
+│  ├─ export_helper.py         # Ekspor Excel/CSV (+ sanitasi formula injection)
+│  ├─ license_core.py          # Validasi lisensi Ed25519 & hardware fingerprint multi-NIC
+│  ├─ telegram_notifier.py     # Notifikasi Telegram (11 kategori event bisnis)
+│  ├─ thermal_printer.py / receipt_formatter.py  # Cetak struk (thermal silent print ESC/POS, TSPL)
+│  ├─ utils/barcode_generator.py # Barcode Code-128
+│  └─ views/                   # 63 view/dialog file (68 fitur menu, 94 kelas form/dialog; lihat FRONTEND.md)
 │
 ├─ migrations/
 │  ├─ 001_add_performance_indexes.sql
@@ -98,21 +105,25 @@ TOKOKU/
 │  ├─ backup_db.py             # Backup/restore dual (MySQL .sql + SQLite .db) + SHA-256 sidecar
 │  ├─ scheduled_backup_runner.py  # Runner Task Scheduler Windows
 │  ├─ integrity_checker.py     # Invariant check data harian (read-only; Task TOKOKU_IntegrityCheck_Daily)
+│  ├─ generate_routing_map.py  # Generator peta rute & relasi UI-Router-Database (ROUTING_MAP.md & html)
 │  └─ windows_task_scheduler.py   # Daftar/konfigurasi task backup & integrity check
 │
-├─ license_tools/              # Generator lisensi (program terpisah)
-│  ├─ license_key_generator.py / .spec  # Generator lisensi (PIN-gated)
+├─ license_tools/              # Generator lisensi Ed25519 (program terpisah, PIN-gated)
+│  ├─ license_key_generator.py / .spec  # Generator lisensi
 │  └─ (build/dist output)      # TOKOKU_License_Generator.exe
 │
 ├─ migration_tools/            # Alat migrasi data sistem lama (program terpisah)
 │  └─ GUI + runner + audit + schema mapper
 │
-├─ tests/                      # pytest (wajib ada untuk fitur backend/desktop)
+├─ tests/                      # pytest (suite pengujian komprehensif)
 │  ├─ conftest.py              # Auto drop+build DB tes 'pos_inventory_test' (MySQL), seed, reset admin/admin123
-│  └─ test_*.py                # ±40 file test per modul
+│  └─ test_*.py                # Berkas uji per modul
 │
-├─ docs/BACKUP_RESTORE_RUNBOOK.md
-├─ PRD.md / ERD.md / FRONTEND.md / BACKEND.md / WORKFLOW.md
+├─ docs/
+│  ├─ BACKUP_RESTORE_RUNBOOK.md # Runbook backup & pemulihan bencana
+│  ├─ ROUTING_MAP.md / routing_map.html # Peta navigasi rute lengkap
+│  ├─ PRD.md / ERD.md / FRONTEND.md / BACKEND.md / WORKFLOW.md / DESIGN_SYSTEM.md / USER_MANUAL.md
+│  └─ PLAN_LAPORAN_KEUANGAN_BACKOFFICE.md / AUDIT_REPORT.md
 └─ File runtime lokal (di-ignore git): tokoku.db, station_config.json, backup_schedule_config.json, *.lic, sync_metadata.json, backups/, logs/, receipts/, scratch/
 ```
 
@@ -346,17 +357,20 @@ Ikuti konvensi §5 (backend), §6 (frontend), §7 (database). Kerjakan dalam uni
 
 Rincian lengkap: [`BACKEND.md`](BACKEND.md). Poin-poin yang wajib dipatuhi:
 
-### 5.1 Autentikasi & RBAC (3 pola)
+### 5.1 Autentikasi & RBAC Granular
 
 | Pola | Kapan dipakai | Perilaku |
 |---|---|---|
-| `Depends(get_current_user)` | Endpoint yang wajib login (mayoritas GET) | 401 bila token hilang/rusak; 400 bila user non-aktif |
+| `Depends(get_current_user)` | Endpoint yang wajib login (profil `/me`, dashboard, lookup baca) | 401 bila token hilang/rusak; 400 bila user non-aktif |
 | `Depends(get_current_user_optional)` | Baca anonim/offline (opname mobile, stock-card, daily/monthly balances) | `None` bila token tidak valid — tanpa error |
-| `Depends(require_role([...]))` | Endpoint tulis sensitif | **Exact-match** role; hanya literal `"Admin"` yang bypass |
+| `Depends(require_permission(key))` | **Standar Utama Otorisasi**: Seluruh operasi tulis & modul terproteksi (100% endpoint) | Memeriksa kepemilikan izin spesifik (52 keys, 9 grup); role `Admin` bypass universal |
+| `Depends(require_role([...]))` | *Legacy Adapter*: Kompatibilitas mundur | Exact-match role; hanya literal `"Admin"` yang bypass |
 
 Aturan:
-- **Jangan invent permission key baru di endpoint.** Semua permission didaftarkan dulu di `app/permissions_registry.py` (36 key) supaya muncul di `GET /api/auth/permissions/list` dan form RBAC desktop otomatis.
-- **Jangan** meniru pola role "Sub-Admin" yang lolos cek — `require_role` menggunakan exact match untuk mencegah bypass.
+- **Jangan invent permission key baru di endpoint.** Semua permission didaftarkan dulu di `app/permissions_registry.py` (52 keys dalam 9 grup) supaya muncul di `GET /api/auth/permissions/list` dan form RBAC desktop otomatis.
+- **Wajib gunakan `require_permission`** untuk seluruh endpoint baru, bukan `require_role`.
+- **Waktu & Tanggal:** selalu gunakan helper kanonis `app/utils/timezone.py` (`now_wib()`, `today_wib()`) untuk pencatatan tanggal bisnis dan audit.
+- **Kalkulasi Moneter:** wajib menggunakan `app/utils/money.py` (`Decimal`, `quantize_money`), dilarang menggunakan `float`.
 
 ### 5.2 Idempotency
 
@@ -424,11 +438,13 @@ loading · empty · success · validation · 403 (forbidden) · 409 (conflict) �
 ### 6.4 Konvensi khusus desktop
 
 - **Design token** — semua warna/ukuran/font dari `desktop/styles.py` (keluarga `FONT_*`, `BG_*`, `TEXT_*`, `COLOR_*`, `BORDER_*`); jangan hardcode warna di view.
-- **Locale** — label, format angka/tanggal, dan mata uang via `desktop/locale_id.py`.
-- **Ekspor** — `export_helper.py` untuk Excel/CSV.
+- **Skala Spasi Standar** — gunakan konstanta dari `desktop/spacing.py` (`SP_0` s.d. `SP_32`, `SP_14 = 14px`, `PAGE_PADDING`, `CARD_PADDING`, `FORM_ROW_PADY`). Dilarang memakai nilai margin/padding acak.
+- **Tombol Standar** — gunakan pabrik tombol di `desktop/views/button_helper.py` (`create_btn_primary`, `create_btn_success`, dll.) dengan ukuran default `size="md"`.
+- **Locale** — label, format angka/tanggal, dan mata uang via `desktop/locale_id.py` (`format_rupiah`, `format_date_id`).
+- **Ekspor** — `export_helper.py` untuk Excel/CSV (termasuk proteksi sanitasi karakter awal `=`, `+`, `-`, `@` anti CSV Formula Injection).
 - **Cetak** — `thermal_printer.py` / `receipt_formatter.py`; sertakan opsi PCL/thermal sesuai `desktop/views/receipt_template_dialog.py`.
-- **Lisensi** — validasi lewat `license_core.py`; jangan menonaktifkan mekanisme lisensi tanpa izin.
-- **Telegram** — fungsi notifikasi di `telegram_notifier.py` (15 fungsi; konfigurasi via `telegram_config_dialog.py`).
+- **Lisensi** — validasi lewat `license_core.py` berbasis kriptografi asimetris Ed25519; jangan menonaktifkan mekanisme lisensi tanpa izin.
+- **Telegram** — fungsi notifikasi di `telegram_notifier.py` (11 kategori event bisnis; konfigurasi via `telegram_config_dialog.py`).
 - **Kredensial station (sekuritas)** — Telegram Bot Token TIDAK disimpan plaintext di `station_config.json`. Token tersimpan terenkripsi (Fernet) di `station_secrets.enc` (git-ignored), kunci `TELEGRAM_ENCRYPTION_KEY` dari `.env`. Kelola lewat `python -m tools.encrypt_telegram_token [--set TOKEN | --show | --clear]`.
 - **Desktop App, bukan web** — jangan membuat halaman web/SPA; tidak ada framework SPA di repo ini.
 

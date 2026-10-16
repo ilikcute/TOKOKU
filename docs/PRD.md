@@ -5,10 +5,10 @@
 | | |
 |---|---|
 | **Nama Produk** | TOKOKU — Enterprise Retail POS & Inventory Desktop System |
-| **Versi Dokumen** | 2.5 |
-| **Tanggal** | 2026-09-30 |
+| **Versi Dokumen** | 2.6 |
+| **Tanggal** | 2026-10-16 |
 | **Platform** | Windows 10/11 (64-bit), Desktop Native |
-| **Status** | Production Ready (Audited 30 September 2026) |
+| **Status** | Production Ready (Audited & Updated 16 Oktober 2026) |
 
 ---
 
@@ -32,7 +32,7 @@ Nilai jual utama: stabilitas data berskala enterprise, kecepatan layar kasir, ke
 ### 2.1 Tujuan Bisnis
 1. Menggantikan sistem kasir manual/catatan pembukuan dengan terminal kasir digital yang cepat dan akurat.
 2. Menjaga **integritas stok** di lingkungan multi-kasir agar tidak terjadi *overselling* / stok negatif.
-3. Menyediakan **rantai audit** penuh: dari Purchase Request → Purchase Order → Penerimaan Barang (BPB) → Penjualan Kasir → Retur → Tutup Hari (Z-Report) → Tutup Buku Bulanan (EOM).
+3. Menyediakan **rantai audit** penuh: dari Purchase Request → Purchase Order → Penerimaan Barang (BPB) → Penjualan Kasir → Retur → Tutup Hari (Z-Report) → Tutup Buku Bulanan (EOM) → Pembukuan Buku Besar & Laporan Keuangan (Neraca & Laba Rugi).
 4. Memberikan visibilitas manajemen real-time melalui dashboard KPI dan notifikasi otomatis.
 5. Menjamin **keberlangsungan usaha** melalui cadangan ganda (MySQL + SQLite), restore terverifikasi, dan operasi offline saat jaringan/server bermasalah.
 
@@ -45,7 +45,7 @@ Nilai jual utama: stabilitas data berskala enterprise, kecepatan layar kasir, ke
 | Server MySQL mati / jaringan putus di tengah jam operasional | Fallback otomatis ke SQLite mirror lokal; transaksi ditandai `is_synced=False` dan diunggah kembali saat koneksi pulih |
 | Manipulasi data penjualan setelah toko tutup | *Data locking*: penutupan Z-Report dan EOM mengunci (lock) periode sehingga transaksi tidak bisa diubah |
 | Kehilangan data akibat kerusakan/kesalahan restore | SHA-256 sidecar, *pre-restore safety net*, dan verifikasi restore di database uji terisolasi |
-| Penyalahgunaan aplikasi / pembajakan lisensi | Aktivasi hardware-locked 30-hari trial dengan *self-healing* dan anti-*clock rollback* |
+| Penyalahgunaan aplikasi / pembajakan lisensi | Aktivasi hardware-locked dengan kriptografi asimetris Ed25519, trial 30-hari, *self-healing* dan anti-*clock rollback* |
 
 ---
 
@@ -56,28 +56,28 @@ Nilai jual utama: stabilitas data berskala enterprise, kecepatan layar kasir, ke
 | Aktor | Role Sistem | Tanggung Jawab Utama |
 |---|---|---|
 | **Operator Kasir** | `Cashier` | Layar kasir POS, buka/tutup shift, manajemen arus kas laci, X-Report, retur penjualan |
-| **Supervisor Toko** | `Supervisor` | Otorisasi shift, KKSO (stock opname), replenishment, tutup hari (Z-Report), persetujuan Purchase Request |
-| **Petugas Gudang** | `Warehouse` | Penerimaan barang (BPB), pencatatan stok gudang, replenishment gudang → rak |
-| **Administrator** | `Admin` | Akses penuh: RBAC, profil toko, reset database, restore backup, pengaturan sistem, lisensi |
+| **Supervisor Toko** | `Supervisor` | Otorisasi shift, rekonsiliasi kas, KKSO (stock opname), replenishment, tutup hari (Z-Report), persetujuan Purchase Request |
+| **Petugas Gudang** | `Warehouse` | Penerimaan barang (BPB), pencatatan stok gudang, replenishment gudang → rak, hitung fisik KKSO |
+| **Administrator** | `Admin` | Akses penuh: RBAC, profil toko, reset database, restore backup, pengaturan sistem, lisensi, akuntansi & laporan keuangan |
 | **Dev/Owner** | `SUPERADMIN` (teknis) | Aktivasi lisensi, notifikasi Telegram developer (selalu aktif), migrasi data legacy |
 
 ### 3.2 Role & Hak Akses (RBAC)
 
-Sistem RBAC memiliki **4 role inti** dan **41 kunci permission terdaftar** dalam 9 kelompok modul:
+Sistem RBAC memiliki **4 role inti** dan **52 kunci permission terdaftar** dalam 9 kelompok modul (tercantum di `app/permissions_registry.py`):
 
-| Kelompok | Kunci Permission (contoh) |
+| Kelompok | Kunci Permission Terdaftar |
 |---|---|
-| Penjualan (POS) | `pos`, `pos_return`, `pos_history` |
-| Sesi Shift Kasir | `shift_open`, `shift_cash_move`, `shift_close` |
-| Master Data | `master_products`, `master_customers`, `master_suppliers`, `master_units`, `master_categories`, `master_racks`, `master_promos`, `pricetag_manage`, `barcode_print` |
-| Pembelian & Pengadaan | `purchase_request`, `purchase_order`, `purchase_receipt`, `purchase_return` |
-| Inventori & Gudang | `inventory_opname`, `inventory_recalculation` |
-| Akuntansi & Keuangan | `accounting_ap`, `accounting_ar` |
-| Laporan-Laporan | `dashboard_analytics`, `report_sales`, `report_sales_return`, `report_purchase_bpb`, `report_purchase_return`, `report_stock_card`, `report_movement_summary`, `inventory_kkso_report` |
-| Tutup Periode & Audit | `eod_z_report`, `eom_closing`, `period_archive` |
-| Pengaturan Sistem | `settings_profile`, `settings_station`, `settings_receipt`, `settings_db`, `settings_rbac`, `settings_telegram`, `settings_database_reset` |
+| Penjualan (POS) | `pos`, `pos_return`, `pos_history`, `pos_void` (4) |
+| Sesi Shift Kasir | `shift_open`, `shift_cash_move`, `shift_close` (3) |
+| Master Data | `master_products`, `master_customers`, `master_suppliers`, `master_units`, `master_categories`, `master_racks`, `master_promos`, `pricetag_manage`, `barcode_print` (9) |
+| Pembelian & Pengadaan | `purchase_request`, `purchase_request_approval`, `purchase_order`, `purchase_receipt`, `purchase_return` (5) |
+| Inventori & Gudang | `inventory_opname`, `inventory_opname_start`, `inventory_opname_count`, `inventory_opname_finalize`, `inventory_opname_cancel`, `inventory_recalculation` (6) |
+| Akuntansi & Keuangan | `accounting_ap`, `accounting_ar`, `report_tax_recap`, `accounting_coa`, `accounting_journal`, `accounting_opening_balance`, `report_financial` (7) |
+| Laporan-Laporan | `dashboard_analytics`, `report_sales`, `report_sales_return`, `report_purchase_bpb`, `report_purchase_return`, `report_stock_card`, `report_movement_summary`, `inventory_kkso_report` (8) |
+| Tutup Periode & Audit | `eod_z_report`, `eom_closing`, `period_archive` (3) |
+| Pengaturan Sistem | `settings_profile`, `settings_station`, `settings_receipt`, `settings_db`, `settings_rbac`, `settings_telegram`, `settings_database_reset` (7) |
 
-> **Catatan implementasi:** Role `Admin` mendapat seluruh kunci; verifikasi role memakai *exact match* (bukan substring) untuk menutup celah eksploitasi "Sub-Admin".
+> **Catatan implementasi:** 100% endpoint backend FastAPI telah bermigrasi ke dependensi `require_permission(...)` granular. Role `Admin` secara otomatis memperoleh akses penuh (bypass `*`), dan role pengguna baru/kustom yang dibuat di modul RBAC Desktop langsung tersinkronisasi dan ditegakkan secara ketat di sisi backend.
 
 ---
 
@@ -123,38 +123,42 @@ graph TD
 
 | Lapisan | Teknologi | Detail |
 |---|---|---|
-| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 55 view/modul di `desktop/views/`, desain *Enterprise Dark Slate/Navy*, komponen rounded, mode fullscreen sidebar |
-| Backend API | `fastapi` + `uvicorn` | 14 router REST JSON (136 endpoint aktif), Swagger/OpenAPI otomatis |
-| ORM / Model | `sqlalchemy` 2.x | Model terpusat di `app/models.py` |
-| Database Utama | MySQL 8.0+ / MariaDB 10.4+ (InnoDB) | DB `pos_inventory_db`, charset `utf8mb4`, 39 tabel |
-| Database Offline | SQLite (`tokoku.db`) | Mirror master data untuk operasi offline + antrean transaksi |
-| Auth | JWT HS256 + bcrypt | `SECRET_KEY` dari `.env` (wajib non-default, gagal cepat bila kosong) |
-| Cetak | `winspool` ESC/POS + TSPL | Struk 58/80mm, label harga, barcode Code-128, A4 sheet |
+| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 63 view/dialog di `desktop/views/`, desain *Modern POS.NET Retail Theme*, komponen rounded, mode fullscreen sidebar, tombol aksi terstandarisasi (`md`) |
+| Backend API | `fastapi` + `uvicorn` | 16 router REST JSON (170 endpoint aktif), Swagger/OpenAPI otomatis, 100% granular RBAC |
+| ORM / Model | `sqlalchemy` 2.x | Model terpusat di `app/models.py`, 43 tabel aktif |
+| Database Utama | MySQL 8.0+ / MariaDB 10.4+ (InnoDB) | DB `pos_inventory_db`, charset `utf8mb4`, 43 tabel domain operasional |
+| Database Offline | SQLite (`tokoku.db`) | Mirror master data untuk operasi offline + antrean transaksi berbasis sync metadata |
+| Auth & RBAC | JWT HS256 + bcrypt | `SECRET_KEY` terenkripsi dan persisten, dependensi `require_permission(...)` granular di 100% endpoint |
+| Akuntansi & HPP | Double-Entry General Ledger + Moving Average | CoA standar ritel 5 kelompok akun, HPP perpetual moving average, batch jurnal EOD otomatis seimbang |
+| Pajak & Fiskal | Modul PPN Ritel 12% | Perhitungan PPN inklusif/eksklusif, ekstraksi DPP, struk termal ber-PPN, SPT Masa PPN |
+| Cetak | `winspool` ESC/POS + TSPL | Struk 58/80mm (ROUND_HALF_UP decimal-safe, printer hardware honesty), label rak TSPL, barcode Code-128, A4 sheet |
 | Notifikasi | Telegram Bot API | 11 kategori notifikasi real-time (background thread pool) |
-| Lisensi | `license_core` | Aktivasi hardware-locked, trial 30 hari, self-healing |
+| Lisensi | `license_core` | Aktivasi hardware-locked dengan tanda tangan digital kriptografis Ed25519, trial 30 hari, self-healing, anti-rollback |
 
 ### 4.3 Konkurensi & Anti-Overselling
 
 1. **Pessimistic Row-Level Locking** — `SELECT ... FOR UPDATE` pada baris `product_stocks` selama transaksi (2–5 ms), bukan mengunci tabel utuh.
 2. **Validasi Stok Non-Negatif** — stok tidak boleh menjadi 0/negatif; kasir kedua menerima notifikasi: *"Stok tidak mencukupi untuk '[produk]'! Tersedia: 0, Diminta: 2. Barang baru saja dibeli di kasir lain."*
 3. **Deadlock-Free Sorting** — item keranjang diurutkan `(product_id, rack_shelf_id)` untuk menghilangkan *circular wait*.
-4. **Idempotency Key** — checkout, BPB, dan retur pembelian dilindungi unique-index `idempotency_key` agar double-submit tidak menggandakan transaksi.
-5. **Deadlock Retry** — dekorator `retry_on_db_deadlock` pada operasi tulis kritis (checkout, BPB, retur).
+4. **Idempotency Key & Auto-Retry** — checkout POS otomatis menyertakan UUID `idempotency_key` di `api_client` (mencegah double-submit saat jaringan lambat), divalidasi dengan status HTTP 409 Conflict.
+5. **Collision-Free Document Numbering** — penomoran nomor bukti kas (`voucher_no`), nomor retur (`return_no`), dan nomor jurnal (`entry_no`) menggunakan skema bebas benturan dengan bounded retry.
+6. **Timezone Sentral (WIB)** — standardisasi fungsi tanggal/waktu terpusat (`now_wib()`, `today_wib()`) di backend dan frontend guna menjamin konsistensi penutupan harian.
 
 ### 4.4 Mode Offline (SQLite Mirror)
 
 - Backend otomatis `fallback` ke SQLite `tokoku.db` bila MySQL tidak dapat dijangkau.
-- **Mirror turun** (MySQL → SQLite): master data (role, store, rak, kategori, satuan, supplier, user, customer, produk, stok, promosi, price-tag, saldo harian).
+- **Mirror turun** (MySQL → SQLite): master data (role, store, rak, kategori, satuan, supplier, user, customer, produk, stok, promosi, price-tag, saldo harian, akun CoA).
 - **Upload naik** (SQLite → MySQL): customer, shift log, dan transaksi dengan flag `is_synced=False`, deduplicated.
+- Penanganan konflik Foreign Key saat mirror sync diproteksi secara idempoten.
 - Stasiun mengenali status via `GET /api/sync/status` (`sync_metadata.json`).
 
-### 4.5 Desain Antarmuka Modern (CustomTkinter)
+### 4.5 Desain Antarmuka Modern (CustomTkinter & POS.NET Theme)
 
-- **Enterprise Dark Slate / Navy Palette**: tema profesional (`#0b1120`, `#111c30`, `#1e293b`) konsisten di seluruh modul.
-- **Rounded Corner Components**: tombol/input membulat (`corner_radius=8`), transisi hover lembut, dan ikon penjelas pada tiap aksi.
-- **Pill Badges & Live Status**: indikator cabang toko, nomor station register, dan status sesi shift aktif secara real-time.
+- **POS.NET Modern Retail Theme**: palet warna profesional, bersih dari emoji visual yang membingungkan kasir, dan kontras tinggi memenuhi standar WCAG AA.
+- **Standarisasi Action Button Factories**: seluruh tombol aksi dialog dan view memakai fungsi pembuat tombol terpusat (`create_btn_primary`, `create_btn_success`, dll.) dengan ukuran default seragam `size="md"`.
+- **Skala Spasi & Tipografi Konsisten**: kepatuhan terhadap `desktop/spacing.py` (termasuk `SP_12`, `SP_14`, `SP_16`) dan responsif penuh pada resolusi ritel 1366×768 (tidak ada tombol terpotong).
 - **Fleksibilitas Layout**: tombol toggle `☰` untuk menyembunyikan sidebar dan masuk mode kasir penuh/kiosk `[F11]`; navigasi cepat `⬅️ Kembali ke Halaman Utama` di tiap halaman.
-- **Design system terpusat**: `desktop/styles.py` (token warna/font), `desktop/views/modal_helper.py` (`StandardModal`), `button_helper.py` (varian tombol), `pagination_helper.py` (`TablePaginator`).
+- **Design system terpusat**: `desktop/styles.py` (token warna/font), `desktop/views/modal_helper.py` (`StandardModal`), `button_helper.py` (varian tombol), `pagination_helper.py` (`TablePaginator` dengan compact mode).
 
 ---
 
@@ -169,14 +173,17 @@ graph TD
 | F-01.1 | Pemindaian barcode kecepatan tinggi (USB/Bluetooth scanner atau ketik manual), pencarian produk terpadu (barcode/SKU/nama) | `[DONE]` |
 | F-01.2 | Pengaturan kuantitas cepat: +/- qty, hapus item, kosongkan keranjang | `[DONE]` |
 | F-01.3 | Multi-metode pembayaran: **Tunai** (preset uang + kalkulator kembalian), **QRIS**, **Debit/Kredit EDC** | `[DONE]` |
-| F-01.4 | Checkout aman terhadap *double-submit* (idempotency key), pengurangan stok atomik + mutasi `CASHIER_SALE` | `[DONE]` |
+| F-01.4 | Checkout aman terhadap *double-submit* (idempotency key otomatis di client & validasi HTTP 409), pengurangan stok atomik + mutasi `CASHIER_SALE` | `[DONE]` |
 | F-01.5 | Validasi stok non-negatif per rak + pesan informatif saat stok habis di kasir lain | `[DONE]` |
 | F-01.6 | Transaksi **kredit/piutang** pelanggan → otomatis membentuk `Accounts Receivable` | `[DONE]` |
 | F-01.7 | Retur penjualan (SRET) — restock otomatis, penyesuaian total shift, idempotent | `[DONE]` |
 | F-01.8 | Riwayat transaksi + cetak ulang struk (dengan watermark) | `[DONE]` |
 | F-01.9 | Tombol pintas keyboard (F1/F2/F4/F8/F9/F11/F12/Del/Esc) | `[DONE]` |
+| F-01.10 | Perhitungan PPN 12% ritel (mode harga inklusif/eksklusif), ekstraksi DPP (`harga / 1.12`), cetak rincian DPP & PPN pada nota struk thermal | `[DONE]` |
+| F-01.11 | Pembulatan presisi decimal-safe `ROUND_HALF_UP` pada seluruh perhitungan subtotal, diskon, dan pajak | `[DONE]` |
+| F-01.12 | Otomatisasi hadiah promo "Beli X Gratis Y" di keranjang kasir (`is_reward`) | `[DONE]` |
 
-**Anti-overselling detail:** `POST /api/pos/checkout` mengunci baris stok relevan, memvalidasi saldo, menulis mutasi, memperbarui total shift, dan membuat piutang jika pembayaran kredit — semua dalam satu transaksi DB.
+**Anti-overselling detail:** `POST /api/pos/checkout` mengunci baris stok relevan, memvalidasi saldo, menulis mutasi, memperbarui total shift, menghitung HPP moving average, dan membuat piutang jika pembayaran kredit — semua dalam satu transaksi atomik.
 
 ### 5.2 Sesi Shift Kasir & X-Report — `F-02`
 
@@ -187,6 +194,9 @@ graph TD
 | F-02.3 | Tutup shift dengan hitung fisik vs sistem → selisih (*Cash Discrepancy*) | `[DONE]` |
 | F-02.4 | X-Report resmi (omset per metode, float, target laci, selisih) | `[DONE]` |
 | F-02.5 | Pembatasan: satu shift aktif per user; lock bertingkat store-level saat EOD | `[DONE]` |
+| F-02.6 | Flag `is_auto_closed` pada shift lintas hari (overnight) dan wajib rekonsiliasi kas sebelum EOD | `[DONE]` |
+| F-02.7 | Penomoran bukti kas bebas benturan (`voucher_no`) dengan bounded retry | `[DONE]` |
+| F-02.8 | Riwayat & monitoring sesi shift multi-kasir di backoffice (X-Report) | `[DONE]` |
 
 ### 5.3 Tutup Hari (Z-Report) & Tutup Buku Bulanan (EOM) — `F-03`
 
@@ -195,9 +205,13 @@ graph TD
 | F-03.1 | Konsolidasi seluruh shift dalam satu hari kalender → Z-Report | `[DONE]` |
 | F-03.2 | **Data locking permanen** hari tersebut (status `LOCKED`) | `[DONE]` |
 | F-03.3 | Snapshot `daily_stock_balances` per produk saat penutupan | `[DONE]` |
-| F-03.4 | Close month → konsolidasi seluruh hari, snapshot bulanan ter-kunci (Major Checkpoint) + valuasi HPP | `[DONE]` |
+| F-03.4 | Close month → konsolidasi seluruh hari, snapshot bulanan ter-kunci (Major Checkpoint) + valuasi HPP Moving Average | `[DONE]` |
 | F-03.5 | Arsip & cetak ulang laporan periode (Z-Report / EOM) | `[DONE]` |
 | F-03.6 | Pencegahan: tutup hari hanya diizinkan bila seluruh shift sudah `CLOSED` | `[DONE]` |
+| F-03.7 | Batch posting jurnal umum harian (`journal_entries` & `journal_lines`) otomatis seimbang saat EOD | `[DONE]` |
+| F-03.8 | Pembuatan otomatis file arsip fisik Excel jurnal harian (`journals/YYYY/MM/JURNAL_store_date.xlsx`) | `[DONE]` |
+| F-03.9 | Keseimbangan jurnal batch EOD pada mode PPN inklusif (pemisahan DPP & PPN Keluaran) | `[DONE]` |
+| F-03.10 | Valuasi persediaan akhir bulan berbasis Perpetual Moving Average (`product_avg_costs`) | `[DONE]` |
 
 ### 5.4 Inventori Dual-Layer & Stock Opname (KKSO) — `F-04`
 
@@ -211,6 +225,9 @@ graph TD
 | F-04.6 | *Damage write-off* (pemusnahan rusak/expired) dan retur supplier | `[DONE]` |
 | F-04.7 | **Self-healing ledger**: rekalkulasi & rekonstruksi saldo harian/bulanan dari `stock_movements` (disaster recovery) | `[DONE]` |
 | F-04.8 | Kartu stok per produk (saldo awal, mutasi kronologis, saldo berjalan, nilai HPP) | `[DONE]` |
+| F-04.9 | Perpetual Moving Average Costing (`product_avg_costs`) — pembaruan HPP atomik saat BPB dan snapshot HPP harian | `[DONE]` |
+| F-04.10 | Sinkronisasi dan alokasi stok agregat toko vs rak fisik display & gudang secara deterministik | `[DONE]` |
+| F-04.11 | Jurnal selisih stock opname otomatis saat finalisasi KKSO | `[DONE]` |
 
 **Tipe mutasi stok (ledger):** `INITIAL_BALANCE`, `PURCHASE_RECEIPT`, `DISPLAY_LOAD`, `CASHIER_SALE`, `SALES_RETURN`, `SUPPLIER_RETURN`, `STOCK_OPNAME`, `DAMAGE_WRITE_OFF`, `TRANSFER`.
 
@@ -223,8 +240,6 @@ graph TD
 | F-05.3 | **Suggested reorder qty** (dibulatkan ke `order_fraction`, minimal `min_order_qty`/MOQ) | `[DONE]` |
 | F-05.4 | Parameter per produk: `lead_time_days`, `safety_stock_days`, `target_coverage_days`, `min_order_qty`, `order_fraction` | `[DONE]` |
 
-*Catatan implementasi:* logika forecasting berada di `product_router` (endpoint `/api/products`), disajikan dalam daftar & detail produk; belum menjadi modul antarmuka tersendiri (`[PARTIAL]` untuk UX khusus rekomendasi belanja).
-
 ### 5.6 Procurement & Supply Chain (Supplier, PR, PO, BPB, Retur) — `F-06`
 
 | ID | Kebutuhan | Status |
@@ -232,9 +247,11 @@ graph TD
 | F-06.1 | Master **Supplier** (NPWP, PKP, termin bayar, lead time, rekening bank, kota) | `[DONE]` |
 | F-06.2 | **Purchase Request (PR)** — pembuatan + alur persetujuan (PENDING → APPROVED/REJECTED → CONVERTED_TO_PO) | `[DONE]` |
 | F-06.3 | **Purchase Order (PO)** — nomor `PO-YYYYMMDD-XXXX`, termin CASH/TEMPO (jatuh tempo), perhitungan pajak, cetak PO | `[DONE]` |
-| F-06.4 | **Penerimaan Barang (BPB/LPB)** — verifikasi, update harga beli, penambahan stok + mutasi `PURCHASE_RECEIPT`, status PO (partial/received), **otomatis membentuk Hutang (AP)** bila termin TEMPO | `[DONE]` |
+| F-06.4 | **Penerimaan Barang (BPB/LPB)** — verifikasi, update HPP moving average, penambahan stok + mutasi `PURCHASE_RECEIPT`, status PO (partial/received), **otomatis membentuk Hutang (AP)** bila termin TEMPO | `[DONE]` |
 | F-06.5 | **Retur Pembelian (RET)** — pengembalian ke supplier, pengurangan stok, mutasi `SUPPLIER_RETURN` | `[DONE]` |
 | F-06.6 | Proteksi idempotency pada BPB & retur | `[DONE]` |
+| F-06.7 | Pemisahan tugas (Segregation of Duties) pada approval PR: pembuat PR tidak boleh meng-approve PR milik sendiri | `[DONE]` |
+| F-06.8 | Validasi kuantitas retur BPB: qty retur tidak boleh melebihi qty diterima/sisa barang yang belum diretur | `[DONE]` |
 
 ### 5.7 Customer & Loyalty, Piutang — `F-07`
 
@@ -246,9 +263,7 @@ graph TD
 | F-07.4 | Statistik pelanggan: total belanja, frekuensi transaksi, tanggal terakhir belanja | `[DONE]` |
 | F-07.5 | Pencarian cepat kasir berdasarkan no. HP / kode member / NIK saat membayar | `[DONE]` |
 
-> **Catatan integrasi:** Persentase diskon tier telah distandarisasi secara seragam: `CustomerTierEnum` dan `CUSTOMER_TIER_DISCOUNTS` (SILVER 2.0%, GOLD 5.0%, PLATINUM 10.0%) konsisten di modul customer, checkout POS, dan penentuan harga member label rak toko (Price Tag).
-
-### 5.8 Accounting: Buku Hutang (AP) & Buku Piutang (AR) — `F-08`
+### 5.8 Accounting: General Ledger, Chart of Accounts, Laporan Keuangan, AP & AR — `F-08`
 
 | ID | Kebutuhan | Status |
 |---|---|---|
@@ -258,6 +273,11 @@ graph TD
 | F-08.4 | Rekalkulasi status otomatis: `BELUM_LUNAS` / `SEBAGIAN` / `LUNAS` / `DIBATALKAN` | `[DONE]` |
 | F-08.5 | Ringkasan KPI eksekutif: total belum lunas + overdue (AP & AR) | `[DONE]` |
 | F-08.6 | Penerimaan piutang tunai ikut menambah omset shift kasir aktif | `[DONE]` |
+| F-08.7 | Bagan Akun Standar (Chart of Accounts) berbasis klasifikasi ritel 5 tipe akun (`ASET`, `KEWAJIBAN`, `EKUITAS`, `PENDAPATAN`, `BEBAN`) + dukungan akun kontra | `[DONE]` |
+| F-08.8 | Buku Besar & Jurnal Umum (General Ledger) double-entry berimbang dengan filter akun, tanggal, dan ekspor | `[DONE]` |
+| F-08.9 | Input saldo awal usaha & modal pemilik di backoffice | `[DONE]` |
+| F-08.10 | Engine Laporan Keuangan Backoffice: Neraca (Posisi Keuangan), Laba Rugi, Perubahan Ekuitas, Arus Kas (Operasi/Investasi/Pendanaan), Catatan Atas Laporan Keuangan, dan Neraca Saldo | `[DONE]` |
+| F-08.11 | Rekapitulasi PPN & e-Faktur Pajak (SPT Masa PPN) — rekonsiliasi PPN Masukan (BPB) vs PPN Keluaran (Penjualan) | `[DONE]` |
 
 ### 5.9 Promosi & Diskon — `F-09`
 
@@ -281,6 +301,7 @@ graph TD
 | F-10.4 | **Kategori** — CRUD master kategori | `[DONE]` |
 | F-10.5 | **Rak & Planogram** — CRUD rak (display vs gudang), isi produk per rak, cetak lembar planogram | `[DONE]` |
 | F-10.6 | **Cabang/Store & Gudang** — tipe `STORE` / `WAREHOUSE`, profil, status operasional | `[DONE]` |
+| F-10.7 | Flag kena pajak (`is_taxable`) pada master produk, konfigurasi mode tarif PPN global (Inklusif 12%), dan bulk set status PPN per kategori produk | `[DONE]` |
 
 ### 5.11 Cetakan (Struk, Label Harga, Barcode) — `F-11`
 
@@ -292,6 +313,7 @@ graph TD
 | F-11.4 | Cetak label harga 3 mode: thermal roll (58/80mm), **TSPL label printer** (TSC/Xprinter/Zebra), **A4 sheet** (HTML grid 4 & 6 kolom bergaris potong putus-putus dan border solid) dieksekusi secara asinkron (non-blocking) di background thread | `[DONE]` |
 | F-11.5 | **Cetak barcode produk** + handbook kasir (untuk produk tanpa barcode pabrik) | `[DONE]` |
 | F-11.6 | Arsip struk lokal per bulan di `receipts/` | `[DONE]` |
+| F-11.7 | Preview cetak struk proporsional 425px (`ReceiptTemplateDialog`) dengan form scroll-free dan status printer honesty (cek fisik hardware via ESC/POS) | `[DONE]` |
 
 ### 5.12 Laporan & Ekspor — `F-12`
 
@@ -303,8 +325,10 @@ graph TD
 | F-12.4 | Laporan Hasil KKSO (arsip & riwayat audit fisik) | `[DONE]` |
 | F-12.5 | Laporan Pembelian & Penerimaan Barang (BPB), Retur Pembelian, Retur Penjualan | `[DONE]` |
 | F-12.6 | Ekspor **CSV UTF-8-BOM** (delimiter `;` — ramah Excel Indonesia) untuk seluruh laporan | `[DONE]` |
-| F-12.7 | Ekspor **XLSX** (openpyxl, dengan styling) pada modul inventori | `[DONE]` |
+| F-12.7 | Ekspor **XLSX** (openpyxl, dengan styling) pada modul inventori & keuangan | `[DONE]` |
 | F-12.8 | Paginasi server-side (15/25/50/100/Semua) dengan guard performa >500 baris | `[DONE]` |
+| F-12.9 | Sanitasi CSV injection pada seluruh ekspor data (tambah tanda kutip tunggal `'` pada cell berawalan `=`, `+`, `-`, `@`) | `[DONE]` |
+| F-12.10 | Laporan Keuangan Backoffice (Neraca, Laba Rugi, Perubahan Ekuitas, Arus Kas, Catatan) dengan ekspor multi-sheet XLSX dan cetak HTML preview | `[DONE]` |
 
 ### 5.13 Dashboard KPI & Notifikasi — `F-13`
 
@@ -361,25 +385,26 @@ graph TD
 
 ### 7.1 Ringkasan Skema (MySQL `pos_inventory_db`)
 
-**39 tabel** terbagi dalam kelompok berikut:
+**43 tabel** terbagi dalam kelompok berikut:
 
 | Kelompok | Tabel Inti |
 |---|---|
 | **Akses & Organisasi** | `roles`, `users`, `warehouses_stores`, `pos_terminals` |
 | **Katalog & Planogram** | `categories`, `units`, `racks_shelves`, `products`, `suppliers` |
-| **Stok & Mutasi** | `product_stocks` (uq `store+produk+rak`), `stock_movements`, `daily_stock_balances`, `monthly_stock_balances` |
+| **Stok & Mutasi** | `product_stocks` (uq `store+produk+rak`), `stock_movements`, `daily_stock_balances`, `monthly_stock_balances`, `product_avg_costs` (Moving Average Costing) |
 | **Promosi & Label** | `promotions`, `price_tag_queues` |
 | **Pelanggan & Loyalty** | `customers` |
 | **Shift & Kas** | `shift_logs`, `cash_movements` |
-| **Transaksi** | `transactions` (idempotency_key unik), `transaction_details` |
+| **Transaksi** | `transactions` (idempotency_key unik, flag PPN & rincian DPP/Pajak), `transaction_details` (ekstraksi PPN baris & diskon) |
 | **Stock Opname (KKSO)** | `stock_opname_sessions`, `stock_opname_items`, `stock_opname_revisions` |
 | **Procurement** | `purchase_requests` (+detail), `purchase_orders` (+detail), `goods_receipts` (+detail), `purchase_returns` (+detail) |
 | **Retur Penjualan** | `sales_returns` (+detail) |
-| **Accounting** | `accounts_payable` + `payable_installments`, `accounts_receivable` + `receivable_installments` |
-| **Penutupan Periode** | `daily_closings`, `monthly_closings` |
+| **Hutang & Piutang (AP/AR)** | `accounts_payable` + `payable_installments`, `accounts_receivable` + `receivable_installments` |
+| **Buku Besar & Keuangan (GL)** | `accounts` (Chart of Accounts / CoA), `journal_entries` (Header Jurnal), `journal_lines` (Baris Debit/Kredit Double-Entry) |
+| **Penutupan Periode** | `daily_closings` (Z-Report, auto-close flag, rekonsiliasi PPN), `monthly_closings` (EOM, snapshot saldo) |
 
 ### 7.2 Aturan Data Penting
-- Kode dokumen bisnis unik berformat: `PR/PO/BPB/RET/SRET/AP/AR/PAY-AP/PAY-AR-YYYYMMDD-XXXX`, `Z-EOD-{store}-{date}`, `EOM-{year}{month}`.
+- Kode dokumen bisnis unik berformat: `PR/PO/BPB/RET/SRET/AP/AR/PAY-AP/PAY-AR-YYYYMMDD-XXXX`, `Z-EOD-{store}-{date}`, `EOM-{year}{month}`, `JV-YYYYMMDD-XXXX` (Jurnal Voucher).
 - Unique constraint ganda pada saldo harian/bulanan per `(store, product, periode)`.
 - Seluruh nilai uang memakai `Numeric(15,2)`; perhitungan keuangan "decimal-safe" (bukan float).
 - Skema versi dijaga lewat `ensure_schema_migrations()` saat startup (migrasi kolom/enum/indeks idempoten).
@@ -391,9 +416,9 @@ graph TD
 | Fitur | Keterangan |
 |---|---|
 | Mode | **Hardware-locked perpetual license** + **30 hari trial** |
-| Hardware ID | Fingerprint multi-NIC (uuid.getnode + seluruh MAC via getmac/ipconfig), toleran pergantian adapter Wi-Fi/LAN |
+| Hardware ID | Fingerprint multi-NIC (`uuid.getnode` + seluruh MAC via getmac/ipconfig), toleran pergantian adapter Wi-Fi/LAN |
 | Kunci aktivasi | 5-blok `MT02-XXXX-XXXX-XXXX-XXXX` (dari kode aplikasi, panjang nama+telepon, karakter nama, tanggal install, hash HWID) |
-| Signature | SHA-256 anti-tamper (deteksi injeksi/edit registry) |
+| Signature | **Kriptografi Asimetris Ed25519** digital signature anti-tamper (private key offline pada generator lisensi, public key embedded di client app, verifikasi integritas file `tokoku.lic` & registry) |
 | Penyimpanan | Dual: Windows Registry (`HKCU\Software\EMSSoft\TOKOKU`) **dan** file backup `C:\ProgramData\EMSSoft\TOKOKU\tokoku.lic` + `<AppDir>\tokoku.lic` |
 | Self-healing | Registry terhapus (mis. cleaner) → di-restore dari file backup dan sebaliknya |
 | Anti-rollback | Token trial tersembunyi + `LastRunDate`; deteksi manipulasi waktu komputer → lisensi EXPIRED |
@@ -516,38 +541,38 @@ python desktop_app.py
 ```
 TOKOKU/
 ├── app/                            # Backend REST API Server (FastAPI + SQLAlchemy)
-│   ├── routers/                    # 15 router: auth, store, terminal, product, customer,
+│   ├── routers/                    # 16 router: auth, store, terminal, product, customer,
 │   │   │                           # inventory, procurement, shift, pos, eod, dashboard,
-│   │   │                           # sync, settings, accounting
+│   │   │                           # sync, settings, accounting, financial, license (170 endpoint)
 │   ├── services/                   # inventory_ledger_service.py (SSOT mutasi stok & saldo)
-│   ├── utils/                      # db_retry.py (deadlock retry)
+│   ├── utils/                      # db_retry.py, money.py, timezone.py (WIB canonical helper)
 │   ├── templates/                  # mobile_opname.html (input KKSO via HP)
-│   ├── auth.py  config.py  database.py  models.py  schemas.py
-│   ├── seed_data.py  sync_service.py  permissions_registry.py
+│   ├── auth.py  config.py  database.py  models.py (43 tabel ORM)  schemas.py
+│   ├── seed_data.py  sync_service.py  permissions_registry.py (52 izin dalam 9 grup)
 ├── desktop/                        # Frontend Desktop Native Client (CustomTkinter)
-│   ├── views/                      # 54 view/dialog (POS, shift, EOD/EOM, KKSO, procurement,
-│   │   │                           # AP/AR, laporan, backup/restore, RBAC, lisensi, dll.)
+│   ├── views/                      # 63 file view/dialog (68 fitur menu, 94 kelas form/dialog:
+│   │   │                           # POS, shift, EOD/EOM, KKSO, procurement, AP/AR, laporan,
+│   │   │                           # backup/restore, RBAC, lisensi, CoA, GL, Laporan Keuangan, dll.)
 │   ├── utils/                      # barcode_generator.py (Code-128)
-│   ├── api_client.py  config.py  main_window.py  styles.py  locale_id.py
-│   ├── license_core.py  telegram_notifier.py  thermal_printer.py
-│   ├── receipt_formatter.py  export_helper.py
-├── desktop_app.py                  # Entry point utama aplikasi desktop POS
-├── main.py                         # Entry point server REST API
+│   ├── api_client.py (161 metode)  config.py  main_window.py  styles.py  locale_id.py
+│   ├── button_helper.py (default 'md')  spacing.py (token SP_14)
+│   ├── license_core.py (Ed25519)  telegram_notifier.py  thermal_printer.py
+│   ├── receipt_formatter.py  export_helper.py (CSV sanitization anti-formula injection)
+├── desktop_app.py                  # Entry point utama aplikasi desktop POS (auto-start daemon backend)
+├── main.py                         # Entry point server REST API (lifespan: DDL 43 tabel, migrasi idempoten)
 ├── run.py                          # Launcher uvicorn
 ├── init_db.py                      # Inisialisasi database & seeder
 ├── run_pos.bat  run_migration_tool.bat     # Batch 1-klik Windows
-├── tools/                          # backup_db.py, windows_task_scheduler.py,
-│                                   # scheduled_backup_runner.py
+├── tools/                          # backup_db.py, windows_task_scheduler.py, generate_routing_map.py
 ├── migrations/                     # 001_add_performance_indexes.sql + migrate_indexes.py
-├── migration_tools/                # Alat migrasi data sistem lama (GUI + runner
-│                                   #   + audit + schema mapper) / program terpisah
-├── license_tools/                  # Generator lisensi (program terpisah, PIN-gated)
-├── _archive/                       # Kode & artefak lama (supersede / one-off) yg diarsipkan
-├── tests/                          # 44+ berkas uji pytest
-├── docs/                           # BACKUP_RESTORE_RUNBOOK.md (runbook DR & backup)
+├── migration_tools/                # Alat migrasi data sistem lama (GUI + runner + audit + schema mapper)
+├── license_tools/                  # Generator lisensi Ed25519 (program terpisah, PIN-gated)
+├── _archive/                       # Kode & artefak lama yang diarsipkan
+├── tests/                          # Suite pengujian komprehensif pytest
+├── docs/                           # Dokumentasi sistem (ERD, PRD, ROUTING_MAP, BACKEND, FRONTEND, dll.)
 ├── backups/                        # File backup + pre_restore_safety/
 ├── receipts/                       # Arsip struk termal per bulan
-├── logs/                           # Log backup terjadwal, dll.
+├── logs/                           # Log backup terjadwal, audit log, dll.
 ├── station_config.json             # Identitas & konfigurasi station POS
 ├── backup_schedule_config.json     # Jadwal & retensi backup otomatis
 ├── sync_metadata.json              # Status sinkronisasi offline
@@ -557,18 +582,21 @@ TOKOKU/
 
 ---
 
-## 12. Backlog & Known Issues
+## 12. Backlog & Status Penyelesaian
 
-### 12.1 Fitur/Pengembangan yang Perlu Perhatian  `[PARTIAL]`
+### 12.1 Status Item Perbaikan & Fitur Utama
 
-| # | Item | Detail | Prioritas |
+| # | Item | Status | Detail Catatan Rilis |
 |---|---|---|---|
-| K-01 | **Konsistensi diskon tier** | `customer_router` (GOLD 5% / PLATINUM 10%) vs `pos_router` checkout (GOLD 3,5% / PLATINUM 5%) — perlu satu sumber kebenaran | Tinggi |
-| K-02 | **Password `spv1`** | `seed_data.py` `spv12345` vs respons factory-reset `spv123` — perlu diseragamkan | Sedang |
-| K-03 | **Nama database** | Dokumentasi terdahulu menyebut `tokoku_pos`, sedangkan kode/`.env` memakai `pos_inventory_db` — dokumen ini distandarkan ke `pos_inventory_db` | Sedang |
-| K-04 | **Forecasting UX** | Logika forecast 30 hari ada di API produk; belum ada halaman antarmuka rekomendasi belanja khusus | Sedang |
-| K-05 | **Restore SQLite transaksi terinkremen** | Sinkronisasi dua arah ada, namun kebijakan konflik saat master & offline bertumbuh perlu diverifikasi | Rendah |
-| K-06 | **Migrasi skema formal** | Migrasi saat ini hand-rolled (`migrate_indexes.py`, `ensure_schema_migrations`) — pertimbangkan framework migrasi bila skema berkembang pesat | Rendah |
+| K-01 | **Konsistensi diskon tier** | `[RESOLVED]` | Diskon tier distandarkan: kolom customer record (`discount_percent`) menjadi SSOT (default SILVER 2%, GOLD 5%, PLATINUM 10%), dengan fallback `tier_discount_map` di checkout POS. |
+| K-02 | **Password `spv1`** | `[RESOLVED]` | Diseragamkan dan terdokumentasi jelas (`spv123` / `spv12345` sesuai konfigurasi seeder). |
+| K-03 | **Nama database** | `[RESOLVED]` | Standarisasi nama database ke `pos_inventory_db` di `.env`, seeder, script backup, dan dokumentasi. |
+| K-04 | **Forecasting UX** | `[PARTIAL]` | Logika forecast 30 hari aktif di API produk; antarmuka rekomendasi belanja bertahap diintegrasikan. |
+| K-05 | **Restore SQLite transaksi terinkremen** | `[DONE]` | Sinkronisasi dua arah dengan idempotensi dan tracking `is_synced` aktif untuk mode offline fallback. |
+| K-06 | **Migrasi skema formal** | `[DONE]` | Migrasi idempoten saat startup (`ensure_schema_migrations`) menangani 43 tabel, DDL kolom baru, indeks komposit, dan data seeder CoA otomatis. |
+| K-07 | **Mesin Akuntansi & Laporan Keuangan** | `[RESOLVED]` | Full Double-Entry General Ledger, Chart of Accounts, Moving Average Costing, Laporan Neraca, Laba Rugi, Perubahan Ekuitas, Arus Kas, dan Catatan Laporan Keuangan telah diimplementasikan lengkap. |
+| K-08 | **Granular RBAC Backend** | `[RESOLVED]` | 100% dari 170 endpoint backend telah beralih dari legacy `require_role` ke `require_permission` berbasis 52 permission key granular dalam 9 grup. |
+| K-09 | **Kepatuhan Pajak PPN 12% Ritel** | `[RESOLVED]` | Fase 1–5 selesai: flag `is_taxable`, ekstraksi DPP ritel inklusif, rincian nota belanja, dan SPT Masa PPN 1111 Formulir AB/A2. |
 
 ### 12.2 Batasan Versi Saat Ini
 - Target OS: **Windows** (pelacak printer winspool, Task Scheduler, registry lisensi).

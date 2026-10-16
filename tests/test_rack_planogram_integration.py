@@ -185,3 +185,22 @@ def test_rack_creation_and_planogram_flow():
     # Verify updated planogram
     res_plano1_updated = client.get(f"/api/stores/racks/{rack1_id}/planogram")
     assert res_plano1_updated.json()["total_products"] == 3
+
+
+def test_api_client_store_profile_methods():
+    from desktop.api_client import APIClient
+    from unittest.mock import patch
+
+    c = APIClient("http://testserver")
+    with patch.object(c, "request") as mock_req:
+        mock_req.return_value = {"id": 1, "name": "Toko Utama Test", "address": "Jl. Merdeka 1", "phone": "08123456"}
+        
+        # Test get_store
+        res_store = c.get_store(1)
+        mock_req.assert_called_with("GET", "/api/stores/1")
+        assert res_store["name"] == "Toko Utama Test"
+
+        # Test get_store_profile
+        res_profile = c.get_store_profile(1)
+        mock_req.assert_called_with("GET", "/api/stores/1")
+        assert res_profile["address"] == "Jl. Merdeka 1"
