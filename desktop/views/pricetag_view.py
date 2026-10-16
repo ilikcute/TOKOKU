@@ -2215,13 +2215,11 @@ class AddPriceTagQueueDialog(StandardModal):
         self._update_ppn_info_label()
 
     def _value_text(self, p):
-        barcode = str(p.get("barcode") or "-")
-        ident = str(p.get("sku") or p.get("code") or "").strip()
-        left = f"[{barcode}]"
-        if ident:
-            left += f" {ident}"
+        code = str(p.get("code") or p.get("sku") or "-").strip()
+        barcode = str(p.get("barcode") or "-").strip()
+        desc = str(p.get("name") or "").strip()
         price = float(p.get("sell_price") or 0)
-        return f"{left} {p.get('name') or ''} ({format_rupiah(price)})"
+        return f"{code} - {barcode} - {desc} - {format_rupiah(price)}"
 
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
