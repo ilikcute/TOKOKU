@@ -718,7 +718,7 @@ class MasterProductView(tk.Frame):
                 val = simpledialog.askstring(
                     "Kalkulator Harga Jual dari Target DPP",
                     "Masukkan Target DPP (Dasar Pengenaan Pajak):\nContoh: 15.000 atau 196429",
-                    parent=dlg.window
+                    parent=dlg
                 )
                 if val:
                     clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
@@ -739,7 +739,7 @@ class MasterProductView(tk.Frame):
                 val = simpledialog.askstring(
                     "Kalkulator DPP dari Harga Jual",
                     "Masukkan Target Harga Jual Konsumen (termasuk PPN):\nContoh: 15.000 atau 25000",
-                    parent=dlg.window
+                    parent=dlg
                 )
                 if val:
                     clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
@@ -1278,7 +1278,7 @@ class MasterProductView(tk.Frame):
                 val = simpledialog.askstring(
                     "Kalkulator Harga Jual dari Target DPP",
                     "Masukkan Target DPP (Dasar Pengenaan Pajak):\nContoh: 15.000 atau 196429",
-                    parent=dlg.window
+                    parent=dlg
                 )
                 if val:
                     clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
@@ -1299,7 +1299,7 @@ class MasterProductView(tk.Frame):
                 val = simpledialog.askstring(
                     "Kalkulator DPP dari Harga Jual",
                     "Masukkan Target Harga Jual Konsumen (termasuk PPN):\nContoh: 15.000 atau 25000",
-                    parent=dlg.window
+                    parent=dlg
                 )
                 if val:
                     clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()

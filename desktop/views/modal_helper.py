@@ -159,3 +159,8 @@ class StandardModal(tk.Toplevel):
     def apply_zebra_striping(self, tree: ttk.Treeview):
         """Memasang tag pewarnaan baris selang-seling (zebra striping) pada treeview di dalam modal."""
         setup_treeview_zebra_striping(tree)
+
+    @property
+    def window(self):
+        """Alias untuk mengembalikan instance toplevel window modal (kompatibilitas backward)."""
+        return self
