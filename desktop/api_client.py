@@ -3,6 +3,7 @@ import urllib.request
 import urllib.error
 import threading
 import uuid
+from desktop.cache import TTLCache, MISS
 from desktop.config import client_config
 from desktop.logger import get_logger
 
@@ -10,6 +11,11 @@ logger = get_logger("tokoku.api")
 
 try:
     import requests
+    from requests.adapters import HTTPAdapter
+    try:
+        from urllib3.util.retry import Retry
+    except ImportError:
+        Retry = None
     HAS_REQUESTS = True
 except ImportError:
     HAS_REQUESTS = False
@@ -214,12 +220,53 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
     t.start()
 
 class APIClient:
+    # Timeout per metode HTTP (detik). Pemanggil bisa menimpa lewat argumen ``timeout``.
+    DEFAULT_TIMEOUTS = {"GET": 8, "POST": 15, "PUT": 15, "DELETE": 15}
+
     def __init__(self, base_url=None):
         self.base_url = (base_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
         self.token = None
         self.user = None
         self.session = requests.Session() if HAS_REQUESTS else None
         self._on_session_expired = None
+        self._cache = TTLCache(ttl_seconds=60)
+        if self.session is not None:
+            self._configure_session()
+
+    def _configure_session(self):
+        """Terapkan connection pooling + retry agar reuse koneksi & tahan gangguan singkat.
+
+        Retry hanya untuk metode idempoten (GET/PUT/DELETE) sesuai default urllib3,
+        sehingga POST (mis. checkout) tidak pernah diulang otomatis.
+        """
+        try:
+            retry = None
+            if Retry is not None:
+                retry = Retry(total=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504))
+            adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=retry)
+            self.session.mount("http://", adapter)
+            self.session.mount("https://", adapter)
+        except Exception:
+            logger.warning("[APIClient] Gagal memasang HTTPAdapter (connection pooling).", exc_info=True)
+
+    def _cached_get(self, cache_key, fetch_fn):
+        """Ambil dari cache TTL; bila miss, panggil ``fetch_fn()`` lalu simpan hasilnya."""
+        cached = self._cache.get(cache_key, MISS)
+        if cached is not MISS:
+            logger.debug(f"[API Cache Hit] {cache_key}")
+            return cached
+        value = fetch_fn()
+        if value is not None:
+            self._cache.set(cache_key, value)
+        return value
+
+    def invalidate_cache(self, key=None):
+        """Hapus satu entri cache (atau seluruh cache bila ``key`` None)."""
+        self._cache.invalidate(key)
+
+    def invalidate_cache_prefix(self, prefix):
+        """Hapus seluruh entri cache yang kuncinya diawali ``prefix``."""
+        self._cache.invalidate_prefix(prefix)
 
     def set_session_expired_handler(self, handler):
         """Registrasi callback event saat 401 Unauthorized terjadi (Decoupled dari Tkinter)"""
@@ -240,19 +287,29 @@ class APIClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    def request(self, method, path, data=None, params=None, timeout=20):
+    def request(self, method, path, data=None, params=None, timeout=None, use_cache=False, cache_key=None):
         url = f"{self.base_url}{path}"
+        method_upper = method.upper()
+
+        if timeout is None:
+            timeout = self.DEFAULT_TIMEOUTS.get(method_upper, 15)
+
+        if use_cache and method_upper == "GET" and cache_key:
+            cached = self._cache.get(cache_key, MISS)
+            if cached is not MISS:
+                logger.debug(f"[API Cache Hit] {cache_key}")
+                return cached
 
         if HAS_REQUESTS:
             try:
                 actual_timeout = timeout
-                if method.upper() == "GET":
+                if method_upper == "GET":
                     resp = self.session.get(url, params=params, timeout=actual_timeout)
-                elif method.upper() == "POST":
+                elif method_upper == "POST":
                     resp = self.session.post(url, json=data, params=params, timeout=actual_timeout)
-                elif method.upper() == "PUT":
+                elif method_upper == "PUT":
                     resp = self.session.put(url, json=data, params=params, timeout=actual_timeout)
-                elif method.upper() == "DELETE":
+                elif method_upper == "DELETE":
                     resp = self.session.delete(url, params=params, timeout=actual_timeout)
                 else:
                     resp = self.session.request(method, url, json=data, params=params, timeout=actual_timeout)
@@ -284,7 +341,9 @@ class APIClient:
                     else:
                         raise APIError(err_msg, status_code=resp.status_code, error_code=err_code, raw_response=res_json)
 
-                logger.debug(f"[HTTP {resp.status_code}] {method.upper()} {path}")
+                logger.debug(f"[HTTP {resp.status_code}] {method_upper} {path}")
+                if use_cache and method_upper == "GET" and cache_key and res_json:
+                    self._cache.set(cache_key, res_json)
                 return res_json
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
                 raise
@@ -312,7 +371,10 @@ class APIClient:
                 actual_timeout = timeout
                 with urllib.request.urlopen(req, timeout=actual_timeout) as response:
                     content = response.read().decode("utf-8")
-                    return json.loads(content) if content else {}
+                    parsed = json.loads(content) if content else {}
+                    if use_cache and method_upper == "GET" and cache_key and parsed:
+                        self._cache.set(cache_key, parsed)
+                    return parsed
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8")
                 try:
@@ -362,16 +424,22 @@ class APIClient:
 
     # --- STORES & RACKS ---
     def get_stores(self):
-        return self.request("GET", "/api/stores")
+        return self._cached_get("stores", lambda: self.request("GET", "/api/stores"))
 
     def create_store(self, store_data):
-        return self.request("POST", "/api/stores", data=store_data)
+        res = self.request("POST", "/api/stores", data=store_data)
+        self.invalidate_cache("stores")
+        return res
 
     def update_store(self, store_id, store_data):
-        return self.request("PUT", f"/api/stores/{store_id}", data=store_data)
+        res = self.request("PUT", f"/api/stores/{store_id}", data=store_data)
+        self.invalidate_cache("stores")
+        return res
 
     def delete_store(self, store_id):
-        return self.request("DELETE", f"/api/stores/{store_id}")
+        res = self.request("DELETE", f"/api/stores/{store_id}")
+        self.invalidate_cache("stores")
+        return res
 
     def get_racks(self, store_id=None, is_display_rack=None, q=None, page=None, limit=None):
         params = {}
@@ -380,19 +448,26 @@ class APIClient:
         if q: params["q"] = q
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        return self.request("GET", "/api/stores/racks", params=params or None)
+        use_cache = not (q or page or limit)
+        cache_key = f"racks:{store_id}" if use_cache else None
+        return self.request("GET", "/api/stores/racks", params=params or None,
+                            use_cache=use_cache, cache_key=cache_key)
 
     def create_rack(self, store_id, code, name, is_display_rack=True, description=""):
-        return self.request("POST", "/api/stores/racks", data={
+        res = self.request("POST", "/api/stores/racks", data={
             "warehouse_store_id": store_id,
             "code": code,
             "name": name,
             "is_display_rack": is_display_rack,
             "description": description
         })
+        self.invalidate_cache_prefix("racks:")
+        return res
 
     def delete_rack(self, rack_id):
-        return self.request("DELETE", f"/api/stores/racks/{rack_id}")
+        res = self.request("DELETE", f"/api/stores/racks/{rack_id}")
+        self.invalidate_cache_prefix("racks:")
+        return res
 
     def get_rack_planogram(self, rack_id):
         return self.request("GET", f"/api/stores/racks/{rack_id}/planogram")
@@ -423,14 +498,18 @@ class APIClient:
         if is_active is not None: params["is_active"] = is_active
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        return self.request("GET", "/api/products/categories", params=params or None)
+        use_cache = not (q or page or limit)
+        return self.request("GET", "/api/products/categories", params=params or None,
+                            use_cache=use_cache, cache_key="categories" if use_cache else None)
 
     def create_category(self, name, description="", default_is_taxable=True):
-        return self.request("POST", "/api/products/categories", data={
+        res = self.request("POST", "/api/products/categories", data={
             "name": name,
             "description": description,
             "default_is_taxable": bool(default_is_taxable),
         })
+        self.invalidate_cache("categories")
+        return res
 
     def update_category(self, cat_id, name=None, description=None, is_active=None, default_is_taxable=None):
         data = {}
@@ -438,7 +517,9 @@ class APIClient:
         if description is not None: data["description"] = description
         if is_active is not None: data["is_active"] = is_active
         if default_is_taxable is not None: data["default_is_taxable"] = bool(default_is_taxable)
-        return self.request("PUT", f"/api/products/categories/{cat_id}", data=data)
+        res = self.request("PUT", f"/api/products/categories/{cat_id}", data=data)
+        self.invalidate_cache("categories")
+        return res
 
     def bulk_set_product_taxable(self, is_taxable, category_id=None, product_ids=None, apply_to_category_default=False):
         """⚡ PPN-001: Penandaan massal status kena PPN per kategori atau per daftar produk."""
@@ -453,7 +534,9 @@ class APIClient:
         return self.request("POST", "/api/products/bulk-set-taxable", data=data)
 
     def delete_category(self, cat_id):
-        return self.request("DELETE", f"/api/products/categories/{cat_id}")
+        res = self.request("DELETE", f"/api/products/categories/{cat_id}")
+        self.invalidate_cache("categories")
+        return res
 
     # --- UNITS (SATUAN PRODUK) ---
     def get_units(self, q=None, is_active=None, page=None, limit=None):
@@ -462,21 +545,29 @@ class APIClient:
         if is_active is not None: params["is_active"] = is_active
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        return self.request("GET", "/api/products/units", params=params or None)
+        use_cache = not (q or page or limit)
+        return self.request("GET", "/api/products/units", params=params or None,
+                            use_cache=use_cache, cache_key="units" if use_cache else None)
 
     def create_unit(self, code, name, symbol="", description=""):
-        return self.request("POST", "/api/products/units", data={
+        res = self.request("POST", "/api/products/units", data={
             "code": code,
             "name": name,
             "symbol": symbol,
             "description": description
         })
+        self.invalidate_cache("units")
+        return res
 
     def update_unit(self, unit_id, data):
-        return self.request("PUT", f"/api/products/units/{unit_id}", data=data)
+        res = self.request("PUT", f"/api/products/units/{unit_id}", data=data)
+        self.invalidate_cache("units")
+        return res
 
     def delete_unit(self, unit_id):
-        return self.request("DELETE", f"/api/products/units/{unit_id}")
+        res = self.request("DELETE", f"/api/products/units/{unit_id}")
+        self.invalidate_cache("units")
+        return res
 
     def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, limit=None, offset=None, page=None, include_forecasting=None):
         params = {}
@@ -1039,16 +1130,24 @@ class APIClient:
         if sort_dir: params["sort_dir"] = sort_dir
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        return self.request("GET", "/api/procurement/suppliers", params=params or None)
+        use_cache = not (q or is_pkp is not None or terms_mode or page or limit)
+        return self.request("GET", "/api/procurement/suppliers", params=params or None,
+                            use_cache=use_cache, cache_key="suppliers" if use_cache else None)
 
     def create_supplier(self, data):
-        return self.request("POST", "/api/procurement/suppliers", data=data)
+        res = self.request("POST", "/api/procurement/suppliers", data=data)
+        self.invalidate_cache("suppliers")
+        return res
 
     def update_supplier(self, supplier_id, data):
-        return self.request("PUT", f"/api/procurement/suppliers/{supplier_id}", data=data)
+        res = self.request("PUT", f"/api/procurement/suppliers/{supplier_id}", data=data)
+        self.invalidate_cache("suppliers")
+        return res
 
     def delete_supplier(self, supplier_id):
-        return self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}")
+        res = self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}")
+        self.invalidate_cache("suppliers")
+        return res
 
     # Purchase Requests (PR)
     def get_purchase_requests(self, store_id=None, status_filter=None, supplier_id=None, q=None, page=None, limit=None):

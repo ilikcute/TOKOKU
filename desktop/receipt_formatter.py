@@ -10,32 +10,34 @@ class ReceiptWidth:
     CHARS_58 = 32  # Standard 58mm printer logical layout width
     CHARS_80 = 48  # Standard 80mm printer logical layout width
 
-def format_rupiah_decimal(val: Any) -> str:
+def format_rupiah_decimal(val: Any, include_symbol: bool = True) -> str:
     """
     Format angka moneter Indonesia berbasis Decimal presisi tanpa IEEE-754 floating point drift.
+    Menggunakan pembulatan ROUND_HALF_UP (0.5 dibulatkan ke atas).
     Contoh:
-      Decimal("3500") -> "Rp 3.500"
+      Decimal("3500") -> "Rp 3.500" (atau "3.500" jika include_symbol=False)
       Decimal("3500.50") -> "Rp 3.500,50"
       Decimal("0") -> "Rp 0"
       Decimal("-3500") -> "-Rp 3.500"
     """
     if val is None:
-        return "Rp 0"
+        return "Rp 0" if include_symbol else "0"
 
     try:
         d = Decimal(str(val)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except Exception:
-        return "Rp 0"
+        return "Rp 0" if include_symbol else "0"
 
     is_negative = d < 0
     d_abs = abs(d)
     parts = str(d_abs).split(".")
     int_str = f"{int(parts[0]):,}".replace(",", ".")
 
+    sym = "Rp " if include_symbol else ""
     if len(parts) > 1 and parts[1] != "00":
-        formatted = f"Rp {int_str},{parts[1]}"
+        formatted = f"{sym}{int_str},{parts[1]}"
     else:
-        formatted = f"Rp {int_str}"
+        formatted = f"{sym}{int_str}"
 
     return f"-{formatted}" if is_negative else formatted
 
@@ -210,9 +212,9 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
         name_chunks = textwrap.wrap(full_name, width=max_width) or [full_name[:max_width]]
         name_lines = [format_receipt_line(c, "", max_width, align="left") for c in name_chunks]
 
-        qty_price_str = f"{qty:g} x {price:,.0f}".replace(",", ".")
-        subtotal_str = f"{subtotal:,.0f}".replace(",", ".")
-        disc_str = f"-Rp {disc:,.0f}".replace(",", ".") if (show_disc and disc > 0) else None
+        qty_price_str = f"{qty:g} x {format_rupiah_decimal(price, include_symbol=False)}"
+        subtotal_str = format_rupiah_decimal(subtotal, include_symbol=False)
+        disc_str = format_rupiah_decimal(-abs(disc)) if (show_disc and disc > 0) else None
 
         items_list.append({
             "name_lines": name_lines,
@@ -252,16 +254,16 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
         "show_customer": tmpl_cfg.get("show_customer", True),
         "customer_name": customer,
         "items": items_list,
-        "subtotal_fmt": f"Rp {subtotal_val:,.0f}".replace(",", "."),
-        "discount_fmt": f"-Rp {tot_disc:,.0f}".replace(",", ".") if tot_disc > 0 else None,
-        "tax_fmt": f"Rp {tax_val:,.0f}".replace(",", ".") if tax_val > 0 else None,
-        "grand_total_fmt": f"Rp {grand_total:,.0f}".replace(",", "."),
+        "subtotal_fmt": format_rupiah_decimal(subtotal_val),
+        "discount_fmt": format_rupiah_decimal(-abs(tot_disc)) if tot_disc > 0 else None,
+        "tax_fmt": format_rupiah_decimal(tax_val) if tax_val > 0 else None,
+        "grand_total_fmt": format_rupiah_decimal(grand_total),
         "payment_method": payment_method,
         "pay_label": pay_label,
         "reference_no": data.get("reference_no"),
         "ref_label": "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :",
-        "pay_amount_fmt": f"Rp {pay_amount:,.0f}".replace(",", "."),
-        "change_amount_fmt": f"Rp {change_amount:,.0f}".replace(",", "."),
+        "pay_amount_fmt": format_rupiah_decimal(pay_amount),
+        "change_amount_fmt": format_rupiah_decimal(change_amount),
         "footer_lines": footer_lines,
         "show_barcode": tmpl_cfg.get("show_barcode", True)
     }
@@ -375,12 +377,12 @@ class ReceiptFormatter:
                 for w_line in (textwrap.wrap(name, width=width) or [name[:width]]):
                     lines.append(format_receipt_line(w_line, max_width=width))
 
-            qty_str = f"  {qty:g} x {sell_price:,.0f}".replace(",", ".")
-            tot_str = f"{subtotal:,.0f}".replace(",", ".")
+            qty_str = f"  {qty:g} x {format_rupiah_decimal(sell_price, include_symbol=False)}"
+            tot_str = format_rupiah_decimal(subtotal, include_symbol=False)
             lines.append(format_receipt_line(qty_str, tot_str, max_width=width))
 
             if template.get("show_item_discount", True) and discount > 0:
-                disc_str = f"-Rp {discount:,.0f}".replace(",", ".")
+                disc_str = format_rupiah_decimal(-abs(discount))
                 lines.append(format_receipt_line("  (Diskon)", disc_str, max_width=width))
 
         lines.append(dash_line)
@@ -404,8 +406,10 @@ class ReceiptFormatter:
             price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
 
         def _format_row(label, val_dec, is_minus=False):
-            sign = "-Rp " if is_minus else "Rp "
-            val_txt = f"{sign}{val_dec:,.0f}".replace(",", ".")
+            if is_minus:
+                val_txt = format_rupiah_decimal(-abs(Decimal(str(val_dec or 0))))
+            else:
+                val_txt = format_rupiah_decimal(Decimal(str(val_dec or 0)))
             return format_receipt_line(label, val_txt, max_width=width)
 
         if price_includes_tax:
@@ -440,8 +444,8 @@ class ReceiptFormatter:
                 lines.append(_format_row("ANDA HEMAT", total_discount))
 
             if tax_val > 0 or dpp_val > 0:
-                dpp_fmt = f"{dpp_val:,.0f}".replace(",", ".")
-                tax_fmt = f"{tax_val:,.0f}".replace(",", ".")
+                dpp_fmt = format_rupiah_decimal(dpp_val, include_symbol=False)
+                tax_fmt = format_rupiah_decimal(tax_val, include_symbol=False)
                 tax_info = f"DPP= {dpp_fmt} PPN= {tax_fmt}"
                 ppn_prefix = "PPN       : " if width >= 38 else "PPN : "
                 if len(f"{ppn_prefix}{tax_info}") <= width:
@@ -453,11 +457,11 @@ class ReceiptFormatter:
                 # Harga Jual katalog kotor (Gross Tax Base) hanya dicetak bila ada penyesuaian voucher/diskon
                 gross_dpp_val = Decimal(str(receipt_data.get("gross_dpp") or 0))
                 if total_discount > 0 and gross_dpp_val > dpp_val:
-                    gross_dpp_fmt = f"{gross_dpp_val:,.0f}".replace(",", ".")
+                    gross_dpp_fmt = format_rupiah_decimal(gross_dpp_val, include_symbol=False)
                     lines.append(f"HARGA JUAL : {gross_dpp_fmt}")
 
                 if tax_reward_val > 0:
-                    lines.append(format_receipt_line("  termasuk PPN hadiah", f"Rp {tax_reward_val:,.0f}".replace(",", "."), max_width=width))
+                    lines.append(format_receipt_line("  termasuk PPN hadiah", format_rupiah_decimal(tax_reward_val), max_width=width))
 
             lines.append(dash_line)
         else:
@@ -815,7 +819,7 @@ def generate_qris_slip_string(
         lines.append(format_receipt_line("Customer PAN", str(pan), max_width=max_width))
 
     lines.append(sep_single)
-    amt_fmt = f"Rp {amount_val:,.0f}".replace(",", ".")
+    amt_fmt = format_rupiah_decimal(amount_val)
     lines.append(format_receipt_line("TOTAL BAYAR", amt_fmt, max_width=max_width))
     lines.append(sep_single)
     lines.append(format_receipt_line("STATUS", status_str, max_width=max_width))

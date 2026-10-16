@@ -4,6 +4,7 @@ import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     import openpyxl
@@ -431,6 +432,7 @@ class ReportPurchaseBPBView(tk.Frame):
         self.receipts_data = []
         self.filtered_data = []
         self.suppliers_list = []
+        self.is_loading = False
 
         # Sorting state
         self.sort_col = "receipt_date"
@@ -669,6 +671,10 @@ class ReportPurchaseBPBView(tk.Frame):
 
     def load_data(self, reset_page=True):
         """Memuat data supplier dan data BPB dari backend API secara asinkron dengan server-side pagination"""
+        if getattr(self, "is_loading", False):
+            return
+        self.is_loading = True
+
         if reset_page:
             self.paginator.current_page = 1
 
@@ -682,14 +688,18 @@ class ReportPurchaseBPBView(tk.Frame):
         q = self.ent_search.get().strip() or None
 
         def _fetch():
-            receipts_res = api_client.get_goods_receipts(
-                store_id=store_id, start_date=sd or None, end_date=ed or None,
-                q=q, page=page, limit=limit
-            ) or {}
-            suppliers = api_client.get_suppliers() or []
-            return receipts_res, suppliers
+            # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_receipts = pool.submit(
+                    api_client.get_goods_receipts,
+                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    q=q, page=page, limit=limit,
+                )
+                f_suppliers = pool.submit(api_client.get_suppliers)
+                return f_receipts.result() or {}, f_suppliers.result() or []
 
         def _update_ui(result):
+            self.is_loading = False
             if not self.winfo_exists():
                 return
             receipts_res, suppliers = result
@@ -725,6 +735,7 @@ class ReportPurchaseBPBView(tk.Frame):
             self.apply_filters()
 
         def _on_error(err):
+            self.is_loading = False
             if not self.winfo_exists():
                 return
             messagebox.showerror("Gagal Memuat Laporan", f"Gagal memuat rekap penerimaan barang:\n{err}", parent=self)

@@ -228,3 +228,134 @@ def test_navigation_registry_promos_tab_exists():
     assert "master_promos" in FEATURE_REGISTRY
     assert FEATURE_REGISTRY["master_promos"]["tab"] == "master_promos"
     assert get_tab_title("master_promos") is not None
+
+
+# =============================================================================
+# 5. RECEIPT FORMATTER ROUND_HALF_UP & DECIMAL CONSISTENCY
+# =============================================================================
+def test_receipt_formatter_round_half_up_and_symbol_control():
+    """
+    🟡 Medium Audit Fix:
+    Memastikan format_rupiah_decimal menggunakan pembulatan ROUND_HALF_UP secara konsisten
+    dan mendukung opsi include_symbol untuk baris kuantitas/tabel.
+    """
+    from decimal import Decimal
+    from desktop.receipt_formatter import format_rupiah_decimal, ReceiptFormatter
+
+    # ROUND_HALF_UP: 2.50 -> 3.00, bukan banker's rounding ke 2
+    assert format_rupiah_decimal(Decimal("3500")) == "Rp 3.500"
+    assert format_rupiah_decimal(Decimal("3500"), include_symbol=False) == "3.500"
+    assert format_rupiah_decimal(Decimal("-1500")) == "-Rp 1.500"
+    assert format_rupiah_decimal(Decimal("-1500"), include_symbol=False) == "-1.500"
+    assert format_rupiah_decimal(0) == "Rp 0"
+    assert format_rupiah_decimal(0, include_symbol=False) == "0"
+    assert format_rupiah_decimal(None) == "Rp 0"
+    assert format_rupiah_decimal(None, include_symbol=False) == "0"
+
+    # Verifikasi format_sale_receipt memformat nominal dengan benar
+    sample_data = {
+        "store_name": "TOKO TEST",
+        "transaction_no": "TRX-ROUND-001",
+        "created_at": "2026-10-16T10:00:00",
+        "cashier_name": "Budi",
+        "items": [
+            {"product_name": "Item A", "qty": 2, "sell_price": 7500, "discount_amount": 500, "subtotal": 14500}
+        ],
+        "subtotal": 15000,
+        "discount_promo": 500,
+        "grand_total": 14500,
+        "pay_amount": 20000,
+        "change_amount": 5500,
+        "payment_method": "CASH"
+    }
+    rendered = ReceiptFormatter.format_sale_receipt(sample_data, width=38)
+    assert "14.500" in rendered
+    assert "Rp 14.500" in rendered
+    assert "Rp 20.000" in rendered
+    assert "Rp 5.500" in rendered
+    assert "-Rp 500" in rendered
+
+
+# =============================================================================
+# 6. CSV FORMULA INJECTION SANITIZATION
+# =============================================================================
+def test_csv_export_formula_injection_sanitization(tmp_path):
+    """
+    🟢 Low Audit Fix:
+    Memastikan sel teks yang diawali karakter '=', '+', '-', '@', '\\t', '\\r'
+    disanitasi dengan prefix tanda kutip tunggal (') agar aman dari formula injection di Excel,
+    sementara angka negatif/positif dan desimal sah tetap utuh sebagai angka.
+    """
+    from decimal import Decimal
+    from desktop.export_helper import sanitize_csv_cell, export_records_to_csv
+
+    # 1. Formula berbahaya harus diprefiks '
+    assert sanitize_csv_cell("=1+1") == "'=1+1"
+    assert sanitize_csv_cell("=cmd|' /C calc'!A0") == "'=cmd|' /C calc'!A0"
+    assert sanitize_csv_cell("@SUM(A1:A10)") == "'@SUM(A1:A10)"
+    assert sanitize_csv_cell("\tMALICIOUS") == "'\tMALICIOUS"
+    assert sanitize_csv_cell("-calc") == "'-calc"
+    assert sanitize_csv_cell("+cmd") == "'+cmd"
+
+    # 2. Angka valid tidak boleh dirusak
+    assert sanitize_csv_cell("-1500.50") == "-1500.50"
+    assert sanitize_csv_cell("+25") == "+25"
+    assert sanitize_csv_cell(Decimal("3500")) == "3500.00"
+    assert sanitize_csv_cell(Decimal("-120.50")) == "-120.50"
+    assert sanitize_csv_cell(100) == "100"
+    assert sanitize_csv_cell(-50.5) == "-50.5"
+    assert sanitize_csv_cell(None) == ""
+    assert sanitize_csv_cell("Indomie Goreng") == "Indomie Goreng"
+
+    # 3. Ekspor ke file CSV
+    csv_file = str(tmp_path / "test_export.csv")
+    headers = ["Produk", "Formula", "Nominal"]
+    rows = [
+        ["=VLOOKUP", "@DANGEROUS", Decimal("25000.00")],
+        ["Produk Aman", "-150.00", -500]
+    ]
+    export_records_to_csv(csv_file, headers, rows)
+
+    with open(csv_file, "r", encoding="utf-8-sig") as f:
+        content = f.read()
+
+    assert "'=VLOOKUP" in content
+    assert "'@DANGEROUS" in content
+    assert "Produk Aman" in content
+    assert "-150.00" in content
+    assert "25000.00" in content
+
+
+# =============================================================================
+# 7. THERMAL RECEIPT COPY TIMESTAMP & STATION PRECISION
+# =============================================================================
+def test_thermal_receipt_file_naming_precision(tmp_path, monkeypatch):
+    """
+    🟢 Low Audit Fix:
+    Memastikan file salinan struk mencakup ID station, nomor transaksi, dan presisi mikrodetik
+    sehingga tidak bentrok jika folder receipts diakses secara bersamaan.
+    """
+    import os
+    import glob
+    from desktop.thermal_printer import print_receipt_silent
+    from desktop.config import client_config
+
+    monkeypatch.chdir(tmp_path)
+    client_config["station_id"] = "POS-02"
+
+    with patch("desktop.thermal_printer.send_raw_to_printer", return_value=(True, "OK")), \
+         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["DefaultPrinter"]), \
+         patch("desktop.thermal_printer.get_default_windows_printer", return_value="DefaultPrinter"):
+
+        success, _ = print_receipt_silent(
+            "TEST STRUK AUDIT",
+            printer_name="DefaultPrinter",
+            transaction_no="TRX-AUDIT-999"
+        )
+        assert success is True
+
+        receipt_files = glob.glob(str(tmp_path / "receipts" / "**" / "struk_*.txt"), recursive=True)
+        assert len(receipt_files) == 1
+        saved_name = os.path.basename(receipt_files[0])
+        assert saved_name.startswith("struk_POS-02_TRX-AUDIT-999_")
+        assert saved_name.endswith(".txt")

@@ -201,13 +201,27 @@ def print_receipt_silent(
     if dark_mode is None:
         dark_mode = client_config.get("active_receipt_template", {}).get("dark_mode", True)
 
-    # 1. Simpan salinan struk
+    # 1. Simpan salinan struk dengan presisi mikrodetik dan ID station (mencegah bentrok jaringan antar-kasir)
     try:
         now_dt = datetime.now()
         month_folder = os.path.join("receipts", now_dt.strftime("%Y-%m"))
         os.makedirs(month_folder, exist_ok=True)
-        now_str = now_dt.strftime("%Y%m%d_%H%M%S")
-        with open(os.path.join(month_folder, f"struk_{now_str}.txt"), "w", encoding="utf-8") as f:
+        station_id = re.sub(r'[^A-Za-z0-9_-]', '', str(client_config.get("station_id") or "POS")).strip() or "POS"
+        clean_trx = ""
+        if transaction_no:
+            clean_trx = re.sub(r'[^A-Za-z0-9_-]', '', str(transaction_no)).strip()
+        else:
+            m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', receipt_text)
+            if m_trx:
+                clean_trx = m_trx.group(1).strip()
+
+        now_str = now_dt.strftime("%Y%m%d_%H%M%S_%f")
+        if clean_trx:
+            file_name = f"struk_{station_id}_{clean_trx}_{now_str}.txt"
+        else:
+            file_name = f"struk_{station_id}_{now_str}.txt"
+
+        with open(os.path.join(month_folder, file_name), "w", encoding="utf-8") as f:
             f.write(receipt_text)
     except Exception as log_err:
         print(f"[ThermalPrinter] Gagal simpan salinan struk: {log_err}")

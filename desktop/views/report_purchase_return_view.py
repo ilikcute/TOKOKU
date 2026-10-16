@@ -4,6 +4,7 @@ import customtkinter as ctk
 import csv
 from datetime import date, datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     import openpyxl
@@ -494,16 +495,20 @@ class ReportPurchaseReturnView(tk.Frame):
         eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _task():
-            supps = api_client.get_suppliers() or []
-            page_resp = api_client.get_purchase_returns(
-                store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
-                q=q, page=page, limit=eff_limit
-            ) or {}
-            summary = api_client.get_purchase_returns(
-                store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
-                q=q, summary=True
-            ) or {}
-            return supps, page_resp, summary
+            # Ketiga data diambil paralel; get_suppliers() di-cache (TTL 60s).
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                f_supps = pool.submit(api_client.get_suppliers)
+                f_page = pool.submit(
+                    api_client.get_purchase_returns,
+                    store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
+                    q=q, page=page, limit=eff_limit,
+                )
+                f_summary = pool.submit(
+                    api_client.get_purchase_returns,
+                    store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d,
+                    q=q, summary=True,
+                )
+                return f_supps.result() or [], f_page.result() or {}, f_summary.result() or {}
 
         def _on_success(res):
             self.is_loading = False

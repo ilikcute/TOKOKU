@@ -4,6 +4,7 @@ import customtkinter as ctk
 from datetime import date, timedelta
 from desktop.locale_id import get_today_wib
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -44,6 +45,7 @@ class ProcurementPOView(tk.Frame):
         self.pr_list = []
         self.po_list = []
         self.po_total_count = 0
+        self.is_loading = False
 
         self._build_ui()
 
@@ -212,8 +214,21 @@ class ProcurementPOView(tk.Frame):
         self.paginator_po.update_pagination(getattr(self, "po_total_count", len(self.po_list)))
         self._update_po_action_buttons()
 
+    def _resolve_supplier_id(self, supplier_label):
+        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier')."""
+        if not supplier_label or supplier_label == "Semua Supplier":
+            return None
+        head = str(supplier_label).split("-", 1)[0].strip()
+        if head.isdigit():
+            return int(head)
+        return next((s["id"] for s in self.suppliers if s.get("name") == supplier_label), None)
+
     def load_data(self, reset_page=True):
         """Memuat halaman PO dari backend (server-side pagination) + data pendukung dialog"""
+        if getattr(self, "is_loading", False):
+            return
+        self.is_loading = True
+
         if reset_page:
             self.paginator_po.current_page = 1
         self.paginator_po.set_loading(True)
@@ -224,18 +239,22 @@ class ProcurementPOView(tk.Frame):
         q = self.ent_search_po.get().strip()
         page = self.paginator_po.current_page
         eff_limit = None if self.paginator_po.current_page_size_str == "Semua" else self.paginator_po.page_size
-        supp_id = next((s["id"] for s in self.suppliers if s.get("name") == supp_flt), None) if supp_flt != "Semua Supplier" else None
+        supp_id = self._resolve_supplier_id(supp_flt)
         status_param = flt if flt and flt != "ALL" else None
 
         def _task():
-            po_resp = api_client.get_purchase_orders(
-                store_id=store_id, supplier_id=supp_id, status_filter=status_param,
-                q=q or None, page=page, limit=eff_limit
-            ) or {}
-            supp_data = api_client.get_suppliers() or []
-            return po_resp, supp_data
+            # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_po = pool.submit(
+                    api_client.get_purchase_orders,
+                    store_id=store_id, supplier_id=supp_id, status_filter=status_param,
+                    q=q or None, page=page, limit=eff_limit,
+                )
+                f_supp = pool.submit(api_client.get_suppliers)
+                return f_po.result() or {}, f_supp.result() or []
 
         def _on_done(result):
+            self.is_loading = False
             if not self.winfo_exists():
                 return
             po_resp, supp_data = result
@@ -260,6 +279,7 @@ class ProcurementPOView(tk.Frame):
             self._render_po()
 
         def _on_err(err):
+            self.is_loading = False
             if self.winfo_exists():
                 self.paginator_po.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data Purchase Order: {err}", parent=self)

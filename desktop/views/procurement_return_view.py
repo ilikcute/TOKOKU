@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import date
+from concurrent.futures import ThreadPoolExecutor
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
@@ -50,6 +51,7 @@ class ProcurementReturnView(tk.Frame):
         self.gr_list = []
         self.ret_list = []
         self.ret_total_count = 0
+        self.is_loading = False
 
         self._build_ui()
 
@@ -227,28 +229,45 @@ class ProcurementReturnView(tk.Frame):
         self.paginator_ret.update_pagination(getattr(self, "ret_total_count", len(self.ret_list)))
         self._update_ret_action_buttons()
 
+    def _resolve_supplier_id(self, supplier_label):
+        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier')."""
+        if not supplier_label or supplier_label == "Semua Supplier":
+            return None
+        head = str(supplier_label).split("-", 1)[0].strip()
+        if head.isdigit():
+            return int(head)
+        return next((s["id"] for s in self.suppliers if s.get("name") == supplier_label), None)
+
     def load_data(self, reset_page=True):
         """Memuat halaman retur dari backend (server-side pagination) + data pendukung dialog"""
+        if getattr(self, "is_loading", False):
+            return
+        self.is_loading = True
+
         if reset_page:
             self.paginator_ret.current_page = 1
         self.paginator_ret.set_loading(True)
 
         store_id = client_config.get("store_id", 1)
         supp_flt = self.cb_ret_supp_filter.get()
-        supp_id = next((s["id"] for s in self.suppliers if s.get("name") == supp_flt), None) if supp_flt != "Semua Supplier" else None
+        supp_id = self._resolve_supplier_id(supp_flt)
         q = self.ent_search_ret.get().strip()
         page = self.paginator_ret.current_page
         eff_limit = None if self.paginator_ret.current_page_size_str == "Semua" else self.paginator_ret.page_size
 
         def _task():
-            ret_resp = api_client.get_purchase_returns(
-                store_id=store_id, supplier_id=supp_id, q=q or None,
-                page=page, limit=eff_limit
-            ) or {}
-            supp_data = api_client.get_suppliers() or []
-            return ret_resp, supp_data
+            # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_ret = pool.submit(
+                    api_client.get_purchase_returns,
+                    store_id=store_id, supplier_id=supp_id, q=q or None,
+                    page=page, limit=eff_limit,
+                )
+                f_supp = pool.submit(api_client.get_suppliers)
+                return f_ret.result() or {}, f_supp.result() or []
 
         def _on_done(result):
+            self.is_loading = False
             if not self.winfo_exists():
                 return
             ret_resp, supp_data = result
@@ -274,6 +293,7 @@ class ProcurementReturnView(tk.Frame):
             self._render_ret()
 
         def _on_err(err):
+            self.is_loading = False
             if self.winfo_exists():
                 self.paginator_ret.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data Retur Pembelian: {err}", parent=self)

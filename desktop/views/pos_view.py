@@ -699,6 +699,9 @@ class POSView(tk.Frame):
         self.pending_sales = []  # akan di-load dari disk di _load_pending()
         self._search_timer = None
         self._preview_sync_timer = None
+        self._catalog_timer = None
+        self._catalog_seq = 0
+        self._scan_inflight = False
         self.stock_warnings = []
         self.is_checking_out = False
         self._promo_poll_timer = None
@@ -1543,18 +1546,12 @@ class POSView(tk.Frame):
         if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
             return
 
-        if getattr(self, "_search_timer", None):
-            try:
-                self.after_cancel(self._search_timer)
-            except Exception:
-                pass
-            self._search_timer = None
-
+        # Debounce dipusatkan di load_catalog() agar tidak ada request tumpang tindih.
         q = self.ent_scan.get().strip()
         if not q:
-            self._search_timer = self.after(250, lambda: self.load_catalog(query=""))
+            self.load_catalog(query="")
         elif len(q) >= 2:
-            self._search_timer = self.after(300, lambda: self.load_catalog(query=q))
+            self.load_catalog(query=q)
 
     def _on_enter_pressed(self, event=None):
         val = self.ent_scan.get().strip()
@@ -1576,6 +1573,11 @@ class POSView(tk.Frame):
         except Exception:
             qty_val = 1
 
+        # Guard: cegah scan bertumpuk saat Enter ditekan berulang cepat.
+        if getattr(self, "_scan_inflight", False):
+            return
+        self._scan_inflight = True
+
         # 1. Coba scan barcode / SKU / kode produk eksak di background thread
         self.lbl_catalog_status.configure(text=f"Memindai barcode '{val}'...")
 
@@ -1583,6 +1585,7 @@ class POSView(tk.Frame):
             return api_client.scan_product(val, store_id)
 
         def _on_done(item):
+            self._scan_inflight = False
             if not is_widget_alive(self):
                 return
             if item and item.get("id"):
@@ -1598,6 +1601,7 @@ class POSView(tk.Frame):
                 self._handle_scan_not_found(val)
 
         def _on_err(err):
+            self._scan_inflight = False
             if not is_widget_alive(self):
                 return
             status_code = getattr(err, "status_code", None)
