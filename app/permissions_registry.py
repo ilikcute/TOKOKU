@@ -157,6 +157,30 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
     {
+        "key": "inventory_opname_start",
+        "label": "Mulai Sesi Baru Stock Opname (KKSO)",
+        "group": "Inventori & Gudang",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "inventory_opname_count",
+        "label": "Input & Revisi Hitungan Fisik KKSO",
+        "group": "Inventori & Gudang",
+        "default_roles": ["Admin", "Supervisor", "Warehouse"]
+    },
+    {
+        "key": "inventory_opname_finalize",
+        "label": "Finalisasi & Penyesuaian Saldo Stok KKSO",
+        "group": "Inventori & Gudang",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "inventory_opname_cancel",
+        "label": "Pembatalan Sesi Stock Opname KKSO",
+        "group": "Inventori & Gudang",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
         "key": "inventory_recalculation",
         "label": "Rekalkulasi & Sinkronisasi Saldo Persediaan",
         "group": "Inventori & Gudang",

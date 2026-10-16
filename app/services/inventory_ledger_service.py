@@ -34,6 +34,12 @@ def record_stock_movement(
     Mencatat pergerakan stok ke tabel `stock_movements` (Single Source of Truth)
     dan memperbarui saldo real-time pada tabel `product_stocks` secara atomik.
     """
+    # ⚡ O1: Defense-in-depth quantity validation
+    if qty == 0:
+        raise ValueError("Kuantitas pergerakan stok tidak boleh 0 (nol).")
+    if qty < 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+        raise ValueError(f"Kuantitas pergerakan stok untuk tipe '{movement_type.value}' harus bernilai positif (> 0).")
+
     now = created_at or datetime.now()
     mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}"
 
@@ -572,6 +578,19 @@ def recalculate_and_heal_inventory_ledger(
     now = datetime.now()
     today = date.today()
 
+    # ⚡ S3: Cegah race condition terhadap penjualan yang sedang berjalan (cek shift aktif)
+    from app.models import ShiftLog, ShiftStatusEnum
+    open_shifts = db.query(ShiftLog).filter(
+        ShiftLog.store_id == store_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).all()
+    if open_shifts:
+        shift_details = ", ".join([f"Shift #{s.shift_number} (POS: {s.register_no or 'POS'})" for s in open_shifts])
+        raise ValueError(
+            f"Rekalkulasi inventori ditolak: ditemukan {len(open_shifts)} sesi shift kasir aktif ({shift_details}). "
+            f"Seluruh shift kasir wajib ditutup terlebih dahulu sebelum rekalkulasi saldo persediaan dijalankan."
+        )
+
     # 1. Tentukan tanggal mulai rekalkulasi
     if not start_from_date:
         earliest_mov = db.query(func.min(StockMovement.created_at))\
@@ -596,17 +615,18 @@ def recalculate_and_heal_inventory_ledger(
         days_count += 1
 
     # 3. Sinkronkan saldo live `product_stocks` dengan snapshot hari ini
+    # ⚡ CONC-002: Canonical deterministic lock ordering (product_id ASC) & with_for_update()
     latest_balances = db.query(DailyStockBalance).filter(
         DailyStockBalance.store_id == store_id,
         DailyStockBalance.balance_date == today
-    ).all()
+    ).order_by(DailyStockBalance.product_id.asc()).all()
 
     discrepancies_fixed = 0
     for b in latest_balances:
         p_stock = db.query(ProductStock).filter(
             ProductStock.product_id == b.product_id,
             ProductStock.warehouse_store_id == store_id
-        ).first()
+        ).with_for_update().first()
 
         if p_stock:
             if p_stock.stock_qty != b.closing_qty:

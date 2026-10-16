@@ -843,6 +843,74 @@ def post_from_stock_opname(
     )
 
 
+def post_from_single_stock_opname(
+    db: Session,
+    store_id: int,
+    diff_amount: Decimal,
+    reference_no: str,
+    user_id: int,
+    product_name: Optional[str] = None
+) -> Optional[JournalEntry]:
+    """
+    Jurnal Penyesuaian Selisih Stock Opname Manual (Single Item):
+    - Defisit Fisik (diff_amount < 0):
+      D: 6201 Beban Selisih Kas (Kerugian Selisih Persediaan)
+      K: 1301 Persediaan Barang Dagang
+    - Surplus Fisik (diff_amount > 0):
+      D: 1301 Persediaan Barang Dagang
+      K: 4202 Pendapatan Selisih Kas (Surplus Persediaan)
+    """
+    val = abs(quantize_money(to_decimal(diff_amount)))
+    if val <= Decimal("0.00"):
+        return None
+
+    entry_dt = get_today_wib()
+    ref_key = reference_no
+    prod_label = f" ({product_name})" if product_name else ""
+
+    if diff_amount < Decimal("0.00"):
+        lines = [
+            {
+                "account_code": "6201",
+                "debit": val,
+                "credit": Decimal("0.00"),
+                "description": f"Beban Defisit Penyesuaian Stok #{reference_no}{prod_label}"
+            },
+            {
+                "account_code": "1301",
+                "debit": Decimal("0.00"),
+                "credit": val,
+                "description": f"Pengurangan Persediaan Fisik #{reference_no}{prod_label}"
+            }
+        ]
+    else:
+        lines = [
+            {
+                "account_code": "1301",
+                "debit": val,
+                "credit": Decimal("0.00"),
+                "description": f"Penambahan Persediaan Surplus #{reference_no}{prod_label}"
+            },
+            {
+                "account_code": "4202",
+                "debit": Decimal("0.00"),
+                "credit": val,
+                "description": f"Pendapatan Surplus Penyesuaian Stok #{reference_no}{prod_label}"
+            }
+        ]
+
+    return post_entry(
+        db=db,
+        store_id=store_id,
+        entry_date=entry_dt,
+        source_type=JournalSourceTypeEnum.STOCK_OPNAME,
+        source_ref=ref_key,
+        description=f"Penyesuaian Fisik Stok #{reference_no}{prod_label}",
+        lines=lines,
+        created_by=user_id
+    )
+
+
 # =============================================================================
 # C. JURNAL SALDO AWAL (OPENING BALANCE) & TUTUP BUKU (EOM CLOSING)
 # =============================================================================

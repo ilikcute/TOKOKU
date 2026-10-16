@@ -30,7 +30,7 @@ from app.schemas import (
 from app.auth import get_current_user, get_current_user_optional, require_permission
 from decimal import Decimal
 from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
-from app.services.journal_service import post_from_stock_opname
+from app.services.journal_service import post_from_stock_opname, post_from_single_stock_opname, quantize_money
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
 
@@ -84,7 +84,7 @@ def authenticate_opname_session_access(
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
 def start_stock_opname_session(
     payload: StockOpnameStartRequest,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_start", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC-007: Kunci baris toko dengan with_for_update() untuk mencegah benturan start sesi KKSO paralel
@@ -556,7 +556,7 @@ def add_product_to_stock_opname(
 @router.post("/opname/{session_id}/lock-draft")
 def lock_stock_opname_to_draft(
     session_id: int,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_count", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -589,7 +589,7 @@ def lock_stock_opname_to_draft(
 def submit_stock_opname_revision(
     session_id: int,
     payload: StockOpnameRevisionCreate,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_count", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -745,7 +745,7 @@ def get_stock_opname_reconciliation(
         joinedload(StockOpnameRevision.reviser),
     ).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
-    # Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
+    # 1. Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
     sales_subquery = db.query(
         TransactionDetail.product_id,
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
@@ -756,13 +756,25 @@ def get_stock_opname_reconciliation(
      ).group_by(TransactionDetail.product_id).all()
     sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
 
-    # Query Penerimaan Barang Supplier (BPB) yang terjadi sejak KKSO dibuat di toko ini
+    # 2. Query Pengurangan Stok Lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
+    other_out_subquery = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
+    ).filter(
+        StockMovement.from_store_id == session.store_id,
+        StockMovement.movement_type.in_([MovementTypeEnum.SUPPLIER_RETURN, MovementTypeEnum.DAMAGE_WRITE_OFF]),
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+    for r in other_out_subquery:
+        sales_map[r.product_id] = sales_map.get(r.product_id, 0) + int(r.out_qty)
+
+    # 3. Query Penerimaan Barang Masuk (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dibuat di toko ini
     receipts_subquery = db.query(
         StockMovement.product_id,
         func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
     ).filter(
         StockMovement.to_store_id == session.store_id,
-        StockMovement.movement_type == MovementTypeEnum.PURCHASE_RECEIPT,
+        StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
@@ -925,7 +937,7 @@ def get_stock_opname_reconciliation(
 def finalize_stock_opname_session(
     session_id: int,
     payload: StockOpnameFinalizeRequest,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_finalize", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
@@ -945,7 +957,7 @@ def finalize_stock_opname_session(
             detail=f"Terdapat {len(uncounted)} produk yang belum dihitung fisik. Harap lengkapi perhitungan seluruh item terlebih dahulu sebelum finalisasi."
         )
 
-    # Hitung live sales out dan receipts in
+    # 1. Hitung live sales out (POS) sejak KKSO dimulai
     sales_subquery = db.query(
         TransactionDetail.product_id,
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
@@ -956,12 +968,25 @@ def finalize_stock_opname_session(
      ).group_by(TransactionDetail.product_id).all()
     sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
 
+    # 2. Hitung pengurangan stok lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
+    other_out_subquery = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
+    ).filter(
+        StockMovement.from_store_id == session.store_id,
+        StockMovement.movement_type.in_([MovementTypeEnum.SUPPLIER_RETURN, MovementTypeEnum.DAMAGE_WRITE_OFF]),
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+    for r in other_out_subquery:
+        sales_map[r.product_id] = sales_map.get(r.product_id, 0) + int(r.out_qty)
+
+    # 3. Hitung penerimaan live (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dimulai
     receipts_subquery = db.query(
         StockMovement.product_id,
         func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
     ).filter(
         StockMovement.to_store_id == session.store_id,
-        StockMovement.movement_type == MovementTypeEnum.PURCHASE_RECEIPT,
+        StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
@@ -1081,7 +1106,7 @@ def finalize_stock_opname_session(
 @router.post("/opname/{session_id}/cancel")
 def cancel_stock_opname_session(
     session_id: int,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_cancel", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -1100,7 +1125,7 @@ def cancel_stock_opname_session(
 @router.post("/stock-opname")
 def stock_opname(
     payload: StockOpnameRequest,
-    current_user: User = Depends(require_permission("inventory_opname")),
+    current_user: User = Depends(require_permission(["inventory_opname_finalize", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == payload.product_id).first()
@@ -1147,8 +1172,12 @@ def stock_opname(
         receive_cost(db, payload.store_id, prod.id, diff_qty, opname_cost)
     elif diff_qty < 0:
         opname_cost = relieve_cost(db, payload.store_id, prod.id, abs(diff_qty))
+        if opname_cost <= Decimal("0"):
+            opname_cost = Decimal(str(prod.buy_price or 0.0))
     else:
         opname_cost = get_avg_cost(db, payload.store_id, prod.id)
+        if opname_cost <= Decimal("0"):
+            opname_cost = Decimal(str(prod.buy_price or 0.0))
 
     # Log Movement - Audit Ledger Invariant
     mov_no = f"SO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}"
@@ -1165,6 +1194,19 @@ def stock_opname(
         created_by=current_user.id
     )
     db.add(movement)
+
+    # ⚡ S2: Auto-Journaling GL Hook untuk Penyesuaian Fisik Satuan
+    diff_amount = quantize_money(Decimal(str(diff_qty)) * opname_cost)
+    if diff_amount != Decimal("0.00"):
+        post_from_single_stock_opname(
+            db=db,
+            store_id=payload.store_id,
+            diff_amount=diff_amount,
+            reference_no=mov_no,
+            user_id=current_user.id if current_user else 1,
+            product_name=prod.name
+        )
+
     db.commit()
 
     return {
@@ -1558,6 +1600,19 @@ def recalculate_inventory(
     """
     Menjalankan Engine Rekalkulasi & Pemulihan Integritas Saldo Inventori (Self-Healing).
     """
+    # ⚡ S3: Validasi shift terbuka di level endpoint sebelum memulai transaksi rekalkulasi
+    from app.models import ShiftLog, ShiftStatusEnum
+    open_shifts = db.query(ShiftLog).filter(
+        ShiftLog.store_id == store_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).all()
+    if open_shifts:
+        shift_details = ", ".join([f"Shift #{s.shift_number} (POS: {s.register_no or 'POS'})" for s in open_shifts])
+        raise HTTPException(
+            status_code=400,
+            detail=f"Rekalkulasi inventori tidak dapat dijalankan saat ada shift kasir aktif ({shift_details}). Tutup seluruh shift terlebih dahulu untuk mencegah race condition mutasi stok."
+        )
+
     from app.services.inventory_ledger_service import recalculate_and_heal_inventory_ledger
     s_date = None
     if start_date:
@@ -1569,6 +1624,9 @@ def recalculate_inventory(
     try:
         res = recalculate_and_heal_inventory_ledger(db, store_id=store_id, start_from_date=s_date)
         return res
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Gagal melakukan rekalkulasi inventori: {str(e)}")
