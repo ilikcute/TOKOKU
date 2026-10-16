@@ -56,6 +56,21 @@ def scale_dpi(value: int | float) -> int:
     """Menskalakan nilai piksel secara proporsional sesuai rasio DPI monitor."""
     return int(round(value * DPI_SCALE))
 
+# Proteksi Bug CustomTkinter CTkScrollableFrame: 'str' object has no attribute 'master'
+try:
+    from customtkinter.windows.widgets.ctk_scrollable_frame import CTkScrollableFrame
+    _orig_check = CTkScrollableFrame.check_if_master_is_canvas
+    def _safe_check_if_master_is_canvas(self, widget):
+        if not widget or isinstance(widget, str) or not hasattr(widget, "master"):
+            return False
+        try:
+            return _orig_check(self, widget)
+        except Exception:
+            return False
+    CTkScrollableFrame.check_if_master_is_canvas = _safe_check_if_master_is_canvas
+except Exception:
+    pass
+
 def _segoe_emoji_available() -> bool:
     """Periksa ketersediaan font Segoe UI Emoji di sistem Windows."""
     if sys.platform != "win32":

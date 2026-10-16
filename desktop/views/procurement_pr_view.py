@@ -272,13 +272,12 @@ class ProcurementPRView(tk.Frame):
                 q=q or None, page=page, limit=eff_limit
             ) or {}
             supp_data = api_client.get_suppliers() or []
-            prod_data = api_client.get_all_products(store_id=store_id)
-            return pr_resp, supp_data, prod_data
+            return pr_resp, supp_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            pr_resp, supp_data, prod_data = result
+            pr_resp, supp_data = result
             if isinstance(pr_resp, dict):
                 self.pr_list = pr_resp.get("items") or []
                 self.pr_total_count = pr_resp.get("total_count") or len(self.pr_list)
@@ -289,7 +288,7 @@ class ProcurementPRView(tk.Frame):
                 self.pr_list = []
                 self.pr_total_count = 0
             self.suppliers = supp_data
-            self.products = prod_data
+            self.products = []
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
             self.cb_pr_supp_filter.configure(values=supp_names)
@@ -320,11 +319,10 @@ class ProcurementPRView(tk.Frame):
         dlg.configure(bg=BG_MODAL_HEADER)
         center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
-        # Ensure suppliers/products are loaded before populating dropdown
-        if not self.suppliers or not self.products:
+        # Ensure suppliers are loaded before populating dropdown
+        if not self.suppliers:
             try:
                 self.suppliers = api_client.get_suppliers() or []
-                self.products = api_client.get_products() or []
             except Exception:
                 pass
 
@@ -371,6 +369,12 @@ class ProcurementPRView(tk.Frame):
         # 2. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
+
+        lbl_loading = tk.Label(
+            bottom_bar, text="", font=(FONT_NAME, 9, "bold"),
+            fg=COLOR_YELLOW, bg=BG_MODAL_HEADER
+        )
+        lbl_loading.pack(side="left", padx=SP_4)
 
         btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal", size="sm", command=dlg.destroy
@@ -439,8 +443,6 @@ class ProcurementPRView(tk.Frame):
             return suggested
 
         def _load_supplier_products():
-            for w in tbl_ctrl_info.winfo_children():
-                w.destroy()
             for r in tree_bulk.get_children():
                 tree_bulk.delete(r)
             bulk_items.clear()
@@ -457,59 +459,93 @@ class ProcurementPRView(tk.Frame):
                 _update_qty_editor(None)
                 return
 
-            filtered = [p for p in self.products if p.get("supplier_id") == selected_supp_id]
-            skipped_safe = 0
-            for prod in filtered:
-                soh = int(prod.get("total_stock", 0))
-                dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
-                if soh >= dyn_max:
-                    skipped_safe += 1
-                    continue
-                frac = int(prod.get("order_fraction", 1) or 1)
-                moq = int(prod.get("min_order_qty", 1) or 1)
-                unit = prod.get("unit", "PCS")
-                ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
-                dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
-                dyn_max_val = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
-                suggested = _calc_suggested(prod)
-                pid = prod["id"]
-                bulk_items.append({
-                    "product_id": pid,
-                    "name": prod["name"],
-                    "supplier_id": selected_supp_id,
-                    "unit": unit,
-                    "ads": ads,
-                    "soh": soh,
-                    "dyn_min": dyn_min,
-                    "dyn_max": dyn_max_val,
-                    "fraction": frac,
-                    "moq": moq,
-                    "qty": suggested if suggested > 0 else moq,
-                })
-                checked_states[pid] = True
+            def _on_supp_prods_loaded(prods):
+                if not dlg.winfo_exists():
+                    return
+                for r in tree_bulk.get_children():
+                    tree_bulk.delete(r)
+                bulk_items.clear()
+                checked_states.clear()
 
-            for idx, it in enumerate(bulk_items):
-                tree_bulk.insert("", "end", iid=str(it["product_id"]), values=(
-                    "☑",
-                    idx + 1,
-                    it["name"],
-                    f"{it['ads']:.1f} {it['unit']}/hr",
-                    f"{it['soh']} {it['unit']}",
-                    f"{it['dyn_min']} - {it['dyn_max']}",
-                    f"Klp {it['fraction']} | MOQ {it['moq']}",
-                    it["qty"],
-                    it["unit"],
-                ), tags=(get_zebra_tag(idx),))
+                skipped_safe = 0
+                for prod in prods:
+                    soh = int(prod.get("total_stock", 0))
+                    dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                    if soh >= dyn_max:
+                        skipped_safe += 1
+                        continue
+                    frac = int(prod.get("order_fraction", 1) or 1)
+                    moq = int(prod.get("min_order_qty", 1) or 1)
+                    unit = prod.get("unit", "PCS")
+                    ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
+                    dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
+                    dyn_max_val = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                    suggested = _calc_suggested(prod)
+                    pid = prod["id"]
+                    bulk_items.append({
+                        "product_id": pid,
+                        "name": prod["name"],
+                        "supplier_id": selected_supp_id,
+                        "unit": unit,
+                        "ads": ads,
+                        "soh": soh,
+                        "dyn_min": dyn_min,
+                        "dyn_max": dyn_max_val,
+                        "fraction": frac,
+                        "moq": moq,
+                        "qty": suggested if suggested > 0 else moq,
+                    })
+                    checked_states[pid] = True
 
-            btn_select_all.configure(state="normal")
-            btn_deselect_all.configure(state="normal")
-            _refresh_bulk_status()
-            _update_qty_editor(None)
+                for idx, it in enumerate(bulk_items):
+                    tree_bulk.insert("", "end", iid=str(it["product_id"]), values=(
+                        "☑",
+                        idx + 1,
+                        it["name"],
+                        f"{it['ads']:.1f} {it['unit']}/hr",
+                        f"{it['soh']} {it['unit']}",
+                        f"{it['dyn_min']} - {it['dyn_max']}",
+                        f"Klp {it['fraction']} | MOQ {it['moq']}",
+                        it["qty"],
+                        it["unit"],
+                    ), tags=(get_zebra_tag(idx),))
 
-            if skipped_safe > 0:
-                lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order ({skipped_safe} produk stok aman disembunyikan)")
-            else:
-                lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order dari supplier ini")
+                btn_select_all.configure(state="normal")
+                btn_deselect_all.configure(state="normal")
+                _refresh_bulk_status()
+                _update_qty_editor(None)
+
+                if skipped_safe > 0:
+                    lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order ({skipped_safe} produk stok aman disembunyikan)")
+                else:
+                    lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order dari supplier ini")
+
+            # Check if matching products exist in self.products (in-memory / test fixture)
+            in_mem = [p for p in (self.products or []) if p.get("supplier_id") == selected_supp_id]
+            if in_mem:
+                _on_supp_prods_loaded(in_mem)
+                return
+
+            lbl_status.configure(text="⏳ Memuat rekomendasi order untuk supplier...")
+            btn_select_all.configure(state="disabled")
+            btn_deselect_all.configure(state="disabled")
+
+            def _fetch_supp_prods():
+                st_id = client_config.get("store_id", 1)
+                res = api_client.get_products(
+                    store_id=st_id, supplier_id=selected_supp_id, limit=500, include_forecasting=True
+                )
+                if isinstance(res, dict):
+                    return res.get("items") or []
+                elif isinstance(res, list):
+                    return res
+                return []
+
+            def _on_supp_prods_err(err):
+                if dlg.winfo_exists():
+                    lbl_status.configure(text=f"Gagal memuat produk: {err}")
+
+            run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, on_error=_on_supp_prods_err, root=dlg)
 
         def _toggle_check(pid):
             if pid in checked_states:
@@ -776,8 +812,10 @@ class ProcurementPRView(tk.Frame):
                 ]
             }
 
-            lbl_loading.configure(text=f"Mengirim PR ({len(selected)} item)...")
-            btn_submit.configure(state="disabled", text="Memproses...")
+            if dlg.winfo_exists() and lbl_loading.winfo_exists():
+                lbl_loading.configure(text=f"Mengirim PR ({len(selected)} item)...")
+            if dlg.winfo_exists() and btn_submit.winfo_exists():
+                btn_submit.configure(state="disabled", text="Memproses...")
 
             def _task():
                 return api_client.create_purchase_request(payload)
@@ -792,20 +830,15 @@ class ProcurementPRView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                lbl_loading.configure(text="")
-                btn_submit.configure(state="normal", text="Kirim Pengajuan (PR)")
+                if lbl_loading.winfo_exists():
+                    lbl_loading.configure(text="")
+                if btn_submit.winfo_exists():
+                    btn_submit.configure(state="normal", text="Kirim Pengajuan (PR)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_submit.configure(command=_submit)
-
-        # Loading label
-        tbl_ctrl_info = tk.Frame(card, bg=BG_SURFACE_CARD)
-        tbl_ctrl_info.pack(fill="x", pady=(SP_0, SP_0))
-
-        lbl_loading = tk.Label(tbl_ctrl_info, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        lbl_loading.pack(side="left", padx=SP_4)
 
     def approve_selected_pr(self):
         sel = self.tree_pr.selection()

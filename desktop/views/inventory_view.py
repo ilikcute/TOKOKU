@@ -265,7 +265,7 @@ class InventoryView(tk.Frame):
         def _fetch():
             prods_res = api_client.get_products(
                 store_id=store_id, query=q or None, category_id=cat_id, rack_id=rack_id,
-                page=page, limit=eff_limit, include_forecasting=True
+                page=page, limit=eff_limit, include_forecasting=False
             ) or {}
             alerts = api_client.get_low_stock_alerts(store_id=store_id)
             try:
@@ -281,8 +281,7 @@ class InventoryView(tk.Frame):
                 cats = api_client.get_categories() or []
             except Exception:
                 cats = []
-            catalog = api_client.get_all_products(store_id=store_id)
-            return {"prods": prods_res, "alerts": alerts, "active_kkso": active_kkso, "racks": racks, "categories": cats, "catalog": catalog}
+            return {"prods": prods_res, "alerts": alerts, "active_kkso": active_kkso, "racks": racks, "categories": cats}
 
         def _update_ui(data):
             if not data or not self.winfo_exists():
@@ -297,7 +296,7 @@ class InventoryView(tk.Frame):
             else:
                 self.page_items = []
                 self.products_total = 0
-            self.products = data.get("catalog") or []
+            self.products = self.page_items
             self.racks = data.get("racks") or []
             self.categories = data.get("categories") or []
             self.active_kkso = data.get("active_kkso")
@@ -435,11 +434,23 @@ class InventoryView(tk.Frame):
                     target_p_id = int(sel[0])
                 except Exception:
                     target_p_id = None
-        dlg = StockCardDialog(self.winfo_toplevel(), products=self.products, initial_product_id=target_p_id)
+        if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
+            self.main_app.switch_to_tab("report_stock_card")
+            try:
+                view = self.main_app.views.get("report_stock_card")
+                if view and hasattr(view, "set_product_id") and target_p_id:
+                    view.set_product_id(target_p_id)
+            except Exception:
+                pass
+            return
+        dlg = StockCardDialog(self.winfo_toplevel(), products=self.page_items, initial_product_id=target_p_id)
         center_window(dlg, 1140, 740, self.winfo_toplevel())
 
     def _open_movement_summary(self):
-        dlg = StockMovementSummaryDialog(self.winfo_toplevel(), products=self.products)
+        if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
+            self.main_app.switch_to_tab("report_movement_summary")
+            return
+        dlg = StockMovementSummaryDialog(self.winfo_toplevel(), products=self.page_items)
         center_window(dlg, 1200, 750, self.winfo_toplevel())
 
     def _open_recalculation_dialog(self):
@@ -474,7 +485,7 @@ class InventoryView(tk.Frame):
             return
 
         prod_id = int(selected[0])
-        prod = next((p for p in self.products if p["id"] == prod_id), None)
+        prod = next((p for p in (self.page_items or self.products) if p["id"] == prod_id), None)
         if not prod:
             return
 

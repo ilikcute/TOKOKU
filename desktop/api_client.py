@@ -477,12 +477,13 @@ class APIClient:
     def delete_unit(self, unit_id):
         return self.request("DELETE", f"/api/products/units/{unit_id}")
 
-    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, limit=None, offset=None, page=None, include_forecasting=None):
+    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, limit=None, offset=None, page=None, include_forecasting=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
         if category_id is not None: params["category_id"] = category_id
         if rack_id is not None: params["rack_id"] = rack_id
+        if supplier_id is not None: params["supplier_id"] = supplier_id
         if limit is not None: params["limit"] = limit
         if offset is not None: params["offset"] = offset
         if page is not None: params["page"] = page
@@ -495,7 +496,7 @@ class APIClient:
             params["q"] = query
         return self.request("GET", "/api/products/search", params=params)
 
-    def get_all_products(self, store_id=1, query=None, category_id=None, rack_id=None, chunk_size=500, include_forecasting=False):
+    def get_all_products(self, store_id=1, query=None, category_id=None, rack_id=None, supplier_id=None, chunk_size=500, include_forecasting=False):
         """Ambil seluruh katalog secara chunked (server-side bounded) tanpa forecasting.
         Dipakai dialog yang butuh katalog lengkap (kartu stok, ringkasan mutasi, export)."""
         items = []
@@ -503,7 +504,7 @@ class APIClient:
         while True:
             chunk = self.get_products(
                 store_id=store_id, query=query, category_id=category_id, rack_id=rack_id,
-                page=page, limit=chunk_size, include_forecasting=include_forecasting
+                supplier_id=supplier_id, page=page, limit=chunk_size, include_forecasting=include_forecasting
             )
             if not chunk:
                 break

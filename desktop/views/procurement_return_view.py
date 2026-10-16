@@ -246,14 +246,12 @@ class ProcurementReturnView(tk.Frame):
                 page=page, limit=eff_limit
             ) or {}
             supp_data = api_client.get_suppliers() or []
-            prod_data = api_client.get_all_products(store_id=store_id)
-            gr_data = api_client.get_goods_receipts(store_id=store_id) or []
-            return ret_resp, supp_data, prod_data, gr_data
+            return ret_resp, supp_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            ret_resp, supp_data, prod_data, gr_data = result
+            ret_resp, supp_data = result
             if isinstance(ret_resp, dict):
                 self.ret_list = ret_resp.get("items") or []
                 self.ret_total_count = ret_resp.get("total_count") or len(self.ret_list)
@@ -264,8 +262,8 @@ class ProcurementReturnView(tk.Frame):
                 self.ret_list = []
                 self.ret_total_count = 0
             self.suppliers = supp_data
-            self.products = prod_data
-            self.gr_list = gr_data
+            self.products = []
+            self.gr_list = []
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
             self.cb_ret_supp_filter.configure(values=supp_names)
@@ -283,6 +281,17 @@ class ProcurementReturnView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_ret_dialog(self):
+        store_id = client_config.get("store_id", 1)
+        if not getattr(self, "gr_list", None):
+            try:
+                res = api_client.get_goods_receipts(store_id=store_id) or []
+                if isinstance(res, dict):
+                    self.gr_list = res.get("items") or []
+                elif isinstance(res, list):
+                    self.gr_list = res
+            except Exception:
+                self.gr_list = []
+
         if not self.gr_list:
             messagebox.showwarning(
                 "Tidak Ada BPB",

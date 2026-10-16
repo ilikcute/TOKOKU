@@ -12,7 +12,7 @@ from desktop.styles import (
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
     setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD,
     BG_MODAL_CANVAS, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    BG_SUCCESS, BG_WARNING, TEXT_WARNING, TEXT_SUCCESS
+    BG_SUCCESS, BG_WARNING, BG_ERROR, TEXT_WARNING, TEXT_SUCCESS, TEXT_ERROR
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background
@@ -61,8 +61,22 @@ class MasterPromoView(tk.Frame):
 
         def _fetch():
             st_id = client_config.get("store_id", 1)
-            prods = api_client.get_all_products(store_id=st_id) or []
+            prods = None
+            if hasattr(api_client, "get_products"):
+                res = api_client.get_products(store_id=st_id, limit=200, include_forecasting=False)
+                if isinstance(res, dict):
+                    prods = res.get("items") or []
+                elif isinstance(res, list):
+                    prods = res
+            if prods is None and hasattr(api_client, "get_all_products"):
+                res = api_client.get_all_products(store_id=st_id)
+                if isinstance(res, list):
+                    prods = res
+            if not isinstance(prods, list):
+                prods = []
             cats = api_client.get_categories() or []
+            if not isinstance(cats, list):
+                cats = []
             return prods, cats
 
         def _done(res):
@@ -741,11 +755,11 @@ class MasterPromoView(tk.Frame):
             except Exception:
                 return ""
 
-        def _apply_product_search(auto_select=False, preserve_id=None):
+        def _apply_product_search(auto_select=False, preserve_id=None, prods_list=None):
             """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
             if not dlg.winfo_exists():
                 return
-            prods = getattr(self, "products", []) or []
+            prods = list(prods_list if prods_list is not None else getattr(self, "products", []) or [])
             q = _get_prod_search_query()
             current_pid = preserve_id or _get_combo_id(cb_product)
 
@@ -765,6 +779,16 @@ class MasterPromoView(tk.Frame):
                 return
 
             matches = _match_products_filter(prods, q)
+            if not matches and q and len(q.strip()) >= 2:
+                try:
+                    server_matches = api_client.search_products_light(query=q.strip(), limit=30) or []
+                    if server_matches:
+                        for sm in server_matches:
+                            if not any(p["id"] == sm["id"] for p in prods):
+                                prods.append(sm)
+                        matches = server_matches
+                except Exception:
+                    pass
             if matches:
                 p_list = [f"-- {len(matches)} Produk Cocok (Pilih) --"] + [
                     f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
@@ -779,7 +803,7 @@ class MasterPromoView(tk.Frame):
                 first_id = str(first_p.get("id") or "").strip().lower()
                 is_exact = q.lower() in (first_bc, first_sku, first_code, first_id)
 
-                if auto_select or len(matches) == 1 or is_exact:
+                if (auto_select or len(matches) == 1 or is_exact) and len(p_list) > 1:
                     cb_product.current(1)
                     _sync_form_state("product")
                     if auto_select:
@@ -824,6 +848,18 @@ class MasterPromoView(tk.Frame):
                 return
 
             matches = _match_products_filter(candidates, q)
+            if not matches and q and len(q.strip()) >= 2:
+                try:
+                    server_matches = api_client.search_products_light(query=q.strip(), limit=30) or []
+                    if server_matches:
+                        for sm in server_matches:
+                            if not any(p["id"] == sm["id"] for p in prods):
+                                prods.append(sm)
+                        if selected_cat_id is not None:
+                            server_matches = [p for p in server_matches if p.get("category_id") == selected_cat_id]
+                        matches = server_matches
+                except Exception:
+                    pass
             if matches:
                 val_list = [f"-- {len(matches)} Item Hadiah Cocok --"] + [
                     f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
@@ -952,6 +988,10 @@ class MasterPromoView(tk.Frame):
             """Mengisi ulang opsi produk dan kategori ke combobox secara dinamis & reaktif."""
             if not dlg.winfo_exists():
                 return
+            if prods is not None and isinstance(prods, list):
+                self.products = prods
+            if cats is not None and isinstance(cats, list):
+                self.categories = cats
             prods = prods if prods is not None else getattr(self, "products", [])
             cats = cats if cats is not None else getattr(self, "categories", [])
 
@@ -960,7 +1000,7 @@ class MasterPromoView(tk.Frame):
             curr_rid = promo.get("reward_product_id") if (is_edit and not _get_combo_id(cb_reward_prod)) else _get_combo_id(cb_reward_prod)
 
             if prods:
-                _apply_product_search(auto_select=False, preserve_id=curr_pid)
+                _apply_product_search(auto_select=False, preserve_id=curr_pid, prods_list=prods)
 
             if cats:
                 c_list = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in cats]

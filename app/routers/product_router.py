@@ -265,7 +265,9 @@ def get_price_tag_queue(
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
-    query = db.query(PriceTagQueue)
+    query = db.query(PriceTagQueue).options(
+        joinedload(PriceTagQueue.product).joinedload(Product.rack)
+    )
     if status and status != "ALL":
         query = query.filter(PriceTagQueue.status == status)
 
@@ -287,11 +289,18 @@ def get_price_tag_queue(
     queues = query.all()
     result = []
     for q_ in queues:
+        p = q_.product
+        r_name = p.rack.name if (p and p.rack) else None
         result.append(PriceTagQueueOut(
             id=q_.id,
             product_id=q_.product_id,
-            product_name=q_.product.name if q_.product else "-",
-            barcode=q_.product.barcode if q_.product else "-",
+            product_name=p.name if p else "-",
+            barcode=p.barcode if p else "-",
+            code=p.code if p else None,
+            sku=p.sku if p else None,
+            unit=p.unit if p else "PCS",
+            is_taxable=bool(p.is_taxable) if p else False,
+            rack_name=r_name,
             old_price=float(q_.old_price),
             new_price=float(q_.new_price),
             status=q_.status.value,
@@ -818,6 +827,7 @@ def list_products(
     q: Optional[str] = None,
     category_id: Optional[int] = None,
     rack_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
     store_id: Optional[int] = None,
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maks 500)"),
     offset: Optional[int] = None,
@@ -950,6 +960,8 @@ def list_products(
         query = query.filter(Product.category_id == category_id)
     if rack_id:
         query = query.filter(Product.rack_id == rack_id)
+    if supplier_id:
+        query = query.filter(Product.supplier_id == supplier_id)
 
     total_count = None
     if page is not None:
@@ -960,6 +972,8 @@ def list_products(
             count_query = count_query.filter(Product.category_id == category_id)
         if rack_id:
             count_query = count_query.filter(Product.rack_id == rack_id)
+        if supplier_id:
+            count_query = count_query.filter(Product.supplier_id == supplier_id)
         total_count = count_query.scalar() or 0
 
     group_cols = [

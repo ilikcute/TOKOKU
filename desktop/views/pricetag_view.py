@@ -466,18 +466,17 @@ class PriceTagView(tk.Frame):
             page_dict = api_client.get_price_tag_queue(
                 status=status, q=q, page=page, limit=eff_limit
             ) or {}
-            prods = api_client.get_all_products()
             promos = api_client.get_promotions() or []
             customers = api_client.get_customers(is_active=True) or []
-            return page_dict, prods, promos, customers
+            return page_dict, promos, customers
 
         def _update_ui(res):
             self._tag_loading = False
             if not self.winfo_exists():
                 return
             self.paginator.set_loading(False)
-            page_dict, prods, promos, customers = res
-            self.products = prods
+            page_dict, promos, customers = res
+            self.products = []
             self.promotions = promos
             self.customers = customers
             if isinstance(page_dict, dict):
@@ -806,13 +805,27 @@ class PriceTagView(tk.Frame):
         """Cari data produk (termasuk penanda is_taxable) untuk sebuah item antrean."""
         barcode = str(item.get("barcode") or "").strip()
         prod_id = item.get("product_id")
-        return next(
+        found = next(
             (p for p in (self.products or []) if (
                 (barcode and p.get("barcode") == barcode) or
                 (prod_id is not None and p.get("id") == prod_id)
             )),
             None
         )
+        if found:
+            return found
+        # Fallback langsung dari field item yang dikembalikan PriceTagQueueOut
+        return {
+            "id": prod_id,
+            "barcode": barcode,
+            "name": item.get("product_name"),
+            "code": item.get("code"),
+            "sku": item.get("sku"),
+            "unit": item.get("unit", "PCS"),
+            "is_taxable": bool(item.get("is_taxable", False)),
+            "rack_name": item.get("rack_name"),
+            "sell_price": float(item.get("new_price") or item.get("old_price") or 0)
+        }
 
     def _get_promo_info_for_item(self, item):
         """
@@ -826,7 +839,10 @@ class PriceTagView(tk.Frame):
         barcode = str(item.get("barcode", "0000000")).strip()
         reg_price = float(item.get("new_price") or item.get("old_price") or 0)
 
-        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+        if hasattr(self, "_cari_produk_item"):
+            prod = self._cari_produk_item(item)
+        else:
+            prod = next((p for p in (getattr(self, "products", []) or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
         if prod and reg_price <= 0:
             reg_price = float(prod.get("sell_price", 0))
 
@@ -1242,7 +1258,7 @@ class PriceTagView(tk.Frame):
                 barcode = str(item.get("barcode", "0000000")).strip()
                 reg_price = float(item.get("new_price") or item.get("old_price") or 0)
 
-                prod = next((p for p in (self.products or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+                prod = self._cari_produk_item(item)
                 if prod and reg_price <= 0:
                     reg_price = float(prod.get("sell_price", 0))
 
@@ -1713,12 +1729,39 @@ class PriceTagPrintPreviewDialog(StandardModal):
                     card = self._create_label_card(scroll_content, item, store_name, now_date, is_compact=False)
                     card.pack(fill="x", pady=6)
 
+    def _cari_produk_item(self, item):
+        barcode = str(item.get("barcode") or "").strip()
+        prod_id = item.get("product_id")
+        found = next(
+            (p for p in (getattr(self, "products", []) or []) if (
+                (barcode and p.get("barcode") == barcode) or
+                (prod_id is not None and p.get("id") == prod_id)
+            )),
+            None
+        )
+        if found:
+            return found
+        return {
+            "id": prod_id,
+            "barcode": barcode,
+            "name": item.get("product_name"),
+            "code": item.get("code"),
+            "sku": item.get("sku"),
+            "unit": item.get("unit", "PCS"),
+            "is_taxable": bool(item.get("is_taxable", False)),
+            "rack_name": item.get("rack_name"),
+            "sell_price": float(item.get("new_price") or item.get("old_price") or 0)
+        }
+
     def _get_promo_info(self, item):
         p_name = str(item.get("product_name", "PRODUK")).upper()
         barcode = str(item.get("barcode", "0000000")).strip()
         reg_price = float(item.get("new_price") or item.get("old_price") or 0)
 
-        prod = next((p for p in self.products if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
+        if hasattr(self, "_cari_produk_item"):
+            prod = self._cari_produk_item(item)
+        else:
+            prod = next((p for p in (getattr(self, "products", []) or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
         if prod and reg_price <= 0:
             reg_price = float(prod.get("sell_price", 0))
 

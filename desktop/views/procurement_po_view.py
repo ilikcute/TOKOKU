@@ -233,14 +233,12 @@ class ProcurementPOView(tk.Frame):
                 q=q or None, page=page, limit=eff_limit
             ) or {}
             supp_data = api_client.get_suppliers() or []
-            prod_data = api_client.get_products() or []
-            pr_data = api_client.get_purchase_requests(store_id=store_id) or []
-            return po_resp, supp_data, prod_data, pr_data
+            return po_resp, supp_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            po_resp, supp_data, prod_data, pr_data = result
+            po_resp, supp_data = result
             if isinstance(po_resp, dict):
                 self.po_list = po_resp.get("items") or []
                 self.po_total_count = po_resp.get("total_count") or len(self.po_list)
@@ -251,8 +249,7 @@ class ProcurementPOView(tk.Frame):
                 self.po_list = []
                 self.po_total_count = 0
             self.suppliers = supp_data
-            self.products = prod_data
-            self.pr_list = pr_data
+            self.products = []
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
             self.cb_po_supp_filter.configure(values=supp_names)
@@ -376,19 +373,11 @@ class ProcurementPOView(tk.Frame):
         )
         btn_exp_cal.pack(side="left", padx=(SP_0, SP_10))
 
-        def _refresh_po_product_list():
-            selected_supp_id = None
-            if cb_supp.get():
-                try:
-                    selected_supp_id = int(cb_supp.get().split()[0])
-                except Exception:
-                    pass
+        cached_supp_prods = {}
+        active_prod_tok = [0]
 
-            if selected_supp_id:
-                filtered_prods = [p for p in self.products if p.get("supplier_id") == selected_supp_id]
-            else:
-                filtered_prods = self.products
-
+        def _apply_supplier_products(filtered_prods):
+            self.products = filtered_prods
             if filtered_prods:
                 p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in filtered_prods]
                 cb_prod.configure(values=p_vals, state="readonly")
@@ -403,6 +392,59 @@ class ProcurementPOView(tk.Frame):
                 lbl_unit.configure(text="PCS")
                 lbl_lead_note.configure(text="")
                 btn_add_itm.configure(state="disabled")
+
+        def _refresh_po_product_list():
+            selected_supp_id = None
+            if cb_supp.get():
+                try:
+                    selected_supp_id = int(cb_supp.get().split()[0])
+                except Exception:
+                    pass
+
+            if not selected_supp_id:
+                self.products = []
+                cb_prod.configure(values=["(Pilih supplier terlebih dahulu)"], state="disabled")
+                cb_prod.set("(Pilih supplier terlebih dahulu)")
+                btn_add_itm.configure(state="disabled")
+                return
+
+            in_mem = [p for p in (self.products or []) if p.get("supplier_id") == selected_supp_id]
+            if in_mem:
+                _apply_supplier_products(in_mem)
+                return
+
+            if selected_supp_id in cached_supp_prods:
+                _apply_supplier_products(cached_supp_prods[selected_supp_id])
+                return
+
+            cb_prod.configure(values=["⏳ Memuat produk supplier..."], state="disabled")
+            cb_prod.set("⏳ Memuat produk supplier...")
+            btn_add_itm.configure(state="disabled")
+
+            active_prod_tok[0] += 1
+            cur_tok = active_prod_tok[0]
+
+            def _fetch_p():
+                st_id = client_config.get("store_id", 1)
+                res = api_client.get_products(store_id=st_id, supplier_id=selected_supp_id, limit=500, include_forecasting=False)
+                if isinstance(res, dict):
+                    return res.get("items") or []
+                elif isinstance(res, list):
+                    return res
+                return []
+
+            def _done_p(prods):
+                if not dlg.winfo_exists() or active_prod_tok[0] != cur_tok:
+                    return
+                cached_supp_prods[selected_supp_id] = prods
+                _apply_supplier_products(prods)
+
+            def _err_p(err):
+                if dlg.winfo_exists() and active_prod_tok[0] == cur_tok:
+                    cb_prod.configure(values=["(Gagal memuat produk)"], state="disabled")
+                    cb_prod.set("(Gagal memuat produk)")
+
+            run_in_background(_fetch_p, on_done=_done_p, on_error=_err_p, root=dlg)
 
         def _on_supp_change(e=None, from_pr=False):
             if cb_supp.get():
@@ -420,7 +462,7 @@ class ProcurementPOView(tk.Frame):
                 if not from_pr:
                     # Update daftar pilihan PR yang sesuai dengan supplier terpilih
                     matching_prs = [
-                        p for p in self.pr_list
+                        p for p in (self.pr_list or [])
                         if p.get("status") == "APPROVED" and (not s_id or p.get("supplier_id") == s_id or not p.get("supplier_id"))
                     ]
                     new_pr_vals = ["(Tanpa PR - PO Langsung)"] + [
@@ -434,6 +476,18 @@ class ProcurementPOView(tk.Frame):
             _refresh_po_product_list()
 
         cb_supp.bind("<<ComboboxSelected>>", _on_supp_change)
+
+        def _load_approved_prs():
+            st_id = client_config.get("store_id", 1)
+            prs = api_client.get_purchase_requests(store_id=st_id, status_filter="APPROVED", limit=100) or []
+            if isinstance(prs, dict):
+                self.pr_list = prs.get("items") or []
+            elif isinstance(prs, list):
+                self.pr_list = prs
+            if dlg.winfo_exists():
+                _on_supp_change(from_pr=False)
+
+        run_in_background(_load_approved_prs, root=dlg)
 
         def _on_pr_ref_select(e=None):
             val = cb_pr_ref.get().strip()

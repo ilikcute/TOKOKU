@@ -549,6 +549,11 @@ class PriceTagQueueOut(BaseModel):
     product_id: int
     product_name: str
     barcode: str
+    code: Optional[str] = None
+    sku: Optional[str] = None
+    unit: Optional[str] = "PCS"
+    is_taxable: Optional[bool] = False
+    rack_name: Optional[str] = None
     old_price: float
     new_price: float
     status: str

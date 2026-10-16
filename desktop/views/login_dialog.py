@@ -43,7 +43,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION
 from desktop.spacing import SP_0, SP_12, SP_16, SP_20, SP_24, SP_4, SP_6, SP_8
-from desktop.views.button_helper import create_btn_primary
+from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.api_client import api_client, run_in_background
 
 class LoginDialog(tk.Toplevel):
@@ -54,7 +54,7 @@ class LoginDialog(tk.Toplevel):
     def __init__(self, parent, on_success_callback):
         super().__init__(parent)
         self.title("Masuk Sistem - TOKOKU POS & Inventory")
-        self.geometry("450x480")
+        self.geometry("500x540")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
@@ -68,21 +68,21 @@ class LoginDialog(tk.Toplevel):
         self._anim_step = 0
 
         self._build_ui()
-        center_window(self, 450, 480, parent)
+        center_window(self, 500, 540, parent)
 
     def _build_ui(self):
         # 1. Header (Deep Emerald Teal Header with Cart Icon)
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=75, padx=SP_20, pady=SP_12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_20, pady=SP_12)
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="🛒", font=("Segoe UI Emoji", 18),
+            header, text="🛒", font=("Segoe UI Emoji", 20),
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_16))
 
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
+        title_box.pack(side="left", fill="both", expand=True)
 
         tk.Label(
             title_box, text="TOKOKU POS & INVENTORY",
@@ -91,7 +91,8 @@ class LoginDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Silakan masuk menggunakan akun kasir / staf Anda",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER,
+            wraplength=380, justify="left"
         ).pack(anchor="w")
 
         # 2. Main Form Card (White Card Container)
@@ -102,23 +103,23 @@ class LoginDialog(tk.Toplevel):
         tk.Label(
             form_card, text="Username Kasir / Pengguna *:",
             font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(SP_4, SP_4))
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         self.ent_username = tk.Entry(
             form_card, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
-        self.ent_username.pack(fill="x", pady=(SP_0, SP_16), ipady=5)
+        self.ent_username.pack(fill="x", pady=(SP_0, SP_12), ipady=5)
         attach_focus_lifecycle(self.ent_username)
 
         # Password Field
         tk.Label(
             form_card, text="Kata Sandi / PIN *:",
             font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(SP_4, SP_4))
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         pwd_frame = tk.Frame(form_card, bg=BG_SURFACE_CARD)
-        pwd_frame.pack(fill="x", pady=(SP_0, SP_6))
+        pwd_frame.pack(fill="x", pady=(SP_0, SP_8))
 
         self.ent_password = tk.Entry(
             pwd_frame, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
@@ -127,53 +128,72 @@ class LoginDialog(tk.Toplevel):
         self.ent_password.pack(fill="x", side="left", expand=True, ipady=5)
         attach_focus_lifecycle(self.ent_password)
 
-        # Toggle Show Password
+        # Options Row: "Lihat Kata Sandi" on left, "* Wajib diisi" on right
+        opts_row = tk.Frame(form_card, bg=BG_SURFACE_CARD)
+        opts_row.pack(fill="x", pady=(SP_0, SP_12))
+
         self.var_show_pwd = tk.BooleanVar(value=False)
         chk_pwd = tk.Checkbutton(
-            form_card, text="Lihat Kata Sandi", variable=self.var_show_pwd,
+            opts_row, text="Lihat Kata Sandi", variable=self.var_show_pwd,
             font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD,
-            activebackground=BG_SURFACE_CARD, command=self._toggle_password_visibility
+            activebackground=BG_SURFACE_CARD, command=self._toggle_password_visibility,
+            cursor="hand2"
         )
-        chk_pwd.pack(anchor="w", pady=(SP_0, SP_6))
+        chk_pwd.pack(side="left")
 
-        # Form Legend
-        tk.Label(form_card, text="* Wajib diisi", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
+        tk.Label(opts_row, text="* Wajib diisi", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="right")
 
-        # Animated Progress Bar (Hidden by default)
-        self.prog_bar = ttk.Progressbar(form_card, mode="indeterminate", length=200)
+        # Action Buttons Frame (Batal [Esc] & Masuk ke Sistem [Enter])
+        # Pinned to bottom of card so they are never clipped
+        self.btn_box = tk.Frame(form_card, bg=BG_MODAL_CARD)
+        self.btn_box.pack(fill="x", side="bottom", pady=(SP_8, SP_0))
 
-        # Status / Loading Text Label
+        self.btn_cancel = create_btn_outline(
+            self.btn_box, text="Batal [Esc]", size="md",
+            command=self._do_cancel
+        )
+        self.btn_cancel.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_6))
+
+        self.btn_login = create_btn_primary(
+            self.btn_box, text="Masuk ke Sistem [Enter]", size="md",
+            command=self._do_login
+        )
+        self.btn_login.pack(side="right", fill="x", expand=True, padx=(SP_6, SP_0))
+
+        # Status / Loading Text Label (Hidden by default)
         self.lbl_loading_status = tk.Label(
             form_card, text="", font=FONT_LABEL,
             fg=BORDER_FOCUS, bg=BG_SURFACE_CARD
         )
-        self.lbl_loading_status.pack(fill="x", pady=(SP_0, SP_4))
 
-        # Submit Login Button
-        self.btn_login = create_btn_primary(
-            form_card, text="MASUK KE SISTEM ➔", size="lg",
-            command=self._do_login
-        )
-        self.btn_login.pack(fill="x", pady=(SP_0, SP_8))
+        # Animated Progress Bar (Hidden by default)
+        self.prog_bar = ttk.Progressbar(form_card, mode="indeterminate", length=200)
 
         # Keyboard Bindings
         self.bind("<Return>", lambda e: self._do_login())
+        self.bind("<Escape>", lambda e: self._do_cancel())
         self.after(50, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
+
+    def _do_cancel(self):
+        if not self.is_logging_in and self.winfo_exists():
+            self.destroy()
 
     def _toggle_password_visibility(self):
         if self.var_show_pwd.get():
             self.ent_password.configure(show="")
         else:
-            self.ent_password.configure(show="*")
+            self.ent_password.configure(show="•")
 
     def _start_loading_animation(self):
         self.is_logging_in = True
         self.btn_login.configure(state="disabled")
+        self.btn_cancel.configure(state="disabled")
         self.ent_username.configure(state="disabled")
         self.ent_password.configure(state="disabled")
 
-        # Show & start progressbar
-        self.prog_bar.pack(fill="x", pady=(SP_0, SP_8), before=self.btn_login)
+        # Show & start progressbar & status label above btn_box
+        self.lbl_loading_status.pack(fill="x", pady=(SP_0, SP_4), before=self.btn_box)
+        self.prog_bar.pack(fill="x", pady=(SP_0, SP_8), before=self.btn_box)
         self.prog_bar.start(10)
 
         # Start text dot animation
@@ -199,9 +219,11 @@ class LoginDialog(tk.Toplevel):
             self.prog_bar.stop()
             self.prog_bar.pack_forget()
             self.lbl_loading_status.configure(text="")
+            self.lbl_loading_status.pack_forget()
             self.btn_login.configure(
-                state="normal", text="MASUK KE SISTEM ➔"
+                state="normal", text="Masuk ke Sistem [Enter]"
             )
+            self.btn_cancel.configure(state="normal")
             self.ent_username.configure(state="normal")
             self.ent_password.configure(state="normal")
 

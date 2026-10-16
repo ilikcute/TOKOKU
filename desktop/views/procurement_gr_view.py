@@ -246,22 +246,12 @@ class ProcurementGRView(tk.Frame):
                 page=page, limit=eff_limit
             ) or {}
             supp_data = api_client.get_suppliers() or []
-            prod_data = api_client.get_products() or []
-            rack_data = api_client.get_racks(store_id=store_id) or []
-
-            open_pos = []
-            for st in ("ORDERED", "PARTIAL_RECEIVED"):
-                r = api_client.get_purchase_orders(store_id=store_id, status_filter=st, limit=500) or []
-                if isinstance(r, dict):
-                    open_pos.extend(r.get("items") or [])
-                elif isinstance(r, list):
-                    open_pos.extend(r)
-            return gr_resp, supp_data, prod_data, open_pos, rack_data
+            return gr_resp, supp_data
 
         def _on_done(result):
             if not self.winfo_exists():
                 return
-            gr_resp, supp_data, prod_data, open_pos, rack_data = result
+            gr_resp, supp_data = result
             if isinstance(gr_resp, dict):
                 self.gr_list = gr_resp.get("items") or []
                 self.gr_total_count = gr_resp.get("total_count") or len(self.gr_list)
@@ -272,9 +262,6 @@ class ProcurementGRView(tk.Frame):
                 self.gr_list = []
                 self.gr_total_count = 0
             self.suppliers = supp_data
-            self.products = prod_data
-            self.po_list = open_pos
-            self.racks = rack_data
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
             self.cb_gr_supp_filter.configure(values=supp_names)
@@ -292,7 +279,25 @@ class ProcurementGRView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_gr_dialog(self):
-        open_pos = [p for p in self.po_list if p.get("status") in ("ORDERED", "APPROVED", "PARTIAL")]
+        store_id = client_config.get("store_id", 1)
+        open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "APPROVED", "PARTIAL")]
+        if not open_pos:
+            try:
+                for st in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED"):
+                    r = api_client.get_purchase_orders(store_id=store_id, status_filter=st, limit=500) or []
+                    if isinstance(r, dict):
+                        open_pos.extend(r.get("items") or [])
+                    elif isinstance(r, list):
+                        open_pos.extend(r)
+                self.po_list = open_pos
+            except Exception:
+                pass
+        if not getattr(self, "racks", None):
+            try:
+                self.racks = api_client.get_racks(store_id=store_id) or []
+            except Exception:
+                self.racks = []
+
         if not open_pos:
             messagebox.showwarning(
                 "Tidak Ada PO Aktif",

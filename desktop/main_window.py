@@ -1516,30 +1516,12 @@ class MainWindow(tk.Tk):
     def _open_stock_card_dialog(self):
         if not self._guard(feature_key="report_stock_card", deny_msg="Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
             return
-        from desktop.views.inventory_view import StockCardDialog, center_window
-        store_id = client_config.get("store_id", 1)
-        prods = []
-        try:
-            prods = api_client.get_products(store_id=store_id) or []
-        except Exception as e:
-            logger.warning(f"Gagal memuat daftar produk untuk StockCardDialog: {e}")
-            prods = []
-        dlg = StockCardDialog(self, products=prods)
-        center_window(dlg, 1140, 740, self)
+        self.switch_to_tab("report_stock_card")
 
     def _open_movement_summary_dialog(self):
         if not self._guard(feature_key="report_movement_summary", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
             return
-        from desktop.views.inventory_view import StockMovementSummaryDialog, center_window
-        store_id = client_config.get("store_id", 1)
-        prods = []
-        try:
-            prods = api_client.get_products(store_id=store_id) or []
-        except Exception as e:
-            logger.warning(f"Gagal memuat daftar produk untuk StockMovementSummaryDialog: {e}")
-            prods = []
-        dlg = StockMovementSummaryDialog(self, products=prods)
-        center_window(dlg, 1240, 760, self)
+        self.switch_to_tab("report_movement_summary")
 
     def _run_inventory_recalculation(self):
         if not self._guard(feature_key="inventory_recalculation", deny_msg="Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
