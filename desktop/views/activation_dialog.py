@@ -68,12 +68,16 @@ from desktop.license_core import (
     DEVELOPER_SMS,
     DEVELOPER_EMAIL,
     SECRET_DEV_SALT,
+    MASTER_ED25519_PUBLIC_KEY_HEX,
     get_all_mac_addresses,
     get_all_machine_hardware_ids,
     is_hardware_id_matched,
     get_machine_hardware_id,
     calculate_digital_signature,
     calculate_activation_blocks,
+    verify_asymmetric_license,
+    sign_asymmetric_license,
+    verify_license_signature,
     get_hidden_token_paths,
     read_hidden_trial_start,
     save_hidden_trial_start,
@@ -464,7 +468,16 @@ class ActivationDialog(StandardModal):
                     break
 
         if entered_key == expected_key:
-            saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid)
+            server_sig = None
+            try:
+                from desktop.api_client import api_client
+                res = api_client.activate_license(app_code, inst_date, u_name, phone, target_hwid, entered_key)
+                if isinstance(res, dict) and res.get("status") == "ACTIVATED":
+                    server_sig = res.get("signature")
+            except Exception:
+                pass
+
+            saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid, signature=server_sig)
             if saved:
                 # Kirim notifikasi Telegram otomatis ke Developer & Admin
                 try:

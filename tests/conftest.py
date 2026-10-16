@@ -37,6 +37,13 @@ os.environ["PRICE_INCLUDES_TAX"] = "false"
 # jadi mode dipaksa ke default. Pada POSIX shim ini tidak aktif sama sekali.
 # ---------------------------------------------------------------------------
 if sys.platform == "win32":
+    _tcl_dir = os.path.join(sys.prefix, "tcl", "tcl8.6")
+    _tk_dir = os.path.join(sys.prefix, "tcl", "tk8.6")
+    if os.path.exists(_tcl_dir):
+        os.environ.setdefault("TCL_LIBRARY", _tcl_dir)
+    if os.path.exists(_tk_dir):
+        os.environ.setdefault("TK_LIBRARY", _tk_dir)
+
     _os_mkdir_original = os.mkdir
 
     def _os_mkdir_windows_safe(path, mode=0o777, *args, **kwargs):

@@ -2,6 +2,7 @@ import json
 import urllib.request
 import urllib.error
 import threading
+import uuid
 from desktop.config import client_config
 from desktop.logger import get_logger
 
@@ -687,18 +688,19 @@ class APIClient:
         return self.request("POST", "/api/pos/checkout/preview", data=payload)
 
     def checkout(self, shift_id, store_id, customer_name, payment_method, pay_amount, items, idempotency_key=None, customer_id=None, reference_no=None):
+        if not idempotency_key:
+            idempotency_key = str(uuid.uuid4())
         payload = {
             "shift_id": shift_id,
             "store_id": store_id,
             "customer_name": customer_name,
             "payment_method": payment_method,
             "pay_amount": float(pay_amount),
-            "items": items
+            "items": items,
+            "idempotency_key": idempotency_key
         }
         if customer_id is not None:
             payload["customer_id"] = customer_id
-        if idempotency_key:
-            payload["idempotency_key"] = idempotency_key
         if reference_no:
             payload["reference_no"] = reference_no
         return self.request("POST", "/api/pos/checkout", data=payload)
@@ -842,16 +844,17 @@ class APIClient:
 
 
     def pos_sales_return(self, shift_id, store_id, transaction_no, items, refund_method="CASH", notes="", idempotency_key=None):
+        if not idempotency_key:
+            idempotency_key = str(uuid.uuid4())
         payload = {
             "shift_id": shift_id,
             "store_id": store_id,
             "transaction_no": transaction_no,
             "items": items,
             "refund_method": refund_method,
-            "notes": notes
+            "notes": notes,
+            "idempotency_key": idempotency_key
         }
-        if idempotency_key:
-            payload["idempotency_key"] = idempotency_key
         return self.request("POST", "/api/pos/return", data=payload)
 
     # --- INVENTORY & KERTAS KERJA STOCK OPNAME (KKSO) ---
@@ -900,14 +903,6 @@ class APIClient:
 
     def finalize_stock_opname(self, session_id, notes=""):
         return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={"notes": notes})
-
-    def get_stock_opname_sessions(self, store_id=None, status_filter=None, limit=100):
-        params = {"limit": limit}
-        if store_id:
-            params["store_id"] = store_id
-        if status_filter:
-            params["status_filter"] = status_filter
-        return self.request("GET", "/api/inventory/opname/sessions", params=params)
 
     def cancel_stock_opname(self, session_id):
         return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
@@ -994,13 +989,6 @@ class APIClient:
 
     def unlock_user(self, user_id):
         return self.request("POST", f"/api/auth/users/{user_id}/unlock")
-
-    # --- POS TERMINALS & HARDWARE STATIONS ---
-    def get_terminals(self, store_id=None):
-        return self.request("GET", "/api/terminals", params={"store_id": store_id})
-
-    def get_terminal(self, terminal_id):
-        return self.request("GET", f"/api/terminals/{terminal_id}")
 
     # --- CUSTOMER & LOYALTY MEMBER ---
     def get_customers(self, q=None, tier=None, is_active=None, sort_by="name", sort_dir="asc", page=None, limit=None):
@@ -1433,6 +1421,32 @@ class APIClient:
         if store_id is not None: params["store_id"] = store_id
         if year is not None: params["year"] = int(year)
         return self.request("GET", "/api/financial/reports/notes", params=params)
+
+    # --- LICENSE & SERVER ACTIVATION ---
+    def activate_license(self, app_code, install_date, user_name, phone, hwid, serial):
+        """Kirim permintaan aktivasi resmi ke server lisensi backend."""
+        payload = {
+            "app_code": app_code,
+            "install_date": install_date,
+            "user_name": user_name,
+            "phone": phone,
+            "hwid": hwid,
+            "serial": serial
+        }
+        return self.request("POST", "/api/license/activate", data=payload)
+
+    def verify_license(self, app_code, hwid, serial, signature, user_name=None, phone=None, install_date=None):
+        """Verifikasi validitas signature lisensi ke server backend."""
+        payload = {
+            "app_code": app_code,
+            "hwid": hwid,
+            "serial": serial,
+            "signature": signature
+        }
+        if user_name: payload["user_name"] = user_name
+        if phone: payload["phone"] = phone
+        if install_date: payload["install_date"] = install_date
+        return self.request("POST", "/api/license/verify", data=payload)
 
 
 api_client = APIClient()

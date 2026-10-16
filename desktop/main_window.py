@@ -759,8 +759,24 @@ class MainWindow(tk.Tk):
                 f"Field 'permissions' tidak ditemukan pada objek current_user '{self.current_user.get('username')}'. "
                 f"Menggunakan fallback default role permissions. Pastikan API backend mengembalikan data permission eksplisit."
             )
-            from app.permissions_registry import get_default_role_permissions
-            user_perms = get_default_role_permissions(self.current_user.get("role") or "Cashier")
+            try:
+                from app.permissions_registry import get_default_role_permissions
+                user_perms = get_default_role_permissions(self.current_user.get("role") or "Cashier")
+            except ImportError:
+                # Desktop standalone fallback without backend package
+                role_clean = str(self.current_user.get("role") or "").lower()
+                if "supervisor" in role_clean:
+                    user_perms = [
+                        "pos", "pos_return", "pos_history", "pos_void", "shift_view", "shift_open",
+                        "shift_cash_move", "shift_close", "master_products", "master_categories",
+                        "master_customers", "master_promos", "inventory_stock", "inventory_opname",
+                        "report_sales", "procurement", "dashboard_analytics"
+                    ]
+                else:
+                    user_perms = [
+                        "pos", "pos_history", "shift_view", "shift_open", "shift_cash_move", "shift_close",
+                        "master_products", "master_customers"
+                    ]
 
         if isinstance(perm_keys, str):
             perm_keys = [perm_keys]
@@ -842,26 +858,17 @@ class MainWindow(tk.Tk):
                     logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
 
     def switch_to_tab(self, tab_name):
-        if not self.current_user and tab_name != "home":
-            messagebox.showwarning(
-                "Akses Ditolak",
-                "Silakan login terlebih dahulu untuk mengakses menu dan transaksi kasir!",
-                parent=self
-            )
-            self._open_login_modal()
-            return
-
-        # RBAC Permission Guard dari Single Source of Truth
-        req_perms = get_tab_permissions(tab_name)
-        if req_perms and self.current_user:
-            if not self.has_permission(req_perms):
-                role_name = self.current_user.get("role") or self.current_user.get("role_name") or "Pengguna"
-                messagebox.showwarning(
-                    "Akses Ditolak",
-                    f"Role akun Anda [{role_name}] tidak memiliki izin untuk mengakses menu '{tab_name}'.\n\n"
-                    f"Silakan hubungi Administrator Toko jika Anda membutuhkan akses ke fitur ini.",
-                    parent=self
-                )
+        if tab_name != "home":
+            req_perms = get_tab_permissions(tab_name)
+            role_name = (self.current_user.get("role") or self.current_user.get("role_name") or "Pengguna") if self.current_user else "Pengguna"
+            if not self._guard(
+                perm_keys=req_perms,
+                deny_msg=(
+                    f"Role akun Anda [{role_name}] tidak memiliki izin untuk mengakses menu '{get_tab_title(tab_name)}'.\n\n"
+                    f"Silakan hubungi Administrator Toko jika Anda membutuhkan akses ke fitur ini."
+                ),
+                feature_key=tab_name
+            ):
                 return
 
         if tab_name not in self.views:
@@ -959,7 +966,7 @@ class MainWindow(tk.Tk):
         elif self.has_permission(["master_products"]):
             self.switch_to_tab("master_data")
         elif self.has_permission(["master_promos"]):
-            self.switch_to_tab("master_promo")
+            self.switch_to_tab("master_promos")
         else:
             self.active_view_key = None
             self.home_canvas.tkraise()

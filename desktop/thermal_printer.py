@@ -328,8 +328,12 @@ def print_receipt_silent(
                 s2, m2 = send_raw_to_printer(default_p, bytes(payload))
                 if s2:
                     return True, f"Struk berhasil dicetak ke default printer '{default_p}'"
+                err_detail = f"Printer utama '{target_printer}': {msg}; Default '{default_p}': {m2}"
+            else:
+                err_detail = f"Printer utama '{target_printer}': {msg}"
+            return False, f"Gagal mencetak struk: {err_detail}"
 
-    return True, "Data struk berhasil diproses & dicatat ke sistem."
+    return False, "Gagal mencetak struk: Tidak ada printer thermal yang terkonfigurasi atau terhubung ke komputer kasir ini."
     
 
 # =============================================================================

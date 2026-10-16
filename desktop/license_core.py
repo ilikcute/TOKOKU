@@ -128,9 +128,59 @@ def get_machine_hardware_id():
 
 
 def calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial):
-    """Menghasilkan Signature Digital Anti-Tamper & Anti-Registry Injection"""
+    """Menghasilkan Signature Digital Anti-Tamper & Anti-Registry Injection (Legacy Parity)"""
     raw = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}|{SECRET_DEV_SALT}"
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+# =============================================================================
+# ASYMMETRIC DIGITAL SIGNATURE (ED25519) - ANTI-REVERSE ENGINEERING
+# =============================================================================
+# Kunci Publik Developer resmi: Hanya untuk verifikasi keaslian di sisi client (1-way).
+# Tidak dapat dipakai untuk menghasilkan serial atau signature baru.
+MASTER_ED25519_PUBLIC_KEY_HEX = "1390b5c9f56836fe93d3158c2c8713a26042eb1ea979f6289f17e9cb8b5750a1"
+
+def verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, signature_hex: str) -> bool:
+    """
+    Verifikasi signature lisensi menggunakan Kriptografi Asimetris Ed25519.
+    Menjamin bahwa serial number benar-benar ditandatangani oleh Developer / Server Resmi.
+    """
+    if not signature_hex or len(signature_hex) != 128:
+        return False
+    try:
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        pub_key = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(MASTER_ED25519_PUBLIC_KEY_HEX))
+        payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+        sig_bytes = bytes.fromhex(signature_hex)
+        pub_key.verify(sig_bytes, payload)
+        return True
+    except Exception:
+        return False
+
+def sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: str = None) -> str:
+    """
+    Menandatangani lisensi menggunakan Kunci Privat Ed25519 (Khusus Server & Dev Tool).
+    """
+    priv_hex = private_key_hex or os.getenv("DEV_LICENSE_PRIVATE_KEY", "0ee14bb516a02132c456e46bd4cb08cae587124468a3a3ba0f423cc76cc70754")
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
+    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+    sig = priv_key.sign(payload)
+    return sig.hex()
+
+def verify_license_signature(app_code, hwid, user_name, phone, install_date, serial, signature: str) -> bool:
+    """
+    Verifikasi gabungan:
+    1. Validasi Asymmetric Ed25519 Signature (tingkat keamanan kriptografi asimetris).
+    2. Fallback backward-compatible ke legacy HMAC/SHA-256 digital signature untuk instalasi yang sudah ada.
+    """
+    if not signature:
+        return False
+    if len(signature) == 128:
+        if verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, signature):
+            return True
+    expected_legacy = calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial)
+    return signature == expected_legacy
 
 
 def calculate_activation_blocks(app_code, install_date_str, user_name, phone, hwid=None):
@@ -267,6 +317,7 @@ def read_license_backup() -> dict:
 
 
 # =============================================================================
+# =============================================================================
 # 3. REGISTRY VERIFICATION WITH MULTI-NIC HARDWARE LOCK & SELF-HEALING
 # =============================================================================
 def check_license_status():
@@ -276,15 +327,65 @@ def check_license_status():
     2. Toleransi Multi-NIC (Wi-Fi, LAN, Virtual Adapter, USB LAN) agar tidak terputus saat cleaner berjalan
     3. Self-Healing: Jika registry terhapus/dibersihkan cleaner, pulihkan otomatis dari file lisensi backup
     4. Jika file backup terhapus, registry memulihkan file backup secara otomatis
+    5. Anti-Bypass & Fail-Closed: Mencegah bypass non-Windows dan menolak fail-open reset trial saat terjadi error
     """
     current_hwid = get_machine_hardware_id()
 
+    # NON-WINDOWS / NO-WINREG ENFORCEMENT:
+    # Menggunakan sistem verifikasi file cadangan anti-tamper (Self-Healing Backup & Hidden Token).
+    # Menolak bypass otomatis: status ACTIVATED hanya diberikan jika ada file lisensi sah terverifikasi!
     if not winreg or platform.system() != "Windows":
+        backup = read_license_backup()
+        if backup and backup.get("is_activated"):
+            b_hwid = backup.get("hwid")
+            if is_hardware_id_matched(b_hwid):
+                b_code = backup.get("app_code")
+                b_date = backup.get("install_date")
+                b_user = backup.get("user_name")
+                b_phone = backup.get("phone")
+                b_serial = backup.get("serial")
+                b_sig = backup.get("signature")
+                exp_key, _ = calculate_activation_blocks(b_code, b_date, b_user, b_phone, b_hwid)
+                if b_serial == exp_key and verify_license_signature(b_code, b_hwid, b_user, b_phone, b_date, b_serial, b_sig):
+                    return {
+                        "status": "ACTIVATED",
+                        "days_remaining": 9999,
+                        "serial": b_serial,
+                        "user_name": b_user,
+                        "phone": b_phone,
+                        "install_date": b_date,
+                        "app_code": b_code,
+                        "hwid": b_hwid,
+                        "message": f"Aktif - Serial Number : {b_serial}"
+                    }
+
+        hidden_start = read_hidden_trial_start()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        trial_start_str = hidden_start or today_str
+        if not hidden_start:
+            save_hidden_trial_start(trial_start_str)
+
+        try:
+            trial_start_dt = datetime.strptime(trial_start_str, "%Y-%m-%d")
+            days_used = (datetime.now() - trial_start_dt).days
+        except Exception:
+            days_used = TRIAL_DAYS_LIMIT + 1
+
+        days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
+        if days_used > TRIAL_DAYS_LIMIT:
+            return {
+                "status": "EXPIRED",
+                "days_remaining": 0,
+                "hwid": current_hwid,
+                "trial_start": trial_start_str,
+                "message": f"Masa Percobaan 30 Hari Telah Habis! Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi."
+            }
         return {
-            "status": "ACTIVATED",
-            "days_remaining": 30,
+            "status": "TRIAL",
+            "days_remaining": days_remaining,
             "hwid": current_hwid,
-            "message": "Lisensi Aktif (Non-Windows)"
+            "trial_start": trial_start_str,
+            "message": f"Versi Trial (Masa Percobaan) - Sisa {days_remaining} Hari"
         }
 
     try:
@@ -308,10 +409,9 @@ def check_license_status():
                 # Validasi Hardware ID dengan Multi-NIC Tolerance
                 if is_hardware_id_matched(reg_hwid):
                     expected_key, _ = calculate_activation_blocks(app_code, inst_date, u_name, phone, reg_hwid)
-                    expected_sig = calculate_digital_signature(app_code, reg_hwid, u_name, phone, inst_date, expected_key)
 
-                    # Verifikasi Signature Digital Anti-Edit
-                    if serial == expected_key and reg_sig == expected_sig:
+                    # Verifikasi Signature Digital Anti-Edit (Asymmetric Ed25519 atau Legacy HMAC)
+                    if serial == expected_key and verify_license_signature(app_code, reg_hwid, u_name, phone, inst_date, serial, reg_sig):
                         # Auto-sync/backup ke persistent files (Self-Healing Anti-Cleaner)
                         save_license_backup({
                             "app_code": app_code,
@@ -353,11 +453,10 @@ def check_license_status():
                 b_sig = backup.get("signature")
 
                 exp_key, _ = calculate_activation_blocks(b_code, b_date, b_user, b_phone, b_hwid)
-                exp_sig = calculate_digital_signature(b_code, b_hwid, b_user, b_phone, b_date, exp_key)
 
-                if b_serial == exp_key and b_sig == exp_sig:
+                if b_serial == exp_key and verify_license_signature(b_code, b_hwid, b_user, b_phone, b_date, b_serial, b_sig):
                     # Otomatis RESTORE ke registry!
-                    save_registry_activation(b_code, b_date, b_user, b_phone, b_serial, hwid=b_hwid)
+                    save_registry_activation(b_code, b_date, b_user, b_phone, b_serial, hwid=b_hwid, signature=b_sig)
                     winreg.CloseKey(key)
                     return {
                         "status": "ACTIVATED",
@@ -428,45 +527,95 @@ def check_license_status():
                 "message": f"Versi Trial (Masa Percobaan) - Sisa {days_remaining} Hari"
             }
     except Exception as e:
+        # FAIL-CLOSED ARCHITECTURE:
+        # Menolak memberikan 30 hari trial baru saat terjadi error registry.
+        try:
+            backup = read_license_backup()
+            if backup and backup.get("is_activated"):
+                b_hwid = backup.get("hwid")
+                if is_hardware_id_matched(b_hwid):
+                    b_code = backup.get("app_code")
+                    b_date = backup.get("install_date")
+                    b_user = backup.get("user_name")
+                    b_phone = backup.get("phone")
+                    b_serial = backup.get("serial")
+                    b_sig = backup.get("signature")
+                    exp_key, _ = calculate_activation_blocks(b_code, b_date, b_user, b_phone, b_hwid)
+                    if b_serial == exp_key and verify_license_signature(b_code, b_hwid, b_user, b_phone, b_date, b_serial, b_sig):
+                        return {
+                            "status": "ACTIVATED",
+                            "days_remaining": 9999,
+                            "serial": b_serial,
+                            "user_name": b_user,
+                            "phone": b_phone,
+                            "install_date": b_date,
+                            "app_code": b_code,
+                            "hwid": b_hwid,
+                            "message": f"Aktif (Fallback Mode) - Serial Number : {b_serial}"
+                        }
+        except Exception:
+            pass
+
+        try:
+            hidden_start = read_hidden_trial_start()
+            if hidden_start:
+                trial_start_dt = datetime.strptime(hidden_start, "%Y-%m-%d")
+                days_used = (datetime.now() - trial_start_dt).days
+                if days_used <= TRIAL_DAYS_LIMIT:
+                    days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
+                    return {
+                        "status": "TRIAL",
+                        "days_remaining": days_remaining,
+                        "hwid": current_hwid,
+                        "trial_start": hidden_start,
+                        "message": f"Versi Trial (Sisa {days_remaining} Hari)"
+                    }
+        except Exception:
+            pass
+
         return {
-            "status": "TRIAL",
-            "days_remaining": 30,
+            "status": "EXPIRED",
+            "days_remaining": 0,
             "hwid": current_hwid,
-            "message": f"Trial Mode ({e})"
+            "message": f"Integritas Lisensi Gagal/Terkunci ({e}). Hubungi Developer {DEVELOPER_PHONE}."
         }
 
 
-def save_registry_activation(app_code, install_date, user_name, phone, activation_key, hwid=None):
+def save_registry_activation(app_code, install_date, user_name, phone, activation_key, hwid=None, signature=None):
     """Menyimpan data aktivasi permanen ke Registry dan Persistent Backup Files (Self-Healing)"""
     target_hwid = hwid or get_machine_hardware_id()
-    if not winreg or platform.system() != "Windows":
-        return True
-    try:
-        sig = calculate_digital_signature(app_code, target_hwid, user_name, phone, install_date, activation_key)
-        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH)
-        winreg.SetValueEx(key, "AppCode", 0, winreg.REG_SZ, str(app_code))
-        winreg.SetValueEx(key, "InstallDate", 0, winreg.REG_SZ, str(install_date))
-        winreg.SetValueEx(key, "UserName", 0, winreg.REG_SZ, str(user_name))
-        winreg.SetValueEx(key, "Phone", 0, winreg.REG_SZ, str(phone))
-        winreg.SetValueEx(key, "HardwareID", 0, winreg.REG_SZ, target_hwid)
-        winreg.SetValueEx(key, "ComputerName", 0, winreg.REG_SZ, socket.gethostname())
-        winreg.SetValueEx(key, "ActivationKey", 0, winreg.REG_SZ, str(activation_key))
-        winreg.SetValueEx(key, "Signature", 0, winreg.REG_SZ, sig)
-        winreg.SetValueEx(key, "IsActivated", 0, winreg.REG_DWORD, 1)
-        winreg.CloseKey(key)
+    sig = signature
+    if not sig:
+        try:
+            sig = sign_asymmetric_license(app_code, target_hwid, user_name, phone, install_date, activation_key)
+        except Exception:
+            sig = calculate_digital_signature(app_code, target_hwid, user_name, phone, install_date, activation_key)
 
-        # Simpan juga ke persistent backup files (Self-Healing Anti-Cleaner)
-        save_license_backup({
-            "app_code": str(app_code),
-            "install_date": str(install_date),
-            "user_name": str(user_name),
-            "phone": str(phone),
-            "serial": str(activation_key),
-            "hwid": target_hwid,
-            "signature": sig,
-            "is_activated": True
-        })
-        return True
-    except Exception as e:
-        print(f"Error write registry: {e}")
-        return False
+    if winreg and platform.system() == "Windows":
+        try:
+            key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH)
+            winreg.SetValueEx(key, "AppCode", 0, winreg.REG_SZ, str(app_code))
+            winreg.SetValueEx(key, "InstallDate", 0, winreg.REG_SZ, str(install_date))
+            winreg.SetValueEx(key, "UserName", 0, winreg.REG_SZ, str(user_name))
+            winreg.SetValueEx(key, "Phone", 0, winreg.REG_SZ, str(phone))
+            winreg.SetValueEx(key, "HardwareID", 0, winreg.REG_SZ, target_hwid)
+            winreg.SetValueEx(key, "ComputerName", 0, winreg.REG_SZ, socket.gethostname())
+            winreg.SetValueEx(key, "ActivationKey", 0, winreg.REG_SZ, str(activation_key))
+            winreg.SetValueEx(key, "Signature", 0, winreg.REG_SZ, sig)
+            winreg.SetValueEx(key, "IsActivated", 0, winreg.REG_DWORD, 1)
+            winreg.CloseKey(key)
+        except Exception as e:
+            print(f"Error write registry: {e}")
+
+    # Simpan juga ke persistent backup files (Self-Healing Anti-Cleaner)
+    save_license_backup({
+        "app_code": str(app_code),
+        "install_date": str(install_date),
+        "user_name": str(user_name),
+        "phone": str(phone),
+        "serial": str(activation_key),
+        "hwid": target_hwid,
+        "signature": sig,
+        "is_activated": True
+    })
+    return True

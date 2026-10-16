@@ -198,6 +198,14 @@ class TelegramConfigDialog(StandardModal):
         )
         btn_test_bot.grid(row=0, column=1, sticky="e")
 
+        if not has_encryption_key():
+            lbl_enc_warn = tk.Label(
+                bot_box,
+                text="⚠️ PERHATIAN: TELEGRAM_ENCRYPTION_KEY belum disetel di .env.\nToken hanya aktif untuk sesi ini dan tidak akan tersimpan setelah restart.",
+                font=(FONT_NAME, 7, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
+            )
+            lbl_enc_warn.grid(row=3, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_4, SP_2))
+
         # 2. Recipient CRUD Form
         form_box = tk.LabelFrame(
             left_panel, text=" 👤 Form Data Penerima & Pilihan Notifikasi ",
@@ -749,7 +757,7 @@ class TelegramConfigDialog(StandardModal):
 
     def _do_save_all(self):
         """Simpan token dan semua konfigurasi Telegram.
-        Token disimpan ke client_config (plaintext) dan opsional ke secrets terenkripsi.
+        Token dienkripsi ke station_secrets.enc jika TELEGRAM_ENCRYPTION_KEY tersedia.
         """
         token = self.ent_bot_token.get().strip()
         if not token or token in ("YOUR_TELEGRAM_BOT_TOKEN_HERE", ""):
@@ -761,27 +769,40 @@ class TelegramConfigDialog(StandardModal):
             )
             return
 
-        # 1. Simpan token ke client_config (plaintext, selalu berhasil)
+        # 1. Simpan token ke client_config in-memory
         client_config["telegram_bot_token"] = token
 
-        # 2. Opsional: enkripsi ke station_secrets.enc jika key tersedia
+        # 2. Enkripsi ke station_secrets.enc jika kunci enkripsi tersedia
+        token_saved_permanently = False
         if has_encryption_key():
             try:
                 save_encrypted_token(token)
+                token_saved_permanently = True
             except Exception as e:
-                # Enkripsi gagal tidak menghentikan penyimpanan
-                print(f"[TelegramConfig] Enkripsi token opsional gagal: {e}")
+                print(f"[TelegramConfig] Gagal enkripsi token: {e}")
+                token_saved_permanently = False
 
-        # 3. Simpan daftar penerima
+        # 3. Simpan daftar penerima (disimpan ke station_config.json tanpa plaintext bot token)
         client_config["telegram_recipients"] = self.recipients_list
         save_client_config(client_config)
 
-        messagebox.showinfo(
-            "Konfigurasi Disimpan",
-            "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n"
-            "Token Bot tersimpan di konfigurasi lokal stasiun kasir ini.",
-            parent=self
-        )
+        if token_saved_permanently:
+            messagebox.showinfo(
+                "Konfigurasi Disimpan",
+                "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n\n"
+                "Token Bot telah terenkripsi secara permanen dan aman di komputer kasir ini.",
+                parent=self
+            )
+        else:
+            messagebox.showwarning(
+                "Penyimpanan Sementara (Sesi Ini Saja)",
+                "⚠️ PERHATIAN: Kunci enkripsi (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di file .env.\n\n"
+                "• Token Bot HANYA aktif selama aplikasi sedang berjalan saat ini.\n"
+                "• Token AKAN HILANG setelah aplikasi ditutup / direstart.\n\n"
+                "Untuk mengaktifkan penyimpanan token permanen & aman, tambahkan kunci Fernet ke TELEGRAM_ENCRYPTION_KEY pada file .env sistem.",
+                parent=self
+            )
+
         if self.on_saved:
             self.on_saved()
         self.close_modal()
