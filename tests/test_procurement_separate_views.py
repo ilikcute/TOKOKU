@@ -818,6 +818,133 @@ def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
     root.destroy()
 
 
+def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
+    root = get_safe_tk_root()
+    mock_app = MagicMock()
+    mock_app.winfo_toplevel.return_value = root
+
+    gr_view = ProcurementGRView(root, mock_app)
+    assert gr_view.active_subtab == "po"
+    assert gr_view.tree_po_status is not None
+    assert gr_view.paginator_po is not None
+
+    # Test PO Status data rendering
+    gr_view.po_status_list = [
+        {
+            "id": 101,
+            "po_no": "PO-20261017-0001",
+            "order_date": "2026-10-17",
+            "supplier_name": "PT Sumber Rejeki",
+            "pr_no": "PR-20261017-0001",
+            "status": "ORDERED",
+            "items_count": 3,
+            "total_qty": 100,
+            "total_received_qty": 0,
+            "total_remaining_qty": 100,
+            "subtotal": 1000000.0,
+            "dpp": 1000000.0,
+            "tax_amount": 120000.0,
+            "grand_total": 1120000.0,
+            "bpb_no": "-",
+            "bpb_list": [],
+            "items": [
+                {"product_id": 1, "barcode": "111", "product_name": "Item A", "unit": "PCS", "ordered_qty": 50, "received_qty": 0, "buy_price": 10000.0, "subtotal": 500000.0},
+                {"product_id": 2, "barcode": "222", "product_name": "Item B", "unit": "PCS", "ordered_qty": 50, "received_qty": 0, "buy_price": 10000.0, "subtotal": 500000.0}
+            ]
+        },
+        {
+            "id": 102,
+            "po_no": "PO-20261017-0002",
+            "order_date": "2026-10-17",
+            "supplier_name": "CV Abadi Makmur",
+            "pr_no": "PR-20261017-0002",
+            "status": "RECEIVED",
+            "items_count": 1,
+            "total_qty": 200,
+            "total_received_qty": 200,
+            "total_remaining_qty": 0,
+            "subtotal": 2000000.0,
+            "dpp": 2000000.0,
+            "tax_amount": 240000.0,
+            "grand_total": 2240000.0,
+            "bpb_no": "BPB-20261017-0004",
+            "bpb_list": ["BPB-20261017-0004"],
+            "items": [
+                {"product_id": 3, "barcode": "333", "product_name": "Item C", "unit": "PCS", "ordered_qty": 200, "received_qty": 200, "buy_price": 10000.0, "subtotal": 2000000.0}
+            ]
+        }
+    ]
+
+    gr_view._render_po_status()
+    children = gr_view.tree_po_status.get_children()
+    assert len(children) == 2
+
+    # Check row 1 values
+    val1 = gr_view.tree_po_status.item(children[0])["values"]
+    assert val1[1] == "[ ]"  # not checked
+    assert val1[2] == "PO-20261017-0001"
+    assert val1[4] == "PT Sumber Rejeki"
+    assert val1[6] == 3  # items count
+    assert val1[7] == 100  # total qty
+    assert val1[8] == 0  # rec qty
+    assert "Belum Diterima" in str(val1[12])  # status bpb
+    assert val1[13] == "-"
+
+    # Check row 2 values
+    val2 = gr_view.tree_po_status.item(children[1])["values"]
+    assert val2[2] == "PO-20261017-0002"
+    assert val2[7] == 200
+    assert val2[8] == 200
+    assert "Sudah Diterima" in str(val2[12])
+    assert val2[13] == "BPB-20261017-0004"
+
+    # Test Check / Uncheck
+    gr_view.tree_po_status.selection_set(children[0])
+    gr_view._toggle_selected_po_check()
+    assert 101 in gr_view.po_selected_ids
+    val1_chk = gr_view.tree_po_status.item(children[0])["values"]
+    assert val1_chk[1] == "[V]"
+
+    gr_view._check_all_pos()
+    assert 101 in gr_view.po_selected_ids and 102 in gr_view.po_selected_ids
+
+    gr_view._uncheck_all_pos()
+    assert len(gr_view.po_selected_ids) == 0
+
+    # Test Tab Switch
+    gr_view._switch_subtab("gr")
+    assert gr_view.active_subtab == "gr"
+    gr_view._switch_subtab("po")
+    assert gr_view.active_subtab == "po"
+
+    # Test open_view_po_recap_dialog
+    po_item = gr_view.po_status_list[0]
+    gr_view.open_view_po_recap_dialog(po_item)
+    dialogs = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dialogs:
+        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert len(dialogs) >= 1
+    top_dlg = dialogs[-1]
+    assert "Detail Rekap PO" in top_dlg.title()
+    top_dlg.destroy()
+
+    # Test print_selected_po
+    gr_view.print_selected_po(po_item)
+
+    # Test open_add_gr_dialog with preferred_po_id
+    gr_view.open_add_gr_dialog(preferred_po_id=101)
+    gr_dialogs = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not gr_dialogs:
+        gr_dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert len(gr_dialogs) >= 1
+    gr_dlg = gr_dialogs[-1]
+    assert "Penerimaan Barang Supplier (BPB)" in gr_dlg.title()
+    gr_dlg.destroy()
+
+    root.destroy()
+
+
+
 
 
 

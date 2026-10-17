@@ -745,14 +745,24 @@ def list_purchase_orders(
         joinedload(PurchaseOrder.store),
         joinedload(PurchaseOrder.supplier),
         joinedload(PurchaseOrder.user),
-        joinedload(PurchaseOrder.purchase_request)
+        joinedload(PurchaseOrder.purchase_request),
+        selectinload(PurchaseOrder.goods_receipts)
     )
     if store_id:
         query = query.filter(PurchaseOrder.store_id == store_id)
     if supplier_id:
         query = query.filter(PurchaseOrder.supplier_id == supplier_id)
     if status_filter and status_filter != "ALL":
-        query = query.filter(PurchaseOrder.status == status_filter)
+        if status_filter in ("WAITING_GR", "ORDERED", "BELUM_DITERIMA"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.ORDERED)
+        elif status_filter in ("PARTIAL_RECEIVED", "PARTIAL", "SEBAGIAN"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.PARTIAL_RECEIVED)
+        elif status_filter in ("RECEIVED", "SELESAI", "SUDAH_DITERIMA"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.RECEIVED)
+        elif status_filter in ("NOT_FINISHED", "BELUM_SELESAI"):
+            query = query.filter(PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED]))
+        else:
+            query = query.filter(PurchaseOrder.status == status_filter)
     if q and q.strip():
         search_fmt = f"%{q.strip()}%"
         query = query.filter(or_(
@@ -760,14 +770,16 @@ def list_purchase_orders(
             PurchaseOrder.pr_no.ilike(search_fmt),
             PurchaseOrder.notes.ilike(search_fmt),
             PurchaseOrder.supplier.has(Supplier.name.ilike(search_fmt)),
-            PurchaseOrder.user.has(User.full_name.ilike(search_fmt))
+            PurchaseOrder.user.has(User.full_name.ilike(search_fmt)),
+            PurchaseOrder.goods_receipts.any(GoodsReceipt.receipt_no.ilike(search_fmt))
         ))
 
     query = query.order_by(desc(PurchaseOrder.created_at))
     total_count = None
-    if page is not None:
+    is_paged = isinstance(page, int)
+    eff_limit = limit if isinstance(limit, int) else 50
+    if is_paged:
         total_count = query.count()
-        eff_limit = limit or 50
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
 
     pos = query.all()
@@ -802,6 +814,12 @@ def list_purchase_orders(
         tax_val = float(po.tax_amount or 0.0)
         grand_val = float(po.grand_total or (subtotal_val + tax_val))
         pr_number = po.pr_no or (po.purchase_request.request_no if po.purchase_request else "-")
+        receipt_nos = [gr.receipt_no for gr in po.goods_receipts] if getattr(po, "goods_receipts", None) else []
+        bpb_numbers_str = ", ".join(receipt_nos) if receipt_nos else "-"
+        tot_qty = sum(it["ordered_qty"] for it in items)
+        tot_rec_qty = sum(it["received_qty"] for it in items)
+        tot_rem_qty = sum(it["remaining_qty"] for it in items)
+
         results.append({
             "id": po.id,
             "po_no": po.po_no,
@@ -826,10 +844,22 @@ def list_purchase_orders(
             "status": po.status.value,
             "notes": po.notes or "-",
             "created_by": po.user.full_name if po.user else "-",
+            "items_count": len(items),
+            "total_qty": tot_qty,
+            "total_received_qty": tot_rec_qty,
+            "total_remaining_qty": tot_rem_qty,
+            "bpb_no": bpb_numbers_str,
+            "bpb_list": receipt_nos,
+            "receipt_status": (
+                "RECEIVED" if po.status == POStatusEnum.RECEIVED
+                else ("PARTIAL" if po.status == POStatusEnum.PARTIAL_RECEIVED
+                      else ("PENDING" if po.status == POStatusEnum.ORDERED else po.status.value))
+            ),
+            "is_received": po.status == POStatusEnum.RECEIVED,
+            "can_bpb": po.status in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED),
             "items": items
         })
-    if page is not None:
-        eff_limit = limit or 50
+    if is_paged:
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
             "total_count": total_count,
