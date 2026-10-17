@@ -550,6 +550,46 @@ class ReceiptFormatter:
         lines.append(align_line("Total Trx   :", f"{x_data.get('total_transactions', 0)} Transaksi", width))
         lines.append(div_single)
 
+        # Ringkasan Penjualan, Margin, HPP, PPN & APC
+        tot_trx = int(x_data.get("total_transactions", 0))
+        gross_sales = Decimal(str(x_data.get("total_gross_sales", x_data.get("grand_total_sales", 0))))
+        tot_discount = Decimal(str(x_data.get("total_discount", 0)))
+        net_sales = Decimal(str(x_data.get("total_net_sales", x_data.get("grand_total_sales", 0))))
+        tot_cogs = Decimal(str(x_data.get("total_cogs", 0)))
+
+        gross_margin = Decimal(str(x_data.get("gross_margin", net_sales - tot_cogs)))
+        gross_margin_pct = float(x_data.get("gross_margin_pct", 0.0))
+        if gross_margin_pct == 0.0 and net_sales > 0:
+            gross_margin_pct = round(float(gross_margin / net_sales * 100), 1)
+
+        net_margin = Decimal(str(x_data.get("net_margin", gross_margin)))
+        net_margin_pct = float(x_data.get("net_margin_pct", 0.0))
+        if net_margin_pct == 0.0 and net_sales > 0:
+            net_margin_pct = round(float(net_margin / net_sales * 100), 1)
+
+        apc_val = Decimal(str(x_data.get("apc", 0)))
+        if apc_val == 0 and tot_trx > 0:
+            apc_val = (Decimal(str(x_data.get("grand_total_sales", net_sales))) / Decimal(str(tot_trx))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        x_dpp = Decimal(str(x_data.get("total_dpp", 0)))
+        x_tax = Decimal(str(x_data.get("total_tax", 0)))
+
+        lines.append(center_line("RINGKASAN PENJUALAN & LABA", width))
+        lines.append(align_line("Total Struk", f"{tot_trx} Struk", width))
+        lines.append(align_line("Penjualan Gross", format_rupiah_decimal(gross_sales), width))
+        if tot_discount > 0:
+            lines.append(align_line("Total Diskon", f"-{format_rupiah_decimal(tot_discount)}", width))
+        lines.append(align_line("Total Net", format_rupiah_decimal(net_sales), width))
+        lines.append(align_line("Penjualan HPP", format_rupiah_decimal(tot_cogs), width))
+        gm_label = f"{format_rupiah_decimal(gross_margin)} ({gross_margin_pct}%)"
+        lines.append(align_line("Gross Margin", gm_label, width))
+        if x_tax > 0:
+            lines.append(align_line("PPN Keluaran", format_rupiah_decimal(x_tax), width))
+        nm_label = f"{format_rupiah_decimal(net_margin)} ({net_margin_pct}%)"
+        lines.append(align_line("Net Margin", nm_label, width))
+        lines.append(align_line("Sales Rata2 / APC", format_rupiah_decimal(apc_val), width))
+        lines.append(div_single)
+
         # Financial Breakdown (Decimal Safe)
         initial_float = Decimal(str(x_data.get("initial_float", 0)))
         cash_sales = Decimal(str(x_data.get("total_cash_sales", 0)))
@@ -699,6 +739,65 @@ class ReceiptFormatter:
         lines.append(align_line("Total Shift Kasir", str(eod_data.get("total_shifts_processed", eod_data.get("total_shifts", 0))), width))
         lines.append(align_line("Total Transaksi", str(eod_data.get("total_transactions", 0)), width))
         lines.append(div_single)
+
+        # Ringkasan Penjualan, Margin, HPP, PPN & APC
+        tot_trx = int(eod_data.get("total_transactions", 0))
+        z_gross = Decimal(str(eod_data.get("total_gross_sales", eod_data.get("grand_total_sales", 0))))
+        z_discount = Decimal(str(eod_data.get("total_discount", 0)))
+        z_net = Decimal(str(eod_data.get("total_net_sales", eod_data.get("grand_total_sales", 0))))
+        z_cogs = Decimal(str(eod_data.get("total_cogs", 0)))
+
+        z_gross_margin = Decimal(str(eod_data.get("gross_margin", z_net - z_cogs)))
+        z_gm_pct = float(eod_data.get("gross_margin_pct", 0.0))
+        if z_gm_pct == 0.0 and z_net > 0:
+            z_gm_pct = round(float(z_gross_margin / z_net * 100), 1)
+
+        z_net_margin = Decimal(str(eod_data.get("net_margin", z_gross_margin)))
+        z_nm_pct = float(eod_data.get("net_margin_pct", 0.0))
+        if z_nm_pct == 0.0 and z_net > 0:
+            z_nm_pct = round(float(z_net_margin / z_net * 100), 1)
+
+        z_apc = Decimal(str(eod_data.get("apc", 0)))
+        if z_apc == 0 and tot_trx > 0:
+            z_apc = (Decimal(str(eod_data.get("grand_total_sales", z_net))) / Decimal(str(tot_trx))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        lines.append(center_line("RINGKASAN PENJUALAN & LABA", width))
+        lines.append(align_line("Total Struk", f"{tot_trx} Struk", width))
+        lines.append(align_line("Penjualan Gross", format_rupiah_decimal(z_gross), width))
+        if z_discount > 0:
+            lines.append(align_line("Total Diskon", f"-{format_rupiah_decimal(z_discount)}", width))
+        lines.append(align_line("Total Net", format_rupiah_decimal(z_net), width))
+        lines.append(align_line("Penjualan HPP", format_rupiah_decimal(z_cogs), width))
+        lines.append(align_line("Gross Margin", f"{format_rupiah_decimal(z_gross_margin)} ({z_gm_pct}%)", width))
+        z_tax = Decimal(str(eod_data.get("total_tax", 0)))
+        if z_tax > 0:
+            lines.append(align_line("PPN Keluaran", format_rupiah_decimal(z_tax), width))
+        lines.append(align_line("Net Margin", f"{format_rupiah_decimal(z_net_margin)} ({z_nm_pct}%)", width))
+        lines.append(align_line("Sales Rata2 / APC", format_rupiah_decimal(z_apc), width))
+        lines.append(div_single)
+
+        # Detail Per Station (Register POS)
+        station_breakdown = eod_data.get("station_breakdown") or eod_data.get("per_station") or []
+        if station_breakdown:
+            lines.append(center_line("DETAIL PER STATION (POS)", width))
+            for stn in station_breakdown:
+                stn_name = str(stn.get("register_no") or "POS").strip()
+                stn_trx = int(stn.get("total_transactions", 0))
+                stn_sales = Decimal(str(stn.get("total_sales", 0)))
+                stn_apc = Decimal(str(stn.get("apc", 0)))
+                if stn_apc == 0 and stn_trx > 0:
+                    stn_apc = (stn_sales / Decimal(str(stn_trx))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                stn_cogs = Decimal(str(stn.get("total_cogs", 0)))
+                stn_gm = Decimal(str(stn.get("gross_margin", stn_sales - stn_cogs)))
+
+                lines.append(f"[{stn_name}]")
+                lines.append(align_line(" Total Struk", f"{stn_trx} Struk", width))
+                lines.append(align_line(" Total Omset", format_rupiah_decimal(stn_sales), width))
+                if stn_cogs > 0:
+                    lines.append(align_line(" Total HPP", format_rupiah_decimal(stn_cogs), width))
+                    lines.append(align_line(" Margin Kotor", format_rupiah_decimal(stn_gm), width))
+                lines.append(align_line(" APC / Struk", format_rupiah_decimal(stn_apc), width))
+            lines.append(div_single)
 
         # Financial Breakdown (Decimal Safe)
         grand_sales = Decimal(str(eod_data.get("grand_total_sales", 0)))

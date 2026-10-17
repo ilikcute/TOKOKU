@@ -7,18 +7,158 @@ from datetime import datetime, date, time, timedelta
 
 logger = logging.getLogger("tokoku.eod")
 
+from decimal import Decimal
 from app.database import get_db
 from app.models import (
     DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
     ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum,
-    TransactionDetail, SalesReturn
+    TransactionDetail, SalesReturn, Product, SalesReturnDetail
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_eod_batch, post_eom_closing
 from app.timezone import get_today_wib
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
+
+def _get_eod_financial_metrics(
+    db: Session,
+    store_id: int,
+    closing_date: date,
+    shift_ids: List[int],
+    grand_sales: Decimal,
+    total_expenses: Decimal,
+    total_other_income: Decimal,
+    closed_shifts: Optional[List[ShiftLog]] = None
+) -> dict:
+    """
+    Kalkulasi komprehensif metrik penjualan & laba harian untuk Z-Report:
+    - total_gross_sales (Nilai Penjualan Gross)
+    - total_discount (Total Diskon Item & Promo)
+    - total_net_sales (Total Penjualan Net)
+    - total_cogs (Penjualan HPP)
+    - gross_margin & gross_margin_pct (Gross Margin Rp dan %)
+    - net_margin & net_margin_pct (Net Margin Rp dan %)
+    - apc (Sales Rata-rata per Struk / APC)
+    - station_breakdown / per_station (Detail Penjualan per Station/Register POS)
+    """
+    tot_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0 if shift_ids else 0
+
+    agg = db.query(
+        func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
+        func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("line_discounts"),
+        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
+    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+     .outerjoin(Product, Product.id == TransactionDetail.product_id)\
+     .filter(Transaction.shift_id.in_(shift_ids)).first() if shift_ids else None
+
+    promo_disc = db.query(
+        func.coalesce(func.sum(Transaction.discount_promo), 0)
+    ).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0 if shift_ids else 0
+
+    gross_items = to_decimal(agg.gross_items if agg else 0)
+    line_discounts = to_decimal(agg.line_discounts if agg else 0)
+    promo_discounts = to_decimal(promo_disc)
+    total_discount = line_discounts + promo_discounts
+    tot_cogs = to_decimal(agg.tot_cogs if agg else 0)
+
+    # Retur pada hari tersebut
+    ret_q = db.query(
+        func.coalesce(func.sum(SalesReturn.total_amount), 0)
+    ).filter(SalesReturn.store_id == store_id, SalesReturn.return_date == closing_date)
+    return_amount = to_decimal(ret_q.scalar())
+
+    ret_cogs_q = db.query(
+        func.coalesce(func.sum(
+            SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+        ), 0)
+    ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
+     .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
+     .filter(SalesReturn.store_id == store_id, SalesReturn.return_date == closing_date)
+    return_cogs = to_decimal(ret_cogs_q.scalar())
+
+    net_cogs = max(ZERO_MONEY, tot_cogs - return_cogs)
+
+    if gross_items == ZERO_MONEY and grand_sales > ZERO_MONEY:
+        gross_sales = grand_sales
+        net_sales = grand_sales
+        total_discount = ZERO_MONEY
+    else:
+        gross_sales = gross_items
+        net_sales = max(ZERO_MONEY, gross_sales - total_discount - return_amount)
+
+    gross_margin = net_sales - net_cogs
+    gross_margin_pct = round(float((gross_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+
+    net_margin = gross_margin - total_expenses + total_other_income
+    net_margin_pct = round(float((net_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+
+    effective_apc_sales = grand_sales if grand_sales > ZERO_MONEY else net_sales
+    apc = quantize_money(effective_apc_sales / Decimal(str(tot_trxs))) if tot_trxs > 0 else ZERO_MONEY
+
+    # Agregasi per Station / Register POS
+    if closed_shifts is None and shift_ids:
+        closed_shifts = db.query(ShiftLog).filter(ShiftLog.id.in_(shift_ids)).all()
+    elif closed_shifts is None:
+        closed_shifts = []
+
+    station_map = {}
+    for s in closed_shifts:
+        reg = (s.register_no or "POS-01").strip()
+        station_map.setdefault(reg, []).append(s)
+
+    station_breakdown = []
+    for reg, s_list in sorted(station_map.items()):
+        stn_sids = [s.id for s in s_list]
+        stn_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(stn_sids)).scalar() or 0
+        stn_cash = sum(to_decimal(s.total_cash_sales) for s in s_list)
+        stn_qris = sum(to_decimal(s.total_qris_sales) for s in s_list)
+        stn_debit = sum(to_decimal(s.total_debit_sales) for s in s_list)
+        stn_credit = sum(to_decimal(s.total_credit_sales) for s in s_list)
+        stn_sales = stn_cash + stn_qris + stn_debit + stn_credit
+        stn_apc = quantize_money(stn_sales / Decimal(str(stn_trx))) if stn_trx > 0 else ZERO_MONEY
+
+        stn_agg = db.query(
+            func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross"),
+            func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("cogs"),
+        ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+         .outerjoin(Product, Product.id == TransactionDetail.product_id)\
+         .filter(Transaction.shift_id.in_(stn_sids)).first()
+
+        stn_gross = to_decimal(stn_agg.gross if stn_agg else 0)
+        stn_cogs = to_decimal(stn_agg.cogs if stn_agg else 0)
+        effective_stn_gross = stn_gross if stn_gross > ZERO_MONEY else stn_sales
+        stn_gm = stn_sales - stn_cogs
+        stn_gm_pct = round(float((stn_gm / stn_sales) * Decimal("100.0")), 2) if stn_sales > ZERO_MONEY else 0.0
+
+        station_breakdown.append({
+            "register_no": reg,
+            "total_shifts": len(s_list),
+            "total_transactions": stn_trx,
+            "total_sales": float(quantize_money(stn_sales)),
+            "total_cash": float(quantize_money(stn_cash)),
+            "total_non_cash": float(quantize_money(stn_qris + stn_debit + stn_credit)),
+            "total_gross_sales": float(quantize_money(effective_stn_gross)),
+            "total_cogs": float(quantize_money(stn_cogs)),
+            "gross_margin": float(quantize_money(stn_gm)),
+            "gross_margin_pct": stn_gm_pct,
+            "apc": float(quantize_money(stn_apc))
+        })
+
+    return {
+        "total_gross_sales": float(quantize_money(gross_sales)),
+        "total_discount": float(quantize_money(total_discount)),
+        "total_net_sales": float(quantize_money(net_sales)),
+        "total_cogs": float(quantize_money(net_cogs)),
+        "gross_margin": float(quantize_money(gross_margin)),
+        "gross_margin_pct": gross_margin_pct,
+        "net_margin": float(quantize_money(net_margin)),
+        "net_margin_pct": net_margin_pct,
+        "apc": float(quantize_money(apc)),
+        "station_breakdown": station_breakdown,
+        "per_station": station_breakdown,
+    }
 
 @router.post("/close-day")
 def close_the_day(
@@ -314,6 +454,17 @@ def close_the_day(
             exc_info=True
         )
 
+    fin_metrics = _get_eod_financial_metrics(
+        db=db,
+        store_id=payload.store_id,
+        closing_date=target_date,
+        shift_ids=shift_ids,
+        grand_sales=grand_sales,
+        total_expenses=total_expenses,
+        total_other_income=total_other_income,
+        closed_shifts=closed_shifts
+    )
+
     return {
         "message": "Tutup Hari (Close The Day) Berhasil Diselesaikan & Data Dikunci",
         "z_report": {
@@ -339,7 +490,8 @@ def close_the_day(
             "total_tax": float(total_tax),
             "total_taxable_net_sales": float(total_taxable_net_sales),
             "total_non_taxable_sales": float(total_non_taxable_sales),
-            "status": closing_status_val
+            "status": closing_status_val,
+            **fin_metrics
         }
     }
 
@@ -541,6 +693,25 @@ def get_z_report(
     if not c:
         raise HTTPException(status_code=404, detail="Data laporan Z-Report tidak ditemukan")
 
+    shift_ids = [s.id for s in db.query(ShiftLog.id).filter(
+        ShiftLog.store_id == c.store_id,
+        func.date(ShiftLog.start_time) == c.closing_date
+    ).all()]
+    if not shift_ids:
+        shift_ids = [t.shift_id for t in db.query(Transaction.shift_id).filter(
+            Transaction.daily_closing_id == c.id
+        ).distinct().all() if t.shift_id]
+
+    fin_metrics = _get_eod_financial_metrics(
+        db=db,
+        store_id=c.store_id,
+        closing_date=c.closing_date,
+        shift_ids=shift_ids,
+        grand_sales=to_decimal(c.grand_total_sales),
+        total_expenses=to_decimal(c.total_expenses or 0),
+        total_other_income=to_decimal(c.total_other_income or 0)
+    )
+
     return {
         "closing_no": c.closing_no,
         "closing_date": c.closing_date.strftime("%Y-%m-%d"),
@@ -566,7 +737,8 @@ def get_z_report(
         "total_non_taxable_sales": float(c.total_non_taxable_sales or 0.0),
         "status": c.status.value,
         "notes": c.notes,
-        "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S")
+        "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+        **fin_metrics
     }
 
 # =============================================================================

@@ -156,6 +156,12 @@ def test_x_report_memuat_pajak(data_uji):
     # PPN bruto 11.000 dikurangi PPN retur 1.100 = 9.900
     assert body["total_tax"] == 9900.0
     assert body["total_return_tax"] == 1100.0
+    assert "total_gross_sales" in body
+    assert "total_net_sales" in body
+    assert "total_cogs" in body
+    assert "gross_margin" in body
+    assert "net_margin" in body
+    assert "apc" in body
 
 
 def test_formatter_x_report_menampilkan_pajak():
@@ -206,6 +212,14 @@ def test_tutup_hari_mengisi_kolom_pajak(data_uji):
     assert z["total_tax"] == 9900.0
     assert z["total_taxable_net_sales"] == 100000.0
     assert z["total_non_taxable_sales"] == 50000.0
+    assert "total_gross_sales" in z
+    assert "total_net_sales" in z
+    assert "total_cogs" in z
+    assert "gross_margin" in z
+    assert "net_margin" in z
+    assert "apc" in z
+    assert "station_breakdown" in z
+    assert len(z["station_breakdown"]) >= 1
 
     db = next(get_db())
     row = db.query(DailyClosing).filter(DailyClosing.closing_no == z["closing_no"]).first()
@@ -215,10 +229,16 @@ def test_tutup_hari_mengisi_kolom_pajak(data_uji):
     assert float(row.total_taxable_net_sales) == 100000.0
     assert float(row.total_non_taxable_sales) == 50000.0
 
-    # Cetak ulang Z-Report dari arsip juga harus memuat pajak
+    # Cetak ulang Z-Report dari arsip juga harus memuat pajak, metrik laba, dan detail station
     ulang = client.get(f"/api/eod/{z['closing_no']}", headers=data_uji["headers"])
     assert ulang.status_code == 200, ulang.text
-    assert ulang.json()["total_tax"] == 9900.0
+    ulang_json = ulang.json()
+    assert ulang_json["total_tax"] == 9900.0
+    assert "total_gross_sales" in ulang_json
+    assert "total_cogs" in ulang_json
+    assert "apc" in ulang_json
+    assert "station_breakdown" in ulang_json
+    assert len(ulang_json["station_breakdown"]) >= 1
 
 
 def test_formatter_z_report_menampilkan_pajak():
