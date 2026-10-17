@@ -58,16 +58,6 @@ from desktop.logger import get_logger, open_log_folder
 from desktop.api_client import api_client, run_in_background, start_ui_pump
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
-from desktop.views.database_config_dialog import DatabaseConfigDialog
-from desktop.views.rbac_dialog import RBACDialog
-from desktop.views.store_profile_dialog import StoreProfileDialog
-from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
-from desktop.views.station_config_dialog import StationConfigDialog
-from desktop.views.telegram_config_dialog import TelegramConfigDialog
-from desktop.views.shortcuts_dialog import ShortcutsDialog
-from desktop.views.about_dialog import AboutDialog
-from desktop.views.standby_dialog import StandbyDialog
-from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 
 # RBAC Menu & Centralized Navigation Registry (Single Source of Truth)
 from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
@@ -92,19 +82,44 @@ logger = get_logger("tokoku.gui.main_window")
 class MainWindow(tk.Tk):
     def __init__(self):
         super().__init__()
+        self.withdraw()  # Sembunyikan window utama sesaat saat splash aktif
+
+        # Tampilkan Splash Screen instan agar kasir langsung melihat respons sistem saat aplikasi dibuka
+        splash = None
+        try:
+            splash = tk.Toplevel(self)
+            splash.overrideredirect(True)
+            splash.attributes("-topmost", True)
+            splash.configure(bg="#004d40")
+
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+            sx = max(0, (sw - 420) // 2)
+            sy = max(0, (sh - 220) // 2)
+            splash.geometry(f"420x220+{sx}+{sy}")
+
+            sf = tk.Frame(splash, bg="#004d40", padx=24, pady=20)
+            sf.pack(fill="both", expand=True)
+
+            tk.Label(sf, text="🛒", font=("Segoe UI Emoji", 26), bg="#004d40", fg="#ffffff").pack()
+            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=(FONT_NAME, 13, "bold"), bg="#004d40", fg="#ffffff").pack(pady=4)
+            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=(FONT_NAME, 9), bg="#004d40", fg="#a7f3d0")
+            lbl_splash_status.pack(pady=4)
+
+            pb_splash = ttk.Progressbar(sf, mode="indeterminate", length=280)
+            pb_splash.pack(pady=8)
+            pb_splash.start(15)
+
+            self.update()
+        except Exception:
+            splash = None
+
         self.title("TOKOKU POS KASIR & Inventory")
 
         # Resolusi Window Adaptif (Full-width pada semua ukuran monitor & DPI)
         self.minsize(1024, 600)
         self.configure(bg=BG_MAIN_CANVAS)
         self.is_kiosk_mode = False
-
-        # Maximized on Launch (Standar aplikasi desktop profesional)
-        try:
-            self.state("zoomed")
-        except Exception:
-            pass
-        self.after(50, self._ensure_maximized)
 
         # Terapkan Tema ttkbootstrap (flatly / darkly / litera) & Shopping Cart Icon
         current_theme = client_config.get("theme", "flatly")
@@ -134,6 +149,22 @@ class MainWindow(tk.Tk):
 
         # Load dynamic store profile from database
         self._load_stores()
+
+        # Tutup splash dan tampilkan jendela utama secara maksimal
+        if splash:
+            try:
+                splash.destroy()
+            except Exception:
+                pass
+
+        self.deiconify()
+
+        # Maximized on Launch (Standar aplikasi desktop profesional)
+        try:
+            self.state("zoomed")
+        except Exception:
+            pass
+        self.after(50, self._ensure_maximized)
 
         # Cek Lisensi & Modal Login on Launch
         self.after(200, self._check_auth)
@@ -1000,6 +1031,7 @@ class MainWindow(tk.Tk):
             self.destroy()
 
     def _show_about_dialog(self):
+        from desktop.views.about_dialog import AboutDialog
         AboutDialog(self)
 
     def _show_log_viewer_modal(self):
@@ -1103,6 +1135,7 @@ class MainWindow(tk.Tk):
 
         logger.info(f"Mengaktifkan Mode Siaga untuk user '{self.current_user.get('username')}'.")
         self.is_standby_active = True
+        from desktop.views.standby_dialog import StandbyDialog
         StandbyDialog(
             self,
             current_user=self.current_user,
@@ -1271,6 +1304,7 @@ class MainWindow(tk.Tk):
     def _open_database_config_dialog(self):
         if not self._guard(feature_key="settings_db", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
             return
+        from desktop.views.database_config_dialog import DatabaseConfigDialog
         DatabaseConfigDialog(self)
 
     def _open_database_reset_dialog(self):
@@ -1286,6 +1320,7 @@ class MainWindow(tk.Tk):
     def _open_rbac_dialog(self):
         if not self._guard(feature_key="settings_rbac", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!"):
             return
+        from desktop.views.rbac_dialog import RBACDialog
         RBACDialog(self)
 
     def _open_store_profile_dialog(self):
@@ -1301,11 +1336,13 @@ class MainWindow(tk.Tk):
                 self.lbl_store_phone.configure(text=f"Telp: {updated_data.get('phone') or '-'}")
             self._load_stores()
 
+        from desktop.views.store_profile_dialog import StoreProfileDialog
         StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
 
     def _open_receipt_template_dialog(self):
         if not self._guard(feature_key="settings_receipt", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
             return
+        from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
         ReceiptTemplateDialog(self)
 
     def _open_station_config_dialog(self):
@@ -1317,11 +1354,13 @@ class MainWindow(tk.Tk):
                 st_id = client_config.get("station_id", "POS-01")
                 self.lbl_status_station.configure(text=f"Station: {st_id} | Server: Online")
 
+        from desktop.views.station_config_dialog import StationConfigDialog
         StationConfigDialog(self, on_saved=_on_station_saved)
 
     def _open_telegram_config_dialog(self):
         if not self._guard(feature_key="settings_telegram", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!"):
             return
+        from desktop.views.telegram_config_dialog import TelegramConfigDialog
         TelegramConfigDialog(self)
 
     def _open_shift_modal(self):
@@ -1340,6 +1379,7 @@ class MainWindow(tk.Tk):
 
 
     def _show_shortcuts_dialog(self):
+        from desktop.views.shortcuts_dialog import ShortcutsDialog
         ShortcutsDialog(self)
 
     def _load_stores(self):

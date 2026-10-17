@@ -25,12 +25,28 @@ SECRET_DEV_SALT = "EMSSOFT_TOKOKU_PROPRIETARY_2026_@#X9"
 # =============================================================================
 # 1. HARDWARE FINGERPRINT & DIGITAL SIGNATURE GENERATION (MULTI-NIC RESILIENT)
 # =============================================================================
+_CACHED_MACS = None
+_CACHED_HWIDS = None
+
+
 def get_all_mac_addresses():
     """
     Mengambil seluruh physical MAC address pada komputer untuk toleransi multi-adapter.
     Mencegah lisensi berubah saat cleaner mereset adapter atau saat beralih Wi-Fi / LAN.
+    Hasil di-cache di memori agar panggilan berikutnya instan (0ms).
     """
+    global _CACHED_MACS
+    if _CACHED_MACS is not None:
+        return _CACHED_MACS
+
     macs = set()
+    try:
+        node_hex = f"{uuid.getnode():012X}"
+        if len(node_hex) == 12 and node_hex != "000000000000":
+            macs.add(node_hex)
+    except Exception:
+        pass
+
     try:
         out = subprocess.check_output("getmac /fo csv /nh", shell=True, text=True, stderr=subprocess.DEVNULL)
         for line in out.splitlines():
@@ -50,7 +66,8 @@ def get_all_mac_addresses():
     except Exception:
         pass
 
-    return list(macs)
+    _CACHED_MACS = list(macs)
+    return _CACHED_MACS
 
 
 def get_all_machine_hardware_ids():
@@ -59,7 +76,12 @@ def get_all_machine_hardware_ids():
     Mendukung toleransi multi-NIC (Wi-Fi, Ethernet, USB LAN, Wi-Fi Direct),
     sehingga ketika pengguna membersihkan temp/cache atau berganti koneksi jaringan,
     Hardware ID tetap cocok dan lisensi tetap aktif permanen.
+    Hasil di-cache di memori agar verifikasi lisensi berjalan secepat kilat.
     """
+    global _CACHED_HWIDS
+    if _CACHED_HWIDS is not None:
+        return _CACHED_HWIDS
+
     hwids = set()
     host_val = socket.gethostname()
 
@@ -80,7 +102,8 @@ def get_all_machine_hardware_ids():
         except Exception:
             pass
 
-    return hwids
+    _CACHED_HWIDS = hwids
+    return _CACHED_HWIDS
 
 
 def is_hardware_id_matched(stored_hwid):

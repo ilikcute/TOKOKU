@@ -9,6 +9,10 @@ import io
 import threading
 import time
 
+# 1. Single Instance Check (Wajib paling awal sebelum memuat modul berat)
+from desktop.single_instance import ensure_single_instance
+ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
+
 # ⚡ WIN-FROZEN: Pada PyInstaller windowed mode (console=False), sys.stdout dan sys.stderr adalah None.
 # Uvicorn, Click, dan logging memanggil sys.stdout.isatty() yang menyebabkan:
 # AttributeError: 'NoneType' object has no attribute 'isatty' -> ValueError: Unable to configure formatter 'default'
@@ -37,7 +41,7 @@ logger = setup_logging("tokoku.desktop")
 install_global_excepthook(logger)
 
 def check_dependencies():
-    """Memeriksa apakah seluruh dependensi utama sudah terinstall"""
+    """Memeriksa apakah seluruh dependensi utama sudah terinstall (khusus mode development non-frozen)"""
     checks = [
         ("fastapi", "fastapi"),
         ("uvicorn", "uvicorn"),
@@ -88,7 +92,9 @@ def check_dependencies():
             pass
         sys.exit(1)
 
-check_dependencies()
+# Hanya periksa dependensi pada mode development (lewati pada binary EXE PyInstaller ter-bundle)
+if not getattr(sys, "frozen", False):
+    check_dependencies()
 
 from desktop.config import client_config
 from desktop.api_client import api_client
@@ -98,13 +104,13 @@ def is_server_online(url):
     import urllib.request
     try:
         req = urllib.request.Request(f"{url}/api/health", method="GET")
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
+        with urllib.request.urlopen(req, timeout=1.0) as resp:
             return resp.status == 200
     except Exception:
         return False
 
 def start_background_server():
-    """Menjalankan server FastAPI backend otomatis di background jika belum aktif"""
+    """Menjalankan server FastAPI backend otomatis di background jika belum aktif (khusus Server Utama)"""
     try:
         logger.info("Memulai Background Server FastAPI (Uvicorn)...")
         import uvicorn
@@ -138,26 +144,27 @@ def main():
     logger.info("=" * 60)
 
     server_url = client_config.get("server_url", "http://localhost:8000")
-    logger.info(f"Target Server URL: {server_url}")
+    is_client_workstation = bool(client_config.get("is_client_workstation", False) or client_config.get("client_mode", False))
+    logger.info(f"Target Server URL: {server_url} | Mode Client Workstation: {is_client_workstation}")
 
-    # Jika server lokal belum aktif, jalankan background server otomatis
-    if "localhost" in server_url or "127.0.0.1" in server_url:
+    # Hanya komputer Server yang menjalankan background server lokal jika offline
+    # Komputer Client Workstation tidak menjalankan server lokal dan langsung menghubungkan ke server IP jaringan
+    if not is_client_workstation and ("localhost" in server_url or "127.0.0.1" in server_url):
         if not is_server_online(server_url):
             logger.info(f"Menyalakan backend server TOKOKU di {server_url}...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
             t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
 
-            # Tunggu server siap hingga selesai proses inisialisasi & sinkronisasi data (maksimal 25 detik)
-            for attempt in range(100):
-                time.sleep(0.25)
+            # Tunggu server siap secara cepat (maksimal 4 detik agar startup tidak lambat)
+            for attempt in range(20):
+                time.sleep(0.2)
                 if is_server_online(server_url):
-                    logger.info(f"Backend Server Siap ({attempt * 0.25:.1f}s).")
-                    print(f"[✓] Backend Server Siap ({attempt * 0.25:.1f}s).")
+                    logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
+                    print(f"[✓] Backend Server Siap ({attempt * 0.2:.1f}s).")
                     break
             else:
-                logger.warning("Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")
-                print("[!] Peringatan: Server backend membutuhkan waktu lebih lama untuk inisialisasi.")
+                logger.info("Server backend sedang proses inisialisasi di latar belakang.")
         else:
             logger.info("Backend server terdeteksi sudah aktif.")
 

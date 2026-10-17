@@ -73,6 +73,7 @@ begin
       '  "server_url": "' + ServerPage.Values[0] + '",'#13#10 +
       '  "station_id": "' + ServerPage.Values[1] + '",'#13#10 +
       '  "station_name": "Kasir ' + ServerPage.Values[1] + '",'#13#10 +
+      '  "is_client_workstation": true,'#13#10 +
       '  "auto_print_receipt": true'#13#10 +
       '}';
     SaveStringToFile(ConfigFile, ConfigContent, False);
