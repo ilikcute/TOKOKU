@@ -28,7 +28,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 2,
             "title": "DASHBOARD",
-            "icon": "",
+            "icon": "🏠",
             "action": "dashboard"
         },
         "view": {
@@ -155,7 +155,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 9,
             "title": "LABEL HARGA",
-            "icon": "",
+            "icon": "🏷️",
             "action": "pricetag"
         },
         "view": {
@@ -189,7 +189,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 7,
             "title": "STOK & INVENTORI",
-            "icon": "",
+            "icon": "📦",
             "action": "inventory"
         },
         "view": {
@@ -470,7 +470,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 3,
             "title": "PENJUALAN [F1]",
-            "icon": "",
+            "icon": "🛒",
             "action": "pos"
         },
         "view": {
@@ -508,7 +508,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 10,
             "title": "SESI SHIFT",
-            "icon": "",
+            "icon": "⏱️",
             "action": "shift"
         },
         "view": {
@@ -542,7 +542,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 11,
             "title": "TUTUP HARI (EOD)",
-            "icon": "",
+            "icon": "📊",
             "action": "eod"
         },
         "view": {
@@ -797,7 +797,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 1,
             "title": "LOGIN",
-            "icon": "",
+            "icon": "👤",
             "action": "_toggle_login_action"
         }
     },
@@ -808,7 +808,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 4,
             "title": "RETUR PENJUALAN [F6]",
-            "icon": "",
+            "icon": "↩️",
             "action": "open_pos_sales_return"
         }
     },
@@ -819,7 +819,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 5,
             "title": "PEMBELIAN (PO)",
-            "icon": "",
+            "icon": "🚚",
             "action": "_open_procurement_po"
         }
     },
@@ -830,7 +830,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 6,
             "title": "RETUR PEMBELIAN",
-            "icon": "",
+            "icon": "↪️",
             "action": "_open_procurement_return"
         }
     },
@@ -844,7 +844,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 8,
             "title": "MASTER DATA",
-            "icon": "",
+            "icon": "📁",
             "action": "master_products"
         }
     },
@@ -855,7 +855,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 12,
             "title": "KELUAR",
-            "icon": "",
+            "icon": "🚪",
             "action": "_do_exit_app"
         }
     }
