@@ -944,6 +944,118 @@ def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
     root.destroy()
 
 
+def test_po_view_bpb_integration_and_receipt_tracking(monkeypatch):
+    root = get_safe_tk_root()
+    mock_app = MagicMock()
+    mock_app.winfo_toplevel.return_value = root
+
+    po_view = ProcurementPOView(root, mock_app)
+    assert po_view.btn_create_bpb is not None
+
+    po_view.po_list = [
+        {
+            "id": 201,
+            "po_no": "PO-20261017-0101",
+            "order_date": "2026-10-17",
+            "supplier_name": "PT Mayora Indah",
+            "pr_no": "PR-20261017-0101",
+            "status": "ORDERED",
+            "items_count": 2,
+            "total_qty": 50,
+            "total_received_qty": 0,
+            "total_remaining_qty": 50,
+            "grand_total": 500000.0,
+            "bpb_no": "-",
+            "can_bpb": True,
+            "receipt_status": "PENDING",
+            "items": [
+                {"product_id": 1, "barcode": "89901", "product_name": "Biskuit Roma", "unit": "DUS", "ordered_qty": 50, "received_qty": 0, "remaining_qty": 50, "buy_price": 10000.0, "subtotal": 500000.0}
+            ]
+        },
+        {
+            "id": 202,
+            "po_no": "PO-20261017-0102",
+            "order_date": "2026-10-17",
+            "supplier_name": "PT Indofood CBP",
+            "pr_no": "-",
+            "status": "RECEIVED",
+            "items_count": 1,
+            "total_qty": 100,
+            "total_received_qty": 100,
+            "total_remaining_qty": 0,
+            "grand_total": 300000.0,
+            "bpb_no": "BPB-20261017-0099",
+            "can_bpb": False,
+            "receipt_status": "RECEIVED",
+            "items": [
+                {"product_id": 2, "barcode": "89902", "product_name": "Indomie Goreng", "unit": "DUS", "ordered_qty": 100, "received_qty": 100, "remaining_qty": 0, "buy_price": 3000.0, "subtotal": 300000.0}
+            ]
+        }
+    ]
+
+    po_view._render_po()
+    children = po_view.tree_po.get_children()
+    assert len(children) == 2
+
+    # Check row 1 (ORDERED) values
+    v1 = po_view.tree_po.item(children[0])["values"]
+    assert v1[1] == "PO-20261017-0101"
+    assert v1[6] == "50 / 0 / 50"  # qty_summary
+    assert v1[7] == "ORDERED"
+    assert "Belum Diterima" in str(v1[8])  # receipt_status
+    assert v1[9] == "-"  # bpb_no
+
+    # Check row 2 (RECEIVED) values
+    v2 = po_view.tree_po.item(children[1])["values"]
+    assert v2[1] == "PO-20261017-0102"
+    assert v2[6] == "100 / 100 / 0"
+    assert v2[7] == "RECEIVED"
+    assert "Selesai Diterima" in str(v2[8])
+    assert v2[9] == "BPB-20261017-0099"
+
+    # Selection & button state test
+    # Initially no selection -> btn_create_bpb disabled
+    assert str(po_view.btn_create_bpb.cget("state")) == "disabled"
+
+    # Select ORDERED PO -> btn_create_bpb should be normal
+    po_view.tree_po.selection_set(children[0])
+    po_view._update_po_action_buttons()
+    assert str(po_view.btn_create_bpb.cget("state")) == "normal"
+
+    # Select RECEIVED PO -> btn_create_bpb should be disabled
+    po_view.tree_po.selection_set(children[1])
+    po_view._update_po_action_buttons()
+    assert str(po_view.btn_create_bpb.cget("state")) == "disabled"
+
+    # Test open_bpb_for_selected_po navigates to procurement_gr
+    mock_gr_view = MagicMock()
+    mock_app.views = {"procurement_gr": mock_gr_view}
+    po_view.open_bpb_for_selected_po(po_view.po_list[0])
+    mock_app.switch_to_tab.assert_called_with("procurement_gr")
+
+    # Test Detail Dialog shows BPB info and + Terima Barang (BPB) button
+    po_view.open_view_po_detail_dialog(po_view.po_list[0])
+    dialogs = [w for w in po_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dialogs:
+        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert len(dialogs) >= 1
+    dlg = dialogs[-1]
+    assert "Detail Purchase Order" in dlg.title()
+
+    # Verify buttons in Detail Dialog
+    btn_texts = []
+    def _find_btns(w):
+        if isinstance(w, tk.Button):
+            btn_texts.append(w.cget("text"))
+        for ch in w.winfo_children():
+            _find_btns(ch)
+    _find_btns(dlg)
+    assert any("Terima Barang (BPB)" in t for t in btn_texts)
+    dlg.destroy()
+
+    root.destroy()
+
+
 
 
 
