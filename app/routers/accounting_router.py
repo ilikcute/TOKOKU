@@ -1,13 +1,13 @@
 import io
 import csv
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, and_, desc, func
+from sqlalchemy import or_, desc, func
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional, Dict, Any, Union
-from datetime import datetime, date, timedelta
+from typing import List, Optional, Union
+from datetime import datetime, date
 from decimal import Decimal
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
@@ -16,13 +16,12 @@ from app.models import (
     AccountsPayable, PayableInstallment,
     AccountsReceivable, ReceivableInstallment,
     DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum,
-    Supplier, Customer, User, ShiftLog, WarehouseStore,
-    PurchaseOrder, GoodsReceipt, GoodsReceiptDetail,
-    Transaction, TransactionDetail, Product,
-    SalesReturn, SalesReturnDetail,
-    PurchaseReturn, PurchaseReturnDetail,
+    Supplier, User, ShiftLog,
+    GoodsReceipt,
+    Transaction, TransactionDetail,
+    SalesReturn, PurchaseReturn,
     Account, JournalEntry, JournalLine,
-    AccountTypeEnum, NormalBalanceEnum, JournalSourceTypeEnum, JournalEntryStatusEnum
+    AccountTypeEnum, NormalBalanceEnum
 )
 
 from app.schemas import (
@@ -30,7 +29,7 @@ from app.schemas import (
     AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut,
     PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut,
     AccountCreate, AccountUpdate, AccountOut,
-    JournalLineCreate, JournalLineOut,
+    JournalLineOut,
     JournalEntryManualCreate, OpeningBalanceCreate,
     JournalEntryOut, PaginatedJournalEntriesOut
 )

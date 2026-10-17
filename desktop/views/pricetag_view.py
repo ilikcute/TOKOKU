@@ -127,7 +127,7 @@ class PriceTagView(tk.Frame):
         title_box.pack(side="left", padx=16, pady=10)
 
         tk.Label(
-            title_box, text="🏷️ CETAK PRICE TAG (LABEL HARGA RAK BARANG)",
+            title_box, text="CETAK PRICE TAG (LABEL HARGA RAK BARANG)",
             font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -145,12 +145,12 @@ class PriceTagView(tk.Frame):
         btn_add_manual.pack(side="left", padx=4)
 
         btn_clear_done = create_btn_secondary(
-            act_frame, text="🧹 Bersihkan Selesai", command=self._clear_completed
+            act_frame, text="Bersihkan Selesai", command=self._clear_completed
         )
         btn_clear_done.pack(side="left", padx=4)
 
         btn_ref = create_btn_secondary(
-            act_frame, text="🔄 Segarkan Data", command=self.load_data
+            act_frame, text="Segarkan Data", command=self.load_data
         )
         btn_ref.pack(side="left", padx=4)
 
@@ -193,7 +193,7 @@ class PriceTagView(tk.Frame):
         sel_bar.pack(fill="x", side="bottom")
 
         btn_sel_all = create_btn_outline(
-            sel_bar, text="✓ Pilih Semua", size="sm", command=self._select_all
+            sel_bar, text="Pilih Semua", size="sm", command=self._select_all
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
@@ -203,7 +203,7 @@ class PriceTagView(tk.Frame):
         btn_desel.pack(side="left", padx=(0, 4))
 
         self.btn_del_sel = create_btn_danger(
-            sel_bar, text="🗑️ Hapus Antrean Terpilih", size="sm", command=self._delete_selected_queue
+            sel_bar, text="Hapus Antrean Terpilih", size="sm", command=self._delete_selected_queue
         )
         self.btn_del_sel.pack(side="right")
         self.btn_del_sel.configure(state="disabled")
@@ -250,13 +250,13 @@ class PriceTagView(tk.Frame):
 
         # 1. Title Header (Top)
         tk.Label(
-            right_content, text="🏷️ PRATINJAU HASIL CETAK DI KERTAS (REAL PREVIEW)",
+            right_content, text="PRATINJAU HASIL CETAK DI KERTAS (REAL PREVIEW)",
             font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="top", anchor="w", pady=(0, 4))
 
         # 2. BIG PRINT BUTTON (DOCKED AT BOTTOM FIRST TO NEVER BE CUT OFF)
         self.btn_print = create_btn_primary(
-            right_content, text="🖨️ CETAK LABEL HARGA RAK ➔", size="md", command=self._do_print_selected
+            right_content, text="CETAK LABEL HARGA RAK", size="md", command=self._do_print_selected
         )
         self.btn_print.pack(side="bottom", fill="x", pady=(4, 0))
         self.btn_print.configure(state="disabled")
@@ -274,8 +274,8 @@ class PriceTagView(tk.Frame):
         tk.Label(row1, text="Tipe Desain Label Price Tag:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_tag_style = ttk.Combobox(
             row1, values=[
-                "🌟 Label PROMOSI KUNING (Harga Coret, Member & Periode)",
-                "📋 Label STANDAR PUTIH (Harga Reguler Ritel)"
+                "Label PROMOSI KUNING (Harga Coret, Member & Periode)",
+                "Label STANDAR PUTIH (Harga Reguler Ritel)"
             ],
             state="readonly"
         )
@@ -293,19 +293,19 @@ class PriceTagView(tk.Frame):
         tk.Label(row2, text="Ukuran & Format Layout Kertas:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.cb_paper_format = ttk.Combobox(
             row2, values=[
-                "📄 Kertas A4 (Grid 6 Kolom - Garis Potong)",
-                "📄 Kertas Stiker A4 (Grid 3 Kolom - 24 Label)",
-                "🧾 Struk Kasir Thermal Roll (58/80 mm)",
-                "🏷️ Label Rak Standar (70 x 35 mm)",
-                "🏷️ Label Rak Mini (40 x 30 mm)"
+                "Kertas A4 (Grid 6 Kolom - Garis Potong)",
+                "Kertas Stiker A4 (Grid 3 Kolom - 24 Label)",
+                "Struk Kasir Thermal Roll (58/80 mm)",
+                "Label Rak Standar (70 x 35 mm)",
+                "Label Rak Mini (40 x 30 mm)"
             ],
             state="readonly"
         )
         # Smart selection: Jika default printer adalah thermal (e.g. TM-T82), defaultkan ke Thermal Roll
         if is_thermal_printer(target_def):
-            self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+            self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
         else:
-            self.cb_paper_format.set("📄 Kertas A4 (Grid 6 Kolom - Garis Potong)")
+            self.cb_paper_format.set("Kertas A4 (Grid 6 Kolom - Garis Potong)")
         self.cb_paper_format.pack(fill="x", pady=(1, 0), ipady=1)
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
@@ -380,7 +380,7 @@ class PriceTagView(tk.Frame):
         self.sheet_header.pack(side="top", fill="x", pady=(0, 3))
 
         self.lbl_sheet_title = tk.Label(
-            self.sheet_header, text="📄 KERTAS A4 - GRID 3 KOLOM",
+            self.sheet_header, text="KERTAS A4 - GRID 3 KOLOM",
             font=(FONT_NAME, 7, "bold"), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         )
         self.lbl_sheet_title.pack(side="left")
@@ -516,7 +516,7 @@ class PriceTagView(tk.Frame):
             base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
         for idx, item in enumerate(self.queues):
-            status_badge = "🟡 Menunggu" if item.get("status") == "PENDING" else "🟢 Selesai Dicetak"
+            status_badge = "Menunggu" if item.get("status") == "PENDING" else "Selesai Dicetak"
             self.tree.insert("", "end", iid=str(item["id"]), values=(
                 base_num + idx + 1,
                 item.get("barcode", "-"),
@@ -561,27 +561,27 @@ class PriceTagView(tk.Frame):
 
         if is_a4 and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text="⚠️ Kertas A4 TIDAK SESUAI untuk Printer Thermal kasir (80/58mm)!",
+                text="Kertas A4 TIDAK SESUAI untuk Printer Thermal kasir (80/58mm)!",
                 fg=COLOR_RED
             )
         elif is_roll and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"✅ Sesuai: {printer_name} (Thermal Roll 80/58mm)",
+                text=f"Sesuai: {printer_name} (Thermal Roll 80/58mm)",
                 fg=COLOR_SUCCESS
             )
         elif is_a4 and not is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"📄 Sesuai: {printer_name} (Kertas Lembar A4)",
+                text=f"Sesuai: {printer_name} (Kertas Lembar A4)",
                 fg=COLOR_BLUE
             )
         elif is_roll and not is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"ℹ️ Info: Format Struk Thermal dipilih pada {printer_name}",
+                text=f"ℹ Info: Format Struk Thermal dipilih pada {printer_name}",
                 fg=COLOR_WARNING
             )
         else:
             self.lbl_printer_paper_hint.configure(
-                text=f"🖨️ Printer: {printer_name}",
+                text=f"Printer: {printer_name}",
                 fg=TEXT_MUTED
             )
 
@@ -599,10 +599,10 @@ class PriceTagView(tk.Frame):
                 f"Printer '{printer_name}' adalah printer kasir thermal roll (80 mm / 58 mm).\n\n"
                 f"Printer thermal kasir tidak dapat memuat kertas lembaran A4.\n\n"
                 f"Apakah Anda ingin otomatis mengubah format kertas ke:\n"
-                f"'🧾 Struk Kasir Thermal Roll (58/80 mm)'?",
+                f"' Struk Kasir Thermal Roll (58/80 mm)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
                 self._render_paper_preview()
 
         elif not is_thermal_p and is_roll and printer_name not in ["Default Printer", ""]:
@@ -610,10 +610,10 @@ class PriceTagView(tk.Frame):
                 "Sesuaikan Format Kertas",
                 f"Printer '{printer_name}' terdeteksi sebagai printer standar / kantor (bukan thermal roll).\n\n"
                 f"Apakah Anda ingin mengubah format kertas ke:\n"
-                f"'📄 Kertas A4 (Grid 6 Kolom - Garis Potong)'?",
+                f"' Kertas A4 (Grid 6 Kolom - Garis Potong)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("📄 Kertas A4 (Grid 6 Kolom - Garis Potong)")
+                self.cb_paper_format.set("Kertas A4 (Grid 6 Kolom - Garis Potong)")
                 self._render_paper_preview()
 
         self._update_printer_paper_hint()
@@ -678,10 +678,10 @@ class PriceTagView(tk.Frame):
             is_6_col = "3" not in fmt
             num_cols = 6 if is_6_col else 3
             if is_6_col:
-                self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (GRID 6 KOLOM - GARIS POTONG)")
+                self.lbl_sheet_title.configure(text="LEMBAR KERTAS A4 (GRID 6 KOLOM - GARIS POTONG)")
                 self.lbl_paper_summary.configure(text="Grid 6 Kolom (±54 Label/Lembar)")
             else:
-                self.lbl_sheet_title.configure(text="📄 LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
+                self.lbl_sheet_title.configure(text="LEMBAR KERTAS A4 (24 LABEL - GRID 3 KOLOM)")
                 self.lbl_paper_summary.configure(text="24 Label/Lembar (3x8)")
 
             self.tags_grid_frame.configure(bg=BG_SURFACE_CARD)
@@ -695,7 +695,7 @@ class PriceTagView(tk.Frame):
             # Banner / info panduan potong
             guide_lbl = tk.Label(
                 self.tags_grid_frame,
-                text="✂ - - - - - Garis bantu putus-putus sebagai acuan pengguntingan label - - - - - ✂",
+                text="- - - - - Garis bantu putus-putus sebagai acuan pengguntingan label - - - - -",
                 font=(FONT_NAME, 6), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
             )
             guide_lbl.grid(row=0, column=0, columnspan=num_cols, pady=(0, 4), sticky="ew")
@@ -729,7 +729,7 @@ class PriceTagView(tk.Frame):
             spacer.grid(row=2, column=0, columnspan=num_cols, sticky="nsew", pady=6)
 
         elif "Thermal" in fmt:
-            self.lbl_sheet_title.configure(text="🧾 ROLL KERTAS THERMAL KASIR (58/80 mm)")
+            self.lbl_sheet_title.configure(text="ROLL KERTAS THERMAL KASIR (58/80 mm)")
             self.lbl_paper_summary.configure(text=f"{len(display_items)} Label di Antrean (Continuous)")
             self.tags_grid_frame.configure(bg=BG_INPUT_MUTED)
             if hasattr(self, "preview_canvas"):
@@ -750,7 +750,7 @@ class PriceTagView(tk.Frame):
                     font=(FONT_NAME, 7, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, pady=4
                 ).pack(fill="x")
         else:
-            self.lbl_sheet_title.configure(text="🏷️ LABEL RAK STICKER DIE-CUT (70 x 35 mm)")
+            self.lbl_sheet_title.configure(text="LABEL RAK STICKER DIE-CUT (70 x 35 mm)")
             self.lbl_paper_summary.configure(text="Direct Thermal Roll")
             self.tags_grid_frame.configure(bg=BG_SURFACE_CARD)
             if hasattr(self, "preview_canvas"):
@@ -1391,7 +1391,7 @@ class PriceTagView(tk.Frame):
         # Jika kertas A4 dipilih, maka printer seharusnya printer selain thermal
         if is_a4 and is_thermal_p:
             msg = (
-                f"⚠️ PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
+                f"PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
                 f"• Printer Tujuan        : {actual_printer}\n"
                 f"  (Terdeteksi sebagai PRINTER KASIR THERMAL ROLL 58/80 mm)\n\n"
@@ -1400,11 +1400,11 @@ class PriceTagView(tk.Frame):
                 f"Untuk mencetak kertas A4, gunakan printer kantor/standar selain thermal "
                 f"(seperti Canon, HP, Epson L-Series, atau PDF).\n\n"
                 f"Apakah Anda ingin otomatis mengubah format kertas ke:\n"
-                f"👉 '🧾 Struk Kasir Thermal Roll (58/80 mm)' agar sesuai dengan printer {actual_printer}?"
+                f"' Struk Kasir Thermal Roll (58/80 mm)' agar sesuai dengan printer {actual_printer}?"
             )
             resp = messagebox.askyesnocancel("Periksa Printer & Format Kertas", msg, icon="warning", parent=self)
             if resp is True:
-                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
                 self._on_paper_format_changed()
                 format_name = self.cb_paper_format.get()
             else:
@@ -1413,7 +1413,7 @@ class PriceTagView(tk.Frame):
         # Jika format Struk Roll dipilih pada printer standar / kantor
         elif is_roll and not is_thermal_p and actual_printer != "Default Printer":
             msg = (
-                f"ℹ️ KONFIRMASI PRINTER TUJUAN:\n\n"
+                f"ℹ KONFIRMASI PRINTER TUJUAN:\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
                 f"• Printer Tujuan        : {actual_printer} (Bukan Printer Thermal Roll)\n\n"
                 f"Format yang dipilih adalah Struk Thermal Roll (58/80 mm), sedangkan printer yang dipilih terdeteksi sebagai printer standar/kantor.\n\n"
@@ -1532,7 +1532,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             title=title,
             width=760,
             height=680,
-            icon_symbol="🏷️",
+            icon_symbol="",
             subtitle=info_str,
             resizable=True
         )
@@ -1598,7 +1598,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
         btn_confirm = create_btn_success(
-            self.bottom_bar, text="🖨️ KIRIM KE PRINTER & TANDAI SELESAI", size="sm", command=self._confirm
+            self.bottom_bar, text="KIRIM KE PRINTER & TANDAI SELESAI", size="sm", command=self._confirm
         )
         btn_confirm.pack(side="right", padx=(0, 8))
 
@@ -1608,7 +1608,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             warn_banner.pack(fill="x", pady=(0, 6))
             tk.Label(
                 warn_banner,
-                text="⚠️ PERHATIAN: Printer tujuan terdeteksi sebagai Printer Thermal Kasir.\n"
+                text="PERHATIAN: Printer tujuan terdeteksi sebagai Printer Thermal Kasir.\n"
                      "Printer thermal menggunakan kertas roll (80/58 mm) dan tidak dapat memuat kertas lembaran A4!",
                 font=(FONT_NAME, 8, "bold"), fg=COLOR_RED_HOVER, bg=BG_ERROR, justify="left"
             ).pack(anchor="w")
@@ -1677,9 +1677,9 @@ class PriceTagPrintPreviewDialog(StandardModal):
             a4_notice = tk.Frame(scroll_content, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=10, pady=6)
             a4_notice.pack(fill="x", pady=(0, 10))
             if is_6_col:
-                notice_text = "📄 LEMBAR KERTAS A4 (Grid 6 Kolom dengan Garis Bantu Potong Putus-Putus):"
+                notice_text = "LEMBAR KERTAS A4 (Grid 6 Kolom dengan Garis Bantu Potong Putus-Putus):"
             else:
-                notice_text = "📄 LEMBAR KERTAS STIKER A4 (Grid 3 Kolom x 8 Baris = 24 Label per Lembar):"
+                notice_text = "LEMBAR KERTAS STIKER A4 (Grid 3 Kolom x 8 Baris = 24 Label per Lembar):"
             tk.Label(
                 a4_notice, text=notice_text,
                 font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED
@@ -1708,7 +1708,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             roll_notice = tk.Frame(scroll_content, bg=BG_WARNING, relief="solid", bd=1, padx=10, pady=6)
             roll_notice.pack(fill="x", pady=(0, 10))
             tk.Label(
-                roll_notice, text="🧾 ROLL KERTAS THERMAL KASIR (58mm / 80mm Continuous Strip):",
+                roll_notice, text="ROLL KERTAS THERMAL KASIR (58mm / 80mm Continuous Strip):",
                 font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING
             ).pack(anchor="w")
 
@@ -2139,7 +2139,7 @@ class AddPriceTagQueueDialog(StandardModal):
             title="Tambah Produk ke Antrean Cetak Price Tag",
             width=640,
             height=540,
-            icon_symbol="🏷️",
+            icon_symbol="",
             subtitle="Ketik nama / SKU / kode / barcode (atau scan), hasil muncul otomatis lalu tekan Enter",
             resizable=False
         )
@@ -2234,7 +2234,7 @@ class AddPriceTagQueueDialog(StandardModal):
 
         # 3. Cari / Pilih Produk (default kosong; hasil muncul saat diketik SKU/kode/barcode/nama)
         tk.Label(
-            card, text="🔍 Cari Produk — ketik nama, SKU, kode, atau scan barcode *",
+            card, text="Cari Produk — ketik nama, SKU, kode, atau scan barcode *",
             font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(0, 4))
 
@@ -2345,7 +2345,7 @@ class AddPriceTagQueueDialog(StandardModal):
             self._apply_results([], prefer_first=False)
             return
 
-        self.lbl_loading.configure(text="⏳ Mencari produk...")
+        self.lbl_loading.configure(text="Mencari produk...")
 
         def _task():
             return api_client.search_products_light(query=q, limit=50) or []

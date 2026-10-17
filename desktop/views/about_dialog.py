@@ -47,32 +47,32 @@ class AboutDialog(StandardModal):
             subtitle="Sistem Kasir Ritel Enterprise Multi-Station, Manajemen Inventori & Supply Chain Terpadu",
             width=650,
             height=620,
-            icon_symbol="ℹ️",
+            icon_symbol="",
             resizable=True
         )
         self._build_ui()
 
     def _build_ui(self):
         # Sesuaikan tombol cancel bawaan modal menjadi tombol Tutup
-        self.btn_cancel.configure(text="✕ Tutup [Esc]")
+        self.btn_cancel.configure(text="Tutup [Esc]")
 
         # Tambahkan aksi bantuan cepat di bilah bawah sebelah kiri
         btn_shortcuts = tk.Button(
-            self.bottom_bar, text="⌨️ Tombol Pintas", font=FONT_LABEL,
+            self.bottom_bar, text="Tombol Pintas", font=FONT_LABEL,
             bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_shortcuts_dialog
         )
         btn_shortcuts.pack(side="left", padx=(SP_0, SP_6))
 
         btn_view_logs = tk.Button(
-            self.bottom_bar, text="📋 Lihat Log", font=FONT_LABEL,
+            self.bottom_bar, text="Lihat Log", font=FONT_LABEL,
             bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, activebackground=BORDER_DEFAULT, activeforeground=TEXT_PRIMARY,
             relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_viewer
         )
         btn_view_logs.pack(side="left", padx=(SP_0, SP_6))
 
         btn_folder_logs = tk.Button(
-            self.bottom_bar, text="📂 Folder Log", font=FONT_LABEL,
+            self.bottom_bar, text="Folder Log", font=FONT_LABEL,
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_folder
         )
@@ -120,7 +120,7 @@ class AboutDialog(StandardModal):
         hero.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_app = tk.Label(
-            hero, text="🏪 TOKOKU POS & RETAIL SYSTEM", font=FONT_SECTION,
+            hero, text="TOKOKU POS & RETAIL SYSTEM", font=FONT_SECTION,
             fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         )
         lbl_app.pack(anchor="w")
@@ -145,14 +145,14 @@ class AboutDialog(StandardModal):
         info_box.columnconfigure(1, weight=1)
 
         rows = [
-            ("Station Kasir", f"🖥️ {station_id} (Terminal Kasir Aktif)"),
-            ("Cabang / Toko", f"🏢 {store_name} (ID Toko: {store_id})"),
-            ("Server Backend API", f"🌐 {server_url}"),
-            ("Printer Struk Kasir", f"🖨️ {printer_name}"),
-            ("Status Lisensi", f"🔐 {lic.get('status', 'AKTIF')} ({lic.get('licensed_to', 'Retail Store')})"),
-            ("Basis Data (Database)", "💾 MySQL Server Enterprise + SQLite Mirror (Offline-First)"),
-            ("Arsitektur Engine", "⚡ Python 3.13 + FastAPI Asynchronous Engine"),
-            ("Log Sistem & Trouble", "📝 logs/tokoku.log & logs/error.log (Rotasi Otomatis)"),
+            ("Station Kasir", f"{station_id} (Terminal Kasir Aktif)"),
+            ("Cabang / Toko", f"{store_name} (ID Toko: {store_id})"),
+            ("Server Backend API", f"{server_url}"),
+            ("Printer Struk Kasir", f"{printer_name}"),
+            ("Status Lisensi", f"{lic.get('status', 'AKTIF')} ({lic.get('licensed_to', 'Retail Store')})"),
+            ("Basis Data (Database)", "MySQL Server Enterprise + SQLite Mirror (Offline-First)"),
+            ("Arsitektur Engine", "Python 3.13 + FastAPI Asynchronous Engine"),
+            ("Log Sistem & Trouble", "logs/tokoku.log & logs/error.log (Rotasi Otomatis)"),
         ]
 
         for i, (k, v) in enumerate(rows):
@@ -171,7 +171,7 @@ class AboutDialog(StandardModal):
         fitur_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
-            fitur_box, text="✨ MODUL TERINTEGRASI APLIKASI:", font=FONT_LABEL,
+            fitur_box, text="MODUL TERINTEGRASI APLIKASI:", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
@@ -202,7 +202,7 @@ class AboutDialog(StandardModal):
         ).pack(anchor="w")
 
         tk.Label(
-            dev_box, text=f"Layanan Bantuan & Dukungan Teknis: 📞 {DEVELOPER_PHONE}",
+            dev_box, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}",
             font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_2, SP_0))
 

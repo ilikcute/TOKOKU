@@ -80,22 +80,22 @@ class BarcodePrintView(tk.Frame):
         act_frame.pack(side="right")
 
         btn_print_preview = create_btn_primary(
-            act_frame, text="🖨️ Cetak Barcode", size="sm", command=self._open_print_dialog
+            act_frame, text="Cetak Barcode", size="sm", command=self._open_print_dialog
         )
         btn_print_preview.pack(side="right", padx=(4, 0))
 
         btn_add_manual = create_btn_success(
-            act_frame, text="➕ Tambah Manual", size="sm", command=self._open_add_manual_dialog
+            act_frame, text="Tambah Manual", size="sm", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="right", padx=SP_4)
 
         btn_delete_sel = create_btn_danger(
-            act_frame, text="🗑️ Hapus Item", size="sm", command=self._delete_selected_from_queue
+            act_frame, text="Hapus Item", size="sm", command=self._delete_selected_from_queue
         )
         btn_delete_sel.pack(side="right", padx=SP_4)
 
         btn_clear = create_btn_outline(
-            act_frame, text="🧹 Kosongkan Antrean", size="sm", command=self._clear_all_selections
+            act_frame, text="Kosongkan Antrean", size="sm", command=self._clear_all_selections
         )
         btn_clear.pack(side="right", padx=SP_4)
 
@@ -103,7 +103,7 @@ class BarcodePrintView(tk.Frame):
         title_box.pack(side="left")
 
         tk.Label(
-            title_box, text="📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
+            title_box, text="CETAK BARCODE PRODUK & HANDBOOK KASIR",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -152,7 +152,7 @@ class BarcodePrintView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self._filter_and_render_table())
 
         lbl_hint = tk.Label(
-            f_box, text="💡 Klik '+ Tambah Produk Manual' untuk menambahkan item",
+            f_box, text="Klik '+ Tambah Produk Manual' untuk menambahkan item",
             font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD
         )
         lbl_hint.pack(side="left", padx=4)
@@ -171,7 +171,7 @@ class BarcodePrintView(tk.Frame):
         self.lbl_selected_summary.pack(side="right")
 
         btn_sel_all = create_btn_primary(
-            b_row1, text="✓ Pilih Semua", size="sm", command=self._select_all_visible
+            b_row1, text="Pilih Semua", size="sm", command=self._select_all_visible
         )
         btn_sel_all.pack(side="left", padx=(0, 4))
 
@@ -249,18 +249,18 @@ class BarcodePrintView(tk.Frame):
         m_top.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            m_top, text="👁️ PREVIEW TAMPILAN CETAK",
+            m_top, text="PREVIEW TAMPILAN CETAK",
             font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.cb_paper_mode = ttk.Combobox(
             m_top, state="readonly", font=FONT_MICRO, width=32,
             values=[
-                "📖 Handbook Kasir A4 (Grid 4 Kolom)",
-                "📖 Handbook Kasir A4 (Grid 3 Kolom)",
-                "🏷️ Stiker Label Thermal 40x30 mm (1 Kolom)",
-                "🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)",
-                "🏷️ Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)"
+                "Handbook Kasir A4 (Grid 4 Kolom)",
+                "Handbook Kasir A4 (Grid 3 Kolom)",
+                "Stiker Label Thermal 40x30 mm (1 Kolom)",
+                "Stiker Label Thermal 50x30 mm (1 Kolom)",
+                "Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)"
             ]
         )
         self.cb_paper_mode.current(0)
@@ -341,7 +341,7 @@ class BarcodePrintView(tk.Frame):
             if not q_info:
                 continue
             p = q_info["product"]
-            chk_icon = "☑" if q_info["selected"] else "☐"
+            chk_icon = "" if q_info["selected"] else ""
             p_code = p.get("code") or p.get("sku") or f"{p.get('id', 1):08d}"
             sell_p = float(p.get("sell_price", 0) or 0)
 
@@ -374,7 +374,7 @@ class BarcodePrintView(tk.Frame):
         if col == "#1":  # Checkbox column
             if p_id in self.queue_data:
                 self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
-                chk_icon = "☑" if self.queue_data[p_id]["selected"] else "☐"
+                chk_icon = "" if self.queue_data[p_id]["selected"] else ""
                 vals = list(self.tree.item(item_id, "values"))
                 vals[0] = chk_icon
                 self.tree.item(item_id, values=vals)
@@ -424,7 +424,7 @@ class BarcodePrintView(tk.Frame):
                 self.queue_data[p_id]["qty"] = v
                 self.queue_data[p_id]["selected"] = True
                 vals = list(self.tree.item(item_id, "values"))
-                vals[0] = "☑"
+                vals[0] = ""
                 vals[8] = f"{v} lembar"
                 self.tree.item(item_id, values=vals)
                 self._update_selected_summary()
@@ -549,7 +549,7 @@ class BarcodePrintView(tk.Frame):
         if not selected_items:
             empty_box = tk.Frame(self.paper_sheet, bg=PRINT_PAPER_WHITE, padx=SP_32, pady=SP_32)
             empty_box.pack(fill="both", expand=True)
-            tk.Label(empty_box, text="📋", font=(FONT_NAME, 36), bg=PRINT_PAPER_WHITE).pack(pady=(0, 6))
+            tk.Label(empty_box, text="Daftar", font=(FONT_NAME, 36), bg=PRINT_PAPER_WHITE).pack(pady=(0, 6))
             tk.Label(empty_box, text="Antrean Cetak Barcode Kosong", font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg=PRINT_PAPER_WHITE).pack()
             tk.Label(
                 empty_box,
@@ -558,7 +558,7 @@ class BarcodePrintView(tk.Frame):
             ).pack(pady=(6, 12))
             
             btn_add_from_mockup = tk.Button(
-                empty_box, text="➕ Tambah Produk Sekarang", font=FONT_LABEL,
+                empty_box, text="Tambah Produk Sekarang", font=FONT_LABEL,
                 bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", cursor="hand2", padx=SP_16, pady=SP_6,
                 command=self._open_add_manual_dialog
             )
@@ -584,7 +584,7 @@ class BarcodePrintView(tk.Frame):
         # Paper container header info
         p_hdr = tk.Frame(self.paper_sheet, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
         p_hdr.pack(fill="x", pady=(0, 8))
-        tk.Label(p_hdr, text=f"📄 {mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(p_hdr, text=f"{mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Grid Card Frame
         grid_frame = tk.Frame(self.paper_sheet, bg=PRINT_PAPER_WHITE)
@@ -723,7 +723,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🏷️", font=(FONT_NAME, 16),
+            header, text="Label", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, 12))
@@ -747,12 +747,12 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
         # Tab 1: Pilih dari Master Produk
         self.tab_catalog = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=12, pady=10)
-        self.notebook.add(self.tab_catalog, text="🔍 Pilih dari Master Data")
+        self.notebook.add(self.tab_catalog, text="Pilih dari Master Data")
         self._build_catalog_tab(self.tab_catalog)
 
         # Tab 2: Entri Produk Curah / Custom Ad-Hoc
         self.tab_custom = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=16, pady=12)
-        self.notebook.add(self.tab_custom, text="✏️ Input Produk Curah Baru / Custom")
+        self.notebook.add(self.tab_custom, text="Input Produk Curah Baru / Custom")
         self._build_custom_tab(self.tab_custom)
 
         # Bottom Close Button
@@ -760,7 +760,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         bot.pack(fill="x", side="bottom")
 
         create_btn_secondary(
-            bot, text="✕ Tutup", size="sm", command=self.destroy
+            bot, text="Tutup", size="sm", command=self.destroy
         ).pack(side="right")
 
     def _build_catalog_tab(self, parent):
@@ -796,7 +796,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
 
         # Hint default: field kosong sampai pengguna mengetik / scan
         self.lbl_cat_hint = tk.Label(
-            parent, text="🔍 Default kosong — ketik SKU / kode / barcode / nama (atau scan barcode), hasil muncul otomatis lalu Enter untuk mengunci, atau klik dua kali untuk menambah.",
+            parent, text="Default kosong — ketik SKU / kode / barcode / nama (atau scan barcode), hasil muncul otomatis lalu Enter untuk mengunci, atau klik dua kali untuk menambah.",
             font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD, justify="left", anchor="w", wraplength=680
         )
         self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
@@ -846,12 +846,12 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.lbl_cat_count.pack(side="left")
 
         btn_add = create_btn_success(
-            act_box, text="➕ Masukkan ke Antrean Cetak", size="md", command=self._submit_from_catalog
+            act_box, text="Masukkan ke Antrean Cetak", size="md", command=self._submit_from_catalog
         )
         btn_add.pack(side="right")
 
     def _load_catalog_async(self):
-        self.lbl_loading_banner.configure(text="⏳ Sedang memuat katalog master produk...")
+        self.lbl_loading_banner.configure(text="Sedang memuat katalog master produk...")
         self.lbl_loading_banner.pack(fill="x", pady=(0, 6), before=self.tab_catalog.winfo_children()[1])
 
         store_id = client_config.get("store_id", 1)
@@ -930,7 +930,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         def _show_banner():
             if not self.winfo_exists():
                 return
-            self.lbl_loading_banner.configure(text="⏳ Mencari produk...")
+            self.lbl_loading_banner.configure(text="Mencari produk...")
             self.lbl_loading_banner.pack(fill="x", pady=(0, 6), before=self.tab_catalog.winfo_children()[1])
 
         try:
@@ -1139,7 +1139,7 @@ class AddManualBarcodeDialog(tk.Toplevel):
         self.ent_cust_qty.grid(row=4, column=1, sticky="w", pady=6, ipady=3)
 
         btn_submit_custom = create_btn_success(
-            parent, text="➕ Tambahkan Custom Barcode ke Antrean", size="lg", command=self._submit_custom
+            parent, text="Tambahkan Custom Barcode ke Antrean", size="lg", command=self._submit_custom
         )
         btn_submit_custom.pack(side="bottom", fill="x", pady=(10, 0))
 
@@ -1332,17 +1332,17 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         # Pastikan format awal sesuai mode yang dikirim dari halaman utama
         self.paper_formats = [
-            "📖 Handbook Kasir A4 (Grid 4 Kolom)",
-            "📖 Handbook Kasir A4 (Grid 3 Kolom)",
-            "🏷️ Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)",
-            "🧾 Struk Kasir Thermal Roll (58/80 mm)",
-            "🏷️ Stiker Label Thermal 40x30 mm (1 Kolom)",
-            "🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)"
+            "Handbook Kasir A4 (Grid 4 Kolom)",
+            "Handbook Kasir A4 (Grid 3 Kolom)",
+            "Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)",
+            "Struk Kasir Thermal Roll (58/80 mm)",
+            "Stiker Label Thermal 40x30 mm (1 Kolom)",
+            "Stiker Label Thermal 50x30 mm (1 Kolom)"
         ]
         if self.mode not in self.paper_formats:
-            self.mode = "📖 Handbook Kasir A4 (Grid 4 Kolom)"
+            self.mode = "Handbook Kasir A4 (Grid 4 Kolom)"
 
-        self.title("🖨️ Dialog Cetak Barcode Produk & Handbook Kasir")
+        self.title("Dialog Cetak Barcode Produk & Handbook Kasir")
         
         # Responsive geometry & maximize support
         screen_w = self.winfo_screenwidth()
@@ -1396,7 +1396,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         title_f.pack(side="left")
 
         tk.Label(
-            title_f, text="🖨️ HASIL CETAK BARCODE & HANDBOOK KASIR",
+            title_f, text="HASIL CETAK BARCODE & HANDBOOK KASIR",
             font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
@@ -1454,12 +1454,12 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.cb_printer.bind("<<ComboboxSelected>>", self._on_target_printer_changed)
 
         self.btn_pdf_preview = create_btn_outline(
-            prn_frame, text="👁️ Preview PDF", size="sm", command=self._open_pdf_preview
+            prn_frame, text="Preview PDF", size="sm", command=self._open_pdf_preview
         )
         self.btn_pdf_preview.pack(side="left", padx=(0, 8))
 
         btn_do_print = create_btn_success(
-            prn_frame, text="🖨️ Cetak", size="sm", command=self._execute_print
+            prn_frame, text="Cetak", size="sm", command=self._execute_print
         )
         btn_do_print.pack(side="left")
 
@@ -1600,46 +1600,46 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         if kind == "a4" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text="⚠️ Kertas A4 TIDAK SESUAI utk Printer Thermal (roll 58/80mm)!",
+                text="Kertas A4 TIDAK SESUAI utk Printer Thermal (roll 58/80mm)!",
                 fg=TEXT_RED_LIGHT
             )
         elif kind == "a4" and is_label_p:
             self.lbl_printer_paper_hint.configure(
-                text="⚠️ A4 TIDAK SESUAI utk Printer Label — pilih kertas label/stiker!",
+                text="A4 TIDAK SESUAI utk Printer Label — pilih kertas label/stiker!",
                 fg=TEXT_RED_LIGHT
             )
         elif kind == "a4":
             self.lbl_printer_paper_hint.configure(
-                text=f"📄 Sesuai: {actual} (Kertas A4 / Inkjet) — bisa Preview PDF",
+                text=f"Sesuai: {actual} (Kertas A4 / Inkjet) — bisa Preview PDF",
                 fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "roll" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"✅ Sesuai: {actual} (Thermal Roll 80/58mm)",
+                text=f"Sesuai: {actual} (Thermal Roll 80/58mm)",
                 fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "roll" and not is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"ℹ️ Struk Roll dipilih pada {actual} (bukan thermal)",
+                text=f"ℹ Struk Roll dipilih pada {actual} (bukan thermal)",
                 fg=TEXT_AMBER_LIGHT
             )
         elif kind == "label" and is_label_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"✅ Sesuai: {actual} (Printer Label Stiker)",
+                text=f"Sesuai: {actual} (Printer Label Stiker)",
                 fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "label" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"ℹ️ Kertas Label pada {actual} (thermal) — pastikan stiker thermal",
+                text=f"ℹ Kertas Label pada {actual} (thermal) — pastikan stiker thermal",
                 fg=TEXT_AMBER_LIGHT
             )
         elif kind == "label":
             self.lbl_printer_paper_hint.configure(
-                text=f"ℹ️ Kertas Label Stiker dipilih pada {actual}",
+                text=f"ℹ Kertas Label Stiker dipilih pada {actual}",
                 fg=TEXT_AMBER_LIGHT
             )
         else:
-            self.lbl_printer_paper_hint.configure(text=f"🖨️ Printer: {actual}", fg=TEXT_ON_DARK)
+            self.lbl_printer_paper_hint.configure(text=f"Printer: {actual}", fg=TEXT_ON_DARK)
 
     def _on_target_printer_changed(self, event=None):
         prn = (self.cb_printer.get() or "").strip()
@@ -1653,28 +1653,28 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
                 f"Printer '{prn}' adalah printer kasir thermal roll (80/58 mm) dan tidak bisa memuat kertas A4.\n\n"
-                f"Ubah format kertas ke '🧾 Struk Kasir Thermal Roll (58/80 mm)'?",
+                f"Ubah format kertas ke ' Struk Kasir Thermal Roll (58/80 mm)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
                 self._on_paper_format_changed()
         elif is_label_p and kind != "label":
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
                 f"Printer '{prn}' terdeteksi sebagai printer label/stiker thermal (TSPL).\n\n"
-                f"Ubah format kertas ke '🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)'?",
+                f"Ubah format kertas ke ' Stiker Label Thermal 50x30 mm (1 Kolom)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("🏷️ Stiker Label Thermal 50x30 mm (1 Kolom)")
+                self.cb_paper_format.set("Stiker Label Thermal 50x30 mm (1 Kolom)")
                 self._on_paper_format_changed()
         elif not is_thermal_p and not is_label_p and kind == "roll":
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
                 f"Printer '{prn}' terdeteksi sebagai printer standar/kantor (bukan thermal).\n\n"
-                f"Ubah format kertas ke '📖 Handbook Kasir A4 (Grid 4 Kolom)'?",
+                f"Ubah format kertas ke ' Handbook Kasir A4 (Grid 4 Kolom)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("📖 Handbook Kasir A4 (Grid 4 Kolom)")
+                self.cb_paper_format.set("Handbook Kasir A4 (Grid 4 Kolom)")
                 self._on_paper_format_changed()
 
         self._update_printer_paper_hint()
@@ -1730,21 +1730,21 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         # Validasi kesesuaian kertas & printer (sama seperti halaman cetak price tag)
         if kind == "a4" and is_thermal_p:
             msg = (
-                f"⚠️ PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
+                f"PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
                 f"• Printer Tujuan        : {actual} (terdeteksi PRINTER KASIR THERMAL ROLL)\n\n"
                 f"Printer thermal kasir hanya memakai kertas roll, TIDAK BISA mencetak lembaran A4.\n\n"
-                f"Ubah otomatis ke '🧾 Struk Kasir Thermal Roll (58/80 mm)'?"
+                f"Ubah otomatis ke ' Struk Kasir Thermal Roll (58/80 mm)'?"
             )
             resp = messagebox.askyesnocancel("Periksa Printer & Format Kertas", msg, icon="warning", parent=self)
             if resp is True:
-                self.cb_paper_format.set("🧾 Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
                 self._on_paper_format_changed()
             else:
                 return
         elif kind == "roll" and not is_thermal_p and actual not in ("", "Default"):
             msg = (
-                f"ℹ️ KONFIRMASI PRINTER TUJUAN:\n\n"
+                f"ℹ KONFIRMASI PRINTER TUJUAN:\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
                 f"• Printer Tujuan        : {actual} (Bukan Printer Thermal Roll)\n\n"
                 f"Format Struk Roll dipilih pada printer standar/kantor. Lanjutkan mencetak?"

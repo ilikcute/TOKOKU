@@ -40,21 +40,18 @@ except Exception:
 
 from desktop.styles import (
     apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
-    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, BG_STATUS_BAR, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
+    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER,
+    BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
-    TEXT_DARK, TEXT_WHITE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    COLOR_BLUE, COLOR_GREEN, COLOR_YELLOW, COLOR_RED,
-    FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    TEXT_DARK,
     EMOJI_SUPPORTED, strip_emoji
 )
 from desktop.views.button_helper import (
-    UIButton, create_btn_dark, create_btn_primary, create_btn_success,
-    create_btn_secondary, create_btn_danger, create_btn_outline
+    create_btn_dark, create_btn_success
 )
-from desktop.locale_id import get_now_wib, format_date_id, format_datetime_id, format_rupiah
+from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, SQLITE_DB_PATH
-from desktop.logger import get_logger, open_log_folder
+from desktop.logger import get_logger
 from desktop.api_client import api_client, run_in_background, start_ui_pump
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
@@ -66,11 +63,8 @@ from desktop.navigation_registry import (
     MENU_CASCADES,
     SIDEBAR_ORDER,
     SIDEBAR_RULES,
-    TAB_DEFINITIONS,
-    TAB_PERMISSION_MAP,
     LazyViewRegistry,
     get_feature,
-    get_feature_permissions,
     get_tab_permissions,
     get_tab_title
 )
@@ -101,7 +95,7 @@ class MainWindow(tk.Tk):
             sf = tk.Frame(splash, bg="#004d40", padx=24, pady=20)
             sf.pack(fill="both", expand=True)
 
-            tk.Label(sf, text="🛒", font=("Segoe UI Emoji", 26), bg="#004d40", fg="#ffffff").pack()
+            tk.Label(sf, text="", font=("Segoe UI Emoji", 26), bg="#004d40", fg="#ffffff").pack()
             tk.Label(sf, text="TOKOKU POS & INVENTORY", font=(FONT_NAME, 13, "bold"), bg="#004d40", fg="#ffffff").pack(pady=4)
             lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=(FONT_NAME, 9), bg="#004d40", fg="#a7f3d0")
             lbl_splash_status.pack(pady=4)
@@ -236,7 +230,7 @@ class MainWindow(tk.Tk):
         if hasattr(self, "header") and self.header.winfo_exists():
             self.header.pack_forget()
         if hasattr(self, "btn_kiosk_toggle"):
-            self.btn_kiosk_toggle.configure(text="🗗 Keluar Kiosk [F11]")
+            self.btn_kiosk_toggle.configure(text="Keluar Kiosk [F11]")
 
     def exit_kiosk_mode(self):
         """Keluar dari mode Kiosk Fullscreen kembali ke jendela maximized biasa."""
@@ -250,7 +244,7 @@ class MainWindow(tk.Tk):
         if hasattr(self, "header") and self.header.winfo_exists():
             self.header.pack(fill="x", side="top", before=self.body_frame)
         if hasattr(self, "btn_kiosk_toggle"):
-            self.btn_kiosk_toggle.configure(text="🗖 Kiosk [F11]")
+            self.btn_kiosk_toggle.configure(text="Kiosk [F11]")
 
     def toggle_kiosk_fullscreen(self, event=None):
         """Beralih (toggle) antara mode Kiosk Fullscreen dan mode Jendela Biasa."""
@@ -386,28 +380,28 @@ class MainWindow(tk.Tk):
 
         # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
-            badge_grid, text="🟡 Cek Lisensi...", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="Cek Lisensi...", font=(FONT_NAME, 7, "bold"),
             fg="#b45309", bg="#fef3c7", padx=6, pady=1, relief="flat"
         )
         self.lbl_license_badge.grid(row=0, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
-            badge_grid, text="🟠 Shift Ditutup", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="Shift Ditutup", font=(FONT_NAME, 7, "bold"),
             fg="#9a3412", bg="#ffedd5", padx=6, pady=1, relief="flat"
         )
         self.lbl_shift_badge.grid(row=0, column=1, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            badge_grid, text="👤 USER : <NONE>", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="USER : <NONE>", font=(FONT_NAME, 7, "bold"),
             fg="#64748b", bg="#f1f5f9", padx=6, pady=1, relief="flat"
         )
         self.lbl_status_user.grid(row=1, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 1: Station POS / Server
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"🖥️ {client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text=f"{client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 7, "bold"),
             fg="#0f766e", bg="#f0fdfa", padx=6, pady=1, relief="flat"
         )
         self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
@@ -422,7 +416,7 @@ class MainWindow(tk.Tk):
 
         # Left Badge: 📢 INFO TOKO
         badge_lbl = tk.Label(
-            self.footer_ticker_bar, text="📢 INFO TOKO",
+            self.footer_ticker_bar, text="INFO TOKO",
             font=(FONT_NAME, 8, "bold"), fg="#ffffff", bg="#0f766e",
             padx=8, pady=2
         )
@@ -434,7 +428,7 @@ class MainWindow(tk.Tk):
 
         # Quick Mode Siaga Button
         self.btn_ticker_standby = tk.Button(
-            right_box, text="🔒 Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
+            right_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
             bg="#1e293b", fg="#fbbf24", activebackground="#334155", activeforeground="#ffffff",
             relief="flat", cursor="hand2", padx=6, pady=1,
             command=self.enter_standby_mode
@@ -443,7 +437,7 @@ class MainWindow(tk.Tk):
 
         # Server Status Badge
         self.lbl_server_status = tk.Label(
-            right_box, text="🟢 Server :8000 Online", font=(FONT_NAME, 7),
+            right_box, text="Server :8000 Online", font=(FONT_NAME, 7),
             fg="#94a3b8", bg="#0f172a", padx=4
         )
         self.lbl_server_status.pack(side="right", pady=2)
@@ -473,7 +467,7 @@ class MainWindow(tk.Tk):
             return
         custom_memo = client_config.get("store_memo")
         if custom_memo:
-            self.lbl_running_text.configure(text=f"📢 MEMO TOKO: {custom_memo}")
+            self.lbl_running_text.configure(text=f"MEMO TOKO: {custom_memo}")
         elif self._ticker_messages:
             msg = self._ticker_messages[self._ticker_index % len(self._ticker_messages)]
             self.lbl_running_text.configure(text=msg)
@@ -484,7 +478,7 @@ class MainWindow(tk.Tk):
         """Menyetel memo/pengumuman toko khusus untuk ditampilkan di running text."""
         client_config["store_memo"] = memo_text
         if hasattr(self, "lbl_running_text") and self.lbl_running_text.winfo_exists():
-            self.lbl_running_text.configure(text=f"📢 MEMO TOKO: {memo_text}" if memo_text else "")
+            self.lbl_running_text.configure(text=f"MEMO TOKO: {memo_text}" if memo_text else "")
 
     # =========================================================================
     # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)
@@ -508,7 +502,7 @@ class MainWindow(tk.Tk):
         self.sidebar_header.pack_propagate(False)
 
         self.lbl_sidebar_title = tk.Label(
-            self.sidebar_header, text="📌 MENU UTAMA", font=(FONT_NAME, 8, "bold"),
+            self.sidebar_header, text="MENU UTAMA", font=(FONT_NAME, 8, "bold"),
             bg="#004d40", fg="#38bdf8", padx=8
         )
         self.lbl_sidebar_title.pack(side="left", fill="y")
@@ -595,12 +589,12 @@ class MainWindow(tk.Tk):
 
         # Topbar Sidebar Toggle Button
         self.btn_topbar_sidebar_toggle = create_btn_dark(
-            self.content_topbar, text="☰ Menu", size="sm", command=self.toggle_sidebar
+            self.content_topbar, text="Menu", size="sm", command=self.toggle_sidebar
         )
         self.btn_topbar_sidebar_toggle.pack(side="left", padx=(8, 4), pady=5)
 
         self.btn_back_home = create_btn_dark(
-            self.content_topbar, text="⬅️ Menu Penjualan (POS)", size="sm", command=self.close_active_view
+            self.content_topbar, text="⬅ Menu Penjualan (POS)", size="sm", command=self.close_active_view
         )
         self.btn_back_home.pack(side="left", padx=6, pady=5)
 
@@ -612,7 +606,7 @@ class MainWindow(tk.Tk):
 
         # Tombol Toggle Kiosk Fullscreen di Kanan Topbar
         self.btn_kiosk_toggle = create_btn_dark(
-            self.content_topbar, text="🗖 Kiosk [F11]", size="sm", command=self.toggle_kiosk_fullscreen
+            self.content_topbar, text="Kiosk [F11]", size="sm", command=self.toggle_kiosk_fullscreen
         )
         self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
 
@@ -703,7 +697,7 @@ class MainWindow(tk.Tk):
         )
         lock_card.pack(padx=20, pady=20)
 
-        lbl_icon = tk.Label(lock_card, text="🔒", font=(FONT_NAME, 38), bg="#ffffff", fg="#0f766e")
+        lbl_icon = tk.Label(lock_card, text="Kunci", font=(FONT_NAME, 38), bg="#ffffff", fg="#0f766e")
         lbl_icon.pack(pady=(0, 4))
 
         tk.Label(
@@ -719,12 +713,12 @@ class MainWindow(tk.Tk):
         ).pack(pady=(0, 16))
 
         btn_login_center = create_btn_success(
-            lock_card, text="🔑 KLIK DISINI UNTUK LOGIN", size="lg", command=self._open_login_modal
+            lock_card, text="KLIK DISINI UNTUK LOGIN", size="lg", command=self._open_login_modal
         )
         btn_login_center.pack(pady=(0, 12))
 
         tk.Label(
-            lock_card, text="💡 Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
+            lock_card, text="Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
             font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff",
             wraplength=480
         ).pack(pady=(0, 2))
@@ -828,9 +822,9 @@ class MainWindow(tk.Tk):
         if hasattr(self, "menu_app"):
             try:
                 if is_logged_in:
-                    self.menu_app.entryconfig(1, label="🔑 2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
+                    self.menu_app.entryconfig(1, label="2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
                 else:
-                    self.menu_app.entryconfig(1, label="🔑 2. Login ke Sistem", command=self._open_login_modal, state="normal")
+                    self.menu_app.entryconfig(1, label="2. Login ke Sistem", command=self._open_login_modal, state="normal")
             except Exception as e:
                 logger.debug(f"Gagal update auth label menu_app: {e}")
 
@@ -913,7 +907,7 @@ class MainWindow(tk.Tk):
                 days = self.active_shift.get("days_open", 1)
                 messagebox.showerror(
                     "Akses POS Dikunci (Shift Lintas Hari)",
-                    f"⛔ AKSES KE LAYAR KASIR POS DITOLAK!\n\n"
+                    f"AKSES KE LAYAR KASIR POS DITOLAK!\n\n"
                     f"Sesi shift Anda #{self.active_shift.get('shift_number')} dibuka pada {start_d} ({days} hari yang lalu) dan telah melewati pergantian hari operasional.\n\n"
                     f"Untuk menjaga keakuratan rekonsiliasi kas laci, laporan Z-Report, dan Tutup Hari (EOD), "
                     f"Anda WAJIB menutup shift ini terlebih dahulu sebelum dapat membuka transaksi baru.\n\n"
@@ -935,10 +929,10 @@ class MainWindow(tk.Tk):
         if tab_name in ("dashboard",):
             self.btn_back_home.pack_forget()
         elif tab_name == "pos":
-            self.btn_back_home.configure(text="⬅️ Menu Utama", command=self.close_pos_view)
+            self.btn_back_home.configure(text="⬅ Menu Utama", command=self.close_pos_view)
             self.btn_back_home.pack(side="left", padx=12, pady=5)
         else:
-            self.btn_back_home.configure(text="⬅️ Menu Penjualan (POS)", command=self.close_active_view)
+            self.btn_back_home.configure(text="⬅ Menu Penjualan (POS)", command=self.close_active_view)
             self.btn_back_home.pack(side="left", padx=12, pady=5)
 
         # Trigger async data loader on-demand
@@ -1080,7 +1074,7 @@ class MainWindow(tk.Tk):
             if hasattr(self, "btn_toggle_sidebar"):
                 self.btn_toggle_sidebar.configure(text="◀◀")
             if hasattr(self, "btn_topbar_sidebar_toggle"):
-                self.btn_topbar_sidebar_toggle.configure(text="☰ Menu")
+                self.btn_topbar_sidebar_toggle.configure(text="Menu")
             if hasattr(self, "btn_container"):
                 self.btn_container.configure(padx=8)
 
@@ -1213,17 +1207,17 @@ class MainWindow(tk.Tk):
         if hasattr(self, "lbl_license_badge"):
             if lic["status"] == "ACTIVATED":
                 self.lbl_license_badge.configure(
-                    text="🟢 Full Version",
+                    text="Full Version",
                     fg="#15803d", bg="#dcfce7"
                 )
             elif lic["status"] == "TRIAL":
                 self.lbl_license_badge.configure(
-                    text=f"🟡 Trial: Sisa {lic['days_remaining']} Hari",
+                    text=f"Trial: Sisa {lic['days_remaining']} Hari",
                     fg="#b45309", bg="#fef3c7"
                 )
             else:
                 self.lbl_license_badge.configure(
-                    text=f"🔴 Trial Habis (Hub: {DEVELOPER_PHONE})",
+                    text=f"Trial Habis (Hub: {DEVELOPER_PHONE})",
                     fg="#991b1b", bg="#fee2e2"
                 )
 
@@ -1276,19 +1270,19 @@ class MainWindow(tk.Tk):
                 u_name = self.current_user.get("username", "USER").upper()
                 u_role = self.current_user.get("role", "STAFF").upper()
                 self.lbl_status_user.configure(
-                    text=f"👤 {u_name} [{u_role}]",
+                    text=f"{u_name} [{u_role}]",
                     fg="#0f766e", bg="#f0fdfa"
                 )
             else:
                 self.lbl_status_user.configure(
-                    text="👤 USER : <NONE>",
+                    text="USER : <NONE>",
                     fg="#64748b", bg="#f1f5f9"
                 )
 
         if hasattr(self, "lbl_status_station"):
             station = client_config.get("station_id", "POS-01")
             self.lbl_status_station.configure(
-                text=f"🖥️ {station} (Online)",
+                text=f"{station} (Online)",
                 fg="#0f766e", bg="#f0fdfa"
             )
 
@@ -1463,17 +1457,17 @@ class MainWindow(tk.Tk):
                 if self.active_shift.get("is_cross_day"):
                     days = self.active_shift.get("days_open", 1)
                     self.lbl_shift_badge.configure(
-                        text=f"⚠️ Shift Lintas Hari (+{days}h) - Segera Tutup!",
+                        text=f"Shift Lintas Hari (+{days}h) - Segera Tutup!",
                         fg="#b91c1c", bg="#fee2e2"
                     )
                 else:
                     self.lbl_shift_badge.configure(
-                        text=f"🟢 {self.active_shift['shift_number']} ({self.active_shift['register_no']})",
+                        text=f"{self.active_shift['shift_number']} ({self.active_shift['register_no']})",
                         fg="#15803d", bg="#dcfce7"
                     )
             else:
                 self.active_shift = None
-                self.lbl_shift_badge.configure(text="🟠 Shift Ditutup", fg="#9a3412", bg="#ffedd5")
+                self.lbl_shift_badge.configure(text="Shift Ditutup", fg="#9a3412", bg="#ffedd5")
 
             self._update_statusbar_user()
 
@@ -1517,7 +1511,7 @@ class MainWindow(tk.Tk):
 
             self._eod_warned_today = today_str
 
-            msg_lines = ["⚠️ PERINGATAN PENUTUPAN HARIAN (END OF DAY):"]
+            msg_lines = ["PERINGATAN PENUTUPAN HARIAN (END OF DAY):"]
             if unclosed_past_dates:
                 msg_lines.append(f"\n• Ditemukan {len(unclosed_past_dates)} tanggal transaksi lampau yang belum dilakukan Tutup Hari (Z-Report):")
                 for d in unclosed_past_dates[:3]:

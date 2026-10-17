@@ -47,7 +47,7 @@ class SupervisorOverrideDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="🛡️", font=("Segoe UI Emoji", 18),
+            header, text="", font=("Segoe UI Emoji", 18),
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(0, 12))

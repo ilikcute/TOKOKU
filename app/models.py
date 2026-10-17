@@ -895,6 +895,10 @@ class PurchaseRequest(Base):
     request_date = Column(Date, default=date.today)
     required_date = Column(Date, nullable=True)
     notes = Column(Text, nullable=True)
+    subtotal = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    grand_total = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     status = Column(SQLEnum(PRStatusEnum), default=PRStatusEnum.PENDING)
     created_at = Column(DateTime, default=datetime.now)
 
@@ -923,6 +927,7 @@ class PurchaseOrder(Base):
     po_no = Column(String(50), unique=True, nullable=False, index=True) # PO-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     request_id = Column(Integer, ForeignKey("purchase_requests.id"), nullable=True)
+    pr_no = Column(String(50), nullable=True, index=True) # Nomor Referensi PR
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Pembuat PO
@@ -931,6 +936,8 @@ class PurchaseOrder(Base):
     payment_term = Column(SQLEnum(PaymentTermEnum), default=PaymentTermEnum.CASH)
     payment_due_date = Column(Date, nullable=True)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
+    dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     tax_amount = Column(Numeric(15, 2), default=0.00)
     grand_total = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(POStatusEnum), default=POStatusEnum.ORDERED)
@@ -953,6 +960,7 @@ class PurchaseOrderDetail(Base):
     received_qty = Column(Integer, default=0)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
 
     purchase_order = relationship("PurchaseOrder", back_populates="details")
     product = relationship("Product")
@@ -963,12 +971,14 @@ class GoodsReceipt(Base):
     receipt_no = Column(String(50), unique=True, nullable=False, index=True) # BPB-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
+    po_no = Column(String(50), nullable=True, index=True) # Nomor Referensi PO
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Penerima barang
     delivery_note_no = Column(String(100), nullable=True) # Nomor Surat Jalan Supplier
     receipt_date = Column(Date, default=date.today)
     total_amount = Column(Numeric(15, 2), default=0.00)
+    dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     # ⚡ PPN-001 (FASE 5): PPN MASUKAN (input VAT) dari faktur pajak supplier.
     # Default 0.00 sehingga penerimaan tanpa faktur pajak berperilaku persis
     # seperti sebelumnya; nilai ini hanya terisi bila operator memasukkan tarifnya.
@@ -993,6 +1003,7 @@ class GoodsReceiptDetail(Base):
     received_qty = Column(Integer, nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     notes = Column(String(255), nullable=True)
 
     receipt = relationship("GoodsReceipt", back_populates="details")

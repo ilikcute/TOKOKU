@@ -1,7 +1,5 @@
 import logging
 import os
-import sys
-import re
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.config import settings

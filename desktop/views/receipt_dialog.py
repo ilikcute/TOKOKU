@@ -30,7 +30,7 @@ class ReceiptDialog(StandardModal):
             title=title,
             width=width,
             height=height,
-            icon_symbol="🧾",
+            icon_symbol="",
             resizable=True
         )
 
@@ -42,7 +42,7 @@ class ReceiptDialog(StandardModal):
     def _build_ui(self, text_content):
         # 1. ACTION BUTTON IN BOTTOM BAR
         btn_print = create_btn_primary(
-            self.bottom_bar, text="🖨️ Cetak ke Printer", size="sm", command=self._do_print
+            self.bottom_bar, text="Cetak ke Printer", size="sm", command=self._do_print
         )
         btn_print.pack(side="right", padx=(0, 8))
 

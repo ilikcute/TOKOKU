@@ -81,7 +81,7 @@ class BPBDetailModal(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         tk.Label(
-            header, text="📄 BUKTI PENERIMAAN BARANG (BPB / LPB)",
+            header, text="BUKTI PENERIMAAN BARANG (BPB / LPB)",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
@@ -97,13 +97,13 @@ class BPBDetailModal(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup Rincian",
+            bottom_bar, text="Tutup Rincian",
             command=self.destroy, padx=SP_16, pady=SP_6
         )
         btn_close.pack(side="right")
 
         btn_export = create_btn_outline(
-            bottom_bar, text="📊 Export ke Excel",
+            bottom_bar, text="Export ke Excel",
             command=self._export_detail_excel, padx=SP_16, pady=SP_6
         )
         btn_export.pack(side="right", padx=(SP_0, SP_10))
@@ -122,6 +122,12 @@ class BPBDetailModal(tk.Toplevel):
         meta_grid.columnconfigure(1, weight=1)
         meta_grid.columnconfigure(3, weight=1)
 
+        subtotal_val = float(self.gr_data.get("total_amount", 0) or 0)
+        dpp_val = float(self.gr_data.get("dpp", 0) or 0)
+        tax_amt_val = float(self.gr_data.get("tax_amount", 0) or 0)
+        tax_pct_val = float(self.gr_data.get("tax_percent", 0) or 0)
+        grand_total_val = subtotal_val + tax_amt_val
+
         # Row 0
         self._add_grid_field(meta_grid, 0, 0, "No. BPB / LPB:", self.gr_data.get("receipt_no", "-"), is_bold=True, fg_val=COLOR_BLUE)
         self._add_grid_field(meta_grid, 0, 2, "Supplier:", f"{self.gr_data.get('supplier_name', '-')} ({self.gr_data.get('supplier_code', '-')})", is_bold=True)
@@ -136,19 +142,30 @@ class BPBDetailModal(tk.Toplevel):
 
         # Row 3
         self._add_grid_field(meta_grid, 3, 0, "Penerima Barang:", self.gr_data.get("received_by", "-"))
-        self._add_grid_field(meta_grid, 3, 2, "Total Pembelian:", format_rupiah(self.gr_data.get("total_amount", 0)), is_bold=True, fg_val=COLOR_GREEN)
+        if tax_amt_val > 0 or dpp_val > 0:
+            self._add_grid_field(meta_grid, 3, 2, "Subtotal Barang:", format_rupiah(subtotal_val), is_bold=True)
+            # Row 4
+            self._add_grid_field(meta_grid, 4, 0, "DPP (Kena Pajak):", format_rupiah(dpp_val), is_bold=True)
+            self._add_grid_field(meta_grid, 4, 2, f"PPN Masukan ({tax_pct_val:g}%):", format_rupiah(tax_amt_val), is_bold=True, fg_val=COLOR_BLUE)
+            # Row 5
+            self._add_grid_field(meta_grid, 5, 0, "Status Pajak:", "Supplier PKP (Faktur Pajak)", fg_val=COLOR_GREEN)
+            self._add_grid_field(meta_grid, 5, 2, "Total Tagihan (Grand Total):", format_rupiah(grand_total_val), is_bold=True, fg_val=COLOR_GREEN)
+            next_row = 6
+        else:
+            self._add_grid_field(meta_grid, 3, 2, "Total Pembelian (Non-PKP):", format_rupiah(subtotal_val), is_bold=True, fg_val=COLOR_GREEN)
+            next_row = 4
 
-        # Row 4 (Notes if present)
+        # Notes if present
         notes_val = self.gr_data.get("notes")
         if notes_val and notes_val != "-":
-            self._add_grid_field(meta_grid, 4, 0, "Catatan Dokumen:", notes_val, span_val=3)
+            self._add_grid_field(meta_grid, next_row, 0, "Catatan Dokumen:", notes_val, span_val=3)
 
         # Items Table Card
         table_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tk.Label(
-            table_card, text="📦 DAFTAR BARANG YANG DITERIMA (READ-ONLY)",
+            table_card, text="DAFTAR BARANG YANG DITERIMA (READ-ONLY)",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD,
 padx=SP_16, pady=SP_8
         ).pack(anchor="w")
@@ -212,9 +229,14 @@ padx=SP_16, pady=SP_8
         sum_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         sum_box.pack(fill="x")
 
+        if tax_amt_val > 0 or dpp_val > 0:
+            sum_txt = f"Total Item: {len(items)} SKU  |  Total Qty: {total_qty:,} Pcs  |  Subtotal: {format_rupiah(subtotal_val)}  |  DPP: {format_rupiah(dpp_val)}  |  PPN ({tax_pct_val:g}%): {format_rupiah(tax_amt_val)}  |  Grand Total: {format_rupiah(grand_total_val)}"
+        else:
+            sum_txt = f"Total Item: {len(items)} SKU  |  Total Qty: {total_qty:,} Pcs  |  Total Pembelian (Non-PKP): {format_rupiah(subtotal_val)}"
+
         lbl_bpb_summary = tk.Label(
             sum_box,
-            text=f"Total Item: {len(items)} SKU  |  Total Qty Diterima: {total_qty:,} Pcs  |  Total Nilai Pembelian: {format_rupiah(self.gr_data.get('total_amount', 0))}",
+            text=sum_txt,
             font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
             padx=SP_12, pady=SP_6, relief="solid", bd=1
         )
@@ -290,21 +312,43 @@ padx=SP_16, pady=SP_8
 
             ws["A5"] = "Penerima"
             ws["B5"] = f": {self.gr_data.get('received_by', '-')}"
-            ws["D5"] = "Total Nilai Pembelian"
-            ws["E5"] = f": {format_rupiah(self.gr_data.get('total_amount', 0))}"
-            ws["E5"].font = Font(name="Arial", size=10, bold=True, color="15803D")
+
+            subtotal_val = float(self.gr_data.get("total_amount", 0) or 0)
+            dpp_val = float(self.gr_data.get("dpp", 0) or 0)
+            tax_amt_val = float(self.gr_data.get("tax_amount", 0) or 0)
+            tax_pct_val = float(self.gr_data.get("tax_percent", 0) or 0)
+            grand_total_val = subtotal_val + tax_amt_val
+
+            if tax_amt_val > 0 or dpp_val > 0:
+                ws["D5"] = "Subtotal Barang"
+                ws["E5"] = f": {format_rupiah(subtotal_val)}"
+                ws["A6"] = "DPP (Kena Pajak)"
+                ws["B6"] = f": {format_rupiah(dpp_val)}"
+                ws["D6"] = f"PPN Masukan ({tax_pct_val:g}%)"
+                ws["E6"] = f": {format_rupiah(tax_amt_val)}"
+                ws["D7"] = "Total Tagihan (Grand Total)"
+                ws["E7"] = f": {format_rupiah(grand_total_val)}"
+                ws["E7"].font = Font(name="Arial", size=10, bold=True, color="15803D")
+                last_hdr_row = 7
+            else:
+                ws["D5"] = "Total Nilai Pembelian"
+                ws["E5"] = f": {format_rupiah(subtotal_val)}"
+                ws["E5"].font = Font(name="Arial", size=10, bold=True, color="15803D")
+                last_hdr_row = 5
 
             notes_val = self.gr_data.get("notes")
             if notes_val and notes_val != "-":
-                ws["A6"] = "Catatan"
-                ws["B6"] = f": {notes_val}"
-                start_table_row = 8
+                ws[f"A{last_hdr_row + 1}"] = "Catatan"
+                ws[f"B{last_hdr_row + 1}"] = f": {notes_val}"
+                start_table_row = last_hdr_row + 3
             else:
-                start_table_row = 7
+                start_table_row = last_hdr_row + 2
 
             for r in range(2, start_table_row - 1):
-                ws[f"A{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
-                ws[f"D{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
+                if ws[f"A{r}"].value:
+                    ws[f"A{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
+                if ws[f"D{r}"].value:
+                    ws[f"D{r}"].font = Font(name="Arial", size=9, bold=True, color="475569")
 
             # 2. Table Column Headers
             headers = [
@@ -458,7 +502,7 @@ class ReportPurchaseBPBView(tk.Frame):
         title_bar.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_icon = tk.Label(
-            title_bar, text="🚚", font=("Segoe UI Emoji", 14),
+            title_bar, text="", font=("Segoe UI Emoji", 14),
             bg=BG_SIDEBAR_HOVER, fg=COLOR_CYAN, width=2, height=1, relief="solid", bd=1
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
@@ -483,14 +527,14 @@ class ReportPurchaseBPBView(tk.Frame):
         btn_box.pack(side="right")
 
         self.btn_detail = create_btn_primary(
-            btn_box, text="👁️ Lihat Rincian BPB",
+            btn_box, text="Lihat Rincian BPB",
             command=self._view_selected_detail, padx=SP_16, pady=SP_6
         )
         self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
         self.btn_detail.configure(state="disabled")
 
         btn_export = create_btn_success(
-            btn_box, text="📊 Export ke Excel",
+            btn_box, text="Export ke Excel",
             command=self._export_summary_excel, padx=SP_12, pady=SP_6
         )
         btn_export.pack(side="right")
@@ -513,7 +557,7 @@ class ReportPurchaseBPBView(tk.Frame):
         attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_outline(
-            filt_row, text="📅", size="sm",
+            filt_row, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_6))
@@ -530,7 +574,7 @@ class ReportPurchaseBPBView(tk.Frame):
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
-            filt_row, text="📅", size="sm",
+            filt_row, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
@@ -544,7 +588,7 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # Search Bar
         self.ent_search = ctk.CTkEntry(
-            filt_row, placeholder_text="🔍 Cari No. BPB / PO / Surat Jalan...", width=200, height=28, font=(FONT_NAME, 9),
+            filt_row, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=200, height=28, font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6
         )
@@ -554,7 +598,7 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # Action Buttons
         btn_filter = create_btn_secondary(
-            filt_row, text="🔄 Filter", size="sm",
+            filt_row, text="Filter", size="sm",
             command=self.load_data
         )
         btn_filter.pack(side="left", padx=(SP_0, SP_4))
@@ -583,19 +627,19 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # KPI 1: Total Nilai Pembelian
         self.kpi_total_amt = self._create_kpi_card(
-            kpi_frame, 0, "💰 TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, BG_SUCCESS_LIGHT
+            kpi_frame, 0, "TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, BG_SUCCESS_LIGHT
         )
         # KPI 2: Total Qty Masuk
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 1, "📦 TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, BG_INFO_CONTAINER
+            kpi_frame, 1, "TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, BG_INFO_CONTAINER
         )
         # KPI 3: Total Faktur BPB
         self.kpi_total_docs = self._create_kpi_card(
-            kpi_frame, 2, "📑 TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
+            kpi_frame, 2, "TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
         )
         # KPI 4: Total Supplier
         self.kpi_total_supp = self._create_kpi_card(
-            kpi_frame, 3, "🏢 SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, BG_WARNING_CONTAINER
+            kpi_frame, 3, "SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, BG_WARNING_CONTAINER
         )
 
         # ---------------------------------------------------------------------

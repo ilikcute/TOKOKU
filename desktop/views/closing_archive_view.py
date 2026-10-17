@@ -59,7 +59,7 @@ class ClosingArchiveView(tk.Frame):
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
-            head_inner, text="📑", font=(FONT_NAME, 16),
+            head_inner, text="", font=(FONT_NAME, 16),
             bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_12))
@@ -89,30 +89,30 @@ class ClosingArchiveView(tk.Frame):
         self.arch_mode_var = tk.StringVar(value="SHIFT")
         
         rb_shift = tk.Radiobutton(
-            f_inner, text="⏱️ X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
+            f_inner, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
-            f_inner, text="📊 Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
+            f_inner, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
-            f_inner, text="📅 EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
+            f_inner, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self.load_data
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
         btn_view_report = create_btn_primary(
-            f_inner, text="🖨️ Cetak Ulang Laporan Resmi", command=self._view_selected_report
+            f_inner, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report
         )
         btn_view_report.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh = create_btn_secondary(
-            f_inner, text="🔄 Segarkan Data", command=self.load_data
+            f_inner, text="Segarkan Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 

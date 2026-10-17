@@ -64,7 +64,7 @@ class SalesReturnDetailModal(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         tk.Label(
-            header, text="🔄 RINCIAN RETUR PENJUALAN KONSUMEN",
+            header, text="RINCIAN RETUR PENJUALAN KONSUMEN",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
@@ -80,7 +80,7 @@ class SalesReturnDetailModal(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", command=self.destroy, padx=SP_16, pady=SP_6
+            bottom_bar, text="Tutup", command=self.destroy, padx=SP_16, pady=SP_6
         )
         btn_close.pack(side="right")
 
@@ -132,7 +132,7 @@ class SalesReturnDetailModal(tk.Toplevel):
         p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         p_inner.pack(fill="both", expand=True)
 
-        tk.Label(p_inner, text="📦 RINCIAN BARANG YANG DIKEMBALIKAN", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
+        tk.Label(p_inner, text="RINCIAN BARANG YANG DIKEMBALIKAN", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
 
         cols = ("name", "barcode", "qty", "unit", "price", "subtotal")
         tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=6)
@@ -217,14 +217,14 @@ class ReportSalesReturnView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="🔄 LAPORAN RETUR PENJUALAN KONSUMEN",
+            text="LAPORAN RETUR PENJUALAN KONSUMEN",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_data, size="sm"
+            head_row, text="Refresh Data", command=self.load_data, size="sm"
         )
         btn_refresh.pack(side="right")
 
@@ -236,9 +236,9 @@ class ReportSalesReturnView(tk.Frame):
 
         self.kpi_cards = {}
         cards_cfg = [
-            ("total_count", "🔴 TOTAL FREKUENSI RETUR", "0 Transaksi", BG_DARK_RED, COLOR_RED),
-            ("total_qty", "📦 TOTAL BARANG DIRETUR", "0 Unit / PCS", BG_DARK_BLUE, COLOR_CYAN),
-            ("total_refund", "💰 TOTAL DANA REFUND", "Rp 0", BG_DARK_TEAL, COLOR_GREEN),
+            ("total_count", "TOTAL FREKUENSI RETUR", "0 Transaksi", BG_DARK_RED, COLOR_RED),
+            ("total_qty", "TOTAL BARANG DIRETUR", "0 Unit / PCS", BG_DARK_BLUE, COLOR_CYAN),
+            ("total_refund", "TOTAL DANA REFUND", "Rp 0", BG_DARK_TEAL, COLOR_GREEN),
         ]
         for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
             card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -261,7 +261,7 @@ class ReportSalesReturnView(tk.Frame):
         tb.pack(fill="x")
 
         # Start Date
-        tk.Label(tb, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start_date = ctk.CTkEntry(
             tb, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
@@ -270,7 +270,7 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -285,12 +285,12 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Query
-        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. Struk / Barcode / Barang...", font=(FONT_NAME, 10), width=180, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
@@ -312,12 +312,12 @@ class ReportSalesReturnView(tk.Frame):
 
         # Export Buttons
         btn_export_excel = create_btn_success(
-            tb, text="📊 Export Excel", command=self._export_excel, size="sm"
+            tb, text="Export Excel", command=self._export_excel, size="sm"
         )
         btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_csv = create_btn_outline(
-            tb, text="📄 CSV", command=self._export_csv, size="sm"
+            tb, text="CSV", command=self._export_csv, size="sm"
         )
         btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 

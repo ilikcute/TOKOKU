@@ -21,18 +21,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "dashboard": {
         "title": "Halaman Utama / Dashboard",
-        "icon": "🏠",
+        "icon": "",
         "perm": ["dashboard_analytics", "pos"],
         "category": "Aplikasi",
         "tab": "dashboard",
         "sidebar": {
             "order": 2,
             "title": "DASHBOARD",
-            "icon": "🏠",
+            "icon": "",
             "action": "dashboard"
         },
         "view": {
-            "header_title": "🏠 HALAMAN UTAMA / DASHBOARD OPERASIONAL",
+            "header_title": "HALAMAN UTAMA / DASHBOARD OPERASIONAL",
             "module": "desktop.views.dashboard_view",
             "class_name": "DashboardView",
             "loader": "load_data",
@@ -41,21 +41,21 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "logout": {
         "title": "Ganti Kasir / Logout Sesi",
-        "icon": "🔑",
+        "icon": "",
         "perm": None,
         "category": "Aplikasi",
         "action": "_do_logout"
     },
     "activation": {
         "title": "Aktivasi Aplikasi",
-        "icon": "🔐",
+        "icon": "",
         "perm": None,
         "category": "Aplikasi",
         "action": "_open_activation_dialog"
     },
     "exit": {
         "title": "Keluar Aplikasi",
-        "icon": "❌",
+        "icon": "",
         "perm": None,
         "category": "Aplikasi",
         "separator_before": True,
@@ -67,68 +67,68 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "settings_db": {
         "title": "Koneksi Database MySQL",
-        "icon": "💾",
+        "icon": "",
         "perm": ["settings_db"],
         "category": "Pengaturan",
         "action": "_open_database_config_dialog"
     },
     "settings_backup_restore": {
         "title": "Backup & Restore Database",
-        "icon": "📦",
+        "icon": "",
         "perm": ["settings_db"],
         "category": "Pengaturan",
         "action": "_open_backup_restore_dialog"
     },
     "settings_rbac": {
         "title": "Hak Akses & Pengguna",
-        "icon": "🔐",
+        "icon": "",
         "perm": ["settings_rbac"],
         "category": "Pengaturan",
         "action": "_open_rbac_dialog"
     },
     "settings_profile": {
         "title": "Profil Toko",
-        "icon": "🏪",
+        "icon": "",
         "perm": ["settings_profile"],
         "category": "Pengaturan",
         "action": "_open_store_profile_dialog"
     },
     "settings_receipt": {
         "title": "Tampilan Nota Struk",
-        "icon": "🧾",
+        "icon": "",
         "perm": ["settings_receipt"],
         "category": "Pengaturan",
         "action": "_open_receipt_template_dialog"
     },
     "settings_theme": {
         "title": "Tema Tabel & Elemen Native",
-        "icon": "🎨",
+        "icon": "",
         "perm": ["settings_profile", "settings_station"],
         "category": "Pengaturan",
         "separator_before": True,
         "sub_items": [
-            {"code": "5.a", "theme": "flatly", "title": "Flatly (Light - Default)", "icon": "🌟", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.b", "theme": "darkly", "title": "Darkly (Dark Tabel & Tab)", "icon": "🌙", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.c", "theme": "litera", "title": "Litera (Light Typography)", "icon": "📖", "perm": ["settings_profile", "settings_station"]}
+            {"code": "5.a", "theme": "flatly", "title": "Flatly (Light - Default)", "icon": "", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.b", "theme": "darkly", "title": "Darkly (Dark Tabel & Tab)", "icon": "", "perm": ["settings_profile", "settings_station"]},
+            {"code": "5.c", "theme": "litera", "title": "Litera (Light Typography)", "icon": "", "perm": ["settings_profile", "settings_station"]}
         ]
     },
     "settings_station": {
         "title": "Konfigurasi Station POS",
-        "icon": "⚙️",
+        "icon": "",
         "perm": ["settings_station"],
         "category": "Pengaturan",
         "action": "_open_station_config_dialog"
     },
     "inventory_recalculation": {
         "title": "Rekalkulasi & Sinkronisasi Saldo Persediaan",
-        "icon": "🔧",
+        "icon": "",
         "perm": ["inventory_recalculation"],
         "category": "Pengaturan",
         "action": "_run_inventory_recalculation"
     },
     "settings_database_reset": {
         "title": "Reset & Restore Database Toko Baru (Khusus Admin)",
-        "icon": "⚠️",
+        "icon": "",
         "perm": ["settings_database_reset"],
         "category": "Pengaturan",
         "separator_before": True,
@@ -137,7 +137,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "settings_telegram": {
         "title": "Konfigurasi Bot Telegram",
-        "icon": "🤖",
+        "icon": "",
         "perm": ["settings_telegram"],
         "category": "Pengaturan",
         "action": "_open_telegram_config_dialog"
@@ -148,18 +148,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "pricetag": {
         "title": "Cetak Price Tag (Label Rak)",
-        "icon": "🏷️",
+        "icon": "",
         "perm": ["pricetag_manage"],
         "category": "Operasional",
         "tab": "pricetag",
         "sidebar": {
             "order": 9,
             "title": "LABEL HARGA",
-            "icon": "🏷️",
+            "icon": "",
             "action": "pricetag"
         },
         "view": {
-            "header_title": "🏷️ ANTREAN LABEL HARGA",
+            "header_title": "ANTREAN LABEL HARGA",
             "module": "desktop.views.pricetag_view",
             "class_name": "PriceTagView",
             "loader": "load_data",
@@ -168,12 +168,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "barcode_print": {
         "title": "Cetak Barcode Produk & Handbook Kasir",
-        "icon": "📊",
+        "icon": "",
         "perm": ["barcode_print"],
         "category": "Operasional",
         "tab": "barcode_print",
         "view": {
-            "header_title": "📊 CETAK BARCODE PRODUK & HANDBOOK KASIR",
+            "header_title": "CETAK BARCODE PRODUK & HANDBOOK KASIR",
             "module": "desktop.views.barcode_print_view",
             "class_name": "BarcodePrintView",
             "loader": "load_data",
@@ -182,18 +182,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "inventory": {
         "title": "Stock Opname Fisik (KKSO / Koreksi Stok)",
-        "icon": "📝",
+        "icon": "",
         "perm": ["inventory_opname"],
         "category": "Operasional",
         "tab": "inventory",
         "sidebar": {
             "order": 7,
             "title": "STOK & INVENTORI",
-            "icon": "📦",
+            "icon": "",
             "action": "inventory"
         },
         "view": {
-            "header_title": "📦 MANAJEMEN INVENTORI & STOK OPNAME TOKO",
+            "header_title": "MANAJEMEN INVENTORI & STOK OPNAME TOKO",
             "module": "desktop.views.inventory_view",
             "class_name": "InventoryView",
             "loader": "load_data",
@@ -206,12 +206,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "master_products": {
         "title": "Master Data Produk",
-        "icon": "📦",
+        "icon": "",
         "perm": ["master_products"],
         "category": "Master Data",
         "tab": "master_products",
         "view": {
-            "header_title": "📦 MASTER DATA PRODUK",
+            "header_title": "MASTER DATA PRODUK",
             "module": "desktop.views.master_product_view",
             "class_name": "MasterProductView",
             "loader": "load_data",
@@ -220,12 +220,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_customers": {
         "title": "Master Data Pelanggan",
-        "icon": "👥",
+        "icon": "",
         "perm": ["master_customers"],
         "category": "Master Data",
         "tab": "master_customers",
         "view": {
-            "header_title": "👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
+            "header_title": "MASTER DATA PELANGGAN & LOYALTY MEMBER",
             "module": "desktop.views.master_customer_view",
             "class_name": "MasterCustomerView",
             "loader": "load_data",
@@ -234,12 +234,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_suppliers": {
         "title": "Master Data Supplier",
-        "icon": "🏢",
+        "icon": "",
         "perm": ["master_suppliers"],
         "category": "Master Data",
         "tab": "master_suppliers",
         "view": {
-            "header_title": "🏢 MASTER DATA SUPPLIER & PEMASOK",
+            "header_title": "MASTER DATA SUPPLIER & PEMASOK",
             "module": "desktop.views.master_supplier_view",
             "class_name": "MasterSupplierView",
             "loader": "load_data",
@@ -248,12 +248,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_units": {
         "title": "Master Data Satuan",
-        "icon": "⚖️",
+        "icon": "",
         "perm": ["master_units"],
         "category": "Master Data",
         "tab": "master_units",
         "view": {
-            "header_title": "⚖️ MASTER DATA SATUAN PRODUK",
+            "header_title": "MASTER DATA SATUAN PRODUK",
             "module": "desktop.views.master_unit_view",
             "class_name": "MasterUnitView",
             "loader": "load_data",
@@ -262,12 +262,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_categories": {
         "title": "Master Data Kategori",
-        "icon": "📁",
+        "icon": "",
         "perm": ["master_categories"],
         "category": "Master Data",
         "tab": "master_categories",
         "view": {
-            "header_title": "📁 MASTER DATA KATEGORI PRODUK",
+            "header_title": "MASTER DATA KATEGORI PRODUK",
             "module": "desktop.views.master_category_view",
             "class_name": "MasterCategoryView",
             "loader": "load_data",
@@ -276,12 +276,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_racks": {
         "title": "Master Data Rak Display & Gudang",
-        "icon": "🏬",
+        "icon": "",
         "perm": ["master_racks"],
         "category": "Master Data",
         "tab": "master_racks",
         "view": {
-            "header_title": "🏬 MASTER DATA RAK DISPLAY & GUDANG",
+            "header_title": "MASTER DATA RAK DISPLAY & GUDANG",
             "module": "desktop.views.master_rack_view",
             "class_name": "MasterRackView",
             "loader": "load_data",
@@ -290,12 +290,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "master_promos": {
         "title": "Master Data Promosi & Diskon",
-        "icon": "🎁",
+        "icon": "",
         "perm": ["master_promos"],
         "category": "Master Data",
         "tab": "master_promos",
         "view": {
-            "header_title": "🎁 MASTER DATA PROMOSI & DISKON",
+            "header_title": "MASTER DATA PROMOSI & DISKON",
             "module": "desktop.views.master_promo_view",
             "class_name": "MasterPromoView",
             "loader": "load_data",
@@ -308,12 +308,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "procurement_pr": {
         "title": "Pengajuan Permintaan Pembelian (PR)",
-        "icon": "📋",
+        "icon": "",
         "perm": ["purchase_request"],
         "category": "Pembelian",
         "tab": "procurement_pr",
         "view": {
-            "header_title": "📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
+            "header_title": "PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
             "module": "desktop.views.procurement_pr_view",
             "class_name": "ProcurementPRView",
             "loader": "load_data",
@@ -322,12 +322,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "procurement_po": {
         "title": "Purchase Order (PO Supplier Resmi)",
-        "icon": "📑",
+        "icon": "",
         "perm": ["purchase_order"],
         "category": "Pembelian",
         "tab": "procurement_po",
         "view": {
-            "header_title": "📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
+            "header_title": "PURCHASE ORDER SUPPLIER RESMI (PO)",
             "module": "desktop.views.procurement_po_view",
             "class_name": "ProcurementPOView",
             "loader": "load_data",
@@ -336,12 +336,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "procurement_gr": {
         "title": "Penerimaan Barang Supplier (BPB / LPB)",
-        "icon": "🚚",
+        "icon": "",
         "perm": ["purchase_receipt"],
         "category": "Pembelian",
         "tab": "procurement_gr",
         "view": {
-            "header_title": "🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            "header_title": "PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
             "module": "desktop.views.procurement_gr_view",
             "class_name": "ProcurementGRView",
             "loader": "load_data",
@@ -350,12 +350,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "procurement_return": {
         "title": "Retur Pembelian ke Supplier",
-        "icon": "↩️",
+        "icon": "",
         "perm": ["purchase_return"],
         "category": "Pembelian",
         "tab": "procurement_return",
         "view": {
-            "header_title": "↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
+            "header_title": "RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
             "module": "desktop.views.procurement_return_view",
             "class_name": "ProcurementReturnView",
             "loader": "load_data",
@@ -364,12 +364,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "procurement": {
         "title": "Pengadaan & Siklus Pembelian Barang",
-        "icon": "🚚",
+        "icon": "",
         "perm": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
         "category": "Pembelian",
         "tab": "procurement",
         "view": {
-            "header_title": "🚚 PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
+            "header_title": "PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "module": "desktop.views.procurement_view",
             "class_name": "ProcurementView",
             "loader": "load_all_data",
@@ -382,12 +382,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "accounting_ap": {
         "title": "Buku Utang Usaha (Accounts Payable)",
-        "icon": "📑",
+        "icon": "",
         "perm": ["accounting_ap"],
         "category": "Keuangan",
         "tab": "accounting_ap",
         "view": {
-            "header_title": "📑 BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
+            "header_title": "BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
             "module": "desktop.views.accounting_ap_view",
             "class_name": "AccountingAPView",
             "loader": "load_data",
@@ -396,12 +396,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "accounting_ar": {
         "title": "Buku Piutang Dagang (Accounts Receivable)",
-        "icon": "💳",
+        "icon": "",
         "perm": ["accounting_ar"],
         "category": "Keuangan",
         "tab": "accounting_ar",
         "view": {
-            "header_title": "💳 BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
+            "header_title": "BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
             "module": "desktop.views.accounting_ar_view",
             "class_name": "AccountingARView",
             "loader": "load_data",
@@ -410,12 +410,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_tax_recap": {
         "title": "Rekapitulasi PPN & e-Faktur Pajak",
-        "icon": "⚖️",
+        "icon": "",
         "perm": ["report_tax_recap"],
         "category": "Keuangan",
         "tab": "report_tax_recap",
         "view": {
-            "header_title": "⚖️ REKAPITULASI PPN & e-FAKTUR PAJAK (SPT MASA PPN)",
+            "header_title": "REKAPITULASI PPN & e-FAKTUR PAJAK (SPT MASA PPN)",
             "module": "desktop.views.report_tax_recap_view",
             "class_name": "ReportTaxRecapView",
             "loader": "load_data",
@@ -424,12 +424,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "accounting_coa": {
         "title": "Bagan Akun (Chart of Accounts)",
-        "icon": "📒",
+        "icon": "",
         "perm": ["accounting_coa"],
         "category": "Keuangan",
         "tab": "accounting_coa",
         "view": {
-            "header_title": "📒 BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
+            "header_title": "BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
             "module": "desktop.views.accounting_coa_view",
             "class_name": "AccountingCoAView",
             "loader": "load_data",
@@ -438,12 +438,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "accounting_journal": {
         "title": "Buku Besar & Jurnal Umum (General Ledger)",
-        "icon": "📚",
+        "icon": "",
         "perm": ["accounting_journal"],
         "category": "Keuangan",
         "tab": "accounting_journal",
         "view": {
-            "header_title": "📚 BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
+            "header_title": "BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
             "module": "desktop.views.accounting_journal_view",
             "class_name": "AccountingJournalView",
             "loader": "load_data",
@@ -452,7 +452,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "accounting_opening_balance": {
         "title": "Saldo Awal & Modal Usaha",
-        "icon": "💰",
+        "icon": "",
         "perm": ["accounting_opening_balance"],
         "category": "Keuangan",
         "action": "_open_opening_balance"
@@ -463,18 +463,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "pos": {
         "title": "Layar Transaksi Kasir POS [F1]",
-        "icon": "🛒",
+        "icon": "",
         "perm": ["pos"],
         "category": "Penjualan",
         "tab": "pos",
         "sidebar": {
             "order": 3,
             "title": "PENJUALAN [F1]",
-            "icon": "🛒",
+            "icon": "",
             "action": "pos"
         },
         "view": {
-            "header_title": "🛒 TERMINAL KASIR PENJUALAN (POS)",
+            "header_title": "TERMINAL KASIR PENJUALAN (POS)",
             "module": "desktop.views.pos_view",
             "class_name": "POSView",
             "loader": "load_pos",
@@ -483,12 +483,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "sales_return": {
         "title": "Retur Penjualan Kasir [F6]",
-        "icon": "🔄",
+        "icon": "",
         "perm": ["pos_return"],
         "category": "Penjualan",
         "tab": "sales_return",
         "view": {
-            "header_title": "🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            "header_title": "RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "module": "desktop.views.pos_sales_return_view",
             "class_name": "POSSalesReturnView",
             "loader": "load_data",
@@ -501,18 +501,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "shift": {
         "title": "Riwayat & Monitoring Sesi Shift (X-Report)",
-        "icon": "⏱️",
+        "icon": "",
         "perm": ["shift_open", "shift_close"],
         "category": "Tutup Periode",
         "tab": "shift",
         "sidebar": {
             "order": 10,
             "title": "SESI SHIFT",
-            "icon": "⏱️",
+            "icon": "",
             "action": "shift"
         },
         "view": {
-            "header_title": "⏱️ MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
+            "header_title": "MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
             "module": "desktop.views.shift_view",
             "class_name": "ShiftView",
             "loader": "refresh_shift_ui",
@@ -521,32 +521,32 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "shift_open": {
         "title": "Buka Shift Kasir Baru",
-        "icon": "⏱️",
+        "icon": "",
         "perm": ["shift_open", "shift_close"],
         "category": "Tutup Periode",
         "action": "_open_shift_modal"
     },
     "shift_close": {
         "title": "Tutup Sesi Shift Kasir",
-        "icon": "🔒",
+        "icon": "",
         "perm": ["shift_close"],
         "category": "Tutup Periode",
         "action": "_open_close_shift_modal"
     },
     "eod": {
         "title": "Tutup Hari / End of Day (Z-Report)",
-        "icon": "📊",
+        "icon": "",
         "perm": ["eod_z_report"],
         "category": "Tutup Periode",
         "tab": "eod",
         "sidebar": {
             "order": 11,
             "title": "TUTUP HARI (EOD)",
-            "icon": "📊",
+            "icon": "",
             "action": "eod"
         },
         "view": {
-            "header_title": "📊 PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
+            "header_title": "PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
             "module": "desktop.views.eod_view",
             "class_name": "EODView",
             "loader": "load_data",
@@ -555,12 +555,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "eom": {
         "title": "Tutup Bulan / Month End (EOM Report)",
-        "icon": "📅",
+        "icon": "",
         "perm": ["eom_closing"],
         "category": "Tutup Periode",
         "tab": "eom",
         "view": {
-            "header_title": "📅 PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
+            "header_title": "PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
             "module": "desktop.views.eom_view",
             "class_name": "EOMView",
             "loader": "load_data",
@@ -569,13 +569,13 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "closing_archive": {
         "title": "Arsip Riwayat Penutupan Periode",
-        "icon": "📑",
+        "icon": "",
         "perm": ["period_archive"],
         "category": "Tutup Periode",
         "separator_before": True,
         "tab": "closing_archive",
         "view": {
-            "header_title": "📑 ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
+            "header_title": "ARSIP & RIWAYAT LAPORAN PENUTUPAN PERIODE",
             "module": "desktop.views.closing_archive_view",
             "class_name": "ClosingArchiveView",
             "loader": "load_data",
@@ -588,7 +588,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "cash_movement": {
         "title": "Kas Masuk & Kas Keluar Laci (Non-POS)",
-        "icon": "💰",
+        "icon": "",
         "perm": ["shift_cash_move"],
         "category": "Transaksi Lain-lain",
         "action": "_open_cash_movement_modal"
@@ -599,14 +599,14 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "report_sales": {
         "title": "Laporan Penjualan (Ringkasan per Nota)",
-        "icon": "🧾",
+        "icon": "",
         "perm": ["report_sales"],
         "category": "Penjualan",
         "tab": "report_sales",
         "separator_before": True,
         "action": "_open_report_sales_summary",
         "view": {
-            "header_title": "📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
+            "header_title": "LAPORAN TRANSAKSI PENJUALAN KASIR",
             "module": "desktop.views.report_sales_view",
             "class_name": "ReportSalesView",
             "loader": "load_data",
@@ -615,26 +615,26 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_sales_detail": {
         "title": "Laporan Penjualan (Detail per Nota)",
-        "icon": "📋",
+        "icon": "",
         "perm": ["report_sales"],
         "category": "Penjualan",
         "action": "_open_report_sales_detail"
     },
     "report_sales_items": {
         "title": "Laporan Penjualan per Items / Produk",
-        "icon": "📦",
+        "icon": "",
         "perm": ["report_sales"],
         "category": "Penjualan",
         "action": "_open_report_sales_items"
     },
     "report_sales_return": {
         "title": "Laporan Retur Penjualan Konsumen",
-        "icon": "🔄",
+        "icon": "",
         "perm": ["report_sales_return"],
         "category": "Laporan-laporan",
         "tab": "report_sales_return",
         "view": {
-            "header_title": "🔄 LAPORAN RETUR PENJUALAN KONSUMEN",
+            "header_title": "LAPORAN RETUR PENJUALAN KONSUMEN",
             "module": "desktop.views.report_sales_return_view",
             "class_name": "ReportSalesReturnView",
             "loader": "load_data",
@@ -643,12 +643,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_purchase_bpb": {
         "title": "Laporan Pembelian & Penerimaan Barang (BPB / LPB)",
-        "icon": "🚚",
+        "icon": "",
         "perm": ["report_purchase_bpb"],
         "category": "Laporan-laporan",
         "tab": "report_purchase_bpb",
         "view": {
-            "header_title": "🚚 LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
+            "header_title": "LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
             "module": "desktop.views.report_purchase_bpb_view",
             "class_name": "ReportPurchaseBPBView",
             "loader": "load_data",
@@ -657,12 +657,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_purchase_return": {
         "title": "Laporan Retur Pembelian ke Supplier",
-        "icon": "↩️",
+        "icon": "",
         "perm": ["report_purchase_return"],
         "category": "Laporan-laporan",
         "tab": "report_purchase_return",
         "view": {
-            "header_title": "↩️ LAPORAN RETUR PEMBELIAN KE SUPPLIER",
+            "header_title": "LAPORAN RETUR PEMBELIAN KE SUPPLIER",
             "module": "desktop.views.report_purchase_return_view",
             "class_name": "ReportPurchaseReturnView",
             "loader": "load_data",
@@ -671,40 +671,40 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_accounting_ap": {
         "title": "Laporan Utang Usaha ke Supplier (AP)",
-        "icon": "📑",
+        "icon": "",
         "perm": ["accounting_ap"],
         "category": "Laporan-laporan",
         "tab": "accounting_ap"
     },
     "report_accounting_ar": {
         "title": "Laporan Piutang Dagang Konsumen (AR)",
-        "icon": "💳",
+        "icon": "",
         "perm": ["accounting_ar"],
         "category": "Laporan-laporan",
         "tab": "accounting_ar"
     },
     "report_tax": {
         "title": "Laporan Rekapitulasi PPN & e-Faktur Pajak",
-        "icon": "⚖️",
+        "icon": "",
         "perm": ["report_tax_recap"],
         "category": "Laporan-laporan",
         "tab": "report_tax_recap"
     },
     "report_stock_inventory": {
         "title": "Laporan Saldo & Posisi Stok Barang",
-        "icon": "📦",
+        "icon": "",
         "perm": ["inventory_opname", "report_stock_card"],
         "category": "Laporan-laporan",
         "tab": "inventory"
     },
     "report_stock_card": {
         "title": "Kartu Stok Persediaan Barang",
-        "icon": "📋",
+        "icon": "",
         "perm": ["report_stock_card"],
         "category": "Laporan-laporan",
         "tab": "report_stock_card",
         "view": {
-            "header_title": "📋 KARTU STOK PERSEDIAAN BARANG",
+            "header_title": "KARTU STOK PERSEDIAAN BARANG",
             "module": "desktop.views.report_stock_card_view",
             "class_name": "ReportStockCardView",
             "loader": "load_data",
@@ -713,12 +713,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_movement_summary": {
         "title": "Laporan Rekapitulasi Mutasi Stok",
-        "icon": "📊",
+        "icon": "",
         "perm": ["report_movement_summary"],
         "category": "Laporan-laporan",
         "tab": "report_movement_summary",
         "view": {
-            "header_title": "📊 LAPORAN REKAPITULASI MUTASI STOK",
+            "header_title": "LAPORAN REKAPITULASI MUTASI STOK",
             "module": "desktop.views.report_movement_summary_view",
             "class_name": "ReportMovementSummaryView",
             "loader": "load_data",
@@ -727,12 +727,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_kkso": {
         "title": "Laporan Hasil Stock Opname (KKSO)",
-        "icon": "📑",
+        "icon": "",
         "perm": ["inventory_kkso_report"],
         "category": "Laporan-laporan",
         "tab": "report_kkso",
         "view": {
-            "header_title": "📑 LAPORAN HASIL STOCK OPNAME (KKSO)",
+            "header_title": "LAPORAN HASIL STOCK OPNAME (KKSO)",
             "module": "desktop.views.report_kkso_view",
             "class_name": "ReportKKSOView",
             "loader": "load_data",
@@ -741,12 +741,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "report_financial": {
         "title": "Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan)",
-        "icon": "📊",
+        "icon": "",
         "perm": ["report_financial"],
         "category": "Laporan-laporan",
         "tab": "report_financial",
         "view": {
-            "header_title": "📊 LAPORAN KEUANGAN BACKOFFICE (NERACA, LABA RUGI, ARUS KAS)",
+            "header_title": "LAPORAN KEUANGAN BACKOFFICE (NERACA, LABA RUGI, ARUS KAS)",
             "module": "desktop.views.report_financial_view",
             "class_name": "ReportFinancialView",
             "loader": "load_data",
@@ -759,21 +759,21 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "about_app": {
         "title": "Tentang TOKOKU POS",
-        "icon": "ℹ️",
+        "icon": "",
         "perm": None,
         "category": "About",
         "action": "_show_about_dialog"
     },
     "shortcuts": {
         "title": "Tombol Pintas Keyboard Kasir",
-        "icon": "⌨️",
+        "icon": "",
         "perm": None,
         "category": "About",
         "action": "_show_shortcuts_dialog"
     },
     "log_viewer": {
         "title": "Lihat Log Aktivitas Program",
-        "icon": "📋",
+        "icon": "",
         "perm": None,
         "category": "About",
         "separator_before": True,
@@ -781,7 +781,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "log_folder": {
         "title": "Buka Folder File Log (logs/)",
-        "icon": "📂",
+        "icon": "",
         "perm": None,
         "category": "About",
         "action": "_open_log_folder"
@@ -792,51 +792,51 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # -------------------------------------------------------------------------
     "login": {
         "title": "Login / Logout",
-        "icon": "👤",
+        "icon": "",
         "perm": None,
         "sidebar": {
             "order": 1,
             "title": "LOGIN",
-            "icon": "👤",
+            "icon": "",
             "action": "_toggle_login_action"
         }
     },
     "retur_sales": {
         "title": "Retur Penjualan Kasir [F6]",
-        "icon": "↩️",
+        "icon": "",
         "perm": ["pos_return"],
         "sidebar": {
             "order": 4,
             "title": "RETUR PENJUALAN [F6]",
-            "icon": "↩️",
+            "icon": "",
             "action": "open_pos_sales_return"
         }
     },
     "pembelian": {
         "title": "Pembelian (PO)",
-        "icon": "🚚",
+        "icon": "",
         "perm": ["purchase_order", "purchase_receipt", "purchase_request"],
         "sidebar": {
             "order": 5,
             "title": "PEMBELIAN (PO)",
-            "icon": "🚚",
+            "icon": "",
             "action": "_open_procurement_po"
         }
     },
     "retur_buy": {
         "title": "Retur Pembelian",
-        "icon": "↪️",
+        "icon": "",
         "perm": ["purchase_return"],
         "sidebar": {
             "order": 6,
             "title": "RETUR PEMBELIAN",
-            "icon": "↪️",
+            "icon": "",
             "action": "_open_procurement_return"
         }
     },
     "master_data": {
         "title": "Master Data",
-        "icon": "📁",
+        "icon": "",
         "perm": [
             "master_products", "master_customers", "master_suppliers",
             "master_units", "master_categories", "master_racks", "master_promos"
@@ -844,18 +844,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "sidebar": {
             "order": 8,
             "title": "MASTER DATA",
-            "icon": "📁",
+            "icon": "",
             "action": "master_products"
         }
     },
     "keluar": {
         "title": "Keluar Aplikasi",
-        "icon": "🚪",
+        "icon": "",
         "perm": None,
         "sidebar": {
             "order": 12,
             "title": "KELUAR",
-            "icon": "🚪",
+            "icon": "",
             "action": "_do_exit_app"
         }
     }
@@ -1100,7 +1100,7 @@ class LazyViewRegistry(dict):
             return super().__getitem__(key)
 
         # Buat instance baru secara on-demand
-        logger.info(f"⚡ Lazy Instantiating view: '{canonical}' (dipicu oleh akses '{key}')...")
+        logger.info(f"Lazy Instantiating view: '{canonical}' (dipicu oleh akses '{key}')...")
         view_cls = self.get_view_class(canonical)
         instance = view_cls(self.view_stack, self.main_window)
         instance.grid(row=0, column=0, sticky="nsew")

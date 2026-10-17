@@ -113,7 +113,7 @@ class ReceiptTemplateDialog(StandardModal):
             title="Pengaturan & Desain Tampilan Nota Kasir",
             width=dlg_w,
             height=dlg_h,
-            icon_symbol="🧾",
+            icon_symbol="",
             resizable=True
         )
 
@@ -133,7 +133,7 @@ class ReceiptTemplateDialog(StandardModal):
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
         btn_test_print = create_btn_primary(
-            self.bottom_bar, text="🖨️ Tes Cetak ke Printer", size="sm", command=self._do_test_print
+            self.bottom_bar, text="Tes Cetak ke Printer", size="sm", command=self._do_test_print
         )
         btn_test_print.pack(side="right", padx=(SP_0, SP_8))
 
@@ -184,7 +184,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         # Top Control: Ukuran Kertas & Format Kolom
         grp_paper = tk.LabelFrame(
-            form_content, text=" 🖨️ Pilihan Format Kertas & Tata Letak ", font=FONT_LABEL,
+            form_content, text="Pilihan Format Kertas & Tata Letak", font=FONT_LABEL,
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_paper.pack(fill="x", pady=(SP_0, SP_4))
@@ -218,14 +218,14 @@ class ReceiptTemplateDialog(StandardModal):
         lbl_spacing.pack(side="left", padx=(SP_0, SP_8))
 
         btn_center_3 = tk.Button(
-            margin_box, text="🎯 Rata Tengah (3)", font=(FONT_NAME, 8, "bold"),
+            margin_box, text="Rata Tengah (3)", font=(FONT_NAME, 8, "bold"),
             bg=BG_MODAL_CANVAS, fg=COLOR_BLUE, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
             padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
         )
         btn_center_3.pack(side="left", padx=(SP_0, SP_6))
 
         btn_center_5 = tk.Button(
-            margin_box, text="🎯 Roll 80mm (5)", font=FONT_MICRO,
+            margin_box, text="Roll 80mm (5)", font=FONT_MICRO,
             bg=BG_MODAL_CANVAS, fg=COLOR_SKY_DARK, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
             padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(5), self._update_preview()]
         )
@@ -255,7 +255,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         # Section 1: Header Nota
         grp_header = tk.LabelFrame(
-            form_content, text=" 🏢 Header & Identitas Toko ", font=FONT_LABEL,
+            form_content, text="Header & Identitas Toko", font=FONT_LABEL,
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_header.pack(fill="x", pady=SP_2)
@@ -298,7 +298,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         # Section 2: Format Item Belanja
         grp_item = tk.LabelFrame(
-            form_content, text=" 🛒 Format Detail Item Belanja ", font=FONT_LABEL,
+            form_content, text="Format Detail Item Belanja", font=FONT_LABEL,
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_item.pack(fill="x", pady=SP_4)
@@ -313,7 +313,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         # Section 3: Footer & Pesan Struk
         grp_footer = tk.LabelFrame(
-            form_content, text=" 🧾 Footer & Pesan Penutup Struk ", font=FONT_LABEL,
+            form_content, text="Footer & Pesan Penutup Struk", font=FONT_LABEL,
             fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
         )
         grp_footer.pack(fill="x", pady=SP_2)
@@ -354,7 +354,7 @@ class ReceiptTemplateDialog(StandardModal):
         preview_header.pack(fill="x")
 
         tk.Label(
-            preview_header, text="🖨️ Live Preview Nota",
+            preview_header, text="Live Preview Nota",
             font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 

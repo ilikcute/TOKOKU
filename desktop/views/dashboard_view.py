@@ -1,6 +1,9 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from datetime import datetime
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.gui.dashboard")
 
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE, BG_HEADER_WHITE, BG_MAIN, BG_SURFACE_CARD,
@@ -85,7 +88,7 @@ class DashboardView(tk.Frame):
         info_left.pack(side="left", fill="x", expand=True)
 
         self.lbl_title = tk.Label(
-            info_left, text="🏢 DASHBOARD EKSEKUTIF & LAPORAN REALTIME",
+            info_left, text="DASHBOARD EKSEKUTIF & LAPORAN REALTIME",
             font=(FONT_NAME, 12, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
         )
         self.lbl_title.pack(anchor="w")
@@ -107,13 +110,13 @@ class DashboardView(tk.Frame):
         self.lbl_last_sync.pack(side="left", padx=(SP_0, SP_10))
 
         self.btn_refresh = create_btn_secondary(
-            action_right, text="🔄 Segarkan", command=self.load_data
+            action_right, text="Segarkan", command=self.load_data
         )
         self.btn_refresh.pack(side="left")
 
     def _build_kpi_metrics(self, parent):
         tk.Label(
-            parent, text="📊 INDIKATOR KINERJA UTAMA (KPI) HARI INI",
+            parent, text="INDIKATOR KINERJA UTAMA (KPI) HARI INI",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN_CANVAS
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
@@ -122,35 +125,35 @@ class DashboardView(tk.Frame):
 
         # Card 1: Omset Penjualan Bersih
         c1 = self._create_metric_card(
-            grid, "💰 OMSET PENJUALAN", "today_sales", "Rp 0", COLOR_SUCCESS,
+            grid, "OMSET PENJUALAN", "today_sales", "Rp 0", COLOR_SUCCESS,
             sub_key="today_sales_sub", sub_default="0 Trx | Avg: Rp 0"
         )
         c1.grid(row=0, column=0, padx=SP_2, pady=SP_2, sticky="nsew")
 
         # Card 2: Retur Penjualan
         c2 = self._create_metric_card(
-            grid, "🔄 RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
+            grid, "RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
             sub_key="today_return_sub", sub_default="0 Kasus Retur"
         )
         c2.grid(row=0, column=1, padx=SP_2, pady=SP_2, sticky="nsew")
 
         # Card 3: Metode Pembayaran
         c3 = self._create_metric_card(
-            grid, "💳 PEMBAYARAN", "pay_breakdown_title", "CASH / QRIS / EDC", COLOR_BLUE,
+            grid, "PEMBAYARAN", "pay_breakdown_title", "CASH / QRIS / EDC", COLOR_BLUE,
             sub_key="pay_breakdown_sub", sub_default="Cash: Rp 0 | QRIS: Rp 0"
         )
         c3.grid(row=0, column=2, padx=SP_2, pady=SP_2, sticky="nsew")
 
         # Card 4: Status Stok & Inventori
         c4 = self._create_metric_card(
-            grid, "📦 PERSEDIAAN", "total_products", "0 Item Aktif", COLOR_PRIMARY,
+            grid, "PERSEDIAAN", "total_products", "0 Item Aktif", COLOR_PRIMARY,
             sub_key="stock_sub", sub_default="Stok Kritis: 0"
         )
         c4.grid(row=0, column=3, padx=SP_2, pady=SP_2, sticky="nsew")
 
         # Card 5: Sesi Kasir & Operasional
         c5 = self._create_metric_card(
-            grid, "⏱️ OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
+            grid, "OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
             sub_key="shift_sub", sub_default="Station: POS-01"
         )
         c5.grid(row=0, column=4, padx=SP_2, pady=SP_2, sticky="nsew")
@@ -194,7 +197,7 @@ class DashboardView(tk.Frame):
 
         # Left: Compact Linear Hourly Sales Trend Chart (Grafik Garis / Linear Area)
         left_box = tk.LabelFrame(
-            charts_row, text="  📈 GRAFIK TREN PENJUALAN PER JAM (HARI INI)  ",
+            charts_row, text="GRAFIK TREN PENJUALAN PER JAM (HARI INI)",
             bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_8, pady=SP_6
         )
         left_box.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
@@ -207,7 +210,7 @@ class DashboardView(tk.Frame):
 
         # Right: Category Distribution
         right_box = tk.LabelFrame(
-            charts_row, text="  🍩 KONTRIBUSI KATEGORI TERLARIS (HARI INI)  ",
+            charts_row, text="KONTRIBUSI KATEGORI TERLARIS (HARI INI)",
             bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_8, pady=SP_6, width=320
         )
         right_box.pack(side="right", fill="both", padx=(SP_4, SP_0))
@@ -228,7 +231,7 @@ class DashboardView(tk.Frame):
 
         # Left: Top 10 Best Selling Products Today
         top_box = tk.LabelFrame(
-            split_frame, text="  🔥 10 PRODUK TERLARIS HARI INI  ",
+            split_frame, text="10 PRODUK TERLARIS HARI INI",
             bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_6, pady=SP_6
         )
         top_box.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
@@ -258,7 +261,7 @@ class DashboardView(tk.Frame):
 
         # Right: Recent 10 Transactions Live Feed Today
         recent_box = tk.LabelFrame(
-            split_frame, text="  🕒 10 TRANSAKSI PENJUALAN TERAKHIR (HARI INI)  ",
+            split_frame, text="10 TRANSAKSI PENJUALAN TERAKHIR (HARI INI)",
             bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_6, pady=SP_6
         )
         recent_box.pack(side="right", fill="both", expand=True, padx=(SP_4, SP_0))
@@ -456,7 +459,7 @@ class DashboardView(tk.Frame):
         if user:
             store_name = client_config.get("store_name", "EMS SOFT")
             station = client_config.get("station_id", "POS-01")
-            self.lbl_title.configure(text=f"🏢 {store_name.upper()} - DASHBOARD EKSEKUTIF & ANALITIK")
+            self.lbl_title.configure(text=f"{store_name.upper()} - DASHBOARD EKSEKUTIF & ANALITIK")
             self.lbl_subinfo.configure(
                 text=f"Station: {station} | Operator: {user['full_name']} ({user['role'].upper()}) | Live Monitoring Hari Ini"
             )
@@ -504,7 +507,7 @@ class DashboardView(tk.Frame):
             low_stock = data.get("low_stock_count", 0)
             self.cards["total_products"].configure(text=f"{tot_prod} Item")
             self.cards["stock_sub"].configure(
-                text=f"⚠️ Kritis: {low_stock} Item"
+                text=f"Kritis: {low_stock} Item"
             )
 
             # 5. Update Card 5: Shifts

@@ -29,26 +29,26 @@ def test_inventory_view_compact_mode_and_buttons():
         root.update_idletasks()
 
         # Tombol Segarkan, KKSO, Koreksi Stok, dan Reset harus dalam label ringkas
-        assert inv.btn_ref.cget("text") == "🔄 Segarkan"
-        assert inv.btn_kkso_start.cget("text") == "📋 KKSO"
-        assert inv.btn_so_single.cget("text") == "📝 Koreksi Stok"
-        assert inv.btn_reset_filter.cget("text") == "🔄 Reset"
+        assert inv.btn_ref.cget("text") == "Segarkan"
+        assert inv.btn_kkso_start.cget("text") == "KKSO"
+        assert inv.btn_so_single.cget("text") == "Koreksi Stok"
+        assert inv.btn_reset_filter.cget("text") == "Reset"
         assert inv.paginator.compact is True
 
         # 2. Toggle to Full / Non-compact mode
         inv.set_compact_mode(False)
-        assert inv.btn_ref.cget("text") == "🔄 Segarkan Data"
-        assert inv.btn_kkso_start.cget("text") == "📋 Kertas Kerja SO (KKSO)"
-        assert inv.btn_so_single.cget("text") == "📝 Koreksi Stok Satuan"
-        assert inv.btn_reset_filter.cget("text") == "🔄 Reset Filter"
+        assert inv.btn_ref.cget("text") == "Segarkan Data"
+        assert inv.btn_kkso_start.cget("text") == "Kertas Kerja SO (KKSO)"
+        assert inv.btn_so_single.cget("text") == "Koreksi Stok Satuan"
+        assert inv.btn_reset_filter.cget("text") == "Reset Filter"
         assert inv.paginator.compact is False
 
         # 3. Toggle back to Compact mode
         inv.set_compact_mode(True)
-        assert inv.btn_ref.cget("text") == "🔄 Segarkan"
-        assert inv.btn_kkso_start.cget("text") == "📋 KKSO"
-        assert inv.btn_so_single.cget("text") == "📝 Koreksi Stok"
-        assert inv.btn_reset_filter.cget("text") == "🔄 Reset"
+        assert inv.btn_ref.cget("text") == "Segarkan"
+        assert inv.btn_kkso_start.cget("text") == "KKSO"
+        assert inv.btn_so_single.cget("text") == "Koreksi Stok"
+        assert inv.btn_reset_filter.cget("text") == "Reset"
         assert inv.paginator.compact is True
 
         # Clean up

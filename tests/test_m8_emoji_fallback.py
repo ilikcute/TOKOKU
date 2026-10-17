@@ -136,7 +136,8 @@ class TestNavigationRegistryEmojiFallback:
             assert "TERMINAL KASIR PENJUALAN (POS)" in title
 
     def test_get_tab_title_with_emoji_when_supported(self):
-        with patch.object(nav_reg, "EMOJI_SUPPORTED", True):
+        with patch.object(nav_reg, "EMOJI_SUPPORTED", True), \
+             patch.dict(nav_reg.FEATURE_REGISTRY["pos"]["view"], {"header_title": "🛒 TERMINAL KASIR PENJUALAN (POS)"}):
             title = nav_reg.get_tab_title("pos")
             assert "🛒" in title
 
@@ -148,7 +149,8 @@ class TestNavigationRegistryEmojiFallback:
             assert action == "dashboard"
 
     def test_get_sidebar_item_info_icon_preserved_when_supported(self):
-        with patch.object(nav_reg, "EMOJI_SUPPORTED", True):
+        with patch.object(nav_reg, "EMOJI_SUPPORTED", True), \
+             patch.dict(nav_reg.FEATURE_REGISTRY["dashboard"]["sidebar"], {"icon": "🏠"}):
             icon, title, action = nav_reg.get_sidebar_item_info("dashboard")
             assert icon == "🏠"
             assert title == "DASHBOARD"

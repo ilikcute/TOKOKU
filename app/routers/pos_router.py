@@ -1,26 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional, Any, Dict, Union
+from typing import List, Optional, Any, Dict
 from datetime import datetime, date, timedelta
 import time
 import uuid
 
 from app.database import get_db
 from app.models import (
-    Product, ProductStock, RackShelf, ShiftLog, Transaction, TransactionDetail,
+    Product, ProductStock, ShiftLog, Transaction, TransactionDetail,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
     Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
     Category
 )
 
-from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, SalesReturnOutSchema
-from app.auth import get_current_user, require_permission
+from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema
+from app.auth import require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings
-from app.utils.money import to_decimal, quantize_money, money_to_float, ZERO_MONEY
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
 

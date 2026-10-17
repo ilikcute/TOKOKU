@@ -37,7 +37,7 @@ class ShortcutsDialog(StandardModal):
             subtitle="Panduan tombol cepat untuk mempercepat transaksi di layar kasir POS & navigasi sistem",
             width=680,
             height=620,
-            icon_symbol="⌨️",
+            icon_symbol="",
             resizable=True
         )
         self._build_ui()
@@ -81,7 +81,7 @@ class ShortcutsDialog(StandardModal):
         self.bind("<Destroy>", self._on_destroy_cleanup)
 
         # 1. SECTION: FUNGSI UTAMA KASIR POS (F1 - F12)
-        self._create_section_header(scroll_frame, "⚡ 1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
+        self._create_section_header(scroll_frame, "1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
 
         pos_shortcuts = [
             ("[ F1 ]", "Cari Produk / Buka Layar Kasir", "Di Layar POS: Buka dialog pencarian & lookup katalog produk\nDi Layar Lain: Pintasan cepat membuka layar kasir POS"),
@@ -101,7 +101,7 @@ class ShortcutsDialog(StandardModal):
         self._render_shortcut_grid(scroll_frame, pos_shortcuts)
 
         # 2. SECTION: OPERASIONAL KERANJANG & PINTASAN CEPAT
-        self._create_section_header(scroll_frame, "🛒 2. OPERASIONAL KERANJANG & NAVIGASI SISTEM")
+        self._create_section_header(scroll_frame, "2. OPERASIONAL KERANJANG & NAVIGASI SISTEM")
 
         cart_shortcuts = [
             ("[ Delete / Del ]", "Hapus Item Terpilih", "Hapus baris item produk yang sedang disorot di tabel keranjang belanja"),

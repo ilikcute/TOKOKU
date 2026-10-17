@@ -71,7 +71,7 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         tk.Label(
-            header, text="📄 DOKUMEN FAKTUR PAJAK STANDAR / KOMERSIAL",
+            header, text="DOKUMEN FAKTUR PAJAK STANDAR / KOMERSIAL",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
@@ -87,7 +87,7 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", command=self.destroy, padx=SP_16, pady=SP_6
+            bottom_bar, text="Tutup", command=self.destroy, padx=SP_16, pady=SP_6
         )
         btn_close.pack(side="right")
 
@@ -243,7 +243,7 @@ class ReportTaxRecapView(tk.Frame):
         title_left.pack(side="left")
 
         tk.Label(
-            title_left, text="⚖️ REKAPITULASI PPN & e-FAKTUR PAJAK",
+            title_left, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
             font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE
         ).pack(anchor="w")
 
@@ -267,7 +267,7 @@ class ReportTaxRecapView(tk.Frame):
         tb.pack(fill="x")
 
         # Store Combobox
-        tk.Label(tb, text="🏪 Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb, text="Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_store = ttk.Combobox(tb, values=["Semua Cabang / Toko"], state="readonly", width=18)
         self.cb_store.current(0)
         self.cb_store.pack(side="left", padx=(SP_0, SP_10), ipady=2)
@@ -281,7 +281,7 @@ class ReportTaxRecapView(tk.Frame):
         btn_last_month.pack(side="left", padx=(SP_0, SP_8))
 
         # Date Pickers
-        tk.Label(tb, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         first_day_month = get_today_wib().replace(day=1)
         self.ent_start_date = ctk.CTkEntry(
@@ -292,7 +292,7 @@ class ReportTaxRecapView(tk.Frame):
         self.ent_start_date.insert(0, first_day_month.strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_4))
 
@@ -306,22 +306,22 @@ class ReportTaxRecapView(tk.Frame):
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Action Buttons on Right
-        btn_filter = create_btn_primary(tb, text="🔍 Tampilkan", command=self.load_data, size="sm")
+        btn_filter = create_btn_primary(tb, text="Tampilkan", command=self.load_data, size="sm")
         btn_filter.pack(side="left", padx=SP_2)
 
         # Export Buttons
         btn_efaktur = create_btn_success(
-            tb, text="📄 Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
+            tb, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
         )
         btn_efaktur.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_excel = create_btn_outline(
-            tb, text="📊 Export Rekap (Excel)", command=self._export_excel, size="sm"
+            tb, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
         )
         btn_export_excel.pack(side="right", padx=(SP_0, SP_4))
 
@@ -339,22 +339,22 @@ class ReportTaxRecapView(tk.Frame):
 
         # Tab 1: Form Induk SPT Masa
         self.tab_spt = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_spt, text="  📋 Form Rekonsiliasi SPT Masa PPN  ")
+        self.notebook.add(self.tab_spt, text="Form Rekonsiliasi SPT Masa PPN")
         self._build_tab_spt()
 
         # Tab 2: Pajak Keluaran
         self.tab_keluaran = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_keluaran, text="  📈 Pajak Keluaran (Penjualan)  ")
+        self.notebook.add(self.tab_keluaran, text="Pajak Keluaran (Penjualan)")
         self._build_tab_keluaran()
 
         # Tab 3: Pajak Masukan
         self.tab_masukan = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_masukan, text="  📦 Pajak Masukan (BPB Pembelian)  ")
+        self.notebook.add(self.tab_masukan, text="Pajak Masukan (BPB Pembelian)")
         self._build_tab_masukan()
 
         # Tab 4: Pembalikan Retur
         self.tab_retur = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_retur, text="  ↩️ Nota Retur (Pembalik Pajak)  ")
+        self.notebook.add(self.tab_retur, text="Nota Retur (Pembalik Pajak)")
         self._build_tab_retur()
 
     def _build_kpi_cards(self):
@@ -372,7 +372,7 @@ class ReportTaxRecapView(tk.Frame):
         c1.grid(row=0, column=0, sticky="nsew", padx=(0, SP_4), pady=0)
         p1 = tk.Frame(c1, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p1.pack(fill="both", expand=True)
-        tk.Label(p1, text="📈 PPN KELUARAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(p1, text="PPN KELUARAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.lbl_kpi_keluaran_bruto = tk.Label(p1, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD)
         self.lbl_kpi_keluaran_bruto.pack(anchor="w", pady=(SP_2, SP_0))
         self.lbl_sub_keluaran = tk.Label(p1, text="DPP: Rp 0 | 0 Trx", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
@@ -383,7 +383,7 @@ class ReportTaxRecapView(tk.Frame):
         c2.grid(row=0, column=1, sticky="nsew", padx=SP_4, pady=0)
         p2 = tk.Frame(c2, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p2.pack(fill="both", expand=True)
-        tk.Label(p2, text="↩️ RETUR PENJUALAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(p2, text="RETUR PENJUALAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.lbl_kpi_retur_jual = tk.Label(p2, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_kpi_retur_jual.pack(anchor="w", pady=(SP_2, SP_0))
         self.lbl_sub_retur_jual = tk.Label(p2, text="Pengurang Keluaran", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
@@ -394,7 +394,7 @@ class ReportTaxRecapView(tk.Frame):
         c3.grid(row=0, column=2, sticky="nsew", padx=SP_4, pady=0)
         p3 = tk.Frame(c3, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p3.pack(fill="both", expand=True)
-        tk.Label(p3, text="📦 PPN MASUKAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(p3, text="PPN MASUKAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.lbl_kpi_masukan_bruto = tk.Label(p3, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
         self.lbl_kpi_masukan_bruto.pack(anchor="w", pady=(SP_2, SP_0))
         self.lbl_sub_masukan = tk.Label(p3, text="DPP: Rp 0 | 0 BPB", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
@@ -405,7 +405,7 @@ class ReportTaxRecapView(tk.Frame):
         c4.grid(row=0, column=3, sticky="nsew", padx=SP_4, pady=0)
         p4 = tk.Frame(c4, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p4.pack(fill="both", expand=True)
-        tk.Label(p4, text="↩️ RETUR PEMBELIAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(p4, text="RETUR PEMBELIAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         self.lbl_kpi_retur_beli = tk.Label(p4, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_kpi_retur_beli.pack(anchor="w", pady=(SP_2, SP_0))
         self.lbl_sub_retur_beli = tk.Label(p4, text="Pengurang Masukan", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
@@ -416,7 +416,7 @@ class ReportTaxRecapView(tk.Frame):
         c5.grid(row=0, column=4, sticky="nsew", padx=(SP_4, 0), pady=0)
         p5 = tk.Frame(c5, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p5.pack(fill="both", expand=True)
-        self.lbl_kpi_badge_title = tk.Label(p5, text="⚖️ STATUS SPT MASA", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_kpi_badge_title = tk.Label(p5, text="STATUS SPT MASA", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_kpi_badge_title.pack(anchor="w")
         self.lbl_kpi_status_nominal = tk.Label(p5, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
         self.lbl_kpi_status_nominal.pack(anchor="w", pady=(SP_2, SP_0))
@@ -464,7 +464,7 @@ class ReportTaxRecapView(tk.Frame):
         action_bar.pack(fill="x", side="bottom")
 
         btn_preview_inv = create_btn_primary(
-            action_bar, text="👁️ Pratinjau / Cetak Faktur Pajak Standar",
+            action_bar, text="Pratinjau / Cetak Faktur Pajak Standar",
             command=self._on_preview_invoice_click, size="sm"
         )
         btn_preview_inv.pack(side="left")
@@ -638,7 +638,7 @@ class ReportTaxRecapView(tk.Frame):
     # Pemuatan Data (API Call)
     # -------------------------------------------------------------------------
     def load_data(self):
-        self.lbl_status_sync.config(text="⏳ Memuat data pajak...", fg=COLOR_YELLOW)
+        self.lbl_status_sync.config(text="Memuat data pajak...", fg=COLOR_YELLOW)
         start_date = self.ent_start_date.get().strip()
         end_date = self.ent_end_date.get().strip()
 
@@ -668,7 +668,7 @@ class ReportTaxRecapView(tk.Frame):
             if not self.winfo_exists():
                 return
             if not res.get("success"):
-                self.lbl_status_sync.config(text="✕ Gagal memuat", fg=COLOR_RED)
+                self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
                 messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{res.get('error')}", parent=self)
                 return
 
@@ -686,7 +686,7 @@ class ReportTaxRecapView(tk.Frame):
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            self.lbl_status_sync.config(text="✕ Gagal memuat", fg=COLOR_RED)
+            self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
             messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_callback, on_error=_on_error, root=self)
@@ -726,15 +726,15 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_retur_beli.config(text=f"Netto: {format_rupiah(masuk_bruto - retur_masuk)} | {jml_ret_beli} Dok")
 
         if kurang_bayar > 0:
-            self.lbl_kpi_badge_title.config(text="⚖️ SPT: KURANG BAYAR (KB)", fg=COLOR_RED)
+            self.lbl_kpi_badge_title.config(text="SPT: KURANG BAYAR (KB)", fg=COLOR_RED)
             self.lbl_kpi_status_nominal.config(text=format_rupiah(kurang_bayar), fg=COLOR_RED)
             self.lbl_sub_status.config(text="Harus Disetor ke Kas Negara", fg=COLOR_RED)
         elif lebih_bayar > 0:
-            self.lbl_kpi_badge_title.config(text="⚖️ SPT: LEBIH BAYAR (LB)", fg=COLOR_CYAN)
+            self.lbl_kpi_badge_title.config(text="SPT: LEBIH BAYAR (LB)", fg=COLOR_CYAN)
             self.lbl_kpi_status_nominal.config(text=format_rupiah(lebih_bayar), fg=COLOR_CYAN)
             self.lbl_sub_status.config(text="Dapat Dikompensasikan", fg=COLOR_CYAN)
         else:
-            self.lbl_kpi_badge_title.config(text="⚖️ SPT: NIHIL (SEIMBANG)", fg=COLOR_GREEN)
+            self.lbl_kpi_badge_title.config(text="SPT: NIHIL (SEIMBANG)", fg=COLOR_GREEN)
             self.lbl_kpi_status_nominal.config(text="Rp 0", fg=COLOR_GREEN)
             self.lbl_sub_status.config(text="PPN Keluaran = Masukan", fg=COLOR_GREEN)
 
@@ -830,7 +830,7 @@ class ReportTaxRecapView(tk.Frame):
             tag = get_zebra_tag(idx)
             val = (
                 idx,
-                "↩️ Retur Jual (POS)",
+                "Retur Jual (POS)",
                 sr.get("return_no", "-"),
                 sr.get("return_date", "-"),
                 sr.get("ref_transaction_no", "-"),
@@ -848,7 +848,7 @@ class ReportTaxRecapView(tk.Frame):
             tag = get_zebra_tag(idx)
             val = (
                 idx,
-                "↩️ Retur Beli (Supplier)",
+                "Retur Beli (Supplier)",
                 pr.get("return_no", "-"),
                 pr.get("return_date", "-"),
                 pr.get("ref_receipt_no", "-"),
@@ -901,7 +901,7 @@ class ReportTaxRecapView(tk.Frame):
 
         header = tk.Frame(dialog, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x")
-        tk.Label(header, text="📄 EKSPOR CSV e-FAKTUR DJP", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
+        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
 
         body = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_16)
         body.pack(fill="both", expand=True)
@@ -926,7 +926,7 @@ class ReportTaxRecapView(tk.Frame):
             dialog.destroy()
             self._execute_efaktur_export(chosen_type)
 
-        btn_exp = create_btn_success(btn_box, text="📥 Unduh CSV e-Faktur", command=_do_export, padx=SP_16, pady=SP_6)
+        btn_exp = create_btn_success(btn_box, text="Unduh CSV e-Faktur", command=_do_export, padx=SP_16, pady=SP_6)
         btn_exp.pack(side="right")
 
         btn_cancel = create_btn_cancel(btn_box, text="Batal", command=dialog.destroy, padx=SP_12, pady=SP_6)
@@ -986,7 +986,7 @@ class ReportTaxRecapView(tk.Frame):
                     f.write(csv_content)
 
                 info_msg = (
-                    f"✅ File CSV e-Faktur DJP Berhasil Dibuat!\n\n"
+                    f"File CSV e-Faktur DJP Berhasil Dibuat!\n\n"
                     f"• Lokasi File   : {target_file}\n"
                     f"• Jenis Dokumen : {doc_type.upper()}\n"
                     f"• Jumlah Faktur : {tot_rec} Dokumen\n"

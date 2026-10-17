@@ -88,7 +88,7 @@ class DatePickerModal(tk.Toplevel):
         header.pack_propagate(False)
 
         tk.Label(
-            header, text="📅 PILIH TANGGAL (KALENDER)", font=FONT_SECTION,
+            header, text="PILIH TANGGAL (KALENDER)", font=FONT_SECTION,
             fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
@@ -97,19 +97,19 @@ class DatePickerModal(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_clear = create_btn_secondary(
-            bottom_bar, text="✕ Kosongkan", size="sm",
+            bottom_bar, text="Kosongkan", size="sm",
             command=self._clear_and_close
         )
         btn_clear.pack(side="left")
 
         btn_set = create_btn_success(
-            bottom_bar, text="✓ Terapkan Tanggal", size="sm",
+            bottom_bar, text="Terapkan Tanggal", size="sm",
             command=self._confirm_and_close
         )
         btn_set.pack(side="right")
 
         btn_today = create_btn_primary(
-            bottom_bar, text="📅 Hari Ini", size="sm",
+            bottom_bar, text="Hari Ini", size="sm",
             command=self._select_today
         )
         btn_today.pack(side="right", padx=(SP_0, SP_8))

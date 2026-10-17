@@ -59,7 +59,7 @@ class ManualJournalModal(tk.Toplevel):
         self.accounts_list = accounts_list or []
         self.on_saved = on_saved
 
-        self.title("➕ Input Jurnal Manual / Koreksi Pembukuan")
+        self.title("Input Jurnal Manual / Koreksi Pembukuan")
         w = scale_dpi(880)
         h = scale_dpi(640)
         center_window(self, w, h, parent)
@@ -78,7 +78,7 @@ class ManualJournalModal(tk.Toplevel):
         hdr = ctk.CTkFrame(self, fg_color=BG_MODAL_HEADER, corner_radius=0)
         hdr.pack(fill="x")
         ctk.CTkLabel(
-            hdr, text="➕ INPUT JURNAL MANUAL / PENYESUAIAN",
+            hdr, text="INPUT JURNAL MANUAL / PENYESUAIAN",
             font=ctk.CTkFont(family=FONT_NAME, size=15, weight="bold"),
             text_color=TEXT_WHITE
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
@@ -99,7 +99,7 @@ class ManualJournalModal(tk.Toplevel):
         self.ent_date = ctk.CTkEntry(r1, width=scale_dpi(110), font=ctk.CTkFont(family=FONT_NAME, size=11))
         self.ent_date.insert(0, str(today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(r1, text="📅", command=self._pick_date, width=scale_dpi(36)).pack(side="left", padx=(0, SP_16))
+        create_btn_secondary(r1, text="Pilih Tgl", command=self._pick_date, width=scale_dpi(36)).pack(side="left", padx=(0, SP_16))
 
         ctk.CTkLabel(r1, text="Toko ID:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(0, SP_4))
         self.ent_store = ctk.CTkEntry(r1, width=scale_dpi(60), font=ctk.CTkFont(family=FONT_NAME, size=11))
@@ -134,7 +134,7 @@ class ManualJournalModal(tk.Toplevel):
         line_ctrl = ctk.CTkFrame(self, fg_color="transparent")
         line_ctrl.pack(fill="x", padx=SP_16, pady=SP_6)
 
-        create_btn_secondary(line_ctrl, text="➕ Tambah Baris", command=self._add_line_row, width=scale_dpi(120)).pack(side="left")
+        create_btn_secondary(line_ctrl, text="Tambah Baris", command=self._add_line_row, width=scale_dpi(120)).pack(side="left")
 
         # Bottom Summary & Action
         bottom_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=0)
@@ -152,7 +152,7 @@ class ManualJournalModal(tk.Toplevel):
         self.lbl_diff = ctk.CTkLabel(summary_box, text="Selisih: Rp 0", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=COLOR_GREEN)
         self.lbl_diff.pack(side="left", padx=SP_12, pady=SP_6)
 
-        self.lbl_status = ctk.CTkLabel(summary_box, text="⚪ Belum Diisi", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_MUTED)
+        self.lbl_status = ctk.CTkLabel(summary_box, text="Belum Diisi", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_MUTED)
         self.lbl_status.pack(side="right", padx=SP_12, pady=SP_6)
 
         act_box = ctk.CTkFrame(bottom_card, fg_color="transparent")
@@ -206,7 +206,7 @@ class ManualJournalModal(tk.Toplevel):
         }
 
         btn_del = ctk.CTkButton(
-            row_f, text="✕", width=scale_dpi(28), height=scale_dpi(28),
+            row_f, text="Batal", width=scale_dpi(28), height=scale_dpi(28),
             fg_color=COLOR_DANGER, hover_color=COLOR_RED_HOVER, text_color=TEXT_WHITE,
             command=lambda r=row_data: self._remove_line_row(r)
         )
@@ -252,13 +252,13 @@ class ManualJournalModal(tk.Toplevel):
         self.lbl_diff.configure(text=f"Selisih: {format_rupiah(float(diff))}")
 
         if tot_deb > 0 and tot_cred > 0 and diff == Decimal("0.00"):
-            self.lbl_status.configure(text="🟢 SEIMBANG (DEBIT == KREDIT)", text_color=COLOR_GREEN)
+            self.lbl_status.configure(text="SEIMBANG (DEBIT == KREDIT)", text_color=COLOR_GREEN)
             self.lbl_diff.configure(text_color=COLOR_GREEN)
         elif tot_deb == 0 and tot_cred == 0:
-            self.lbl_status.configure(text="⚪ Belum Diisi", text_color=TEXT_MUTED)
+            self.lbl_status.configure(text="Belum Diisi", text_color=TEXT_MUTED)
             self.lbl_diff.configure(text_color=TEXT_MUTED)
         else:
-            self.lbl_status.configure(text="🔴 TIDAK SEIMBANG", text_color=COLOR_RED)
+            self.lbl_status.configure(text="TIDAK SEIMBANG", text_color=COLOR_RED)
             self.lbl_diff.configure(text_color=COLOR_RED)
 
     def _on_save(self):
@@ -315,7 +315,7 @@ class ManualJournalModal(tk.Toplevel):
             "lines": lines
         }
 
-        self.btn_save.configure(state="disabled", text="⏳ Memposting...")
+        self.btn_save.configure(state="disabled", text="Memposting...")
 
         def _do_post():
             return api_client.create_manual_journal(payload)
@@ -327,7 +327,7 @@ class ManualJournalModal(tk.Toplevel):
             self.destroy()
 
         def _on_error(err):
-            self.btn_save.configure(state="normal", text="💾 Posting Jurnal")
+            self.btn_save.configure(state="normal", text="Posting Jurnal")
             messagebox.showerror("Gagal", f"Gagal memposting jurnal:\n{err}", parent=self)
 
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
@@ -354,7 +354,7 @@ class AccountingJournalView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             header_card,
-            text="📚 BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
+            text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
             font=ctk.CTkFont(family=FONT_NAME, size=16, weight="bold"),
             text_color=TEXT_WHITE
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
@@ -373,7 +373,7 @@ class AccountingJournalView(ctk.CTkFrame):
         self.kpi_count = self._create_kpi_card(kpi_bar, "Total Jurnal", "0 Entri", COLOR_BLUE)
         self.kpi_debit = self._create_kpi_card(kpi_bar, "Total Mutasi Debit", "Rp 0", COLOR_GREEN)
         self.kpi_credit = self._create_kpi_card(kpi_bar, "Total Mutasi Kredit", "Rp 0", COLOR_GREEN)
-        self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "🟢 Seimbang", COLOR_CYAN)
+        self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "Seimbang", COLOR_CYAN)
 
         # 3. Filter Bar
         filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8)
@@ -387,13 +387,13 @@ class AccountingJournalView(ctk.CTkFrame):
         self.ent_start = ctk.CTkEntry(filter_card, width=scale_dpi(100), font=ctk.CTkFont(family=FONT_NAME, size=11))
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=2, pady=SP_8)
-        create_btn_secondary(filter_card, text="📅", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_4), pady=SP_8)
+        create_btn_secondary(filter_card, text="Pilih Tgl", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_4), pady=SP_8)
 
         ctk.CTkLabel(filter_card, text="s/d", font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_MUTED).pack(side="left", padx=SP_2, pady=SP_8)
         self.ent_end = ctk.CTkEntry(filter_card, width=scale_dpi(100), font=ctk.CTkFont(family=FONT_NAME, size=11))
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=2, pady=SP_8)
-        create_btn_secondary(filter_card, text="📅", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_12), pady=SP_8)
+        create_btn_secondary(filter_card, text="Pilih Tgl", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), width=scale_dpi(32)).pack(side="left", padx=(0, SP_12), pady=SP_8)
 
         # Source Type
         ctk.CTkLabel(filter_card, text="Sumber:", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(0, SP_4), pady=SP_8)
@@ -415,9 +415,9 @@ class AccountingJournalView(ctk.CTkFrame):
         btn_box = ctk.CTkFrame(filter_card, fg_color="transparent")
         btn_box.pack(side="right", padx=SP_12, pady=SP_8)
 
-        create_btn_primary(btn_box, text="➕ Jurnal Manual", command=self._on_add_manual, width=scale_dpi(130)).pack(side="left", padx=SP_4)
-        create_btn_success(btn_box, text="📥 Ekspor XLSX", command=self._export_xlsx, width=scale_dpi(110)).pack(side="left", padx=SP_4)
-        create_btn_secondary(btn_box, text="🔄 Segarkan", command=self.load_data, width=scale_dpi(90)).pack(side="left", padx=SP_4)
+        create_btn_primary(btn_box, text="Jurnal Manual", command=self._on_add_manual, width=scale_dpi(130)).pack(side="left", padx=SP_4)
+        create_btn_success(btn_box, text="Ekspor XLSX", command=self._export_xlsx, width=scale_dpi(110)).pack(side="left", padx=SP_4)
+        create_btn_secondary(btn_box, text="Segarkan", command=self.load_data, width=scale_dpi(90)).pack(side="left", padx=SP_4)
 
         # 4. Master-Detail Paned Window
         main_split = tk.PanedWindow(self, orient="vertical", bg=BG_MAIN, sashwidth=4, sashrelief="flat")
@@ -429,7 +429,7 @@ class AccountingJournalView(ctk.CTkFrame):
 
         master_hdr = ctk.CTkFrame(master_frame, fg_color="transparent")
         master_hdr.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
-        ctk.CTkLabel(master_hdr, text="📑 DAFTAR ENTRI JURNAL UMUM", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left")
+        ctk.CTkLabel(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left")
 
         # Container Tree & Scrollbar
         tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
@@ -488,7 +488,7 @@ class AccountingJournalView(ctk.CTkFrame):
 
         detail_hdr = ctk.CTkFrame(detail_frame, fg_color="transparent")
         detail_hdr.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
-        self.lbl_detail_title = ctk.CTkLabel(detail_hdr, text="📋 RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=COLOR_BLUE)
+        self.lbl_detail_title = ctk.CTkLabel(detail_hdr, text="RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=COLOR_BLUE)
         self.lbl_detail_title.pack(side="left")
 
         d_cols = ("no", "acc_code", "acc_name", "debit", "credit", "notes")
@@ -570,7 +570,7 @@ class AccountingJournalView(ctk.CTkFrame):
                 self.paginator.update_pagination(total_count)
                 if is_all and total_count > 500:
                     self.lbl_cutoff_notice.configure(
-                        text=f"⚠️ Menampilkan 500 entri terbaru dari total {total_count:,} data — persempit rentang tanggal untuk melihat lebih banyak."
+                        text=f"Menampilkan 500 entri terbaru dari total {total_count:,} data — persempit rentang tanggal untuk melihat lebih banyak."
                     )
                 else:
                     self.lbl_cutoff_notice.configure(text="")
@@ -589,7 +589,7 @@ class AccountingJournalView(ctk.CTkFrame):
             self.tree_master.delete(item)
         for item in self.tree_detail.get_children():
             self.tree_detail.delete(item)
-        self.lbl_detail_title.configure(text="📋 RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)")
+        self.lbl_detail_title.configure(text="RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)")
 
         tot_deb = 0.0
         tot_cred = 0.0
@@ -621,9 +621,9 @@ class AccountingJournalView(ctk.CTkFrame):
         self.kpi_credit.configure(text=format_rupiah(tot_cred))
         diff = abs(tot_deb - tot_cred)
         if diff <= 0.01:
-            self.kpi_status.configure(text="🟢 Seimbang (D == K)", text_color=COLOR_GREEN)
+            self.kpi_status.configure(text="Seimbang (D == K)", text_color=COLOR_GREEN)
         else:
-            self.kpi_status.configure(text=f"🔴 Selisih: {format_rupiah(diff)}", text_color=COLOR_RED)
+            self.kpi_status.configure(text=f"Selisih: {format_rupiah(diff)}", text_color=COLOR_RED)
 
         # Pilih baris pertama secara otomatis jika ada
         children = self.tree_master.get_children()
@@ -647,7 +647,7 @@ class AccountingJournalView(ctk.CTkFrame):
 
         self.selected_entry = entry
         entry_no = entry.get("entry_no", "")
-        self.lbl_detail_title.configure(text=f"📋 RINCIAN BARIS DEBIT / KREDIT: {entry_no}")
+        self.lbl_detail_title.configure(text=f"RINCIAN BARIS DEBIT / KREDIT: {entry_no}")
 
         for item in self.tree_detail.get_children():
             self.tree_detail.delete(item)

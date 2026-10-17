@@ -102,15 +102,15 @@ class ShiftView(tk.Frame):
         self.btn_open_shift.pack(side="left")
 
         self.btn_log_mov = create_btn_outline(
-            self.action_btn_frame, text="📋 Log Mutasi Kas", size="md", command=self.open_shift_cash_logs_dialog
+            self.action_btn_frame, text="Log Mutasi Kas", size="md", command=self.open_shift_cash_logs_dialog
         )
 
         self.btn_cash_mov = create_btn_warning(
-            self.action_btn_frame, text="💰 KAS MASUK / KELUAR (NON-POS)", size="md", command=self.open_cash_movement_dialog
+            self.action_btn_frame, text="KAS MASUK / KELUAR (NON-POS)", size="md", command=self.open_cash_movement_dialog
         )
 
         self.btn_close_shift = create_btn_danger(
-            self.action_btn_frame, text="🔒 TUTUP SHIFT (X-REPORT)", size="md", command=self.open_close_shift_dialog
+            self.action_btn_frame, text="TUTUP SHIFT (X-REPORT)", size="md", command=self.open_close_shift_dialog
         )
 
         # Metrics Grid (2 Rows x 4 Columns)
@@ -155,17 +155,17 @@ class ShiftView(tk.Frame):
         btn_box.pack(side="right")
 
         self.btn_close_selected = create_btn_danger(
-            btn_box, text="🔒 Tutup Shift Terpilih", size="sm", command=self._close_selected_shift
+            btn_box, text="Tutup Shift Terpilih", size="sm", command=self._close_selected_shift
         )
         self.btn_close_selected.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_reconcile_selected = create_btn_warning(
-            btn_box, text="⚖️ Rekonsiliasi Kas (Supervisor)", size="sm", command=self._reconcile_selected_shift
+            btn_box, text="Rekonsiliasi Kas (Supervisor)", size="sm", command=self._reconcile_selected_shift
         )
         self.btn_reconcile_selected.pack(side="left", padx=(SP_0, SP_8))
 
         btn_view_x = create_btn_secondary(
-            btn_box, text="📑 Cetak X-Report Shift", size="sm", command=self._view_selected_x_report
+            btn_box, text="Cetak X-Report Shift", size="sm", command=self._view_selected_x_report
         )
         btn_view_x.pack(side="left")
 
@@ -199,7 +199,7 @@ class ShiftView(tk.Frame):
         self.ent_filter_end.pack(side="left", padx=(SP_0, SP_12), ipady=2)
 
         btn_apply = create_btn_primary(
-            filter_bar, text="🔍 Terapkan", size="sm", command=self.load_history
+            filter_bar, text="Terapkan", size="sm", command=self.load_history
         )
         btn_apply.pack(side="left", padx=(SP_0, SP_6))
 
@@ -261,12 +261,12 @@ class ShiftView(tk.Frame):
                 days = shift.get("days_open", 1)
                 start_d = shift.get("start_date") or ""
                 self.lbl_shift_status.configure(
-                    text=f"⚠️ SHIFT KEDALUWARSA / LINTAS HARI ({start_d}, +{days}h): #{shift['shift_number']} ({shift['register_no']}) - HARAP TUTUP SEGERA!",
+                    text=f"SHIFT KEDALUWARSA / LINTAS HARI ({start_d}, +{days}h): #{shift['shift_number']} ({shift['register_no']}) - HARAP TUTUP SEGERA!",
                     fg=COLOR_DANGER
                 )
             else:
                 self.lbl_shift_status.configure(
-                    text=f"🟢 SHIFT AKTIF: {shift['shift_number']} ({shift['register_no']}) - Kasir: {shift['user_name']}",
+                    text=f"SHIFT AKTIF: {shift['shift_number']} ({shift['register_no']}) - Kasir: {shift['user_name']}",
                     fg=COLOR_GREEN
                 )
             self.cards["lbl_no"].configure(text=f"{shift['shift_number']} - {shift['register_no']}")
@@ -288,7 +288,7 @@ class ShiftView(tk.Frame):
             self.btn_cash_mov.pack(side="left", padx=(SP_0, SP_6))
             self.btn_close_shift.pack(side="left")
         else:
-            self.lbl_shift_status.configure(text="🟠 SHIFT KASIR SEDANG DITUTUP", fg=COLOR_YELLOW)
+            self.lbl_shift_status.configure(text="SHIFT KASIR SEDANG DITUTUP", fg=COLOR_YELLOW)
             for lbl in self.cards.values():
                 lbl.configure(text="-")
 
@@ -437,7 +437,7 @@ class ShiftView(tk.Frame):
             status_display = s["status"]
             if s.get("is_auto_closed"):
                 if not s.get("is_reconciled"):
-                    status_display = "⚠️ AUTO (Unreconciled)"
+                    status_display = "AUTO (Unreconciled)"
                 else:
                     status_display = "CLOSED (Reconciled)"
 
@@ -483,7 +483,7 @@ class ShiftView(tk.Frame):
             title="Buka Sesi Shift Kasir Baru",
             width=520,
             height=430,
-            icon_symbol="⏰",
+            icon_symbol="",
             resizable=False
         )
 
@@ -597,7 +597,7 @@ class ShiftView(tk.Frame):
             title="Pencatatan Arus Kas Kasir (Non-POS)",
             width=720,
             height=580,
-            icon_symbol="💰",
+            icon_symbol="",
             resizable=False
         )
 
@@ -623,42 +623,42 @@ class ShiftView(tk.Frame):
         mode_frame.columnconfigure(1, weight=1)
 
         rb_expense = tk.Radiobutton(
-            mode_frame, text="🔴 Kas Keluar (Beban)", variable=mode_var, value="EXPENSE",
+            mode_frame, text="Kas Keluar (Beban)", variable=mode_var, value="EXPENSE",
             font=FONT_LABEL, fg=COLOR_RED, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
         rb_expense.grid(row=0, column=0, sticky="w", padx=(SP_0, SP_10))
 
         rb_income = tk.Radiobutton(
-            mode_frame, text="🟢 Kas Masuk (Penerimaan)", variable=mode_var, value="OTHER_INCOME",
+            mode_frame, text="Kas Masuk (Penerimaan)", variable=mode_var, value="OTHER_INCOME",
             font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
         rb_income.grid(row=0, column=1, sticky="w")
 
         rb_internal = tk.Radiobutton(
-            mode_frame, text="🔵 Internal Kasir (Brankas / Modal)", variable=mode_var, value="INTERNAL",
+            mode_frame, text="Internal Kasir (Brankas / Modal)", variable=mode_var, value="INTERNAL",
             font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
         )
         rb_internal.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_2, SP_0))
 
         # Preset Category Lists
         expense_presets = [
-            "💡 Pembayaran Listrik PLN / Token Listrik",
-            "🌐 Pembayaran Internet & WiFi Toko",
-            "💧 Pembayaran Air PDAM",
-            "🧹 Iuran Kebersihan, Keamanan & Sampah",
-            "🛍️ Pembelian Plastik Kresek, Lakban & Kertas Thermal",
-            "📦 Perlengkapan & ATK Toko",
-            "☕ Konsumsi Lembur & Operasional Kasir",
-            "🔧 Perbaikan / Pemeliharaan Sarana Toko",
-            "📌 Biaya Operasional Kasir Lain-lain"
+            "Pembayaran Listrik PLN / Token Listrik",
+            "Pembayaran Internet & WiFi Toko",
+            "Pembayaran Air PDAM",
+            "Iuran Kebersihan, Keamanan & Sampah",
+            "Pembelian Plastik Kresek, Lakban & Kertas Thermal",
+            "Perlengkapan & ATK Toko",
+            "Konsumsi Lembur & Operasional Kasir",
+            "Perbaikan / Pemeliharaan Sarana Toko",
+            "Biaya Operasional Kasir Lain-lain"
         ]
 
         income_presets = [
-            "🏪 Pemasukan Sewa Teras / Lapak Depan Toko",
-            "📦 Pemasukan Penjualan Kardus, Jerigen & Botol Bekas",
-            "🛵 Pendapatan Parkir Toko / Jasa Titip",
-            "🎁 Komisi / Fee Jasa Ekspedisi / PPOB",
-            "📌 Pemasukan Kas Lain-lain"
+            "Pemasukan Sewa Teras / Lapak Depan Toko",
+            "Pemasukan Penjualan Kardus, Jerigen & Botol Bekas",
+            "Pendapatan Parkir Toko / Jasa Titip",
+            "Komisi / Fee Jasa Ekspedisi / PPOB",
+            "Pemasukan Kas Lain-lain"
         ]
 
         internal_presets = [
@@ -715,19 +715,19 @@ class ShiftView(tk.Frame):
                 cb_cat.configure(values=expense_presets)
                 cb_cat.set(expense_presets[0])
                 lbl_person.configure(text="Dibayarkan Kepada")
-                btn_save.configure(text="💾 Simpan Kas Keluar (BKK)")
+                btn_save.configure(text="Simpan Kas Keluar (BKK)")
             elif m == "OTHER_INCOME":
                 lbl_cat.configure(text="Kategori Pemasukan *")
                 cb_cat.configure(values=income_presets)
                 cb_cat.set(income_presets[0])
                 lbl_person.configure(text="Diterima Dari")
-                btn_save.configure(text="💾 Simpan Kas Masuk (BKM)")
+                btn_save.configure(text="Simpan Kas Masuk (BKM)")
             else:
                 lbl_cat.configure(text="Jenis Mutasi Internal *")
                 cb_cat.configure(values=internal_presets)
                 cb_cat.set(internal_presets[0])
                 lbl_person.configure(text="Petugas Penyerah/Penerima")
-                btn_save.configure(text="💾 Simpan Mutasi Internal")
+                btn_save.configure(text="Simpan Mutasi Internal")
 
         rb_expense.configure(command=_update_mode)
         rb_income.configure(command=_update_mode)
@@ -839,7 +839,7 @@ class ShiftView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Mutasi Kas")
+                btn_save.configure(state="normal", text="Simpan Mutasi Kas")
                 ent_amt.configure(state="normal")
                 cb_cat.configure(state="normal")
                 ent_person.configure(state="normal")
@@ -864,7 +864,7 @@ class ShiftView(tk.Frame):
             title=f"Log Mutasi Kas: Shift #{shift['shift_number']} ({shift['register_no']})",
             width=780,
             height=540,
-            icon_symbol="📋",
+            icon_symbol="",
             resizable=True
         )
 
@@ -971,7 +971,7 @@ class ShiftView(tk.Frame):
         modal_title = f"Tutup Shift #{shift_num} ({register_no})"
         modal_sub = f"Kasir: {cashier_name} | Rekonsiliasi Kas Laci & Cetak X-Report"
         if is_cross_day:
-            modal_sub = f"⚠️ Shift dibuka pada {start_date_str} (+{days_open} hari lalu). Diperlukan otorisasi Supervisor/Admin."
+            modal_sub = f"Shift dibuka pada {start_date_str} (+{days_open} hari lalu). Diperlukan otorisasi Supervisor/Admin."
 
         modal_h = 580 if (is_cross_day or not is_owner) else 490
         dlg = StandardModal(
@@ -980,7 +980,7 @@ class ShiftView(tk.Frame):
             subtitle=modal_sub,
             width=640,
             height=modal_h,
-            icon_symbol="🔒",
+            icon_symbol="",
             resizable=False,
             scrollable=False
         )
@@ -1002,9 +1002,9 @@ class ShiftView(tk.Frame):
         # Banner ringkas jika lintas hari atau milik kasir lain
         if is_cross_day or not is_owner:
             if is_cross_day:
-                alert_txt = f"⚠️ SHIFT KEDALUWARSA / LINTAS HARI (+{days_open} HARI) — Konfirmasi tanggal pembukuan & otorisasi supervisor di bawah."
+                alert_txt = f"SHIFT KEDALUWARSA / LINTAS HARI (+{days_open} HARI) — Konfirmasi tanggal pembukuan & otorisasi supervisor di bawah."
             else:
-                alert_txt = f"⚠️ OTORISASI DIPERLUKAN — Penutupan shift milik kasir '{cashier_name}'."
+                alert_txt = f"OTORISASI DIPERLUKAN — Penutupan shift milik kasir '{cashier_name}'."
             tk.Label(
                 card, text=alert_txt, font=(FONT_NAME, 8, "bold"),
                 fg=COLOR_DANGER, bg=BG_ERROR, padx=SP_10, pady=SP_4,
@@ -1070,7 +1070,7 @@ class ShiftView(tk.Frame):
         # 1. Dedicated Input Card for Physical Cash Count (WAJIB)
         input_card = tk.LabelFrame(
             card,
-            text="  💵 1. Input Hasil Hitung Fisik Uang di Laci (Wajib) *  ",
+            text="1. Input Hasil Hitung Fisik Uang di Laci (Wajib) *",
             font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY,
             bg=BG_MODAL_CARD,
@@ -1118,7 +1118,7 @@ class ShiftView(tk.Frame):
 
         btn_match_target = create_btn_outline(
             ent_row,
-            text="⚡ Sama Target",
+            text="Sama Target",
             size="sm",
             command=_set_exact_target
         )
@@ -1130,7 +1130,7 @@ class ShiftView(tk.Frame):
 
         lbl_diff = tk.Label(
             lbl_diff_box,
-            text="👉 Masukkan nominal fisik kas di atas untuk menghitung selisih",
+            text="Masukkan nominal fisik kas di atas untuk menghitung selisih",
             font=(FONT_NAME, 8, "bold"),
             fg=TEXT_MUTED,
             bg=BG_INPUT_MUTED
@@ -1142,7 +1142,7 @@ class ShiftView(tk.Frame):
             if not raw:
                 lbl_diff_box.configure(bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT)
                 lbl_diff.configure(
-                    text="👉 Masukkan nominal fisik kas di atas untuk menghitung selisih",
+                    text="Masukkan nominal fisik kas di atas untuk menghitung selisih",
                     fg=TEXT_MUTED,
                     bg=BG_INPUT_MUTED
                 )
@@ -1154,21 +1154,21 @@ class ShiftView(tk.Frame):
                 if diff < 0:
                     lbl_diff_box.configure(bg=BG_ERROR, highlightbackground=BORDER_ERROR_LIGHT)
                     lbl_diff.configure(
-                        text=f"❌ SELISIH KURANG: -{format_rupiah(abs(diff))} (Kasir Bertanggung Jawab / Nomplok)",
+                        text=f"SELISIH KURANG: -{format_rupiah(abs(diff))} (Kasir Bertanggung Jawab / Nomplok)",
                         fg=COLOR_DANGER,
                         bg=BG_ERROR
                     )
                 elif diff > 0:
                     lbl_diff_box.configure(bg=BG_WARNING_LIGHT, highlightbackground=BORDER_WARNING_LIGHT)
                     lbl_diff.configure(
-                        text=f"⚠️ SELISIH LEBIH: +{format_rupiah(diff)} (Kelebihan Uang Kas di Laci)",
+                        text=f"SELISIH LEBIH: +{format_rupiah(diff)} (Kelebihan Uang Kas di Laci)",
                         fg=COLOR_YELLOW_HOVER,
                         bg=BG_WARNING_LIGHT
                     )
                 else:
                     lbl_diff_box.configure(bg=BG_SUCCESS, highlightbackground=BORDER_SUCCESS_LIGHT)
                     lbl_diff.configure(
-                        text="✅ SELISIH SESUAI: Rp 0 (Hitungan Fisik Pas Sesuai Target Kas)",
+                        text="SELISIH SESUAI: Rp 0 (Hitungan Fisik Pas Sesuai Target Kas)",
                         fg=COLOR_SUCCESS,
                         bg=BG_SUCCESS
                     )
@@ -1249,7 +1249,7 @@ class ShiftView(tk.Frame):
         if needs_sup_auth:
             sup_card = tk.LabelFrame(
                 card,
-                text="  🔐 Otorisasi Akun Supervisor / Administrator (Wajib)  ",
+                text="Otorisasi Akun Supervisor / Administrator (Wajib)",
                 font=(FONT_NAME, 8, "bold"),
                 fg=COLOR_RED_HOVER,
                 bg=BG_MODAL_CARD,
@@ -1506,7 +1506,7 @@ class ShiftView(tk.Frame):
             subtitle=f"Kasir: {cashier_name} | Verifikasi Fisik Uang Kas Laci oleh Supervisor",
             width=580,
             height=540,
-            icon_symbol="⚖️",
+            icon_symbol="",
             resizable=True
         )
 
@@ -1542,13 +1542,13 @@ class ShiftView(tk.Frame):
                 val = float(txt)
                 diff = val - expected_cash
                 if diff > 0:
-                    lbl_diff.configure(text=f"🟢 LEBIH: +{format_rupiah(diff)} (Uang kas laci berlebih)", fg=COLOR_SUCCESS)
+                    lbl_diff.configure(text=f"LEBIH: +{format_rupiah(diff)} (Uang kas laci berlebih)", fg=COLOR_SUCCESS)
                 elif diff < 0:
-                    lbl_diff.configure(text=f"🔴 KURANG: -{format_rupiah(abs(diff))} (Uang kas laci defisit)", fg=COLOR_DANGER)
+                    lbl_diff.configure(text=f"KURANG: -{format_rupiah(abs(diff))} (Uang kas laci defisit)", fg=COLOR_DANGER)
                 else:
-                    lbl_diff.configure(text="✅ COCOK: Rp 0 (Hitungan fisik presisi sesuai sistem)", fg=COLOR_GREEN)
+                    lbl_diff.configure(text="COCOK: Rp 0 (Hitungan fisik presisi sesuai sistem)", fg=COLOR_GREEN)
             except ValueError:
-                lbl_diff.configure(text="⚠️ Format nominal tidak valid", fg=COLOR_DANGER)
+                lbl_diff.configure(text="Format nominal tidak valid", fg=COLOR_DANGER)
 
         ent_cash.bind("<KeyRelease>", _calc_diff)
         _calc_diff()
@@ -1610,7 +1610,7 @@ class ShiftView(tk.Frame):
             def _on_failure(err):
                 if not dlg.winfo_exists():
                     return
-                btn_save.configure(state="normal", text="💾 Simpan Rekonsiliasi Kas")
+                btn_save.configure(state="normal", text="Simpan Rekonsiliasi Kas")
                 btn_cancel.configure(state="normal")
                 lbl_status.configure(text=f"Gagal: {err}", fg=COLOR_DANGER)
                 messagebox.showerror("Gagal", str(err), parent=dlg)

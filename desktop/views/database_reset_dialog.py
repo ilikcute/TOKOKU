@@ -53,7 +53,7 @@ class DatabaseResetDialog(StandardModal):
             title="Reset Database Toko (Factory Reset)",
             width=650,
             height=495,
-            icon_symbol="🧹",
+            icon_symbol="",
             subtitle="Pembersihan Seluruh Transaksi & Restore User dan Role Default",
             resizable=False
         )
@@ -71,7 +71,7 @@ class DatabaseResetDialog(StandardModal):
 
         tk.Label(
             warn_box,
-            text="⚠️ PERINGATAN KRUSIAL (TIDAK DAPAT DIBATALKAN):",
+            text="PERINGATAN KRUSIAL (TIDAK DAPAT DIBATALKAN):",
             font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR
         ).pack(anchor="w")
 
@@ -90,7 +90,7 @@ class DatabaseResetDialog(StandardModal):
         info_box.pack(fill="x", pady=(0, SP_8))
 
         tk.Label(
-            info_box, text="🔑 Seeder Pasca-Reset: Role & User Default Saja",
+            info_box, text="Seeder Pasca-Reset: Role & User Default Saja",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(anchor="w", pady=(0, SP_4))
 
@@ -172,13 +172,13 @@ class DatabaseResetDialog(StandardModal):
         # 4. Bottom Bar Actions
         self.btn_submit = create_btn_danger(
             self.bottom_bar,
-            text="💥 LAKUKAN RESET DATABASE SEKARANG",
+            text="LAKUKAN RESET DATABASE SEKARANG",
             command=self._submit_reset,
             size="sm"
         )
         self.btn_submit.pack(side="right", padx=(SP_6, 0))
 
-        self.btn_cancel.configure(text="✕ Batal")
+        self.btn_cancel.configure(text="Batal")
 
         self.after(80, lambda: self.ent_confirm_word.focus_set())
 
@@ -205,7 +205,7 @@ class DatabaseResetDialog(StandardModal):
             return
 
         confirm_msg = (
-            "🚨 KONFIRMASI TERAKHIR FACTORY RESET DATABASE 🚨\n\n"
+            "KONFIRMASI TERAKHIR FACTORY RESET DATABASE \n\n"
             "Anda akan MENGHAPUS SEMUA DATA dan merestore user/role default.\n\n"
             "Apakah Anda benar-benar yakin 100% ingin melanjutkan?"
         )
@@ -227,7 +227,7 @@ class DatabaseResetDialog(StandardModal):
                 return
             messagebox.showinfo(
                 "Reset Database Berhasil",
-                "✓ Database berhasil direset ke kondisi toko baru!\n\n"
+                "Database berhasil direset ke kondisi toko baru!\n\n"
                 "Hanya Role & User default yang direstore:\n"
                 "• Admin: admin (Password: admin123)\n"
                 "• Kasir: kasir1 (Password: kasir123)\n\n"
@@ -241,7 +241,7 @@ class DatabaseResetDialog(StandardModal):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.btn_submit.configure(state="normal", text="💥 LAKUKAN RESET DATABASE SEKARANG")
+            self.btn_submit.configure(state="normal", text="LAKUKAN RESET DATABASE SEKARANG")
             messagebox.showerror("Gagal Reset Database", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

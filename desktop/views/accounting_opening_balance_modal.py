@@ -40,7 +40,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.parent = parent
         self.on_saved_callback = on_saved_callback
 
-        self.title("💰 Inisialisasi Saldo Awal & Modal Usaha")
+        self.title("Inisialisasi Saldo Awal & Modal Usaha")
         w = scale_dpi(920)
         h = scale_dpi(680)
         center_window(self, w, h, parent)
@@ -63,7 +63,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
         ctk.CTkLabel(
             header_card,
-            text="💰 SALDO AWAL BUKU BESAR & MODAL PEMILIK",
+            text="SALDO AWAL BUKU BESAR & MODAL PEMILIK",
             font=ctk.CTkFont(family=FONT_NAME, size=16, weight="bold"),
             text_color=TEXT_WHITE
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
@@ -89,7 +89,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.sp_year.set(str(current_year))
         self.sp_year.pack(side="left", padx=SP_4, pady=SP_12)
 
-        self.btn_load = create_btn_primary(ctrl_frame, text="🔄 Muat Saldo Awal", command=self._fetch_opening_data, width=scale_dpi(140))
+        self.btn_load = create_btn_primary(ctrl_frame, text="Muat Saldo Awal", command=self._fetch_opening_data, width=scale_dpi(140))
         self.btn_load.pack(side="left", padx=(SP_16, SP_12), pady=SP_12)
 
         # 3. Scrollable Table Container
@@ -128,7 +128,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.lbl_diff.pack(side="left", padx=SP_16, pady=SP_8)
 
         self.lbl_status = ctk.CTkLabel(
-            summary_box, text="⚪ Menunggu Data",
+            summary_box, text="Menunggu Data",
             font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"),
             text_color=TEXT_MUTED
         )
@@ -140,7 +140,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
         self.btn_save = create_btn_primary(
             btn_box,
-            text="💾 Simpan & Posting Saldo Awal",
+            text="Simpan & Posting Saldo Awal",
             command=self._on_save,
             width=scale_dpi(220)
         )
@@ -148,7 +148,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
         create_btn_secondary(
             btn_box,
-            text="✖ Tutup",
+            text="Tutup",
             command=self.destroy,
             width=scale_dpi(100)
         ).pack(side="right")
@@ -302,12 +302,12 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         if is_already_posted:
             entry_no = self.existing_entry.get("entry_no")
             self.lbl_status.configure(
-                text=f"🔒 SUDAH DIPOSTING ({entry_no}) — DIKUNCI",
+                text=f"SUDAH DIPOSTING ({entry_no}) — DIKUNCI",
                 text_color=COLOR_BLUE
             )
-            self.btn_save.configure(state="disabled", text="🔒 Saldo Awal Sudah Diposting")
+            self.btn_save.configure(state="disabled", text="Saldo Awal Sudah Diposting")
         else:
-            self.btn_save.configure(state="normal", text="💾 Simpan & Posting Saldo Awal")
+            self.btn_save.configure(state="normal", text="Simpan & Posting Saldo Awal")
 
         self._recalculate_totals()
 
@@ -337,13 +337,13 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
         if not (self.existing_entry and self.existing_entry.get("entry_no")):
             if tot_deb > 0 and tot_cred > 0 and diff == Decimal("0.00"):
-                self.lbl_status.configure(text="🟢 SEIMBANG (DEBIT == KREDIT)", text_color=COLOR_GREEN)
+                self.lbl_status.configure(text="SEIMBANG (DEBIT == KREDIT)", text_color=COLOR_GREEN)
                 self.lbl_diff.configure(text_color=COLOR_GREEN)
             elif tot_deb == 0 and tot_cred == 0:
-                self.lbl_status.configure(text="⚪ Belum Diisi", text_color=TEXT_MUTED)
+                self.lbl_status.configure(text="Belum Diisi", text_color=TEXT_MUTED)
                 self.lbl_diff.configure(text_color=TEXT_MUTED)
             else:
-                self.lbl_status.configure(text="🔴 TIDAK SEIMBANG", text_color=COLOR_RED)
+                self.lbl_status.configure(text="TIDAK SEIMBANG", text_color=COLOR_RED)
                 self.lbl_diff.configure(text_color=COLOR_RED)
 
     def _on_save(self):
@@ -398,7 +398,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             "lines": lines
         }
 
-        self.btn_save.configure(state="disabled", text="⏳ Memposting...")
+        self.btn_save.configure(state="disabled", text="Memposting...")
 
         def _do_post():
             return api_client.post_opening_balance(payload)
@@ -410,7 +410,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             self._fetch_opening_data()
 
         def _on_error(err):
-            self.btn_save.configure(state="normal", text="💾 Simpan & Posting Saldo Awal")
+            self.btn_save.configure(state="normal", text="Simpan & Posting Saldo Awal")
             messagebox.showerror("Gagal Simpan", f"Gagal memposting saldo awal:\n{err}", parent=self)
 
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)

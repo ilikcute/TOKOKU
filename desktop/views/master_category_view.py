@@ -54,19 +54,19 @@ class MasterCategoryView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="🗂️ MASTER DATA KATEGORI PRODUK",
+            r1, text="MASTER DATA KATEGORI PRODUK",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_category)
+        self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_category)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
         # ⚡ UI-002: Tombol Edit Kategori Resmi
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit Kategori", command=self.open_edit_category_dialog)
+        self.btn_edit = create_btn_primary(r1, text="Edit Kategori", command=self.open_edit_category_dialog)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -227,7 +227,7 @@ class MasterCategoryView(tk.Frame):
                 base_num + idx + 1,
                 c.get("name", "-"),
                 c.get("description", "-") or "-",
-                "✔ Ya" if c.get("default_is_taxable", True) else "— Tidak",
+                "Ya" if c.get("default_is_taxable", True) else "— Tidak",
                 "Aktif" if c.get("is_active", True) else "Nonaktif"
             ), tags=(get_zebra_tag(idx),))
 
@@ -244,7 +244,7 @@ class MasterCategoryView(tk.Frame):
             title="Tambah Kategori Produk Baru",
             width=540,
             height=360,
-            icon_symbol="🗂️",
+            icon_symbol="",
             subtitle="Daftarkan Pengelompokan Kategori Barang Retail"
         )
 
@@ -311,7 +311,7 @@ class MasterCategoryView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Kategori")
+                btn_save.configure(state="normal", text="Simpan Kategori")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
                 chk_taxable.configure(state="normal")
@@ -340,7 +340,7 @@ class MasterCategoryView(tk.Frame):
             title=f"Edit Kategori: {cat.get('name', '')}",
             width=560,
             height=400,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle="Perbarui Nama, Deskripsi, atau Status Kategori Produk"
         )
 
@@ -453,7 +453,7 @@ class MasterCategoryView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_update.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_update.configure(state="normal", text="Simpan Perubahan")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")
                 chk_active.configure(state="normal")

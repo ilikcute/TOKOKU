@@ -6,7 +6,7 @@ import hmac
 import hashlib
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Header
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
@@ -17,13 +17,13 @@ logger = logging.getLogger("tokoku.inventory")
 from app.config import settings
 from app.database import get_db
 from app.models import (
-    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum,
+    Product, ProductStock, WarehouseStore, StockMovement, MovementTypeEnum,
     User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum,
     Transaction, TransactionDetail
 )
 from app.schemas import (
     StockOpnameRequest,
-    StockOpnameStartRequest, StockOpnameCountItemInput, StockOpnameCountBatchRequest,
+    StockOpnameStartRequest, StockOpnameCountBatchRequest,
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
@@ -1452,7 +1452,6 @@ def get_monthly_stock_balances_api(
     Jika monthly_stock_balances kosong untuk bulan tsb, hitung on-the-fly dari daily_stock_balances.
     """
     from app.models import MonthlyStockBalance, DailyStockBalance, Product
-    from sqlalchemy import func
     today = date.today()
     target_year = year or today.year
     target_month = month or today.month

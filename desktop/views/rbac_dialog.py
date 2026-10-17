@@ -92,7 +92,7 @@ class RolePermissionDialog(StandardModal):
             title="Atur Hak Akses Role & Otoritas Form" if is_edit else "Tambah Role Baru",
             width=680,
             height=620,
-            icon_symbol="🛡️",
+            icon_symbol="",
             subtitle=title_txt,
             resizable=True
         )
@@ -133,12 +133,12 @@ class RolePermissionDialog(StandardModal):
         tk.Label(quick_bar, text="Daftar Hak Akses Form & Modul:", font=FONT_LABEL, fg=TEXT_DARK, bg=BG_MODAL_CANVAS).pack(side="left")
 
         btn_uncheck = create_btn_outline(
-            quick_bar, text="✗ Kosongkan", size="sm", command=self._uncheck_all
+            quick_bar, text="Kosongkan", size="sm", command=self._uncheck_all
         )
         btn_uncheck.pack(side="right", padx=(SP_4, SP_0))
 
         btn_check_all = create_btn_outline(
-            quick_bar, text="✓ Pilih Semua", size="sm", command=self._check_all
+            quick_bar, text="Pilih Semua", size="sm", command=self._check_all
         )
         btn_check_all.pack(side="right")
 
@@ -308,7 +308,7 @@ class UserFormDialog(StandardModal):
             title=title_txt,
             width=modal_w,
             height=modal_h,
-            icon_symbol="✏️" if is_edit else "👤",
+            icon_symbol="" if is_edit else "",
             subtitle=subtitle_txt,
             resizable=False,
             scrollable=False
@@ -620,7 +620,7 @@ class RBACDialog(StandardModal):
             title="Manajemen Hak Akses & Pengguna (RBAC)",
             width=1080,
             height=620,
-            icon_symbol="🛡️",
+            icon_symbol="",
             resizable=True
         )
 
@@ -663,7 +663,7 @@ class RBACDialog(StandardModal):
         btn_del_u.pack(side="left", padx=(SP_0, SP_8))
 
         btn_unlock_u = create_btn_warning(
-            u_toolbar, text="🔓 Buka Kunci", size="sm", command=self._do_unlock_user
+            u_toolbar, text="Buka Kunci", size="sm", command=self._do_unlock_user
         )
         btn_unlock_u.pack(side="left", padx=(SP_0, SP_8))
 
@@ -677,7 +677,7 @@ class RBACDialog(StandardModal):
         search_box.pack(side="right", padx=(SP_8, SP_0))
 
         btn_clear_u = create_btn_outline(
-            search_box, text="✕", size="sm", command=self._clear_user_search
+            search_box, text="Batal", size="sm", command=self._clear_user_search
         )
         btn_clear_u.pack(side="right", padx=(SP_2, SP_0))
 
@@ -691,7 +691,7 @@ class RBACDialog(StandardModal):
         self.ent_search_u.bind("<KeyRelease>", lambda e: self._on_user_search_changed())
 
         tk.Label(
-            search_box, text="🔍 Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+            search_box, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         ).pack(side="right", padx=(SP_0, SP_4))
 
         # Users Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
@@ -703,7 +703,7 @@ class RBACDialog(StandardModal):
         )
         self.lbl_user_count.pack(side="left", padx=SP_4)
         tk.Label(
-            u_footer, text="💡 Klik ganda baris untuk mengedit data pengguna", font=FONT_CAPTION,
+            u_footer, text="Klik ganda baris untuk mengedit data pengguna", font=FONT_CAPTION,
             fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         ).pack(side="right", padx=SP_4)
 
@@ -714,13 +714,13 @@ class RBACDialog(StandardModal):
         cols = ("no", "username", "fullname", "role", "store", "email", "status")
         self.tree_users = ttk.Treeview(u_tree_frame, columns=cols, show="headings", height=13)
 
-        self.tree_users.heading("no", text="No. ↕", anchor="center", command=lambda: self._sort_users_by("id"))
-        self.tree_users.heading("username", text="Username ↕", anchor="w", command=lambda: self._sort_users_by("username"))
-        self.tree_users.heading("fullname", text="Nama Lengkap ↕", anchor="w", command=lambda: self._sort_users_by("full_name"))
-        self.tree_users.heading("role", text="Hak Akses (Role) ↕", anchor="w", command=lambda: self._sort_users_by("role_name"))
-        self.tree_users.heading("store", text="Cabang Toko ↕", anchor="w", command=lambda: self._sort_users_by("store_name"))
-        self.tree_users.heading("email", text="Email ↕", anchor="w", command=lambda: self._sort_users_by("email"))
-        self.tree_users.heading("status", text="Status ↕", anchor="center", command=lambda: self._sort_users_by("is_active"))
+        self.tree_users.heading("no", text="No.", anchor="center", command=lambda: self._sort_users_by("id"))
+        self.tree_users.heading("username", text="Username", anchor="w", command=lambda: self._sort_users_by("username"))
+        self.tree_users.heading("fullname", text="Nama Lengkap", anchor="w", command=lambda: self._sort_users_by("full_name"))
+        self.tree_users.heading("role", text="Hak Akses (Role)", anchor="w", command=lambda: self._sort_users_by("role_name"))
+        self.tree_users.heading("store", text="Cabang Toko", anchor="w", command=lambda: self._sort_users_by("store_name"))
+        self.tree_users.heading("email", text="Email", anchor="w", command=lambda: self._sort_users_by("email"))
+        self.tree_users.heading("status", text="Status", anchor="center", command=lambda: self._sort_users_by("is_active"))
 
         self.tree_users.column("no", width=42, anchor="center")
         self.tree_users.column("username", width=120, anchor="w")
@@ -932,7 +932,7 @@ class RBACDialog(StandardModal):
         for idx, u in enumerate(display_users):
             if u.get("is_locked"):
                 rem = u.get("remaining_lock_minutes", 15)
-                status_txt = f"🔒 Terkunci ({rem}m)"
+                status_txt = f"Terkunci ({rem}m)"
             elif u.get("is_active", True):
                 status_txt = "Aktif"
             else:

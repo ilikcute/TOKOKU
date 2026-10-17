@@ -87,7 +87,7 @@ class StoreProfileDialog(StandardModal):
             title="Pengaturan Profil Toko & Cabang",
             width=700,
             height=465,
-            icon_symbol="🏪",
+            icon_symbol="",
             resizable=True
         )
         self.current_user = current_user

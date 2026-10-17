@@ -68,14 +68,14 @@ class ProcurementReturnView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="↩️ RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
+            text="RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_data
+            head_row, text="Refresh Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 
@@ -90,7 +90,7 @@ class ProcurementReturnView(tk.Frame):
         info.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
         lbl_info = tk.Label(
             info,
-            text="⚡ Retur Pembelian: Jika ada barang cacat/rusak/expired saat penerimaan, proses retur ini OTOMATIS MENGURANGI STOK & mencatat riwayat retur.",
+            text="Retur Pembelian: Jika ada barang cacat/rusak/expired saat penerimaan, proses retur ini OTOMATIS MENGURANGI STOK & mencatat riwayat retur.",
             font=(FONT_NAME, 9, "bold"),
             fg=TEXT_RED_LIGHT,
             bg=BG_DARK_RED
@@ -107,18 +107,18 @@ class ProcurementReturnView(tk.Frame):
         tb_actions.pack(fill="x", pady=(0, SP_4))
 
         btn_add = create_btn_danger(
-            tb_actions, text="📤 Proses Retur", command=self.open_add_ret_dialog
+            tb_actions, text="Proses Retur", command=self.open_add_ret_dialog
         )
         btn_add.pack(side="left", padx=(0, SP_6))
 
         self.btn_view = create_btn_primary(
-            tb_actions, text="🔍 Detail Retur", command=self.view_selected_ret_details
+            tb_actions, text="Detail Retur", command=self.view_selected_ret_details
         )
         self.btn_view.pack(side="left", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
         self.btn_print = create_btn_secondary(
-            tb_actions, text="🖨️ Cetak Retur", command=self.print_selected_ret
+            tb_actions, text="Cetak Retur", command=self.print_selected_ret
         )
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
@@ -127,7 +127,7 @@ class ProcurementReturnView(tk.Frame):
         tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_filters.pack(fill="x")
 
-        tk.Label(tb_filters, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_filters, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_ret_supp_filter = ttk.Combobox(tb_filters, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_ret_supp_filter.current(0)
         self.cb_ret_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
@@ -353,7 +353,7 @@ class ProcurementReturnView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📤", font=(FONT_NAME, 16),
+            header, text="", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -446,7 +446,7 @@ class ProcurementReturnView(tk.Frame):
 
         lbl_notice = tk.Label(
             notice_box,
-            text="📦 DAFTAR BARANG DARI BPB: Klik ganda baris atau tombol '✏️ Ubah Qty Retur' untuk menyesuaikan barang yang dikembalikan. Hapus baris barang yang TIDAK diretur.",
+            text="DAFTAR BARANG DARI BPB: Klik ganda baris atau tombol ' Ubah Qty Retur' untuk menyesuaikan barang yang dikembalikan. Hapus baris barang yang TIDAK diretur.",
             font=(FONT_NAME, 9), fg=COLOR_RED, bg=BG_ERROR
         )
         lbl_notice.pack(anchor="w")
@@ -551,12 +551,12 @@ class ProcurementReturnView(tk.Frame):
             tax_pct = float(gr.get("tax_percent", 0.0) or 0.0)
             if tax_pct > 0:
                 lbl_gr_tax_info.configure(
-                    text=f"✅ Kena Pajak: PPN {tax_pct:g}% (Faktur Pajak Supplier). Otomatis membalikkan PPN Masukan.",
+                    text=f"Kena Pajak: PPN {tax_pct:g}% (Faktur Pajak Supplier). Otomatis membalikkan PPN Masukan.",
                     fg=COLOR_GREEN
                 )
             else:
                 lbl_gr_tax_info.configure(
-                    text="ℹ️ Non-PPN (Supplier Non-PKP / Bebas PPN)",
+                    text="ℹ Non-PPN (Supplier Non-PKP / Bebas PPN)",
                     fg=TEXT_MUTED
                 )
 
@@ -604,7 +604,7 @@ class ProcurementReturnView(tk.Frame):
             center_window(eq_dlg, 400, 320, dlg)
 
             tk.Label(
-                eq_dlg, text="✏️ Ubah Kuantitas & Alasan Retur",
+                eq_dlg, text="Ubah Kuantitas & Alasan Retur",
                 font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
             ).pack(pady=(SP_16, SP_4))
 
@@ -695,17 +695,17 @@ class ProcurementReturnView(tk.Frame):
         tbl_ctrl.pack(fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_primary(
-            tbl_ctrl, text="✏️ Ubah Qty Retur", size="sm", command=_edit_selected_qty
+            tbl_ctrl, text="Ubah Qty Retur", size="sm", command=_edit_selected_qty
         )
         btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_item = create_btn_danger(
-            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Diretur)", size="sm", command=_remove_ret_item
+            tbl_ctrl, text="Hapus Baris (Tidak Diretur)", size="sm", command=_remove_ret_item
         )
         btn_del_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_reset_item = create_btn_secondary(
-            tbl_ctrl, text="🔄 Muat Ulang Sesuai BPB", size="sm", command=_on_gr_selected
+            tbl_ctrl, text="Muat Ulang Sesuai BPB", size="sm", command=_on_gr_selected
         )
         btn_reset_item.pack(side="left")
 
@@ -896,7 +896,7 @@ class ProcurementReturnView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="↩️", font=(FONT_NAME, 16),
+            header, text="", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -924,7 +924,7 @@ class ProcurementReturnView(tk.Frame):
         btn_close.pack(side="right")
 
         btn_print_inside = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Nota Retur", size="sm",
+            bottom_bar, text="Cetak Nota Retur", size="sm",
             command=lambda: self.print_selected_ret(ret)
         )
         btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
@@ -1006,7 +1006,7 @@ class ProcurementReturnView(tk.Frame):
 
         tk.Label(
             recap_box,
-            text=f"📊 REKAPAN RETUR:  {total_items_count} Macam Produk   |   Total Diretur: {unit_summary_str}",
+            text=f"REKAPAN RETUR: {total_items_count} Macam Produk | Total Diretur: {unit_summary_str}",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_ERROR
         ).pack(side="left")
 

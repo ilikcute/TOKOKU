@@ -56,7 +56,7 @@ class StandbyDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="🔒", font=("Segoe UI Emoji", 24),
+            header, text="Kunci", font=("Segoe UI Emoji", 24),
             bg="#1e293b", fg="#fbbf24", width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(0, 14))

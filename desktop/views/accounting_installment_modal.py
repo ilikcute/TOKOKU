@@ -85,7 +85,7 @@ class InstallmentPaymentModal(tk.Toplevel):
         header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
 
-        icon_title = "💸 PEMBAYARAN UTANG SUPPLIER" if is_ap else "💵 SETORAN CICILAN PIUTANG"
+        icon_title = "PEMBAYARAN UTANG SUPPLIER" if is_ap else "SETORAN CICILAN PIUTANG"
         tk.Label(
             header, text=icon_title,
             font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
@@ -172,7 +172,7 @@ class InstallmentPaymentModal(tk.Toplevel):
         self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=3)
 
         btn_fill_full = create_btn_outline(
-            r1, text="⚡ Bayar Lunas Penuh", size="sm",
+            r1, text="Bayar Lunas Penuh", size="sm",
             command=lambda: self._set_full_amount(rem_val)
         )
         btn_fill_full.pack(side="left")

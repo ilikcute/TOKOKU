@@ -115,7 +115,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         tk.Label(
             header_card,
-            text="📊 LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
+            text="LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
             font=(FONT_NAME, 13, "bold"),
             fg=TEXT_ON_DARK,
             bg=BG_MODAL_HEADER
@@ -138,25 +138,25 @@ class ReportFinancialView(ctk.CTkFrame):
         tb_row1.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
         # Action Buttons di kanan (dipack FIRST agar tidak terpotong pada layar sempit)
-        btn_print = create_btn_secondary(tb_row1, text="🖨️ Cetak / PDF", command=self._print_html, size="sm")
+        btn_print = create_btn_secondary(tb_row1, text="Cetak / PDF", command=self._print_html, size="sm")
         btn_print.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_xlsx = create_btn_success(tb_row1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm")
+        btn_xlsx = create_btn_success(tb_row1, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
         btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_refresh = create_btn_primary(tb_row1, text="🔄 Segarkan Laporan", command=self.load_data, size="sm")
+        btn_refresh = create_btn_primary(tb_row1, text="Segarkan Laporan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(SP_4, SP_0))
 
         # Toko / Cabang
         tk.Label(tb_row1, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_store = ttk.Combobox(
             tb_row1,
-            values=["🌐 Konsolidasi (Semua Toko)"],
+            values=["Konsolidasi (Semua Toko)"],
             state="readonly",
             width=26,
             font=(FONT_NAME, 9)
         )
-        self.cb_store.set("🌐 Konsolidasi (Semua Toko)")
+        self.cb_store.set("Konsolidasi (Semua Toko)")
         self.cb_store.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
         self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
@@ -183,7 +183,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         create_btn_outline(
             tb_row1,
-            text="📅",
+            text="Pilih Tgl",
             size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off")
         ).pack(side="left", padx=(SP_0, SP_12))
@@ -234,7 +234,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         create_btn_outline(
             tb_row2,
-            text="📅",
+            text="Pilih Tgl",
             size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, title="Pilih Tanggal Awal LR")
         ).pack(side="left", padx=(SP_0, SP_4))
@@ -259,7 +259,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         create_btn_outline(
             tb_row2,
-            text="📅",
+            text="Pilih Tgl",
             size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, title="Pilih Tanggal Akhir LR")
         ).pack(side="left", padx=(SP_0, SP_10))
@@ -277,27 +277,27 @@ class ReportFinancialView(ctk.CTkFrame):
 
         # Tab 1: Neraca
         self.tab_bs = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_bs, text="  🏛️ Neraca  ")
+        self.notebook.add(self.tab_bs, text="Neraca")
 
         # Tab 2: Laba Rugi
         self.tab_is = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_is, text="  📈 Laba Rugi  ")
+        self.notebook.add(self.tab_is, text="Laba Rugi")
 
         # Tab 3: Perubahan Ekuitas
         self.tab_eq = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_eq, text="  🔄 Perubahan Ekuitas  ")
+        self.notebook.add(self.tab_eq, text="Perubahan Ekuitas")
 
         # Tab 4: Arus Kas
         self.tab_cf = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_cf, text="  💵 Arus Kas  ")
+        self.notebook.add(self.tab_cf, text="Arus Kas")
 
         # Tab 5: Neraca Saldo
         self.tab_tb = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_tb, text="  ⚖️ Neraca Saldo  ")
+        self.notebook.add(self.tab_tb, text="Neraca Saldo")
 
         # Tab 6: CALK
         self.tab_nt = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_nt, text="  📝 Catatan (CALK)  ")
+        self.notebook.add(self.tab_nt, text="Catatan (CALK)")
 
         self._build_tab_balance_sheet()
         self._build_tab_income_statement()
@@ -336,7 +336,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_bs_status = tk.Label(
             hdr_frame,
-            text="⚪ Menunggu Data Neraca",
+            text="Menunggu Data Neraca",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
@@ -353,7 +353,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         tk.Label(
             left_card,
-            text="🔷 ASET (AKTIVA)",
+            text="ASET (AKTIVA)",
             font=(FONT_NAME, 10, "bold"),
             fg=COLOR_BLUE,
             bg=BG_CARD
@@ -366,7 +366,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         tk.Label(
             right_card,
-            text="🔶 LIABILITAS & EKUITAS (PASIVA)",
+            text="LIABILITAS & EKUITAS (PASIVA)",
             font=(FONT_NAME, 10, "bold"),
             fg=COLOR_PRIMARY,
             bg=BG_CARD
@@ -382,7 +382,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_is_summary = tk.Label(
             hdr_frame,
-            text="📈 Ringkasan Laba Rugi Periode Berjalan",
+            text="Ringkasan Laba Rugi Periode Berjalan",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_GREEN,
             bg=BG_SURFACE_CARD
@@ -392,7 +392,7 @@ class ReportFinancialView(ctk.CTkFrame):
         # Badge peringatan estimasi HPP
         self.badge_is_estimated = tk.Label(
             hdr_frame,
-            text="⚠️ ESTIMASI HPP",
+            text="ESTIMASI HPP",
             font=(FONT_NAME, 9, "bold"),
             fg=TEXT_AMBER_LIGHT,
             bg=BG_DARK_AMBER,
@@ -435,7 +435,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_eq_summary = tk.Label(
             hdr_frame,
-            text="🔄 Rollforward Perubahan Ekuitas Pemilik",
+            text="Rollforward Perubahan Ekuitas Pemilik",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
@@ -456,7 +456,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_cf_summary = tk.Label(
             hdr_frame,
-            text="💵 Laporan Arus Kas (Metode Langsung)",
+            text="Laporan Arus Kas (Metode Langsung)",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_GREEN,
             bg=BG_SURFACE_CARD
@@ -477,7 +477,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_tb_summary = tk.Label(
             hdr_frame,
-            text="⚖️ Neraca Saldo Seluruh Akun (Buku Besar)",
+            text="Neraca Saldo Seluruh Akun (Buku Besar)",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
@@ -524,7 +524,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.lbl_nt_summary = tk.Label(
             hdr_frame,
-            text="📝 Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
+            text="Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
             font=(FONT_NAME, 11, "bold"),
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
@@ -545,7 +545,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         def _on_done(stores):
             self.stores_data = stores or []
-            options = ["🌐 Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
+            options = ["Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
             self.cb_store.configure(values=options)
 
             cur_id = client_config.get("store_id", 1)
@@ -561,8 +561,8 @@ class ReportFinancialView(ctk.CTkFrame):
         def _on_err(exc):
             logger.warning(f"Gagal memuat daftar toko: {exc}")
             self.stores_data = []
-            self.cb_store.configure(values=["🌐 Konsolidasi (Semua Toko)"])
-            self.cb_store.set("🌐 Konsolidasi (Semua Toko)")
+            self.cb_store.configure(values=["Konsolidasi (Semua Toko)"])
+            self.cb_store.set("Konsolidasi (Semua Toko)")
             self.load_data()
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
@@ -592,7 +592,7 @@ class ReportFinancialView(ctk.CTkFrame):
         store_id, consolidated, as_of, start_date, end_date, year = self._get_filter_params()
 
         if hasattr(self, "lbl_status_sync"):
-            self.lbl_status_sync.configure(text="⏳ Memuat data GL...", fg=COLOR_BLUE)
+            self.lbl_status_sync.configure(text="Memuat data GL...", fg=COLOR_BLUE)
 
         def _fetch():
             bs = api_client.get_balance_sheet(store_id=store_id, as_of=as_of, consolidated=consolidated)
@@ -624,7 +624,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         def _on_err(exc):
             if hasattr(self, "lbl_status_sync"):
-                self.lbl_status_sync.configure(text="❌ Gagal Memuat", fg=COLOR_RED)
+                self.lbl_status_sync.configure(text="Gagal Memuat", fg=COLOR_RED)
             messagebox.showerror("Error", f"Gagal menyusun laporan keuangan: {exc}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
@@ -643,12 +643,12 @@ class ReportFinancialView(ctk.CTkFrame):
 
         if is_bal:
             self.lbl_bs_status.configure(
-                text=f"🟢 NERACA SEIMBANG: Total Aset == Total Liabilitas & Ekuitas (per {as_of_str})",
+                text=f"NERACA SEIMBANG: Total Aset == Total Liabilitas & Ekuitas (per {as_of_str})",
                 fg=COLOR_GREEN
             )
         else:
             self.lbl_bs_status.configure(
-                text=f"🔴 NERACA TIDAK SEIMBANG! Selisih: {format_rupiah(disc)} (per {as_of_str})",
+                text=f"NERACA TIDAK SEIMBANG! Selisih: {format_rupiah(disc)} (per {as_of_str})",
                 fg=COLOR_RED
             )
 
@@ -729,7 +729,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         s_str = pnl.get("start_date", "")
         e_str = pnl.get("end_date", "")
-        self.lbl_is_summary.configure(text=f"📈 Laporan Laba Rugi Komprehensif Periode {s_str} s/d {e_str}")
+        self.lbl_is_summary.configure(text=f"Laporan Laba Rugi Komprehensif Periode {s_str} s/d {e_str}")
 
         is_estimated = pnl.get("is_costing_estimated", False)
         cutover_date = pnl.get("costing_cutover_date")
@@ -738,7 +738,7 @@ class ReportFinancialView(ctk.CTkFrame):
         if is_estimated:
             self.badge_is_estimated.pack(side="right", padx=(SP_8, SP_0))
             self.lbl_banner_is_estimated.configure(
-                text=f"⚠️ PERINGATAN ESTIMASI HPP & LABA KOTOR:\n"
+                text=f"PERINGATAN ESTIMASI HPP & LABA KOTOR:\n"
                      f"Periode laporan mencakup transaksi sebelum implementasi sistem Moving Average Costing ({cutover_str}). "
                      f"Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
             )
@@ -750,7 +750,7 @@ class ReportFinancialView(ctk.CTkFrame):
         lines = []
         if is_estimated:
             lines.append("=" * 65)
-            lines.append(f"⚠️ [CATATAN ESTIMASI HPP - TRANSAKSI HISTORIS SEBELUM {cutover_str}]")
+            lines.append(f"[CATATAN ESTIMASI HPP - TRANSAKSI HISTORIS SEBELUM {cutover_str}]")
             lines.append("   Nilai HPP dan Laba Kotor transaksi sebelum tanggal cutover dihitung")
             lines.append("   menggunakan estimasi harga beli master produk saat migrasi sistem.")
             lines.append("=" * 65 + "\n")
@@ -819,7 +819,7 @@ class ReportFinancialView(ctk.CTkFrame):
             return
 
         year = eq.get("year", today_wib().year)
-        self.lbl_eq_summary.configure(text=f"🔄 Laporan Perubahan Ekuitas Pemilik Tahun {year}")
+        self.lbl_eq_summary.configure(text=f"Laporan Perubahan Ekuitas Pemilik Tahun {year}")
 
         beg_eq = float(eq.get("beginning_equity", 0.0))
         add_cap = float(eq.get("additional_capital", 0.0))
@@ -851,7 +851,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         s_str = cf.get("start_date", "")
         e_str = cf.get("end_date", "")
-        self.lbl_cf_summary.configure(text=f"💵 Laporan Arus Kas (Metode Langsung) Periode {s_str} s/d {e_str}")
+        self.lbl_cf_summary.configure(text=f"Laporan Arus Kas (Metode Langsung) Periode {s_str} s/d {e_str}")
 
         beg_cash = float(cf.get("beginning_cash", 0.0))
         op = cf.get("operating_activities", {})
@@ -903,9 +903,9 @@ class ReportFinancialView(ctk.CTkFrame):
         is_bal = tb.get("is_balanced", False)
         tot_d_mut = float(tb.get("total_debit_mutation", 0.0))
         tot_c_mut = float(tb.get("total_credit_mutation", 0.0))
-        status_txt = "🟢 SEIMBANG" if is_bal else "🔴 TIDAK SEIMBANG"
+        status_txt = "SEIMBANG" if is_bal else "TIDAK SEIMBANG"
         self.lbl_tb_summary.configure(
-            text=f"⚖️ Neraca Saldo per {tb.get('as_of_date')} — Status: {status_txt} (ΣD: {format_rupiah(tot_d_mut)} == ΣK: {format_rupiah(tot_c_mut)})"
+            text=f"Neraca Saldo per {tb.get('as_of_date')} — Status: {status_txt} (ΣD: {format_rupiah(tot_d_mut)} == ΣK: {format_rupiah(tot_c_mut)})"
         )
 
         rows = tb.get("rows", [])
@@ -981,7 +981,7 @@ class ReportFinancialView(ctk.CTkFrame):
         # 4. Integritas
         integ = nt.get("integrity_checks", {})
         lines.append("\n4. HASIL UJI INTEGRITAS LAPORAN:")
-        lines.append(f"   • Keseimbangan Neraca (A = L + E): {'✅ Lolos (Seimbang)' if integ.get('balance_sheet_balanced') else '❌ Terdapat Selisih'}")
+        lines.append(f"• Keseimbangan Neraca (A = L + E): {' Lolos (Seimbang)' if integ.get('balance_sheet_balanced') else ' Terdapat Selisih'}")
         lines.append(f"   • Selisih Neraca: {format_rupiah(float(integ.get('balance_sheet_discrepancy', 0.0)))}")
 
         self.txt_notes.delete("1.0", "end")

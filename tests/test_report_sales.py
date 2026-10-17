@@ -178,7 +178,7 @@ def test_sales_detail_modal(root):
     assert modal.title() == "Rincian Struk Transaksi: TRX-TEST-001"
     children = modal.tree.get_children()
     assert len(children) == 1
-    assert modal.btn_reprint.cget("text") == "🖨️ Cetak Ulang Struk"
+    assert modal.btn_reprint.cget("text") in ("Cetak Ulang Struk", "🖨️ Cetak Ulang Struk")
 
     # Test trigger reprint
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \

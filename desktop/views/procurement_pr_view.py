@@ -66,14 +66,14 @@ class ProcurementPRView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="📋 PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
+            text="PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_data
+            head_row, text="Refresh Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 
@@ -97,22 +97,22 @@ class ProcurementPRView(tk.Frame):
         btn_add.pack(side="left", padx=(0, SP_4))
 
         self.btn_appr = create_btn_primary(
-            tb_r1, text="✅ Setujui (Approve)", command=self.approve_selected_pr, size="sm"
+            tb_r1, text="Setujui (Approve)", command=self.approve_selected_pr, size="sm"
         )
         self.btn_appr.pack(side="left", padx=SP_4)
 
         self.btn_rej = create_btn_danger(
-            tb_r1, text="❌ Tolak PR", command=self.reject_selected_pr, size="sm"
+            tb_r1, text="Tolak PR", command=self.reject_selected_pr, size="sm"
         )
         self.btn_rej.pack(side="left", padx=SP_4)
 
         self.btn_view = create_btn_secondary(
-            tb_r1, text="🔍 Detail PR", command=self.view_selected_pr_details, size="sm"
+            tb_r1, text="Detail PR", command=self.view_selected_pr_details, size="sm"
         )
         self.btn_view.pack(side="left", padx=SP_4)
 
         btn_refresh = create_btn_secondary(
-            tb_r1, text="🔄 Segarkan", command=self.load_data, size="sm"
+            tb_r1, text="Segarkan", command=self.load_data, size="sm"
         )
         btn_refresh.pack(side="right")
 
@@ -126,7 +126,7 @@ class ProcurementPRView(tk.Frame):
         self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(tb_r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_pr_supp_filter = ttk.Combobox(tb_r2, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_pr_supp_filter.current(0)
         self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
@@ -153,10 +153,11 @@ class ProcurementPRView(tk.Frame):
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
-        cols = ("no", "req_no", "supplier", "req_date", "req_due", "requester", "items_count", "approver", "status", "notes")
+        cols = ("no", "req_no", "po_no", "supplier", "req_date", "req_due", "requester", "items_count", "approver", "status", "notes")
         self.tree_pr = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
         self.tree_pr.heading("no", text="No.")
         self.tree_pr.heading("req_no", text="Nomor PR")
+        self.tree_pr.heading("po_no", text="Ref. PO")
         self.tree_pr.heading("supplier", text="Target Supplier")
         self.tree_pr.heading("req_date", text="Tgl Pengajuan")
         self.tree_pr.heading("req_due", text="Tgl Dibutuhkan")
@@ -168,6 +169,7 @@ class ProcurementPRView(tk.Frame):
 
         self.tree_pr.column("no", width=36, anchor="center")
         self.tree_pr.column("req_no", width=140, anchor="w")
+        self.tree_pr.column("po_no", width=130, anchor="w")
         self.tree_pr.column("supplier", width=160, anchor="w")
         self.tree_pr.column("req_date", width=105, anchor="center")
         self.tree_pr.column("req_due", width=105, anchor="center")
@@ -206,6 +208,7 @@ class ProcurementPRView(tk.Frame):
             self.tree_pr.insert("", "end", iid=str(r["id"]), values=(
                 start_num + idx + 1,
                 r["request_no"],
+                r.get("po_no") or "-",
                 r.get("supplier_name", "-"),
                 r["request_date"],
                 r["required_date"],
@@ -368,7 +371,7 @@ class ProcurementPRView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📝", font=(FONT_NAME, 16),
+            header, text="Catatan", font=(FONT_NAME, 16),
             bg=COLOR_CYAN_ACCENT, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -418,7 +421,10 @@ class ProcurementPRView(tk.Frame):
         supp_choices = ["(Pilih Supplier / Bebas)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_pr_supp = ttk.Combobox(top_row, values=supp_choices, state="readonly", width=32)
         cb_pr_supp.current(0)
-        cb_pr_supp.pack(side="left", padx=(SP_6, SP_16), ipady=2)
+        cb_pr_supp.pack(side="left", padx=(SP_6, SP_6), ipady=2)
+
+        lbl_supp_tax_badge = tk.Label(top_row, text="", font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD)
+        lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
@@ -426,7 +432,7 @@ class ProcurementPRView(tk.Frame):
         ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
         btn_due_cal = create_btn_outline(
-            top_row, text="📅", size="sm",
+            top_row, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_due, ent_due.get(), title="Pilih Tanggal Dibutuhkan")
         )
         btn_due_cal.pack(side="left", padx=(SP_0, SP_10))
@@ -472,11 +478,23 @@ class ProcurementPRView(tk.Frame):
             if cb_pr_supp.current() > 0:
                 selected_supp_id = int(cb_pr_supp.get().split()[0])
 
+            supp_obj = next((s for s in self.suppliers if s["id"] == selected_supp_id), None) if selected_supp_id else None
+            is_pkp = bool(supp_obj.get("is_pkp", False)) if supp_obj else False
+
+            if selected_supp_id:
+                if is_pkp:
+                    lbl_supp_tax_badge.configure(text="[PKP - Kena PPN 12%]", fg=COLOR_GREEN)
+                else:
+                    lbl_supp_tax_badge.configure(text="[Non-PKP - Bebas PPN (0%)]", fg=TEXT_MUTED)
+            else:
+                lbl_supp_tax_badge.configure(text="")
+
             if not selected_supp_id:
                 lbl_status.configure(text="Pilih supplier terlebih dahulu untuk melihat produk yang perlu di-order")
                 btn_select_all.configure(state="disabled")
                 btn_deselect_all.configure(state="disabled")
                 _update_qty_editor(None)
+                _refresh_bulk_status()
                 return
 
             def _on_supp_prods_loaded(prods):
@@ -513,13 +531,15 @@ class ProcurementPRView(tk.Frame):
                         "dyn_max": dyn_max_val,
                         "fraction": frac,
                         "moq": moq,
+                        "buy_price": float(prod.get("buy_price", 0.0) or 0.0),
+                        "is_taxable": bool(prod.get("is_taxable", True)),
                         "qty": suggested if suggested > 0 else moq,
                     })
                     checked_states[pid] = True
 
                 for idx, it in enumerate(bulk_items):
                     tree_bulk.insert("", "end", iid=str(it["product_id"]), values=(
-                        "☑",
+                        "",
                         idx + 1,
                         it["name"],
                         f"{it['ads']:.1f} {it['unit']}/hr",
@@ -546,7 +566,7 @@ class ProcurementPRView(tk.Frame):
                 _on_supp_prods_loaded(in_mem)
                 return
 
-            lbl_status.configure(text="⏳ Memuat rekomendasi order untuk supplier...")
+            lbl_status.configure(text="Memuat rekomendasi order untuk supplier...")
             btn_select_all.configure(state="disabled")
             btn_deselect_all.configure(state="disabled")
 
@@ -576,7 +596,7 @@ class ProcurementPRView(tk.Frame):
         def _refresh_bulk_row(pid):
             try:
                 vals = list(tree_bulk.item(str(pid), "values"))
-                vals[0] = "☑" if checked_states.get(pid, False) else "☐"
+                vals[0] = "" if checked_states.get(pid, False) else ""
                 tree_bulk.item(str(pid), values=vals)
             except Exception:
                 pass
@@ -585,6 +605,34 @@ class ProcurementPRView(tk.Frame):
             total = len(bulk_items)
             checked_count = sum(1 for v in checked_states.values() if v)
             lbl_checked.configure(text=f"Dipilih: {checked_count}/{total} item")
+
+            selected_supp_id = None
+            if cb_pr_supp.current() > 0:
+                try:
+                    selected_supp_id = int(cb_pr_supp.get().split()[0])
+                except Exception:
+                    pass
+            supp_obj = next((s for s in self.suppliers if s["id"] == selected_supp_id), None) if selected_supp_id else None
+            is_pkp = bool(supp_obj.get("is_pkp", False)) if supp_obj else False
+
+            tot_sub = 0.0
+            tot_dpp = 0.0
+            for it in bulk_items:
+                if checked_states.get(it["product_id"], False):
+                    b_p = it.get("buy_price", 0.0)
+                    l_sub = it["qty"] * b_p
+                    tot_sub += l_sub
+                    if is_pkp and it.get("is_taxable", True):
+                        tot_dpp += l_sub
+
+            eff_tax = round(tot_dpp * 0.12, 2) if is_pkp else 0.0
+            grand = tot_sub + eff_tax
+
+            if 'lbl_sum_subtotal' in locals() and lbl_sum_subtotal.winfo_exists():
+                lbl_sum_subtotal.configure(text=f"Subtotal: {format_rupiah(tot_sub)}")
+                lbl_sum_dpp.configure(text=f"DPP (BKP): {format_rupiah(tot_dpp)}")
+                lbl_sum_tax.configure(text=f"PPN Masukan (12%): {format_rupiah(eff_tax)}")
+                lbl_sum_grand.configure(text=f"Total Estimasi PR: {format_rupiah(grand)}")
 
         def _on_tree_click(e):
             region = tree_bulk.identify("region", e.x, e.y)
@@ -626,17 +674,17 @@ class ProcurementPRView(tk.Frame):
         toolbar.pack(fill="x", pady=(SP_0, SP_4))
 
         btn_select_all = create_btn_primary(
-            toolbar, text="☑ Pilih Semua", size="sm", command=_select_all
+            toolbar, text="Pilih Semua", size="sm", command=_select_all
         )
         btn_select_all.pack(side="left", padx=(SP_0, SP_6))
 
         btn_deselect_all = create_btn_secondary(
-            toolbar, text="☐ Batalkan Semua", size="sm", command=_deselect_all
+            toolbar, text="Batalkan Semua", size="sm", command=_deselect_all
         )
         btn_deselect_all.pack(side="left", padx=(SP_0, SP_12))
 
         btn_uncheck = create_btn_outline(
-            toolbar, text="☐ Hapus Centang", size="sm", command=_uncheck_checked
+            toolbar, text="Hapus Centang", size="sm", command=_uncheck_checked
         )
         btn_uncheck.pack(side="left", padx=(SP_0, SP_12))
 
@@ -658,7 +706,7 @@ class ProcurementPRView(tk.Frame):
 
         cols = ("check", "no", "name", "ads", "soh", "buffer", "fraction", "qty", "unit")
         tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
-        tree_bulk.heading("check", text="☑")
+        tree_bulk.heading("check", text="")
         tree_bulk.heading("no", text="No.")
         tree_bulk.heading("name", text="Nama Produk")
         tree_bulk.heading("ads", text="Laju Sales (ADS)")
@@ -686,6 +734,22 @@ class ProcurementPRView(tk.Frame):
         sb_y.pack(side="right", fill="y")
 
         tree_bulk.bind("<ButtonRelease-1>", _on_tree_click)
+
+        # Tax & Total Summary Bar
+        tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        tax_summary_frame.pack(fill="x", pady=(SP_2, SP_2))
+
+        lbl_sum_subtotal = tk.Label(tax_summary_frame, text="Subtotal: Rp 0", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        lbl_sum_subtotal.pack(side="left", padx=(SP_0, SP_12))
+
+        lbl_sum_dpp = tk.Label(tax_summary_frame, text="DPP (BKP): Rp 0", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_sum_dpp.pack(side="left", padx=(SP_0, SP_12))
+
+        lbl_sum_tax = tk.Label(tax_summary_frame, text="PPN Masukan (12%): Rp 0", font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
+        lbl_sum_tax.pack(side="left", padx=(SP_0, SP_12))
+
+        lbl_sum_grand = tk.Label(tax_summary_frame, text="Total Estimasi PR: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
+        lbl_sum_grand.pack(side="right", padx=(SP_0, SP_4))
 
         # Qty editor row
         editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6, relief="solid", bd=1)
@@ -785,9 +849,10 @@ class ProcurementPRView(tk.Frame):
                 tree_bulk.item(str(pid), values=vals)
             except Exception:
                 pass
+            _refresh_bulk_status()
 
         btn_apply_qty = create_btn_primary(
-            editor_frame, text="💾 Update Qty", size="sm", command=_apply_qty
+            editor_frame, text="Update Qty", size="sm", command=_apply_qty
         )
         btn_apply_qty.pack(side="left", padx=(SP_8, SP_0))
         btn_apply_qty.configure(state="disabled")
@@ -814,18 +879,23 @@ class ProcurementPRView(tk.Frame):
             if cb_pr_supp.current() > 0:
                 supp_id = int(cb_pr_supp.get().split()[0])
 
+            supp_obj = next((s for s in self.suppliers if s["id"] == supp_id), None) if supp_id else None
+            is_pkp = bool(supp_obj.get("is_pkp", False)) if supp_obj else False
+
             due_d = ent_due.get().strip()
             notes = ent_notes.get().strip()
 
             payload = {
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": supp_id,
+                "tax_percent": 12.0 if is_pkp else 0.0,
                 "required_date": due_d,
                 "notes": notes,
                 "items": [
                     {
                         "product_id": it["product_id"],
                         "requested_qty": it["qty"],
+                        "buy_price": it.get("buy_price", 0.0),
                         "notes": f"SOH: {it.get('soh', 0)} {it.get('unit', 'PCS')}"
                     }
                     for it in selected
@@ -983,11 +1053,20 @@ class ProcurementPRView(tk.Frame):
         sep_double = "=" * line_w
         sep_single = "-" * line_w
 
+        is_pkp = bool(req.get("supplier_is_pkp", False))
+        subtotal_val = float(req.get("subtotal", total_amount) or total_amount)
+        dpp_val = float(req.get("dpp", 0.0) or 0.0)
+        tax_val = float(req.get("tax_amount", 0.0) or 0.0)
+        grand_val = float(req.get("grand_total", total_amount + tax_val) or (total_amount + tax_val))
+
         txt = sep_double + "\n"
         txt += "RINCIAN FORMULIR PENGAJUAN PEMBELIAN (PURCHASE REQUEST)".center(line_w) + "\n"
         txt += sep_double + "\n"
         txt += f"Nomor Dokumen PR : {req['request_no']}\n"
+        if req.get("po_no") and req.get("po_no") != "-":
+            txt += f"Nomor Hasil PO   : {req['po_no']}\n"
         txt += f"Target Supplier  : {req.get('supplier_name', '-')}\n"
+        txt += f"Status Supplier  : {'[PKP - Kena PPN 12%]' if is_pkp else '[Non-PKP - Bebas PPN (0%)]'}\n"
         txt += f"Tgl Pengajuan    : {req['request_date']}\n"
         txt += f"Tgl Dibutuhkan   : {req['required_date']}\n"
         txt += f"Pemohon (Staff)  : {req['requester_name']}\n"
@@ -1000,7 +1079,10 @@ class ProcurementPRView(tk.Frame):
         txt += ">>> REKAPAN ESTIMASI PENGADAAN (TOTAL ITEM, QTY & NILAI RUPIAH):\n"
         txt += f"  • Total Macam Item : {total_items_count} Produk\n"
         txt += f"  • Total Kuantitas  : {total_qty} ({unit_summary_str})\n"
-        txt += f"  • Total Nilai Beli : {format_rupiah(total_amount)}\n"
+        txt += f"  • Subtotal Nilai   : {format_rupiah(subtotal_val)}\n"
+        txt += f"  • DPP (Barang BKP) : {format_rupiah(dpp_val)}\n"
+        txt += f"  • PPN Masukan (12%): {format_rupiah(tax_val)}\n"
+        txt += f"  • Total Estimasi PR: {format_rupiah(grand_val)}\n"
         txt += sep_single + "\n"
 
         # TABEL ITEM DENGAN HARGA BELI DAN TOTAL NILAI RUPIAH
@@ -1015,7 +1097,10 @@ class ProcurementPRView(tk.Frame):
             txt += f"{idx + 1:<4} {p_name_trunc:<28} {it['barcode']:<15} {qty_str:<12} {price_str:>14} {subtotal_str:>16}\n"
 
         txt += sep_single + "\n"
-        txt += f"{'TOTAL ESTIMASI NILAI PENGADAAN (PR)':<61} {format_rupiah(total_amount):>32}\n"
+        txt += f"{'SUBTOTAL ESTIMASI BELI':<61} {format_rupiah(subtotal_val):>32}\n"
+        txt += f"{'DPP (BARANG KENA PAJAK)':<61} {format_rupiah(dpp_val):>32}\n"
+        txt += f"{'ESTIMASI PPN MASUKAN':<61} {format_rupiah(tax_val):>32}\n"
+        txt += f"{'GRAND TOTAL ESTIMASI PENGADAAN (PR)':<61} {format_rupiah(grand_val):>32}\n"
         txt += sep_double + "\n"
         txt += f"Estimasi nilai dihitung dari acuan Harga Beli master item pada sistem.\n"
 

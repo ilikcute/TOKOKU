@@ -83,7 +83,7 @@ class SalesDetailModal(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         tk.Label(
-            header, text="🧾 RINCIAN STRUK TRANSAKSI PENJUALAN",
+            header, text="RINCIAN STRUK TRANSAKSI PENJUALAN",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
@@ -139,7 +139,7 @@ class SalesDetailModal(tk.Toplevel):
         tbl_box.pack(fill="both", expand=True)
 
         tk.Label(
-            tbl_box, text="📦 DAFTAR BARANG YANG DIBELI",
+            tbl_box, text="DAFTAR BARANG YANG DIBELI",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
@@ -197,14 +197,14 @@ class SalesDetailModal(tk.Toplevel):
         btn_close.pack(side="right")
 
         self.btn_reprint = create_btn_primary(
-            bot_bar, text="🖨️ Cetak Ulang Struk", size="md",
+            bot_bar, text="Cetak Ulang Struk", size="md",
             command=self._do_reprint_receipt
         )
         self.btn_reprint.pack(side="right", padx=(SP_0, SP_8))
 
     def _do_reprint_receipt(self):
         """Mencetak ulang struk transaksi terpilih ke printer thermal dengan watermark cetak ulang."""
-        self.btn_reprint.configure(text="⏳ Mencetak...", state="disabled")
+        self.btn_reprint.configure(text="Mencetak...", state="disabled")
         self.update_idletasks()
 
         def _worker():
@@ -244,7 +244,7 @@ class SalesDetailModal(tk.Toplevel):
 
                 def _on_success():
                     if self.winfo_exists():
-                        self.btn_reprint.configure(text="🖨️ Cetak Ulang Struk", state="normal")
+                        self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
                         trx_no = self.trx_data.get("transaction_no", "-")
                         messagebox.showinfo(
                             "Cetak Ulang Berhasil",
@@ -261,7 +261,7 @@ class SalesDetailModal(tk.Toplevel):
             except Exception as ex:
                 def _on_error(err=str(ex)):
                     if self.winfo_exists():
-                        self.btn_reprint.configure(text="🖨️ Cetak Ulang Struk", state="normal")
+                        self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
                         messagebox.showerror(
                             "Gagal Mencetak Struk",
                             f"Terjadi kesalahan saat mencetak struk:\n{err}\n\nPastikan printer thermal terhubung dan driver printer terpasang.",
@@ -321,7 +321,7 @@ class SalesDetailModal(tk.Toplevel):
 
 REPORT_MODES = {
     "summary": {
-        "title": "🧾 1. Ringkasan per Nota",
+        "title": "1. Ringkasan per Nota",
         "sheet_title": "Ringkasan per Nota",
         "description": "Laporan Rekapitulasi Struk Penjualan Kasir (1 Baris per Nota)",
         "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "grand_total", "payment_method", "status"),
@@ -340,7 +340,7 @@ REPORT_MODES = {
         }
     },
     "details": {
-        "title": "📋 2. Detail per Nota",
+        "title": "2. Detail per Nota",
         "sheet_title": "Detail per Nota",
         "description": "Laporan Rincian Produk / Barang yang Terjual per Struk Transaksi",
         "cols": ("no", "transaction_no", "created_at", "cashier_name", "customer_name", "barcode", "name", "category", "qty", "unit", "sell_price", "discount", "subtotal", "payment_method"),
@@ -362,7 +362,7 @@ REPORT_MODES = {
         }
     },
     "items": {
-        "title": "📦 3. Fast-Moving & Margin",
+        "title": "3. Fast-Moving & Margin",
         "sheet_title": "Fast Moving & Margin",
         "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Net Sales, HPP, Margin Sales, Margin %, STD, dan SPD",
         "cols": (
@@ -436,7 +436,7 @@ class ReportSalesView(ctk.CTkFrame):
         title_box.pack(side="left")
 
         tk.Label(
-            title_box, text="📊 LAPORAN TRANSAKSI PENJUALAN KASIR",
+            title_box, text="LAPORAN TRANSAKSI PENJUALAN KASIR",
             font=(FONT_NAME, 12, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -449,13 +449,13 @@ class ReportSalesView(ctk.CTkFrame):
         act_box.pack(side="right")
 
         self.btn_refresh = create_btn_secondary(
-            act_box, text="🔄 Segarkan Data", size="md",
+            act_box, text="Segarkan Data", size="md",
             command=self.load_data
         )
         self.btn_refresh.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_excel = create_btn_success(
-            act_box, text="📊 Export ke Excel", size="md",
+            act_box, text="Export ke Excel", size="md",
             command=self.export_excel
         )
         self.btn_excel.pack(side="left")
@@ -484,7 +484,7 @@ class ReportSalesView(ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_outline(
-            filt_row1, text="📅", size="sm",
+            filt_row1, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_4))
@@ -501,7 +501,7 @@ class ReportSalesView(ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
-            filt_row1, text="📅", size="sm",
+            filt_row1, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
@@ -533,7 +533,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         # Search Bar
         self.ent_search = ctk.CTkEntry(
-            filt_row2, placeholder_text="🔍 Cari No. Struk / Kasir / Pelanggan...", width=260, height=28, font=(FONT_NAME, 9),
+            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=260, height=28, font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6
         )
@@ -543,7 +543,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         # Action Buttons
         btn_filter = create_btn_secondary(
-            filt_row2, text="🔄 Filter", size="sm",
+            filt_row2, text="Filter", size="sm",
             command=lambda: self.load_data(reset_page=True)
         )
         btn_filter.pack(side="left", padx=(SP_0, SP_4))
@@ -573,31 +573,31 @@ class ReportSalesView(ctk.CTkFrame):
 
         # KPI 1: Total Gross Sales (Penjualan Kotor sebelum diskon)
         self.kpi_gross_sales = self._create_kpi_card(
-            kpi_frame, 0, "💵 TOTAL GROSS SALES", "Rp 0", COLOR_BLUE, BG_INFO
+            kpi_frame, 0, "TOTAL GROSS SALES", "Rp 0", COLOR_BLUE, BG_INFO
         )
         # KPI 2: Total Omzet Penjualan (Net Sales setelah diskon)
         self.kpi_total_sales = self._create_kpi_card(
-            kpi_frame, 1, "💰 TOTAL NET SALES", "Rp 0", COLOR_GREEN, BG_SUCCESS
+            kpi_frame, 1, "TOTAL NET SALES", "Rp 0", COLOR_GREEN, BG_SUCCESS
         )
         # KPI 3: Total Margin Laba (Rp & %)
         self.kpi_total_margin = self._create_kpi_card(
-            kpi_frame, 2, "📈 TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_CYAN, BG_TEAL_TINT
+            kpi_frame, 2, "TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_CYAN, BG_TEAL_TINT
         )
         # KPI 4: Total Struk / Transaksi
         self.kpi_total_trxs = self._create_kpi_card(
-            kpi_frame, 3, "🧾 TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, BG_INFO_CONTAINER
+            kpi_frame, 3, "TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, BG_INFO_CONTAINER
         )
         # KPI 5: Total Unit Terjual
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 4, "📦 TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, BG_PURPLE_TINT
+            kpi_frame, 4, "TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, BG_PURPLE_TINT
         )
         # KPI 6: Pelanggan Terlayani
         self.kpi_total_cust = self._create_kpi_card(
-            kpi_frame, 5, "👥 PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, BG_WARNING_LIGHT
+            kpi_frame, 5, "PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, BG_WARNING_LIGHT
         )
         # KPI 7: Kecepatan Ritel (SPD & STD)
         self.kpi_speed = self._create_kpi_card(
-            kpi_frame, 6, "⏱️ KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, BG_TEAL_TINT
+            kpi_frame, 6, "KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, BG_TEAL_TINT
         )
 
         # ⚡ PPN-001 (FASE 5): strip ringkas pemisahan pajak.
@@ -679,17 +679,17 @@ class ReportSalesView(ctk.CTkFrame):
             self.sort_column = "total_qty"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="🔍 Cari nama barang / barcode / kategori...")
+                self.ent_search.configure(placeholder_text="Cari nama barang / barcode / kategori...")
         elif mode == "details":
             self.sort_column = "created_at"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="🔍 Cari nama barang / barcode / struk...")
+                self.ent_search.configure(placeholder_text="Cari nama barang / barcode / struk...")
         else:
             self.sort_column = "created_at"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="🔍 Cari No. Struk / Kasir / Pelanggan...")
+                self.ent_search.configure(placeholder_text="Cari No. Struk / Kasir / Pelanggan...")
 
         self._update_mode_buttons()
         self._configure_tree_columns()
@@ -958,7 +958,7 @@ class ReportSalesView(ctk.CTkFrame):
                 net_bebas = float(summary.get("total_net_non_taxable", 0.0) or 0.0)
                 with_tax = float(summary.get("total_with_tax", sales + tax_val) or 0.0)
                 self.lbl_ppn_strip.configure(text=(
-                    f"🧾 PPN Keluaran: {format_rupiah(tax_val)}   |   "
+                    f"PPN Keluaran: {format_rupiah(tax_val)} |"
                     f"DPP: {format_rupiah(dpp_val)}   |   "
                     f"Kena PPN: {format_rupiah(net_kena)}   |   "
                     f"Bebas PPN: {format_rupiah(net_bebas)}   |   "

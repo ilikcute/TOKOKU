@@ -113,7 +113,7 @@ class ActivationDialog(StandardModal):
             title="Aktivasi Lisensi Aplikasi - Hardware Locked Security",
             width=820,
             height=540,
-            icon_symbol="🔑",
+            icon_symbol="",
             subtitle="Sistem Keamanan & Registrasi Lisensi Terikat Hardware ID Komputer Fisik",
             resizable=True
         )
@@ -123,16 +123,16 @@ class ActivationDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTONS DI BOTTOM BAR (Standar Design System: di pojok kanan bawah)
-        self.btn_cancel.configure(text="✕ Tutup / Keluar [Esc]", command=self._on_close_dialog)
+        self.btn_cancel.configure(text="Tutup / Keluar [Esc]", command=self._on_close_dialog)
 
         self.btn_activate = create_btn_primary(
-            self.bottom_bar, text="🔑 Aktifkan Sekarang", size="sm", command=self._do_activate
+            self.bottom_bar, text="Aktifkan Sekarang", size="sm", command=self._do_activate
         )
         self.btn_activate.pack(side="right", padx=(0, SP_6))
 
         # Badge status permanen di sisi kiri bottom bar
         self.lbl_badge_status = tk.Label(
-            self.bottom_bar, text="✓ Lisensi Teraktivasi Permanen",
+            self.bottom_bar, text="Lisensi Teraktivasi Permanen",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS
         )
 
@@ -148,7 +148,7 @@ class ActivationDialog(StandardModal):
         left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, SP_10))
 
         tk.Label(
-            left_panel, text="📋 FORM REGISTRASI LISENSI",
+            left_panel, text="FORM REGISTRASI LISENSI",
             font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(0, SP_6))
 
@@ -215,7 +215,7 @@ class ActivationDialog(StandardModal):
         self.ent_hwid.configure(state="readonly")
 
         btn_copy_hw = create_btn_outline(
-            hw_box, text="📋 Salin", size="sm", command=self._copy_hwid
+            hw_box, text="Salin", size="sm", command=self._copy_hwid
         )
         btn_copy_hw.grid(row=0, column=1, sticky="e")
 
@@ -311,7 +311,7 @@ class ActivationDialog(StandardModal):
         right_panel.grid(row=0, column=1, sticky="nsew", padx=(SP_10, 0))
 
         tk.Label(
-            right_panel, text="💬 PETUNJUK KODE AKTIVASI",
+            right_panel, text="PETUNJUK KODE AKTIVASI",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(0, SP_6))
 
@@ -331,7 +331,7 @@ class ActivationDialog(StandardModal):
 
         # Tombol Salin Format WhatsApp (Rata Lebar Kolom Kanan)
         btn_copy_all = create_btn_success(
-            right_panel, text="📋 Salin Format Pesan WhatsApp", size="sm", command=self._copy_wa_message
+            right_panel, text="Salin Format Pesan WhatsApp", size="sm", command=self._copy_wa_message
         )
         btn_copy_all.pack(fill="x", pady=(SP_2, SP_6))
 
@@ -412,7 +412,7 @@ class ActivationDialog(StandardModal):
 
             self.status_card.configure(bg=BG_SUCCESS)
             self.lbl_status.configure(
-                text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {serial}\n(Terkunci pada {self.current_hwid})",
+                text=f"STATUS: LISENSI PERMANEN AKTIF\nSerial: {serial}\n(Terkunci pada {self.current_hwid})",
                 fg=COLOR_SUCCESS, bg=BG_SUCCESS
             )
 
@@ -420,7 +420,7 @@ class ActivationDialog(StandardModal):
             self.btn_activate.pack_forget()
             if hasattr(self, "lbl_badge_status"):
                 self.lbl_badge_status.pack(side="left", padx=SP_4)
-            self.btn_cancel.configure(text="✕ Tutup [Esc]")
+            self.btn_cancel.configure(text="Tutup [Esc]")
 
             for ent in (self.ent_app_code, self.ent_user_name, self.ent_phone, self.ent_install_date,
                         self.ent_k1, self.ent_k2, self.ent_k3, self.ent_k4, self.ent_k5):
@@ -428,19 +428,19 @@ class ActivationDialog(StandardModal):
         elif lic["status"] == "EXPIRED":
             self.status_card.configure(bg=BG_ERROR)
             self.lbl_status.configure(
-                text=f"🔴 STATUS: TRIAL TELAH HABIS (0 Hari)\nWajib Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi",
+                text=f"STATUS: TRIAL TELAH HABIS (0 Hari)\nWajib Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi",
                 fg=COLOR_RED, bg=BG_ERROR
             )
-            self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang")
-            self.btn_cancel.configure(text="✕ Tutup / Keluar [Esc]")
+            self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
+            self.btn_cancel.configure(text="Tutup / Keluar [Esc]")
         else:
             self.status_card.configure(bg=BG_WARNING_LIGHT)
             self.lbl_status.configure(
-                text=f"🟡 STATUS: VERSI TRIAL (Sisa {lic['days_remaining']} Hari Percobaan)\n(Hardware ID: {self.current_hwid})",
+                text=f"STATUS: VERSI TRIAL (Sisa {lic['days_remaining']} Hari Percobaan)\n(Hardware ID: {self.current_hwid})",
                 fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
             )
-            self.btn_activate.configure(state="normal", text="🛡️ Aktifkan Sekarang")
-            self.btn_cancel.configure(text="✕ Batal [Esc]")
+            self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
+            self.btn_cancel.configure(text="Batal [Esc]")
 
     def _do_activate(self):
         app_code = self.ent_app_code.get().strip()
@@ -494,7 +494,7 @@ class ActivationDialog(StandardModal):
 
                 self.status_card.configure(bg=BG_SUCCESS)
                 self.lbl_status.configure(
-                    text=f"🟢 STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
+                    text=f"STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
                     fg=COLOR_SUCCESS, bg=BG_SUCCESS
                 )
                 messagebox.showinfo("Sukses Aktivasi", f"Aplikasi Berhasil Diaktifkan Permanen!\n\nSerial Number:\n{entered_key}\n\nLisensi telah dikunci khusus untuk komputer ini ({self.current_hwid}).", parent=self)

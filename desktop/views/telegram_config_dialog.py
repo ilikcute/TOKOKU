@@ -79,7 +79,7 @@ class TelegramConfigDialog(StandardModal):
             title="Pengaturan Bot & API Notifikasi Telegram",
             width=width,
             height=height,
-            icon_symbol="🤖",
+            icon_symbol="",
             subtitle="Integrasi Realtime: Buka/Tutup Shift, EOD/EOM, Penjualan, BPB Supplier, Retur, Alert Stok, & Backup/Restore",
             resizable=True
         )
@@ -146,7 +146,7 @@ class TelegramConfigDialog(StandardModal):
 
         # 1. Bot API Token Section — EDITABLE
         bot_box = tk.LabelFrame(
-            left_panel, text=" 🔑 Kredensial Bot Telegram ",
+            left_panel, text="Kredensial Bot Telegram",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
         bot_box.pack(fill="x", pady=(SP_0, SP_6))
@@ -178,7 +178,7 @@ class TelegramConfigDialog(StandardModal):
 
         # Instruksi singkat di bawah token
         tk.Label(
-            bot_box, text="💡 Masukkan Bot Token dari @BotFather, lalu klik Simpan Semua Pengaturan Telegram",
+            bot_box, text="Masukkan Bot Token dari @BotFather, lalu klik Simpan Semua Pengaturan Telegram",
             font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, wraplength=380, justify="left"
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_2))
 
@@ -192,7 +192,7 @@ class TelegramConfigDialog(StandardModal):
         self.lbl_bot_name.grid(row=0, column=0, sticky="w")
 
         btn_test_bot = tk.Button(
-            bot_sub_f, text="🔌 Tes Koneksi Bot", font=(FONT_NAME, 8, "bold"),
+            bot_sub_f, text="Tes Koneksi Bot", font=(FONT_NAME, 8, "bold"),
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=SP_10, pady=SP_2, command=self._test_bot_connection
         )
@@ -201,14 +201,14 @@ class TelegramConfigDialog(StandardModal):
         if not has_encryption_key():
             lbl_enc_warn = tk.Label(
                 bot_box,
-                text="⚠️ PERHATIAN: TELEGRAM_ENCRYPTION_KEY belum disetel di .env.\nToken hanya aktif untuk sesi ini dan tidak akan tersimpan setelah restart.",
+                text="PERHATIAN: TELEGRAM_ENCRYPTION_KEY belum disetel di .env.\nToken hanya aktif untuk sesi ini dan tidak akan tersimpan setelah restart.",
                 font=(FONT_NAME, 7, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
             )
             lbl_enc_warn.grid(row=3, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_4, SP_2))
 
         # 2. Recipient CRUD Form
         form_box = tk.LabelFrame(
-            left_panel, text=" 👤 Form Data Penerima & Pilihan Notifikasi ",
+            left_panel, text="Form Data Penerima & Pilihan Notifikasi",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8
         )
         form_box.pack(fill="x", pady=(SP_0, SP_4))
@@ -217,7 +217,7 @@ class TelegramConfigDialog(StandardModal):
 
         # Badge Status Penerima
         self.lbl_badge_role = tk.Label(
-            form_box, text="🔒 Akun Developer & System Administrator (Hardcoded & Read-Only)",
+            form_box, text="Akun Developer & System Administrator (Hardcoded & Read-Only)",
             font=(FONT_NAME, 8, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
         )
         self.lbl_badge_role.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
@@ -248,7 +248,7 @@ class TelegramConfigDialog(StandardModal):
         cat_hdr_box.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(SP_6, SP_2))
 
         tk.Label(
-            cat_hdr_box, text="🔔 Kategori Notifikasi yang Diterima:",
+            cat_hdr_box, text="Kategori Notifikasi yang Diterima:",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -277,13 +277,13 @@ class TelegramConfigDialog(StandardModal):
         quick_bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
 
         btn_sel_all = create_btn_outline(
-            quick_bar, text="✓ Centang Semua", size="sm",
+            quick_bar, text="Centang Semua", size="sm",
             command=lambda: self._set_all_checkboxes(True)
         )
         btn_sel_all.pack(side="left", padx=(SP_0, SP_8))
 
         btn_desel_all = create_btn_outline(
-            quick_bar, text="✗ Hapus Centang", size="sm",
+            quick_bar, text="Hapus Centang", size="sm",
             command=lambda: self._set_all_checkboxes(False)
         )
         btn_desel_all.pack(side="left")
@@ -292,41 +292,41 @@ class TelegramConfigDialog(StandardModal):
         col1_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
         col1_f.grid(row=1, column=0, sticky="nsew", padx=(SP_0, SP_6))
 
-        self.chk_shift_open = tk.Checkbutton(col1_f, text="⏰ Buka Shift Kasir", variable=self.var_shift_open, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_shift_open = tk.Checkbutton(col1_f, text="Buka Shift Kasir", variable=self.var_shift_open, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_shift_open.pack(fill="x", pady=SP_2)
 
-        self.chk_shift_close = tk.Checkbutton(col1_f, text="🔒 Tutup Shift (X-Report)", variable=self.var_shift_close, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_shift_close = tk.Checkbutton(col1_f, text="Tutup Shift (X-Report)", variable=self.var_shift_close, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_shift_close.pack(fill="x", pady=SP_2)
 
-        self.chk_sales = tk.Checkbutton(col1_f, text="🛒 Penjualan Kasir POS", variable=self.var_sales, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_sales = tk.Checkbutton(col1_f, text="Penjualan Kasir POS", variable=self.var_sales, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_sales.pack(fill="x", pady=SP_2)
 
-        self.chk_sales_ret = tk.Checkbutton(col1_f, text="↩️ Retur Penjualan Kasir", variable=self.var_sales_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_sales_ret = tk.Checkbutton(col1_f, text="Retur Penjualan Kasir", variable=self.var_sales_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_sales_ret.pack(fill="x", pady=SP_2)
 
-        self.chk_gr = tk.Checkbutton(col1_f, text="🚚 Terima Barang (BPB)", variable=self.var_gr, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_gr = tk.Checkbutton(col1_f, text="Terima Barang (BPB)", variable=self.var_gr, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_gr.pack(fill="x", pady=SP_2)
 
-        self.chk_purchase_ret = tk.Checkbutton(col1_f, text="📦 Retur Pembelian", variable=self.var_purchase_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_purchase_ret = tk.Checkbutton(col1_f, text="Retur Pembelian", variable=self.var_purchase_ret, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_purchase_ret.pack(fill="x", pady=SP_2)
 
         # Column 2 (Right): Stok, EOD, EOM, Lisensi, & Backup/Restore
         col2_f = tk.Frame(sub_outer, bg=BG_INPUT_MUTED)
         col2_f.grid(row=1, column=1, sticky="nsew", padx=(SP_2, SP_0))
 
-        self.chk_stock = tk.Checkbutton(col2_f, text="⚠️ Peringatan Stok Menipis", variable=self.var_stock, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_stock = tk.Checkbutton(col2_f, text="Peringatan Stok Menipis", variable=self.var_stock, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_stock.pack(fill="x", pady=SP_2)
 
-        self.chk_eod = tk.Checkbutton(col2_f, text="📊 Tutup Hari (EOD)", variable=self.var_eod, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_eod = tk.Checkbutton(col2_f, text="Tutup Hari (EOD)", variable=self.var_eod, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_eod.pack(fill="x", pady=SP_2)
 
-        self.chk_eom = tk.Checkbutton(col2_f, text="📅 Tutup Buku (EOM)", variable=self.var_eom, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_eom = tk.Checkbutton(col2_f, text="Tutup Buku (EOM)", variable=self.var_eom, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_eom.pack(fill="x", pady=SP_2)
 
-        self.chk_act = tk.Checkbutton(col2_f, text="🔐 Aktivasi Lisensi", variable=self.var_act, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_act = tk.Checkbutton(col2_f, text="Aktivasi Lisensi", variable=self.var_act, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_act.pack(fill="x", pady=SP_2)
 
-        self.chk_backup_restore = tk.Checkbutton(col2_f, text="🛡️ Restore & Backup Database", variable=self.var_backup_restore, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
+        self.chk_backup_restore = tk.Checkbutton(col2_f, text="Restore & Backup Database", variable=self.var_backup_restore, font=FONT_MICRO, bg=BG_INPUT_MUTED, anchor="w")
         self.chk_backup_restore.pack(fill="x", pady=SP_2)
 
         # Row 7: Action Buttons inside Form
@@ -339,7 +339,7 @@ class TelegramConfigDialog(StandardModal):
         self.btn_save_rec.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_send_test = create_btn_primary(
-            btn_form_f, text="📨 Tes Kirim Pesan", size="md", command=self._send_test_message_to_current
+            btn_form_f, text="Tes Kirim Pesan", size="md", command=self._send_test_message_to_current
         )
         self.btn_send_test.pack(side="left")
 
@@ -356,7 +356,7 @@ class TelegramConfigDialog(StandardModal):
         tb_top.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
-            tb_top, text="📋 Daftar Penerima Notifikasi",
+            tb_top, text="Daftar Penerima Notifikasi",
             font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -461,7 +461,7 @@ class TelegramConfigDialog(StandardModal):
                 self.lbl_bot_name.configure(text=f"@{b_user} ({b_name})")
                 messagebox.showinfo(
                     "Koneksi Bot Berhasil",
-                    f"✅ Bot Telegram Berhasil Terhubung!\n\n"
+                    f"Bot Telegram Berhasil Terhubung!\n\n"
                     f"• Nama Bot : {b_name}\n"
                     f"• Username : @{b_user}\n"
                     f"• Bot ID   : {bot_info.get('id')}\n\n"
@@ -469,12 +469,12 @@ class TelegramConfigDialog(StandardModal):
                     parent=self
                 )
             else:
-                messagebox.showerror("Koneksi Gagal", f"❌ {msg}", parent=self)
+                messagebox.showerror("Koneksi Gagal", f"{msg}", parent=self)
 
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Koneksi Gagal", f"❌ Terjadi kesalahan saat menguji token bot:\n{err}", parent=self)
+            messagebox.showerror("Koneksi Gagal", f"Terjadi kesalahan saat menguji token bot:\n{err}", parent=self)
 
         from desktop.api_client import run_in_background
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
@@ -487,8 +487,8 @@ class TelegramConfigDialog(StandardModal):
 
         for idx, r in enumerate(page_items):
             is_dev = r.get("is_developer") or str(r.get("chat_id")) == DEV_CHAT_ID
-            role_txt = "🔒 DEVELOPER (Hardcoded)" if is_dev else "👤 USER / OWNER"
-            status_txt = "🟢 Aktif" if r.get("is_active", True) else "🔴 Nonaktif"
+            role_txt = "DEVELOPER (Hardcoded)" if is_dev else "USER / OWNER"
+            status_txt = "Aktif" if r.get("is_active", True) else "Nonaktif"
 
             self.tree.insert("", "end", iid=str(r.get("chat_id")), values=(
                 start_idx + idx + 1,
@@ -541,11 +541,11 @@ class TelegramConfigDialog(StandardModal):
         if is_dev:
             if dev_chat_id_is_placeholder:
                 badge_text = (
-                    "✏️ Akun Developer — Chat ID belum dikonfigurasi, silakan isi Chat ID Telegram Anda lalu Simpan"
+                    "Akun Developer — Chat ID belum dikonfigurasi, silakan isi Chat ID Telegram Anda lalu Simpan"
                 )
                 badge_fg, badge_bg = COLOR_YELLOW, BG_WARNING
             else:
-                badge_text = "🔒 Akun Developer & System Administrator (Chat ID Terkunci)"
+                badge_text = "Akun Developer & System Administrator (Chat ID Terkunci)"
                 badge_fg, badge_bg = COLOR_SUCCESS, BG_SUCCESS
 
             self.lbl_badge_role.configure(text=badge_text, fg=badge_fg, bg=badge_bg)
@@ -565,7 +565,7 @@ class TelegramConfigDialog(StandardModal):
             self.btn_save_rec.configure(state="normal", bg=COLOR_SUCCESS)
         else:
             self.lbl_badge_role.configure(
-                text="👤 Akun Penerima Notifikasi Tambahan (Dapat Diedit & Disesuaikan)",
+                text="Akun Penerima Notifikasi Tambahan (Dapat Diedit & Disesuaikan)",
                 fg=COLOR_BLUE, bg=BG_INFO
             )
             self.ent_chat_id.configure(state="normal", fg=TEXT_PRIMARY)
@@ -577,7 +577,7 @@ class TelegramConfigDialog(StandardModal):
     def _reset_to_new_recipient(self):
         self.selected_recipient = None
         self.lbl_badge_role.configure(
-            text="➕ Tambah Penerima Notifikasi Baru",
+            text="Tambah Penerima Notifikasi Baru",
             fg=COLOR_BLUE, bg=BG_INFO
         )
         self.ent_chat_id.configure(state="normal", fg=TEXT_PRIMARY)
@@ -693,39 +693,39 @@ class TelegramConfigDialog(StandardModal):
             return
 
         test_msg = (
-            "🤖 <b>UJI COBA NOTIFIKASI TELEGRAM TOKOKU POS</b>\n"
+            "<b>UJI COBA NOTIFIKASI TELEGRAM TOKOKU POS</b>\n"
             "━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"Halo <b>{name}</b>,\n"
             "Sistem bot notifikasi POS TOKOKU berhasil terhubung dan siap mengirimkan notifikasi penjualan, shift kasir, BPB supplier, tutup buku, dan aktivitas toko secara realtime.\n"
             "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "✅ <i>Status: Uji Coba Berhasil.</i>"
+            "<i>Status: Uji Coba Berhasil.</i>"
         )
 
         # Visual loading feedback
-        self.btn_send_test.configure(state="disabled", text="⏳ Mengirim Pesan...")
+        self.btn_send_test.configure(state="disabled", text="Mengirim Pesan...")
 
         def _task():
             return send_telegram_msg(test_msg, chat_id=chat_id, token=token)
 
         def _on_done(res):
             if not self.winfo_exists(): return
-            self.btn_send_test.configure(state="normal", text="📨 Tes Kirim Pesan")
+            self.btn_send_test.configure(state="normal", text="Tes Kirim Pesan")
             ok, msg = res
             if ok:
                 messagebox.showinfo(
                     "Pesan Terkirim",
-                    f"✅ Pesan uji coba berhasil dikirim ke Telegram Chat ID: [{chat_id}]!\n\nSilakan cek aplikasi Telegram Anda.",
+                    f"Pesan uji coba berhasil dikirim ke Telegram Chat ID: [{chat_id}]!\n\nSilakan cek aplikasi Telegram Anda.",
                     parent=self
                 )
             else:
                 messagebox.showerror(
                     "Gagal Mengirim",
-                    f"❌ Gagal mengirim pesan ke Chat ID [{chat_id}]:\n\n{msg}",
+                    f"Gagal mengirim pesan ke Chat ID [{chat_id}]:\n\n{msg}",
                     parent=self
                 )
 
         from desktop.api_client import run_in_background
-        run_in_background(_task, on_done=_on_done, on_error=lambda e: self.btn_send_test.configure(state="normal", text="📨 Tes Kirim Pesan"), root=self)
+        run_in_background(_task, on_done=_on_done, on_error=lambda e: self.btn_send_test.configure(state="normal", text="Tes Kirim Pesan"), root=self)
 
     def _do_delete_recipient(self):
         if not self.selected_recipient:
@@ -789,14 +789,14 @@ class TelegramConfigDialog(StandardModal):
         if token_saved_permanently:
             messagebox.showinfo(
                 "Konfigurasi Disimpan",
-                "✅ Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n\n"
+                "Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n\n"
                 "Token Bot telah terenkripsi secara permanen dan aman di komputer kasir ini.",
                 parent=self
             )
         else:
             messagebox.showwarning(
                 "Penyimpanan Sementara (Sesi Ini Saja)",
-                "⚠️ PERHATIAN: Kunci enkripsi (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di file .env.\n\n"
+                "PERHATIAN: Kunci enkripsi (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di file .env.\n\n"
                 "• Token Bot HANYA aktif selama aplikasi sedang berjalan saat ini.\n"
                 "• Token AKAN HILANG setelah aplikasi ditutup / direstart.\n\n"
                 "Untuk mengaktifkan penyimpanan token permanen & aman, tambahkan kunci Fernet ke TELEGRAM_ENCRYPTION_KEY pada file .env sistem.",

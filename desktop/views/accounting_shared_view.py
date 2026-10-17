@@ -85,7 +85,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
         create_btn_secondary(
-            bottom_bar, text="✕ Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6
+            bottom_bar, text="Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6
         ).pack(side="right")
         if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
             create_btn_success(
@@ -260,15 +260,15 @@ class AccountingLedgerView(tk.Frame):
         tk.Label(r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_start_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_start_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
-        create_btn_outline(r2, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
 
         tk.Label(r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_end_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
         self.ent_end_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
-        create_btn_outline(r2, text="📅", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
+        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
 
-        create_btn_primary(r2, text="🔍 Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
-        create_btn_secondary(r2, text="🔄 Reset", size="sm", command=self._reset_filters).pack(side="left")
+        create_btn_primary(r2, text="Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_secondary(r2, text="Reset", size="sm", command=self._reset_filters).pack(side="left")
 
         # Bottom Action Bar (Dipack pertama di bottom agar tidak terdorong)
         bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
@@ -278,7 +278,7 @@ class AccountingLedgerView(tk.Frame):
         self.btn_pay.pack(side="left", padx=(SP_0, SP_8))
         self.btn_detail = create_btn_primary(bottom_frame, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm")
         self.btn_detail.pack(side="left", padx=(SP_0, SP_8))
-        self.btn_export = create_btn_outline(bottom_frame, text="📊 Export Excel", command=self._export_to_excel, size="sm")
+        self.btn_export = create_btn_outline(bottom_frame, text="Export Excel", command=self._export_to_excel, size="sm")
         self.btn_export.pack(side="left")
 
         # Table Card (Mengisi sisa area)
@@ -376,15 +376,15 @@ class AccountingLedgerView(tk.Frame):
     @staticmethod
     def _tempo_badge(status: str, days_left):
         if status == "PAID":
-            return "🟢 LUNAS"
+            return "LUNAS"
         if days_left is not None:
             if days_left < 0:
-                return f"🔴 Terlambat {abs(days_left)} hari"
+                return f"Terlambat {abs(days_left)} hari"
             if days_left == 0:
-                return "🔴 Hari Ini Jatuh Tempo"
+                return "Hari Ini Jatuh Tempo"
             if days_left <= 3:
-                return f"🟡 {days_left} hari lagi"
-            return f"🟢 {days_left} hari lagi"
+                return f"{days_left} hari lagi"
+            return f"{days_left} hari lagi"
         return "-"
 
     def _render_table(self):

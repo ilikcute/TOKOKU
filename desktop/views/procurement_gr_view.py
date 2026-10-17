@@ -73,14 +73,14 @@ class ProcurementGRView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="🚚 PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            text="PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_data
+            head_row, text="Refresh Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 
@@ -95,7 +95,7 @@ class ProcurementGRView(tk.Frame):
         info.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
         lbl_info = tk.Label(
             info,
-            text="⚡ Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
+            text=" Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
             font=(FONT_NAME, 9, "bold"),
             fg=TEXT_EMERALD_LIGHT,
             bg=BG_DARK_TEAL
@@ -112,18 +112,18 @@ class ProcurementGRView(tk.Frame):
         tb_actions.pack(fill="x", pady=(0, SP_4))
 
         btn_add = create_btn_success(
-            tb_actions, text="📥 Terima Barang (BPB)", command=self.open_add_gr_dialog
+            tb_actions, text=" Terima Barang (BPB)", command=self.open_add_gr_dialog
         )
         btn_add.pack(side="left", padx=(0, SP_6))
 
         self.btn_view = create_btn_primary(
-            tb_actions, text="🔍 Detail BPB", command=self.view_selected_gr_details
+            tb_actions, text="Detail BPB", command=self.view_selected_gr_details
         )
         self.btn_view.pack(side="left", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
         self.btn_print = create_btn_secondary(
-            tb_actions, text="🖨️ Cetak BPB", command=self.print_selected_gr
+            tb_actions, text="Cetak BPB", command=self.print_selected_gr
         )
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
@@ -132,7 +132,7 @@ class ProcurementGRView(tk.Frame):
         tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_filters.pack(fill="x")
 
-        tk.Label(tb_filters, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_filters, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_gr_supp_filter = ttk.Combobox(tb_filters, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_gr_supp_filter.current(0)
         self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
@@ -300,18 +300,26 @@ class ProcurementGRView(tk.Frame):
 
     def open_add_gr_dialog(self):
         store_id = client_config.get("store_id", 1)
-        open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "APPROVED", "PARTIAL")]
+
+        # Muat daftar PO terbuka (status ORDERED, PARTIAL_RECEIVED, APPROVED)
+        open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
         if not open_pos:
             try:
-                for st in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED"):
-                    r = api_client.get_purchase_orders(store_id=store_id, status_filter=st, limit=500) or []
-                    if isinstance(r, dict):
-                        open_pos.extend(r.get("items") or [])
-                    elif isinstance(r, list):
-                        open_pos.extend(r)
-                self.po_list = open_pos
+                r = api_client.get_purchase_orders(store_id=store_id, limit=500) or []
+                items = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
+                fetched = [it for it in items if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+                if fetched:
+                    self.po_list = fetched
+                    open_pos = fetched
             except Exception:
                 pass
+
+        if not getattr(self, "suppliers", None):
+            try:
+                self.suppliers = api_client.get_suppliers() or []
+            except Exception:
+                self.suppliers = []
+
         if not getattr(self, "racks", None):
             try:
                 self.racks = api_client.get_racks(store_id=store_id) or []
@@ -321,12 +329,19 @@ class ProcurementGRView(tk.Frame):
         if not open_pos:
             messagebox.showwarning(
                 "Tidak Ada PO Aktif",
-                "Tidak ada Purchase Order (PO) aktif yang dapat diterima (Status ORDERED / PARTIAL)!\n\n"
+                "Tidak ada Purchase Order (PO) aktif yang dapat diterima (Status ORDERED / PARTIAL_RECEIVED / APPROVED)!\n\n"
                 "Penerimaan barang (BPB) wajib merujuk ke PO resmi supplier yang telah disetujui.\n"
                 "Silakan buat dan terbitkan PO terlebih dahulu di menu Purchase Order.",
                 parent=self
             )
             return
+
+        # Sinkronkan dengan filter supplier yang sedang aktif di halaman utama
+        supp_flt = self.cb_gr_supp_filter.get() if hasattr(self, "cb_gr_supp_filter") else "Semua Supplier"
+        supp_id = self._resolve_supplier_id(supp_flt)
+        display_pos = [p for p in open_pos if (not supp_id or p.get("supplier_id") == supp_id)]
+        if not display_pos and open_pos:
+            display_pos = open_pos
 
         dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (BPB)")
@@ -359,7 +374,7 @@ class ProcurementGRView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📥", font=(FONT_NAME, 16),
+            header, text="", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -399,19 +414,24 @@ class ProcurementGRView(tk.Frame):
         info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
         info_frame.pack(fill="x", pady=(SP_0, SP_10))
 
-        # Row 1: Rujukan PO (Wajib) & Supplier (Read Only)
+        # Row 1: Rujukan PO (Wajib), Tombol Refresh, Supplier PO, Ref. PR
         r1 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         r1.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(r1, text="Rujukan PO *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        po_vals = [f"{p['id']} - {p['po_no']} (Tgl: {p.get('order_date', '-')})" for p in open_pos]
-        cb_po_ref = ttk.Combobox(r1, values=po_vals, state="readonly", width=36)
-        cb_po_ref.current(0)
-        cb_po_ref.pack(side="left", padx=(SP_0, SP_16), ipady=SP_2)
+        cb_po_ref = ttk.Combobox(r1, state="readonly", width=38)
+        cb_po_ref.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
 
-        tk.Label(r1, text="Supplier (Terkunci):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=16, anchor="w").pack(side="left")
-        ent_supp = tk.Entry(r1, font=(FONT_NAME, 10, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=36)
-        ent_supp.pack(side="left", ipady=3)
+        btn_refresh_pos = create_btn_outline(r1, text="Segarkan", size="sm")
+        btn_refresh_pos.pack(side="left", padx=(SP_0, SP_12))
+
+        tk.Label(r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=22)
+        ent_supp.pack(side="left", padx=(SP_0, SP_12), ipady=3)
+
+        tk.Label(r1, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_pr = tk.Entry(r1, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=18)
+        ent_pr.pack(side="left", ipady=3)
 
         # Row 2: No Surat Jalan, Tgl Terima, & Penempatan Stok
         r2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -428,21 +448,22 @@ class ProcurementGRView(tk.Frame):
         ent_rec_date.pack(side="left", ipady=3)
 
         btn_cal = create_btn_outline(
-            r2, text="📅", size="sm",
+            r2, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_rec_date, ent_rec_date.get(), title="Pilih Tanggal Terima")
         )
         btn_cal.pack(side="left", padx=(SP_2, SP_16))
 
         # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
-        # Biarkan 0 bila supplier tidak menerbitkan faktur pajak (non-PKP) —
-        # nilai BPB maupun utang (AP) tidak akan berubah.
         tk.Label(r2, text="PPN Masukan (%):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=15, anchor="w").pack(side="left")
-        ent_ppn = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=6)
+        ent_ppn = tk.Entry(r2, font=(FONT_NAME, 10, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=6, justify="center")
         ent_ppn.insert(0, "0")
-        ent_ppn.pack(side="left", padx=(SP_0, SP_16), ipady=3)
+        ent_ppn.pack(side="left", padx=(SP_0, SP_4), ipady=3)
+
+        lbl_gr_tax_badge = tk.Label(r2, text="", font=(FONT_NAME, 8, "bold"), bg=BG_INPUT_MUTED)
+        lbl_gr_tax_badge.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(r2, text="Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        lbl_lokasi = tk.Label(r2, text=" 🏢 Stok Umum Gudang (Wajib) ", font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
+        lbl_lokasi = tk.Label(r2, text="Stok Umum Gudang (Wajib)", font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
         lbl_lokasi.pack(side="left")
 
         # Notice Card
@@ -451,7 +472,7 @@ class ProcurementGRView(tk.Frame):
 
         lbl_notice = tk.Label(
             notice_box,
-            text="📦 Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol '✏️ Ubah Qty Diterima' jika barang yang datang sebagian / parsial.",
+            text="Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol ' Ubah Qty Diterima' jika barang yang datang sebagian / parsial.",
             font=(FONT_NAME, 9), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         )
         lbl_notice.pack(anchor="w")
@@ -492,33 +513,106 @@ class ProcurementGRView(tk.Frame):
         def _refresh_gr_table():
             for r in tree_gr_items.get_children():
                 tree_gr_items.delete(r)
-            tot = 0.0
+
+            subtotal = sum(it["subtotal"] for it in gr_items_data)
+
+            po_id = None
+            sel_po_text = cb_po_ref.get() if hasattr(cb_po_ref, "get") else ""
+            if sel_po_text and not sel_po_text.startswith("--"):
+                try:
+                    po_id = int(sel_po_text.split()[0])
+                except Exception:
+                    po_id = None
+            po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
+            s = next((x for x in self.suppliers if x["id"] == po.get("supplier_id")), None) if po else None
+            is_pkp = bool(s.get("is_pkp", False)) if s else (float(po.get("tax_percent", 0) or 0) > 0 if po else False)
+
+            try:
+                tax_rate = float((ent_ppn.get().strip() or "0").replace(",", ".")) if is_pkp else 0.0
+            except Exception:
+                tax_rate = 12.0 if is_pkp else 0.0
+
+            dpp = 0.0
+            tax_amount = 0.0
             for idx, it in enumerate(gr_items_data):
-                tot += it["subtotal"]
+                it_sub = it["subtotal"]
+                is_taxable = bool(it.get("is_taxable", True))
+                if is_pkp and is_taxable:
+                    dpp += it_sub
+                    tax_amount += it_sub * (tax_rate / 100.0)
+
+                tax_badge = ""
+                if is_pkp:
+                    tax_badge = " (PPN)" if is_taxable else " (Bebas PPN)"
                 ord_str = f"{it['ordered_qty']} {it['unit']}"
                 rec_str = f"{it['received_qty']} {it['unit']}"
                 tree_gr_items.insert("", "end", iid=str(idx), values=(
                     idx + 1,
                     it.get("barcode", "-"),
-                    it["name"],
+                    f"{it['name']}{tax_badge}",
                     ord_str,
                     rec_str,
                     format_rupiah(it["buy_price"]),
                     format_rupiah(it["subtotal"])
                 ), tags=(get_zebra_tag(idx),))
-            lbl_total.configure(text=f"Total Nilai BPB: {format_rupiah(tot)}")
+
+            grand_total = subtotal + tax_amount
+            if is_pkp:
+                lbl_total.configure(text=f"Subtotal: {format_rupiah(subtotal)} | DPP: {format_rupiah(dpp)} | PPN ({tax_rate:g}%): {format_rupiah(tax_amount)} | Total Tagihan: {format_rupiah(grand_total)}")
+            else:
+                lbl_total.configure(text=f"Total Nilai BPB (Non-PKP): {format_rupiah(subtotal)}")
+
+        ent_ppn.bind("<KeyRelease>", lambda e: _refresh_gr_table())
 
         def _on_po_selected(e=None):
-            if not cb_po_ref.get(): return
-            po_id = int(cb_po_ref.get().split()[0])
+            sel_val = cb_po_ref.get() if hasattr(cb_po_ref, "get") else ""
+            if not sel_val or sel_val.startswith("--"):
+                ent_supp.configure(state="normal")
+                ent_supp.delete(0, "end")
+                ent_supp.configure(state="readonly")
+                ent_pr.configure(state="normal")
+                ent_pr.delete(0, "end")
+                ent_pr.configure(state="readonly")
+                gr_items_data.clear()
+                _refresh_gr_table()
+                return
+
+            try:
+                po_id = int(sel_val.split()[0])
+            except Exception:
+                return
             po = next((p for p in self.po_list if p["id"] == po_id), None)
-            if not po: return
+            if not po:
+                return
 
             # Lock supplier name in readonly entry
             ent_supp.configure(state="normal")
             ent_supp.delete(0, "end")
             ent_supp.insert(0, po.get("supplier_name", "-"))
             ent_supp.configure(state="readonly")
+
+            # Lock Ref PR in readonly entry
+            ent_pr.configure(state="normal")
+            ent_pr.delete(0, "end")
+            ent_pr.insert(0, po.get("pr_no") or po.get("request_no") or "-")
+            ent_pr.configure(state="readonly")
+
+            # Check supplier and tax from PO
+            supp_id = po.get("supplier_id")
+            s = next((x for x in self.suppliers if x["id"] == supp_id), None) if supp_id else None
+            is_pkp = bool(s.get("is_pkp", False)) if s else (float(po.get("tax_percent", 0) or 0) > 0)
+            po_tax_pct = float(po.get("tax_percent", 0) or 0)
+
+            ent_ppn.configure(state="normal")
+            if is_pkp:
+                lbl_gr_tax_badge.configure(text="[PKP - Faktur Pajak]", fg=COLOR_GREEN)
+                ent_ppn.delete(0, "end")
+                ent_ppn.insert(0, f"{po_tax_pct:g}" if po_tax_pct > 0 else "12.0")
+            else:
+                lbl_gr_tax_badge.configure(text="[Non-PKP - Bebas PPN (0%)]", fg=TEXT_MUTED)
+                ent_ppn.delete(0, "end")
+                ent_ppn.insert(0, "0.0")
+                ent_ppn.configure(state="disabled")
 
             # Populate items from PO
             gr_items_data.clear()
@@ -528,6 +622,7 @@ class ProcurementGRView(tk.Frame):
                 rem_q = max(0, ord_q - rec_q)
                 default_q = rem_q if rem_q > 0 else ord_q
                 b_price = float(it.get("buy_price", 0.0) or 0.0)
+                is_taxable = bool(it.get("is_taxable", True))
                 gr_items_data.append({
                     "product_id": it["product_id"],
                     "barcode": it.get("barcode", "-"),
@@ -536,11 +631,58 @@ class ProcurementGRView(tk.Frame):
                     "ordered_qty": ord_q,
                     "received_qty": default_q,
                     "buy_price": b_price,
-                    "subtotal": default_q * b_price
+                    "subtotal": default_q * b_price,
+                    "is_taxable": is_taxable
                 })
             _refresh_gr_table()
 
         cb_po_ref.bind("<<ComboboxSelected>>", _on_po_selected)
+
+        active_filtered_pos = []
+
+        def _update_po_options(preferred_po_id=None):
+            nonlocal active_filtered_pos
+            open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+            supp_flt = self.cb_gr_supp_filter.get() if hasattr(self, "cb_gr_supp_filter") else "Semua Supplier"
+            supp_id = self._resolve_supplier_id(supp_flt)
+
+            if supp_id:
+                active_filtered_pos = [p for p in open_pos if p.get("supplier_id") == supp_id]
+                if not active_filtered_pos:
+                    active_filtered_pos = open_pos
+            else:
+                active_filtered_pos = open_pos
+
+            if not active_filtered_pos:
+                cb_po_ref.configure(values=["-- Tidak Ada PO Aktif --"])
+                cb_po_ref.current(0)
+                _on_po_selected()
+                return
+
+            po_vals = []
+            target_idx = 0
+            for idx, p in enumerate(active_filtered_pos):
+                pr_ref = p.get('pr_no') or p.get('request_no') or '-'
+                po_vals.append(f"{p['id']} - {p['po_no']} | {p.get('supplier_name', '-')} (PR: {pr_ref})")
+                if preferred_po_id and p.get("id") == preferred_po_id:
+                    target_idx = idx
+
+            cb_po_ref.configure(values=po_vals)
+            cb_po_ref.current(target_idx)
+            _on_po_selected()
+
+        def _do_reload_pos():
+            try:
+                r = api_client.get_purchase_orders(store_id=store_id, limit=500) or []
+                items = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
+                fresh = [it for it in items if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+                if fresh:
+                    self.po_list = fresh
+            except Exception:
+                pass
+            _update_po_options()
+
+        btn_refresh_pos.configure(command=_do_reload_pos)
 
         # Edit Qty Diterima Dialog
         def _edit_selected_qty():
@@ -565,7 +707,7 @@ class ProcurementGRView(tk.Frame):
             center_window(eq_dlg, 380, 280, dlg)
 
             tk.Label(
-                eq_dlg, text="✏️ Ubah Kuantitas Diterima",
+                eq_dlg, text="Ubah Kuantitas Diterima",
                 font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
             ).pack(pady=(SP_16, SP_4))
 
@@ -651,17 +793,17 @@ class ProcurementGRView(tk.Frame):
         tbl_ctrl.pack(fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_primary(
-            tbl_ctrl, text="✏️ Ubah Qty Diterima", size="sm", command=_edit_selected_qty
+            tbl_ctrl, text="Ubah Qty Diterima", size="sm", command=_edit_selected_qty
         )
         btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_item = create_btn_danger(
-            tbl_ctrl, text="🗑️ Hapus Baris (Tidak Dikirim)", size="sm", command=_remove_gr_item
+            tbl_ctrl, text="Hapus Baris (Tidak Dikirim)", size="sm", command=_remove_gr_item
         )
         btn_del_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_reset_item = create_btn_secondary(
-            tbl_ctrl, text="🔄 Muat Ulang Sesuai PO", size="sm", command=_on_po_selected
+            tbl_ctrl, text="Muat Ulang Sesuai PO", size="sm", command=_on_po_selected
         )
         btn_reset_item.pack(side="left")
 
@@ -671,16 +813,20 @@ class ProcurementGRView(tk.Frame):
         lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
-        # Trigger initial loading of selected PO items
-        _on_po_selected()
+        # Inisialisasi daftar PO
+        _update_po_options()
 
         def _submit_gr():
-            if not cb_po_ref.get():
-                messagebox.showerror("Error", "Pilih rujukan Purchase Order (PO)!", parent=dlg)
+            sel_po_text = cb_po_ref.get()
+            if not sel_po_text or sel_po_text.startswith("--"):
+                messagebox.showerror("Error", "Pilih rujukan Purchase Order (PO) yang valid!", parent=dlg)
                 return
 
-            po_id = int(cb_po_ref.get().split()[0])
-            po = next((p for p in self.po_list if p["id"] == po_id), None)
+            try:
+                po_id = int(sel_po_text.split()[0])
+            except Exception:
+                po_id = None
+            po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
             if not po:
                 messagebox.showerror("Error", "Data PO tidak ditemukan!", parent=dlg)
                 return
@@ -773,7 +919,7 @@ class ProcurementGRView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save_gr.configure(state="normal", text="💾 Simpan Penerimaan (BPB)")
+                btn_save_gr.configure(state="normal", text="Simpan Penerimaan (BPB)")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -792,6 +938,12 @@ class ProcurementGRView(tk.Frame):
             gr = next((g for g in self.gr_list if g["id"] == int(sel[0])), None)
             if not gr: return
 
+        subtotal = float(gr.get("total_amount", 0) or sum(float(it.get("subtotal", 0) or 0) for it in gr.get("items", [])))
+        dpp = float(gr.get("dpp", 0) or 0)
+        tax_amt = float(gr.get("tax_amount", 0) or 0)
+        tax_pct = float(gr.get("tax_percent", 0) or 0)
+        g_total = subtotal + tax_amt
+
         txt = f"==================================================\n"
         txt += f"        BUKTI PENERIMAAN BARANG (BPB / LPB)       \n"
         txt += f"==================================================\n"
@@ -808,7 +960,13 @@ class ProcurementGRView(tk.Frame):
             qty_str = f"{it.get('received_qty', 0)} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:18]:<20} {it.get('rack_name', '-')[:9]:<10} {qty_str:>6} {it.get('subtotal', 0):>10,.0f}\n"
         txt += "-" * 50 + "\n"
-        txt += f"TOTAL DITERIMA: {format_rupiah(gr.get('total_amount', 0))}\n"
+        txt += f"Subtotal      : {format_rupiah(subtotal):>34}\n"
+        if tax_amt > 0 or dpp > 0:
+            txt += f"DPP (BKP)     : {format_rupiah(dpp):>34}\n"
+            txt += f"PPN ({tax_pct:g}%)     : {format_rupiah(tax_amt):>34}\n"
+            txt += f"TOTAL TAGIHAN : {format_rupiah(g_total):>34}\n"
+        else:
+            txt += f"TOTAL DITERIMA: {format_rupiah(subtotal):>34}\n"
         txt += "==================================================\n"
         txt += "Stok telah berhasil diverifikasi dan masuk gudang.\n"
         ReceiptDialog(self, f"Lembar BPB {gr.get('receipt_no', '-')}", txt)
@@ -854,7 +1012,7 @@ class ProcurementGRView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📋", font=(FONT_NAME, 16),
+            header, text="Daftar", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -882,7 +1040,7 @@ class ProcurementGRView(tk.Frame):
         btn_close.pack(side="right")
 
         btn_print_inside = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Lembar BPB", size="sm",
+            bottom_bar, text="Cetak Lembar BPB", size="sm",
             command=lambda: self.print_selected_gr(gr)
         )
         btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
@@ -956,19 +1114,30 @@ class ProcurementGRView(tk.Frame):
             unit_counts[u] = unit_counts.get(u, 0) + int(it.get("received_qty", 0) or 0)
         unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
 
+        subtotal_val = float(gr.get('total_amount', 0) or sum(float(it.get('subtotal', 0) or 0) for it in items))
+        dpp_val = float(gr.get('dpp', 0) or 0)
+        tax_amt_val = float(gr.get('tax_amount', 0) or 0)
+        tax_pct_val = float(gr.get('tax_percent', 0) or 0)
+        grand_total_val = subtotal_val + tax_amt_val
+
         recap_box = tk.Frame(card, bg=BG_SUCCESS, padx=SP_16, pady=SP_8, relief="solid", bd=1)
         recap_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
             recap_box,
-            text=f"📊 REKAPAN PENERIMAAN:  {total_items_count} Macam Produk   |   Total Diterima: {unit_summary_str}",
+            text=f"REKAPAN PENERIMAAN: {total_items_count} Macam Produk | Total Diterima: {unit_summary_str}",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
+        if tax_amt_val > 0 or dpp_val > 0:
+            summary_tot_str = f"Subtotal: {format_rupiah(subtotal_val)}  |  DPP: {format_rupiah(dpp_val)}  |  PPN ({tax_pct_val:g}%): {format_rupiah(tax_amt_val)}  |  Total Tagihan: {format_rupiah(grand_total_val)}"
+        else:
+            summary_tot_str = f"Total Nilai BPB (Non-PKP): {format_rupiah(subtotal_val)}"
+
         tk.Label(
             recap_box,
-            text=f"Total Nilai: {format_rupiah(gr.get('total_amount', 0))}",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            text=summary_tot_str,
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="right")
 
         # Table of Items

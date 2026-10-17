@@ -53,18 +53,18 @@ class MasterUnitView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="⚖️ MASTER DATA SATUAN PRODUK (UNITS)",
+            r1, text="MASTER DATA SATUAN PRODUK (UNITS)",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus Satuan", command=self._delete_selected_unit)
+        self.btn_del = create_btn_danger(r1, text="Hapus Satuan", command=self._delete_selected_unit)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit Satuan", command=self.open_edit_unit_dialog)
+        self.btn_edit = create_btn_primary(r1, text="Edit Satuan", command=self.open_edit_unit_dialog)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -244,7 +244,7 @@ class MasterUnitView(tk.Frame):
             title="Tambah Satuan Produk Baru",
             width=580,
             height=440,
-            icon_symbol="⚖️",
+            icon_symbol="",
             subtitle="Daftarkan Kode & Nama Satuan Standar Inventori Ritel"
         )
 
@@ -314,7 +314,7 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Satuan")
+                btn_save.configure(state="normal", text="Simpan Satuan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
@@ -344,7 +344,7 @@ class MasterUnitView(tk.Frame):
             title=f"Edit Satuan: {unit.get('code')}",
             width=580,
             height=460,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle="Perbarui Kode, Nama, Simbol, atau Deskripsi Satuan"
         )
 
@@ -424,7 +424,7 @@ class MasterUnitView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_update.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_update.configure(state="normal", text="Simpan Perubahan")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")

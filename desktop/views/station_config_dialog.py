@@ -185,7 +185,7 @@ class StationConfigDialog(StandardModal):
             title="Konfigurasi Identitas Station POS & Hardware",
             width=1080,
             height=620,
-            icon_symbol="🖥️",
+            icon_symbol="",
             subtitle="Auto-Deteksi Hardware, Printer Thermal Windows, Port Barcode Scanner, & Multi-Station Database",
             resizable=True
         )
@@ -221,7 +221,7 @@ class StationConfigDialog(StandardModal):
         btn_save.pack(side="right", padx=(SP_0, SP_10))
 
         btn_set_active = create_btn_primary(
-            self.bottom_bar, text="⚡ Set Station Ini Sebagai Terminal Lokal", size="sm", command=self._apply_local_station
+            self.bottom_bar, text="Set Station Ini Sebagai Terminal Lokal", size="sm", command=self._apply_local_station
         )
         btn_set_active.pack(side="left", padx=SP_8)
 
@@ -254,7 +254,7 @@ class StationConfigDialog(StandardModal):
 
         # 1. Hardware Fingerprint Info Box (Auto-Detection - Compact 2-Row Grid)
         hw_box = tk.LabelFrame(
-            left_inner, text=" 🔍 Identifikasi Hardware & Perangkat Ini (Auto-Detect) ",
+            left_inner, text="Identifikasi Hardware & Perangkat Ini (Auto-Detect)",
             font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
         hw_box.pack(fill="x", pady=(SP_0, SP_6))
@@ -280,13 +280,13 @@ class StationConfigDialog(StandardModal):
         self.lbl_hw_ip.grid(row=1, column=3, sticky="w", padx=SP_4, pady=SP_2)
 
         btn_redetect = create_btn_outline(
-            hw_box, text="🔄 Deteksi Ulang", size="sm", command=self._redetect_hardware
+            hw_box, text="Deteksi Ulang", size="sm", command=self._redetect_hardware
         )
         btn_redetect.grid(row=0, column=4, rowspan=2, sticky="e", padx=(SP_8, SP_2))
 
         # 2. Form Input Station Config (Card Container with Fluid Grid)
         form_box = tk.LabelFrame(
-            left_inner, text=" ⚙️ Konfigurasi Identitas Station POS ",
+            left_inner, text="Konfigurasi Identitas Station POS",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6
         )
         form_box.pack(fill="both", expand=True)
@@ -366,7 +366,7 @@ class StationConfigDialog(StandardModal):
         tb_top.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
-            tb_top, text="📋 Daftar Station POS",
+            tb_top, text="Daftar Station POS",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -528,7 +528,7 @@ class StationConfigDialog(StandardModal):
         page_items, start_idx = self.paginator.get_slice(self.terminals_list)
 
         for idx, t in enumerate(page_items):
-            status_txt = "🟢 Aktif" if t.get("is_active", True) else "🔴 Nonaktif"
+            status_txt = "Aktif" if t.get("is_active", True) else "Nonaktif"
             self.tree.insert("", "end", iid=str(t["id"]), values=(
                 start_idx + idx + 1,
                 t["code"],

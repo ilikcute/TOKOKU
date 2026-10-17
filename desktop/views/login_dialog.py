@@ -76,7 +76,7 @@ class LoginDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="🛒", font=("Segoe UI Emoji", 20),
+            header, text="", font=("Segoe UI Emoji", 20),
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_16))

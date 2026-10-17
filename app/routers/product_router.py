@@ -1,15 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
+from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional, Any, Union, Dict
+from typing import List, Optional, Union
 from datetime import datetime
 
 from app.database import get_db
 from app.services.moving_average_service import receive_cost
 from app.models import (
     Product, Category, Unit, Supplier, ProductStock, RackShelf,
-    WarehouseStore, StockMovement, MovementTypeEnum,
+    StockMovement, MovementTypeEnum,
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
@@ -18,8 +18,8 @@ from app.schemas import (
     UnitCreate, UnitUpdate, UnitOut,
     ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate,
     PriceTagQueueCreate, PriceTagMarkPrintedRequest, PriceTagQueueOut,
-    PromotionCreate, PromotionUpdate, PromotionOut, PromoSimulationRequest, PromotionSimulateRequest,
-    BulkImportProductItem, BulkImportProductsRequest
+    PromotionCreate, PromotionUpdate, PromoSimulationRequest,
+    BulkImportProductsRequest
 )
 from app.auth import get_current_user, require_permission
 from app.routers.pos_router import invalidate_promo_cache

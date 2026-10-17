@@ -71,21 +71,21 @@ class MasterSupplierView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="🏢 MASTER DATA SUPPLIER & PEMASOK",
+            r1, text="MASTER DATA SUPPLIER & PEMASOK",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_suppliers)
+        btn_export = create_btn_outline(r1, text="Export", command=self.export_suppliers)
         btn_export.pack(side="right", padx=2)
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_supplier)
+        self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_supplier)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_supplier_dialog)
+        self.btn_edit = create_btn_primary(r1, text="Edit", command=self.open_edit_supplier_dialog)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -304,7 +304,7 @@ class MasterSupplierView(tk.Frame):
 
         for idx, s in enumerate(self.suppliers):
             pkp_val = s.get("is_pkp", False)
-            pkp_label = "✅ PKP" if pkp_val else "Non-PKP"
+            pkp_label = "PKP" if pkp_val else "Non-PKP"
 
             terms_days = int(s.get("payment_terms_days", 0) or 0)
             if terms_days == 0:
@@ -353,7 +353,7 @@ class MasterSupplierView(tk.Frame):
             title="Tambah Supplier Baru",
             width=780,
             height=660,
-            icon_symbol="🏢",
+            icon_symbol="",
             subtitle="Daftarkan profil perusahaan rekanan, PIC sales, status PKP, dan rekening pembayaran",
             resizable=True
         )
@@ -528,7 +528,7 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Supplier")
+                btn_save.configure(state="normal", text="Simpan Supplier")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -556,7 +556,7 @@ class MasterSupplierView(tk.Frame):
             title=f"Edit Supplier: {supp['name']}",
             width=780,
             height=660,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle="Perbarui kode, nama, kontak sales, syarat pembayaran, dan rekening bank",
             resizable=True
         )
@@ -746,7 +746,7 @@ class MasterSupplierView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_save.configure(state="normal", text="Simpan Perubahan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

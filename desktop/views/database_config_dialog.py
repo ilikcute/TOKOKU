@@ -213,7 +213,7 @@ class DatabaseConfigDialog(StandardModal):
             title="Pengaturan Database & Sinkronisasi Offline",
             width=740,
             height=610,
-            icon_symbol="⚙️",
+            icon_symbol="",
             resizable=True
         )
 
@@ -232,7 +232,7 @@ class DatabaseConfigDialog(StandardModal):
         btn_save.pack(side="right", padx=(SP_0, SP_6))
 
         self.btn_test = create_btn_primary(
-            self.bottom_bar, text="🔌 Tes Koneksi MySQL", size="sm", command=self._do_test_connection
+            self.bottom_bar, text="Tes Koneksi MySQL", size="sm", command=self._do_test_connection
         )
         self.btn_test.pack(side="right", padx=(SP_0, SP_6))
 
@@ -242,7 +242,7 @@ class DatabaseConfigDialog(StandardModal):
 
         # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
         mode_head = tk.Label(
-            card_container, text="🧭 MODE KONEKSI DATABASE",
+            card_container, text="MODE KONEKSI DATABASE",
             font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
         )
         mode_head.pack(anchor="w", pady=(SP_0, SP_2))
@@ -256,7 +256,7 @@ class DatabaseConfigDialog(StandardModal):
             self._apply_mode_ui()
 
         rb_online = tk.Radiobutton(
-            mode_bar, text="☁️  Online — MySQL Terpusat (fail-fast)", value="online",
+            mode_bar, text="Online — MySQL Terpusat (fail-fast)", value="online",
             variable=self.mode_var, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD, anchor="w", padx=SP_4,
             command=_on_mode_change
@@ -264,7 +264,7 @@ class DatabaseConfigDialog(StandardModal):
         rb_online.grid(row=0, column=0, sticky="w", pady=SP_2)
 
         rb_offline = tk.Radiobutton(
-            mode_bar, text="📦  Offline — SQLite Lokal (tak ter-sync ke pusat)", value="offline",
+            mode_bar, text="Offline — SQLite Lokal (tak ter-sync ke pusat)", value="offline",
             variable=self.mode_var, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD, anchor="w", padx=SP_4,
             command=_on_mode_change
@@ -284,7 +284,7 @@ class DatabaseConfigDialog(StandardModal):
 
         # --- SECTION A: MYSQL SERVER CONFIGURATION ---
         tk.Label(
-            card_container, text="🌐 KONEKSI DATABASE UTAMA (MYSQL SERVER)",
+            card_container, text="KONEKSI DATABASE UTAMA (MYSQL SERVER)",
             font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
@@ -341,7 +341,7 @@ class DatabaseConfigDialog(StandardModal):
 
         # --- SECTION B: SQLITE OFFLINE MIRROR & SYNC CONTROLS ---
         tk.Label(
-            card_container, text="💾 BASIS DATA REPLIKA OFFLINE LOKAL (SQLITE MIRROR)",
+            card_container, text="BASIS DATA REPLIKA OFFLINE LOKAL (SQLITE MIRROR)",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
@@ -373,14 +373,14 @@ class DatabaseConfigDialog(StandardModal):
         sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 
         self.btn_mirror_sync = tk.Button(
-            sync_btn_bar, text="🔄 Sinkron Master Data (MySQL ➔ SQLite)", font=(FONT_NAME, 8, "bold"),
+            sync_btn_bar, text="Sinkron Master Data (MySQL SQLite)", font=(FONT_NAME, 8, "bold"),
             bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", pady=SP_4, command=self._do_mirror_sync
         )
         self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4))
 
         self.btn_upload_trxs = tk.Button(
-            sync_btn_bar, text="⬆️ Unggah Transaksi (SQLite ➔ MySQL)", font=(FONT_NAME, 8, "bold"),
+            sync_btn_bar, text="⬆ Unggah Transaksi (SQLite MySQL)", font=(FONT_NAME, 8, "bold"),
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", pady=SP_4, command=self._do_upload_offline_trxs
         )
@@ -419,7 +419,7 @@ class DatabaseConfigDialog(StandardModal):
 
         if is_offline:
             self.lbl_mode_warning.configure(
-                text=("⚠️ PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db). "
+                text=("PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db)."
                       "Data transaksi yang dibuat TIDAK otomatis tersinkron ke database pusat MySQL. "
                       "Mode ini hanya untuk situasi darurat / station terisolasi. "
                       "Untuk kembali ke mode online, pilih \"Online — MySQL Terpusat\" lalu "
@@ -428,12 +428,12 @@ class DatabaseConfigDialog(StandardModal):
             )
             if hasattr(self, "btn_test"):
                 try:
-                    self.btn_test.configure(state="disabled", text="🔌 Tes Koneksi (Nonaktif di OFFLINE)")
+                    self.btn_test.configure(state="disabled", text="Tes Koneksi (Nonaktif di OFFLINE)")
                 except Exception:
                     pass
         else:
             self.lbl_mode_warning.configure(
-                text=("☁️ Mode ONLINE memakai MySQL terpusat (fail-fast). "
+                text=("Mode ONLINE memakai MySQL terpusat (fail-fast)."
                       "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
                       "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
                       "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."),
@@ -441,7 +441,7 @@ class DatabaseConfigDialog(StandardModal):
             )
             if hasattr(self, "btn_test"):
                 try:
-                    self.btn_test.configure(state="normal", text="🔌 Tes Koneksi MySQL")
+                    self.btn_test.configure(state="normal", text="Tes Koneksi MySQL")
                 except Exception:
                     pass
 
@@ -469,11 +469,11 @@ class DatabaseConfigDialog(StandardModal):
 
             if is_offline:
                 self.lbl_sync_engine.configure(
-                    text="Status Engine: 🟠 MODE OFFLINE AKTIF (Menggunakan SQLite Lokal)",
+                    text="Status Engine: MODE OFFLINE AKTIF (Menggunakan SQLite Lokal)",
                     fg=COLOR_WARNING
                 )
             else:
-                status_txt = "🟢 ONLINE (Terhubung ke MySQL Server)" if mysql_ok else "🟡 MYSQL TERHUBUNG LOKAL"
+                status_txt = "ONLINE (Terhubung ke MySQL Server)" if mysql_ok else "MYSQL TERHUBUNG LOKAL"
                 self.lbl_sync_engine.configure(
                     text=f"Status Engine: {status_txt}",
                     fg=COLOR_SUCCESS
@@ -489,12 +489,12 @@ class DatabaseConfigDialog(StandardModal):
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            self.lbl_sync_details.configure(text=f"⚠️ Gagal membaca status sinkronisasi: {err}")
+            self.lbl_sync_details.configure(text=f"Gagal membaca status sinkronisasi: {err}")
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _do_mirror_sync(self):
-        self.btn_mirror_sync.configure(state="disabled", text="⏳ Menyinkronkan...")
+        self.btn_mirror_sync.configure(state="disabled", text="Menyinkronkan...")
 
         def _worker():
             return api_client.trigger_offline_mirror()
@@ -502,7 +502,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_mirror_sync.configure(state="normal", text="🔄 Sinkronkan Master Data (MySQL ➔ SQLite)")
+            self.btn_mirror_sync.configure(state="normal", text="Sinkronkan Master Data (MySQL SQLite)")
             if res and res.get("success"):
                 messagebox.showinfo(
                     "Sinkronisasi Berhasil",
@@ -517,13 +517,13 @@ class DatabaseConfigDialog(StandardModal):
         def _on_sync_error(err):
             if not self.winfo_exists():
                 return
-            self.btn_mirror_sync.configure(state="normal", text="🔄 Sinkronkan Master Data (MySQL ➔ SQLite)")
+            self.btn_mirror_sync.configure(state="normal", text="Sinkronkan Master Data (MySQL SQLite)")
             messagebox.showerror("Sinkronisasi Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
 
     def _do_upload_offline_trxs(self):
-        self.btn_upload_trxs.configure(state="disabled", text="⏳ Mengunggah...")
+        self.btn_upload_trxs.configure(state="disabled", text="Mengunggah...")
 
         def _worker():
             return api_client.upload_offline_transactions()
@@ -531,7 +531,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_upload_trxs.configure(state="normal", text="⬆️ Unggah Transaksi Offline (SQLite ➔ MySQL)")
+            self.btn_upload_trxs.configure(state="normal", text="⬆ Unggah Transaksi Offline (SQLite MySQL)")
             if res and res.get("success"):
                 messagebox.showinfo(
                     "Unggah Berhasil",
@@ -546,7 +546,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_upload_error(err):
             if not self.winfo_exists():
                 return
-            self.btn_upload_trxs.configure(state="normal", text="⬆️ Unggah Transaksi Offline (SQLite ➔ MySQL)")
+            self.btn_upload_trxs.configure(state="normal", text="⬆ Unggah Transaksi Offline (SQLite MySQL)")
             messagebox.showerror("Unggah Gagal", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_upload_error, root=self)
@@ -637,7 +637,7 @@ class DatabaseConfigDialog(StandardModal):
                 "Pengaturan Disimpan",
                 "Mode OFFLINE (SQLite Lokal) berhasil disimpan!\n\n"
                 "DATABASE_URL kini menunjuk ke tokoku.db (SQLite lokal).\n\n"
-                "⚠️ Data di mode ini tidak ter-sync ke MySQL pusat secara otomatis.\n\n"
+                "Data di mode ini tidak ter-sync ke MySQL pusat secara otomatis.\n\n"
                 "Silakan restart aplikasi agar mode offline aktif sepenuhnya.",
                 parent=self
             )

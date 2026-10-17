@@ -1080,7 +1080,7 @@ class POSView(tk.Frame):
         self.scan_alert_banner = tk.Frame(scan_box, bg=BG_ERROR, padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_RED)
         self.lbl_scan_alert = tk.Label(self.scan_alert_banner, text="", font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR)
         self.lbl_scan_alert.pack(side="left", fill="x", expand=True)
-        self.btn_close_alert = tk.Button(self.scan_alert_banner, text="✕", font=(FONT_NAME, 8, "bold"), bg=BG_ERROR, fg=COLOR_RED, relief="flat", bd=0, cursor="hand2", command=self._hide_scan_alert)
+        self.btn_close_alert = tk.Button(self.scan_alert_banner, text="Batal", font=(FONT_NAME, 8, "bold"), bg=BG_ERROR, fg=COLOR_RED, relief="flat", bd=0, cursor="hand2", command=self._hide_scan_alert)
         self.btn_close_alert.pack(side="right")
 
         # Inline Undo Removal Banner (Kuning Amber + Tombol Batalkan)
@@ -1093,7 +1093,7 @@ class POSView(tk.Frame):
             command=self._undo_remove_cart
         )
         self.btn_undo_action.pack(side="left", padx=8)
-        self.btn_close_undo = tk.Button(self.undo_banner, text="✕", font=(FONT_NAME, 8, "bold"), bg=BG_WARNING, fg=COLOR_YELLOW_HOVER, relief="flat", bd=0, cursor="hand2", command=self._hide_undo_banner)
+        self.btn_close_undo = tk.Button(self.undo_banner, text="Batal", font=(FONT_NAME, 8, "bold"), bg=BG_WARNING, fg=COLOR_YELLOW_HOVER, relief="flat", bd=0, cursor="hand2", command=self._hide_undo_banner)
         self.btn_close_undo.pack(side="right")
 
         self.last_removed_cart_item = None

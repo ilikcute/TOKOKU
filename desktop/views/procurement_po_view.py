@@ -62,14 +62,14 @@ class ProcurementPOView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="📑 PURCHASE ORDER SUPPLIER RESMI (PO)",
+            text="PURCHASE ORDER SUPPLIER RESMI (PO)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
         ).pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_data
+            head_row, text="Refresh Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 
@@ -92,13 +92,13 @@ class ProcurementPOView(tk.Frame):
         btn_add.pack(side="left", padx=(0, SP_4))
 
         self.btn_view = create_btn_primary(
-            tb_r1, text="🔍 Detail PO", command=self.view_selected_po_details, size="sm"
+            tb_r1, text="Detail PO", command=self.view_selected_po_details, size="sm"
         )
         self.btn_view.pack(side="left", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
         self.btn_print = create_btn_secondary(
-            tb_r1, text="🖨️ Cetak PO", command=self.print_selected_po, size="sm"
+            tb_r1, text="Cetak PO", command=self.print_selected_po, size="sm"
         )
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
@@ -113,7 +113,7 @@ class ProcurementPOView(tk.Frame):
         self.cb_po_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(tb_r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_po_supp_filter = ttk.Combobox(tb_r2, values=["Semua Supplier"], state="readonly", width=18)
         self.cb_po_supp_filter.current(0)
         self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
@@ -140,10 +140,11 @@ class ProcurementPOView(tk.Frame):
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
-        cols = ("no", "po_no", "supplier", "order_date", "exp_date", "term", "due_date", "total", "status", "created_by")
+        cols = ("no", "po_no", "pr_no", "supplier", "order_date", "exp_date", "term", "due_date", "total", "status", "created_by")
         self.tree_po = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
         self.tree_po.heading("no", text="No.")
         self.tree_po.heading("po_no", text="Nomor PO")
+        self.tree_po.heading("pr_no", text="Ref. PR")
         self.tree_po.heading("supplier", text="Supplier")
         self.tree_po.heading("order_date", text="Tgl Order")
         self.tree_po.heading("exp_date", text="Tgl Exp. Order")
@@ -155,6 +156,7 @@ class ProcurementPOView(tk.Frame):
 
         self.tree_po.column("no", width=36, anchor="center")
         self.tree_po.column("po_no", width=140, anchor="w")
+        self.tree_po.column("pr_no", width=130, anchor="w")
         self.tree_po.column("supplier", width=160, anchor="w")
         self.tree_po.column("order_date", width=105, anchor="center")
         self.tree_po.column("exp_date", width=105, anchor="center")
@@ -201,6 +203,7 @@ class ProcurementPOView(tk.Frame):
             self.tree_po.insert("", "end", iid=str(p["id"]), values=(
                 start_num + idx + 1,
                 p["po_no"],
+                p.get("pr_no") or p.get("request_no") or "-",
                 p.get("supplier_name", "-"),
                 p["order_date"],
                 p.get("expected_delivery_date", "-"),
@@ -318,7 +321,7 @@ class ProcurementPOView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📑", font=(FONT_NAME, 16),
+            header, text="", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -354,7 +357,7 @@ class ProcurementPOView(tk.Frame):
         card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
-        # Row 1: Supplier & Termin Bayar
+        # Row 1: Supplier & Termin Bayar & PPN
         r1 = tk.Frame(card, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(SP_0, SP_6))
 
@@ -362,7 +365,15 @@ class ProcurementPOView(tk.Frame):
         s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
         cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=28)
         if s_vals: cb_supp.current(0)
-        cb_supp.pack(side="left", padx=(SP_6, SP_12), ipady=SP_2)
+        cb_supp.pack(side="left", padx=(SP_6, SP_6), ipady=SP_2)
+
+        lbl_supp_tax_badge = tk.Label(r1, text="", font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD)
+        lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_12))
+
+        tk.Label(r1, text="PPN (%):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_tax_percent = tk.Entry(r1, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, width=5, justify="center")
+        ent_tax_percent.insert(0, "12.0")
+        ent_tax_percent.pack(side="left", padx=(SP_4, SP_12), ipady=SP_2)
 
         tk.Label(r1, text="Termin Bayar *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         cb_term = ttk.Combobox(r1, values=["CASH", "TEMPO"], state="readonly", width=9)
@@ -388,7 +399,7 @@ class ProcurementPOView(tk.Frame):
         ent_exp_date.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
         btn_exp_cal = create_btn_outline(
-            r2, text="📅", size="sm",
+            r2, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_exp_date, ent_exp_date.get(), title="Pilih Tanggal Estimasi Kirim")
         )
         btn_exp_cal.pack(side="left", padx=(SP_0, SP_10))
@@ -437,8 +448,8 @@ class ProcurementPOView(tk.Frame):
                 _apply_supplier_products(cached_supp_prods[selected_supp_id])
                 return
 
-            cb_prod.configure(values=["⏳ Memuat produk supplier..."], state="disabled")
-            cb_prod.set("⏳ Memuat produk supplier...")
+            cb_prod.configure(values=["Memuat produk supplier..."], state="disabled")
+            cb_prod.set("Memuat produk supplier...")
             btn_add_itm.configure(state="disabled")
 
             active_prod_tok[0] += 1
@@ -466,6 +477,8 @@ class ProcurementPOView(tk.Frame):
 
             run_in_background(_fetch_p, on_done=_done_p, on_error=_err_p, root=dlg)
 
+        _refresh_po_table = None
+
         def _on_supp_change(e=None, from_pr=False):
             if cb_supp.get():
                 try:
@@ -473,11 +486,24 @@ class ProcurementPOView(tk.Frame):
                 except Exception:
                     s_id = None
                 s = next((x for x in self.suppliers if x["id"] == s_id), None) if s_id else None
+                is_pkp = bool(s.get("is_pkp", False)) if s else False
                 if s:
                     lt = s.get("lead_time_days", 3)
-                    lbl_supp_info.configure(text=f"🏢 {s.get('contact_person','-')} ({s.get('phone','-')}) | 🚚 Lead Time: {lt} Hari")
+                    lbl_supp_info.configure(text=f"{s.get('contact_person','-')} ({s.get('phone','-')}) | Lead Time: {lt} Hari")
+                    if is_pkp:
+                        lbl_supp_tax_badge.configure(text="[PKP - Kena PPN]", fg=COLOR_GREEN)
+                        ent_tax_percent.configure(state="normal")
+                        ent_tax_percent.delete(0, "end")
+                        ent_tax_percent.insert(0, "12.0")
+                    else:
+                        lbl_supp_tax_badge.configure(text="[Non-PKP - Bebas PPN (0%)]", fg=TEXT_MUTED)
+                        ent_tax_percent.configure(state="normal")
+                        ent_tax_percent.delete(0, "end")
+                        ent_tax_percent.insert(0, "0.0")
+                        ent_tax_percent.configure(state="disabled")
                 else:
                     lbl_supp_info.configure(text="")
+                    lbl_supp_tax_badge.configure(text="")
 
                 if not from_pr:
                     # Update daftar pilihan PR yang sesuai dengan supplier terpilih
@@ -494,8 +520,11 @@ class ProcurementPOView(tk.Frame):
                         cb_pr_ref.current(0)
 
             _refresh_po_product_list()
+            if _refresh_po_table is not None:
+                _refresh_po_table()
 
         cb_supp.bind("<<ComboboxSelected>>", _on_supp_change)
+        ent_tax_percent.bind("<KeyRelease>", lambda e: _refresh_po_table() if _refresh_po_table is not None else None)
 
         def _load_approved_prs():
             st_id = client_config.get("store_id", 1)
@@ -550,6 +579,7 @@ class ProcurementPOView(tk.Frame):
                     unit = it.get("unit") or (prod.get("unit", "PCS") if prod else "PCS")
                     moq = int(prod.get("min_order_qty", 1) or 1) if prod else 1
                     frac = int(prod.get("order_fraction", 1) or 1) if prod else 1
+                    is_taxable = bool(it.get("is_taxable", getattr(prod, "is_taxable", True) if prod else True))
 
                     po_items_data.append({
                         "product_id": p_id,
@@ -559,7 +589,8 @@ class ProcurementPOView(tk.Frame):
                         "buy_price": prc,
                         "subtotal": q * prc,
                         "min_order_qty": moq,
-                        "order_fraction": frac
+                        "order_fraction": frac,
+                        "is_taxable": is_taxable
                     })
                 _refresh_po_table()
 
@@ -610,7 +641,7 @@ class ProcurementPOView(tk.Frame):
                     moq = int(prod.get("min_order_qty", 1) or 1)
                     frac = int(prod.get("order_fraction", 1) or 1)
                     unit = prod.get("unit", "PCS")
-                    lbl_lead_note.configure(text=f"🚚 Lead Time: {lt} Hari | 📦 Min Order: {moq} {unit} | 🔢 Kelipatan: {frac} {unit}")
+                    lbl_lead_note.configure(text=f"Lead Time: {lt} Hari | Min Order: {moq} {unit} | Kelipatan: {frac} {unit}")
                     ent_qty.delete(0, "end")
                     ent_qty.insert(0, str(max(1, moq)))
         cb_prod.bind("<<ComboboxSelected>>", _on_prod_select)
@@ -676,7 +707,8 @@ class ProcurementPOView(tk.Frame):
                     "buy_price": prc,
                     "subtotal": sub,
                     "min_order_qty": moq,
-                    "order_fraction": frac
+                    "order_fraction": frac,
+                    "is_taxable": bool(prod.get("is_taxable", True))
                 })
             _refresh_po_table()
 
@@ -762,7 +794,7 @@ class ProcurementPOView(tk.Frame):
             info_box.pack(fill="x", pady=(SP_0, SP_10))
             tk.Label(
                 info_box,
-                text=f"📦 Batas Min. Order (MOQ): {moq} {unit}    |    🔢 Kelipatan: {frac} {unit}\nHarga Satuan: {format_rupiah(it['buy_price'])}",
+                text=f"Batas Min. Order (MOQ): {moq} {unit} | Kelipatan: {frac} {unit}\nHarga Satuan: {format_rupiah(it['buy_price'])}",
                 font=(FONT_NAME, 8, "bold"), fg=TEXT_INFO, bg=BG_INFO_CONTAINER, justify="left"
             ).pack(anchor="w")
 
@@ -843,13 +875,13 @@ class ProcurementPOView(tk.Frame):
         tbl_ctrl.pack(fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_outline(
-            tbl_ctrl, text="✏️ Ubah Qty Order", size="sm",
+            tbl_ctrl, text="Ubah Qty Order", size="sm",
             command=_edit_po_item_qty
         )
         btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_item = create_btn_danger(
-            tbl_ctrl, text="🗑️ Hapus Baris Terpilih", size="sm",
+            tbl_ctrl, text="Hapus Baris Terpilih", size="sm",
             command=_remove_po_item
         )
         btn_del_item.pack(side="left")
@@ -863,14 +895,47 @@ class ProcurementPOView(tk.Frame):
         def _refresh_po_table():
             for r in tree_po_items.get_children():
                 tree_po_items.delete(r)
-            tot = 0.0
+
+            subtotal = sum(it["subtotal"] for it in po_items_data)
+
+            s_id = None
+            if cb_supp.get():
+                try:
+                    s_id = int(cb_supp.get().split()[0])
+                except Exception:
+                    s_id = None
+            s = next((x for x in self.suppliers if x["id"] == s_id), None) if s_id else None
+            is_pkp = bool(s.get("is_pkp", False)) if s else False
+
+            try:
+                tax_rate = float(ent_tax_percent.get().strip()) if is_pkp else 0.0
+            except Exception:
+                tax_rate = 12.0 if is_pkp else 0.0
+
+            dpp = 0.0
+            tax_amount = 0.0
             for idx, it in enumerate(po_items_data):
-                tot += it["subtotal"]
+                it_sub = it["subtotal"]
+                is_taxable = bool(it.get("is_taxable", True))
+                if is_pkp and is_taxable:
+                    dpp += it_sub
+                    tax_amount += it_sub * (tax_rate / 100.0)
+
+                tax_badge = ""
+                if is_pkp:
+                    tax_badge = " (PPN)" if is_taxable else " (Bebas PPN)"
                 tree_po_items.insert("", "end", iid=str(idx), values=(
-                    idx + 1, it["name"], f"{it['qty']} {it['unit']}",
+                    idx + 1, f"{it['name']}{tax_badge}", f"{it['qty']} {it['unit']}",
                     format_rupiah(it["buy_price"]), format_rupiah(it["subtotal"])
                 ), tags=(get_zebra_tag(idx),))
-            lbl_total.configure(text=f"Total Estimasi PO: {format_rupiah(tot)}")
+
+            grand_total = subtotal + tax_amount
+            if is_pkp:
+                lbl_total.configure(text=f"Subtotal: {format_rupiah(subtotal)} | DPP: {format_rupiah(dpp)} | PPN ({tax_rate:g}%): {format_rupiah(tax_amount)} | Grand Total: {format_rupiah(grand_total)}")
+            else:
+                lbl_total.configure(text=f"Total Estimasi PO (Non-PKP): {format_rupiah(subtotal)}")
+
+        _refresh_po_table()
 
         def _submit_po():
             if not po_items_data:
@@ -883,13 +948,20 @@ class ProcurementPOView(tk.Frame):
             supp_id = int(cb_supp.get().split()[0])
             pr_id = int(cb_pr_ref.get().split()[0]) if cb_pr_ref.current() > 0 else None
 
+            s = next((x for x in self.suppliers if x["id"] == supp_id), None)
+            is_pkp = bool(s.get("is_pkp", False)) if s else False
+            try:
+                tax_rate = float(ent_tax_percent.get().strip()) if is_pkp else 0.0
+            except Exception:
+                tax_rate = 12.0 if is_pkp else 0.0
+
             payload = {
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": supp_id,
                 "request_id": pr_id,
                 "expected_delivery_date": ent_exp_date.get().strip(),
                 "payment_term": cb_term.get(),
-                "tax_percent": 0.0,
+                "tax_percent": tax_rate,
                 "notes": f"PO Pengadaan Toko ({cb_term.get()})",
                 "items": [{"product_id": it["product_id"], "ordered_qty": it["qty"], "buy_price": it["buy_price"]} for it in po_items_data]
             }
@@ -927,10 +999,17 @@ class ProcurementPOView(tk.Frame):
             po = next((p for p in self.po_list if p["id"] == int(sel[0])), None)
             if not po: return
 
+        subtotal = float(po.get("subtotal") or sum(float(it.get("subtotal", 0) or 0) for it in po.get("items", [])))
+        dpp = float(po.get("dpp", 0) or 0)
+        tax_amt = float(po.get("tax_amount", 0) or 0)
+        tax_pct = float(po.get("tax_percent", 0) or 0)
+        g_total = float(po.get("grand_total") or (subtotal + tax_amt))
+
         txt = f"==================================================\n"
         txt += f"         SURAT PESANAN / PURCHASE ORDER (PO)     \n"
         txt += f"==================================================\n"
         txt += f"Nomor PO      : {po.get('po_no', '-')}\n"
+        txt += f"Ref. PR       : {po.get('pr_no') or po.get('request_no') or '-'}\n"
         txt += f"Tanggal Order : {po.get('order_date', '-')}\n"
         txt += f"Est. Kirim    : {po.get('expected_delivery_date', '-')}\n"
         txt += f"Supplier      : {po.get('supplier_name', '-')}\n"
@@ -944,7 +1023,11 @@ class ProcurementPOView(tk.Frame):
             q_str = f"{it.get('ordered_qty', 0)} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:20]:<22} {q_str:>6} {it.get('buy_price', 0):>10,.0f} {it.get('subtotal', 0):>10,.0f}\n"
         txt += "-" * 50 + "\n"
-        txt += f"GRAND TOTAL   : {format_rupiah(po.get('grand_total', 0))}\n"
+        txt += f"Subtotal      : {format_rupiah(subtotal):>34}\n"
+        if tax_amt > 0 or dpp > 0:
+            txt += f"DPP (BKP)     : {format_rupiah(dpp):>34}\n"
+            txt += f"PPN ({tax_pct:g}%)     : {format_rupiah(tax_amt):>34}\n"
+        txt += f"GRAND TOTAL   : {format_rupiah(g_total):>34}\n"
         txt += "==================================================\n"
         txt += "Harap kirim barang sesuai spesifikasi di atas.\n"
         ReceiptDialog(self, f"Surat Pesanan PO {po['po_no']}", txt)
@@ -992,7 +1075,7 @@ class ProcurementPOView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📦", font=(FONT_NAME, 16),
+            header, text="Barang", font=(FONT_NAME, 16),
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -1020,7 +1103,7 @@ class ProcurementPOView(tk.Frame):
         btn_close.pack(side="right")
 
         btn_print_inside = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Lembar PO", size="sm",
+            bottom_bar, text="Cetak Lembar PO", size="sm",
             command=lambda: self.print_selected_po(po)
         )
         btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
@@ -1054,6 +1137,11 @@ class ProcurementPOView(tk.Frame):
         c1_r1.pack(fill="x", pady=SP_2)
         tk.Label(c1_r1, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(c1_r1, text=po.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+
+        c1_r1_b = tk.Frame(col1, bg=BG_INPUT_MUTED)
+        c1_r1_b.pack(fill="x", pady=SP_2)
+        tk.Label(c1_r1_b, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r1_b, text=po.get("pr_no") or po.get("request_no") or "-", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c1_r2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r2.pack(fill="x", pady=SP_2)
@@ -1113,19 +1201,30 @@ class ProcurementPOView(tk.Frame):
             unit_counts[u] = unit_counts.get(u, 0) + int(it.get("ordered_qty", 0) or 0)
         unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
 
+        subtotal_val = float(po.get('subtotal') or sum(float(it.get('subtotal', 0) or 0) for it in items))
+        dpp_val = float(po.get('dpp', 0) or 0)
+        tax_amt_val = float(po.get('tax_amount', 0) or 0)
+        tax_pct_val = float(po.get('tax_percent', 0) or 0)
+        grand_total_val = float(po.get('grand_total') or (subtotal_val + tax_amt_val))
+
         recap_box = tk.Frame(card, bg=BG_SUCCESS, padx=SP_16, pady=SP_8, relief="solid", bd=1)
         recap_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(
             recap_box,
-            text=f"📊 REKAPAN ORDER:  {total_items_count} Macam Produk   |   Total Qty: {unit_summary_str}",
+            text=f"REKAPAN ORDER: {total_items_count} Macam Produk | Total Qty: {unit_summary_str}",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
+        if tax_amt_val > 0 or dpp_val > 0:
+            summary_tot_str = f"Subtotal: {format_rupiah(subtotal_val)}  |  DPP: {format_rupiah(dpp_val)}  |  PPN ({tax_pct_val:g}%): {format_rupiah(tax_amt_val)}  |  Grand Total: {format_rupiah(grand_total_val)}"
+        else:
+            summary_tot_str = f"Total Nilai PO (Non-PKP): {format_rupiah(grand_total_val)}"
+
         tk.Label(
             recap_box,
-            text=f"Total Nilai PO: {format_rupiah(po.get('grand_total', 0))}",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN_HOVER, bg=BG_SUCCESS
+            text=summary_tot_str,
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_GREEN_HOVER, bg=BG_SUCCESS
         ).pack(side="right")
 
         # Table of Items

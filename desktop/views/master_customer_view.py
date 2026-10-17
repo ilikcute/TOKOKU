@@ -79,28 +79,28 @@ class MasterCustomerView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="👥 MASTER DATA PELANGGAN & LOYALTY MEMBER",
+            r1, text="MASTER DATA PELANGGAN & LOYALTY MEMBER",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_sync = create_btn_outline(r1, text="⚡ Sinkron Belanja & Poin", command=self._recalculate_all_stats)
+        btn_sync = create_btn_outline(r1, text="Sinkron Belanja & Poin", command=self._recalculate_all_stats)
         btn_sync.pack(side="right", padx=2)
 
-        btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_customers)
+        btn_export = create_btn_outline(r1, text="Export", command=self.export_customers)
         btn_export.pack(side="right", padx=2)
 
-        self.btn_points = create_btn_warning(r1, text="⭐ Sesuaikan Poin", command=self.open_adjust_points_dialog)
+        self.btn_points = create_btn_warning(r1, text="Sesuaikan Poin", command=self.open_adjust_points_dialog)
         self.btn_points.pack(side="right", padx=2)
         self.btn_points.configure(state="disabled")
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_customer)
+        self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_customer)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_customer_dialog)
+        self.btn_edit = create_btn_primary(r1, text="Edit", command=self.open_edit_customer_dialog)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -371,7 +371,7 @@ class MasterCustomerView(tk.Frame):
             title="Pendaftaran Pelanggan & Member Baru",
             width=800,
             height=660,
-            icon_symbol="👥",
+            icon_symbol="",
             subtitle="Daftarkan Identitas Pelanggan, Nomor HP/WA Unik, Tier Loyalty & Hak Diskon",
             resizable=True
         )
@@ -419,13 +419,13 @@ class MasterCustomerView(tk.Frame):
         attach_focus_lifecycle(ent_birth)
 
         btn_pick_birth = create_btn_primary(
-            f_birth, text="📅", size="sm",
+            f_birth, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_birth, ent_birth.get(), title="Pilih Tanggal Lahir")
         )
         btn_pick_birth.pack(side="left", padx=(4, 0))
 
         btn_clear_birth = create_btn_secondary(
-            f_birth, text="✕", size="sm",
+            f_birth, text="Batal", size="sm",
             command=lambda: ent_birth.delete(0, "end")
         )
         btn_clear_birth.pack(side="left", padx=(2, 0))
@@ -472,7 +472,7 @@ class MasterCustomerView(tk.Frame):
         attach_focus_lifecycle(ent_join)
 
         btn_pick_join = create_btn_primary(
-            f_join, text="📅", size="sm",
+            f_join, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_join, ent_join.get(), title="Pilih Tgl Pendaftaran")
         )
         btn_pick_join.pack(side="left", padx=(4, 0))
@@ -558,7 +558,7 @@ class MasterCustomerView(tk.Frame):
                     except ValueError:
                         pass
                 if not b_date:
-                    messagebox.showerror("Format Tanggal Salah", "Format tanggal lahir tidak valid! Gunakan format YYYY-MM-DD atau pilih dari kalender 📅.", parent=dlg)
+                    messagebox.showerror("Format Tanggal Salah", "Format tanggal lahir tidak valid! Gunakan format YYYY-MM-DD atau pilih dari kalender .", parent=dlg)
                     ent_birth.focus_set()
                     return
 
@@ -595,7 +595,7 @@ class MasterCustomerView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Pelanggan")
+                btn_save.configure(state="normal", text="Simpan Pelanggan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -612,7 +612,7 @@ class MasterCustomerView(tk.Frame):
             title=f"Edit Pelanggan: {cust['name']}",
             width=800,
             height=660,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle=f"Kode: {cust.get('code', '-')} | Total Belanja: {format_rupiah(float(cust.get('total_spent') or 0.0))} ({int(cust.get('total_transactions') or 0)}x)",
             resizable=True
         )
@@ -664,13 +664,13 @@ class MasterCustomerView(tk.Frame):
         attach_focus_lifecycle(ent_birth)
 
         btn_pick_birth_edit = create_btn_primary(
-            f_birth_edit, text="📅", size="sm",
+            f_birth_edit, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_birth, ent_birth.get(), title="Pilih Tanggal Lahir")
         )
         btn_pick_birth_edit.pack(side="left", padx=(4, 0))
 
         btn_clear_birth_edit = create_btn_secondary(
-            f_birth_edit, text="✕", size="sm",
+            f_birth_edit, text="Batal", size="sm",
             command=lambda: ent_birth.delete(0, "end")
         )
         btn_clear_birth_edit.pack(side="left", padx=(2, 0))
@@ -782,7 +782,7 @@ class MasterCustomerView(tk.Frame):
                     except ValueError:
                         pass
                 if not b_date:
-                    messagebox.showerror("Format Tanggal Salah", "Format tanggal lahir tidak valid! Gunakan format YYYY-MM-DD atau pilih dari kalender 📅.", parent=dlg)
+                    messagebox.showerror("Format Tanggal Salah", "Format tanggal lahir tidak valid! Gunakan format YYYY-MM-DD atau pilih dari kalender .", parent=dlg)
                     ent_birth.focus_set()
                     return
 
@@ -821,7 +821,7 @@ class MasterCustomerView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_save.configure(state="normal", text="Simpan Perubahan")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -838,12 +838,12 @@ class MasterCustomerView(tk.Frame):
             title=f"Penyesuaian Poin: {cust['name']}",
             width=540,
             height=380,
-            icon_symbol="⭐",
+            icon_symbol="",
             subtitle=f"Saldo Poin Saat Ini: {int(cust.get('points_balance') or 0):,} Poin",
             resizable=False
         )
 
-        btn_save = create_btn_success(dlg.bottom_bar, text="⭐ Proses Poin", size="sm")
+        btn_save = create_btn_success(dlg.bottom_bar, text="Proses Poin", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
         # Card
@@ -905,7 +905,7 @@ class MasterCustomerView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists(): return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="⭐ Proses Poin")
+                btn_save.configure(state="normal", text="Proses Poin")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

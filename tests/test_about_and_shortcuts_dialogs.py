@@ -39,8 +39,8 @@ def test_about_dialog_renders_system_info_and_version(tk_root):
 
 def test_menu_about_actions_trigger_dialogs(tk_root):
     app = tk_root
-    with patch("desktop.main_window.AboutDialog") as mock_about, \
-         patch("desktop.main_window.ShortcutsDialog") as mock_shortcuts:
+    with patch("desktop.views.about_dialog.AboutDialog") as mock_about, \
+         patch("desktop.views.shortcuts_dialog.ShortcutsDialog") as mock_shortcuts:
         app._show_about_dialog()
         assert mock_about.called, "_show_about_dialog should instantiate AboutDialog"
 

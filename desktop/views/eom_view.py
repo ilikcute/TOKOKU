@@ -58,7 +58,7 @@ class EOMView(tk.Frame):
         head_inner.pack(fill="x")
 
         lbl_badge = tk.Label(
-            head_inner, text="📅", font=(FONT_NAME, 16),
+            head_inner, text="Pilih Tgl", font=(FONT_NAME, 16),
             bg=COLOR_PURPLE, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_12))
@@ -119,7 +119,7 @@ class EOMView(tk.Frame):
         self.ent_eom_notes.pack(side="left", padx=(SP_6, SP_16))
 
         self.btn_eom_exec = create_btn_danger(
-            input_row, text="🔒 Eksekusi Tutup Bulan (EOM)", command=self._do_close_the_month
+            input_row, text="Eksekusi Tutup Bulan (EOM)", command=self._do_close_the_month
         )
         self.btn_eom_exec.pack(side="right")
 
@@ -130,7 +130,7 @@ class EOMView(tk.Frame):
         eom_guide = tk.Frame(exec_inner, bg=BG_PURPLE_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_8)
         eom_guide.pack(fill="x", pady=(SP_4, SP_0))
         txt = (
-            "📌 Ketentuan Tutup Buku Bulanan (EOM):\n"
+            "Ketentuan Tutup Buku Bulanan (EOM):\n"
             "• Pastikan seluruh tanggal aktif dalam bulan tersebut telah diselesaikan proses TUTUP HARI (EOD / Z-Report).\n"
             "• Sistem mengunci saldo persediaan bulanan untuk kebutuhan audit akuntansi & pajak, serta menerbitkan Laporan Resmi EOM."
         )
@@ -146,17 +146,17 @@ class EOMView(tk.Frame):
         hist_head.pack(fill="x")
 
         tk.Label(
-            hist_head, text="📜 RIWAYAT PENUTUPAN BULAN (EOM REPORTS):",
+            hist_head, text="RIWAYAT PENUTUPAN BULAN (EOM REPORTS):",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         btn_reprint_eom = create_btn_primary(
-            hist_head, text="🖨️ Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
+            hist_head, text="Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
         )
         btn_reprint_eom.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
-            hist_head, text="🔄 Segarkan Riwayat", command=self.load_data
+            hist_head, text="Segarkan Riwayat", command=self.load_data
         )
         btn_refresh_hist.pack(side="right")
 
@@ -262,7 +262,7 @@ class EOMView(tk.Frame):
         ):
             return
 
-        self.btn_eom_exec.configure(state="disabled", text="⏳ Memproses Tutup Bulan...")
+        self.btn_eom_exec.configure(state="disabled", text="Memproses Tutup Bulan...")
         self.lbl_eom_info.configure(text="Sedang mengkonsolidasi seluruh Z-Report harian dan mengunci snapshot persediaan bulanan...")
         self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_2))
         self.progress_eom.pack(fill="x", pady=(SP_0, SP_6))
@@ -311,7 +311,7 @@ class EOMView(tk.Frame):
             self.progress_eom.stop()
             self.progress_eom.pack_forget()
             self.lbl_eom_info.pack_forget()
-            self.btn_eom_exec.configure(state="normal", text="🔒 Eksekusi Tutup Bulan (EOM)")
+            self.btn_eom_exec.configure(state="normal", text="Eksekusi Tutup Bulan (EOM)")
 
             messagebox.showinfo("Tutup Bulan Selesai", res.get("message", "Tutup buku bulanan berhasil diselesaikan!"), parent=self)
             self.load_data()
@@ -349,7 +349,7 @@ class EOMView(tk.Frame):
             self.progress_eom.stop()
             self.progress_eom.pack_forget()
             self.lbl_eom_info.pack_forget()
-            self.btn_eom_exec.configure(state="normal", text="🔒 Eksekusi Tutup Bulan (EOM)")
+            self.btn_eom_exec.configure(state="normal", text="Eksekusi Tutup Bulan (EOM)")
             self.load_data()
             messagebox.showerror("Gagal Tutup Bulan", str(err), parent=self)
 

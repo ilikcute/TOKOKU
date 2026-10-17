@@ -57,18 +57,18 @@ class MasterRackView(tk.Frame):
         act_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
         act_box.pack(side="right")
 
-        btn_refresh = create_btn_secondary(act_box, text="🔄 Segarkan", size="sm", command=self.load_data)
+        btn_refresh = create_btn_secondary(act_box, text="Segarkan", size="sm", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        self.btn_del = create_btn_danger(act_box, text="🗑️ Hapus Rak", size="sm", command=self._delete_selected_rack)
+        self.btn_del = create_btn_danger(act_box, text="Hapus Rak", size="sm", command=self._delete_selected_rack)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_print = create_btn_warning(act_box, text="🖨️ Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
+        self.btn_print = create_btn_warning(act_box, text="Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
         self.btn_print.pack(side="right", padx=2)
         self.btn_print.configure(state="disabled")
 
-        self.btn_view_prods = create_btn_primary(act_box, text="📦 Lihat Produk", size="sm", command=self.open_view_products_dialog)
+        self.btn_view_prods = create_btn_primary(act_box, text="Lihat Produk", size="sm", command=self.open_view_products_dialog)
         self.btn_view_prods.pack(side="right", padx=2)
         self.btn_view_prods.configure(state="disabled")
 
@@ -76,7 +76,7 @@ class MasterRackView(tk.Frame):
         btn_add.pack(side="right", padx=2)
 
         tk.Label(
-            r1, text="🏬 MASTER RAK & PLANOGRAM",
+            r1, text="MASTER RAK & PLANOGRAM",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
@@ -234,7 +234,7 @@ class MasterRackView(tk.Frame):
             base_num = (self.paginator.current_page - 1) * self.paginator.page_size
 
         for idx, r in enumerate(self.racks):
-            type_str = "🛒 Rak Display Toko" if r.get("is_display_rack") else "🏢 Rak Gudang Cadangan"
+            type_str = "Rak Display Toko" if r.get("is_display_rack") else "Rak Gudang Cadangan"
             p_count = r.get("product_count", 0) or 0
             p_count_str = f"{p_count} Item" if p_count > 0 else "0 Item"
             self.tree.insert("", "end", iid=str(r["id"]), values=(
@@ -271,7 +271,7 @@ class MasterRackView(tk.Frame):
             title=f"Daftar Produk di Rak: {rack['code']} ({rack['name']})",
             width=840,
             height=580,
-            icon_symbol="📦",
+            icon_symbol="",
             subtitle=f"Lokasi: {rack.get('description') or '-'} | Tipe: {'Rak Display Toko' if rack.get('is_display_rack') else 'Rak Gudang'}",
             resizable=True
         )
@@ -369,7 +369,7 @@ class MasterRackView(tk.Frame):
 
         run_in_background(_fetch_plano, on_done=_on_plano_loaded, on_error=_on_plano_err, root=dlg)
 
-        btn_print = create_btn_primary(dlg.bottom_bar, text="🖨️ Cetak Lembar Acuan Rak Ini", size="sm", command=lambda: [dlg.close_modal(), self.open_print_planogram_dialog(rack)])
+        btn_print = create_btn_primary(dlg.bottom_bar, text="Cetak Lembar Acuan Rak Ini", size="sm", command=lambda: [dlg.close_modal(), self.open_print_planogram_dialog(rack)])
         btn_print.pack(side="right", padx=(0, 8))
 
     def open_print_planogram_dialog(self, target_rack=None):
@@ -383,7 +383,7 @@ class MasterRackView(tk.Frame):
             title=f"Pratinjau Lembar Acuan Penataan Rak: {rack['code']}",
             width=780,
             height=640,
-            icon_symbol="🖨️",
+            icon_symbol="",
             subtitle=f"SOP Kebersihan & Penataan Display: Rak {rack['code']} - {rack['name']}",
             resizable=True
         )
@@ -531,10 +531,10 @@ class MasterRackView(tk.Frame):
             except Exception as ex:
                 messagebox.showerror("Gagal Mencetak", str(ex), parent=dlg)
 
-        btn_print = create_btn_success(dlg.bottom_bar, text="🖨️ Kirim ke Printer", size="sm", command=_print_to_printer)
+        btn_print = create_btn_success(dlg.bottom_bar, text="Kirim ke Printer", size="sm", command=_print_to_printer)
         btn_print.pack(side="right", padx=(0, 8))
 
-        btn_save_file = create_btn_primary(dlg.bottom_bar, text="💾 Simpan ke File (.txt)", size="sm", command=_save_to_file)
+        btn_save_file = create_btn_primary(dlg.bottom_bar, text="Simpan ke File (.txt)", size="sm", command=_save_to_file)
         btn_save_file.pack(side="right", padx=(0, 8))
 
     def open_add_rack_dialog(self):
@@ -544,7 +544,7 @@ class MasterRackView(tk.Frame):
             title="Tambah Rak Display / Gudang Baru",
             width=580,
             height=450,
-            icon_symbol="🏬",
+            icon_symbol="",
             subtitle="Daftarkan Kode, Lokasi, dan Tipe Rak Penyimpanan Barang"
         )
 
@@ -616,7 +616,7 @@ class MasterRackView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Rak")
+                btn_save.configure(state="normal", text="Simpan Rak")
                 ent_code.configure(state="normal")
                 ent_name.configure(state="normal")
                 ent_desc.configure(state="normal")

@@ -40,10 +40,10 @@ class TablePaginator:
         btn_box = tk.Frame(self.frame, bg=self.bg)
         btn_box.pack(side="right", padx=SP_4 if self.compact else SP_8)
 
-        first_txt = "⏮️" if self.compact else "⏮️ Awal"
-        prev_txt = "◀️" if self.compact else "◀️ Prev"
-        next_txt = "▶️" if self.compact else "Next ▶️"
-        last_txt = "⏭️" if self.compact else "Akhir ⏭️"
+        first_txt = "" if self.compact else "Awal"
+        prev_txt = "◀" if self.compact else "◀ Prev"
+        next_txt = "▶" if self.compact else "Next ▶"
+        last_txt = "" if self.compact else "Akhir"
 
         self.btn_first = UIButton(
             btn_box, text=first_txt, variant="outline", size="sm",
@@ -218,7 +218,7 @@ class TablePaginator:
     def set_loading(self, is_loading=True):
         """Menampilkan status loading dan menonaktifkan tombol navigasi sementara"""
         if is_loading:
-            self.lbl_info.configure(text="⏳ Memuat data dari server...")
+            self.lbl_info.configure(text="Memuat data dari server...")
             self.btn_first.configure(state="disabled")
             self.btn_prev.configure(state="disabled")
             self.btn_next.configure(state="disabled")

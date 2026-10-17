@@ -57,7 +57,7 @@ class EODView(tk.Frame):
         top_header.pack(fill="x", pady=(SP_0, SP_8))
 
         lbl_badge = tk.Label(
-            top_header, text="📊", font=(FONT_NAME, 13),
+            top_header, text="Grafik", font=(FONT_NAME, 13),
             bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_8))
@@ -82,7 +82,7 @@ class EODView(tk.Frame):
 
         self.btn_tab_exec = tk.Button(
             nav_tab_bar,
-            text="🔒 EKSEKUSI TUTUP HARI (EOD)",
+            text="EKSEKUSI TUTUP HARI (EOD)",
             font=(FONT_NAME, 9, "bold"),
             relief="flat",
             bd=0,
@@ -95,7 +95,7 @@ class EODView(tk.Frame):
 
         self.btn_tab_hist = tk.Button(
             nav_tab_bar,
-            text="📜 RIWAYAT Z-REPORT TOKO",
+            text="RIWAYAT Z-REPORT TOKO",
             font=(FONT_NAME, 9, "bold"),
             relief="flat",
             bd=0,
@@ -128,7 +128,7 @@ class EODView(tk.Frame):
         p_head_row.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
-            p_head_row, text="⚠️ DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
+            p_head_row, text="DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -139,18 +139,18 @@ class EODView(tk.Frame):
         self.lbl_pending_badge.pack(side="left", padx=(SP_8, SP_0))
 
         btn_refresh_pending = create_btn_secondary(
-            p_head_row, text="🔄 Segarkan Data", command=self.load_data
+            p_head_row, text="Segarkan Data", command=self.load_data
         )
         btn_refresh_pending.pack(side="right")
 
         btn_select_pending = create_btn_primary(
-            p_head_row, text="⚡ Gunakan Tanggal Terpilih", command=self._on_select_pending_button
+            p_head_row, text="Gunakan Tanggal Terpilih", command=self._on_select_pending_button
         )
         btn_select_pending.pack(side="right", padx=(SP_0, SP_6))
 
         lbl_p_tip = tk.Label(
             pending_inner,
-            text="💡 Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
+            text="Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian."
                  "Klik / dobel-klik salah satu baris tanggal untuk mengisi form Tutup Hari di bawah secara otomatis.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
         )
@@ -203,7 +203,7 @@ class EODView(tk.Frame):
         exec_inner.pack(fill="x")
 
         tk.Label(
-            exec_inner, text="🔒 FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
+            exec_inner, text="FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
             font=(FONT_NAME, 10, "bold"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
@@ -216,7 +216,7 @@ class EODView(tk.Frame):
         self.lbl_selected_eod_info.pack(side="left", anchor="w")
 
         self.btn_direct_close_shift = create_btn_warning(
-            info_row, text="🔓 Tutup Shift Tanggal Ini", size="sm",
+            info_row, text="Tutup Shift Tanggal Ini", size="sm",
             command=self._on_click_direct_close_shift
         )
 
@@ -232,7 +232,7 @@ class EODView(tk.Frame):
         self.ent_eod_date.pack(side="left", padx=(SP_6, SP_4))
 
         self.btn_eod_cal = create_btn_primary(
-            input_row, text="📅", size="sm",
+            input_row, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(self, target_entry=self.ent_eod_date, title="Pilih Tanggal Tutup Hari")
         )
         self.btn_eod_cal.pack(side="left", padx=(SP_0, SP_16))
@@ -246,7 +246,7 @@ class EODView(tk.Frame):
         self.ent_eod_notes.pack(side="left", padx=(SP_6, SP_16))
 
         self.btn_eod_exec = create_btn_danger(
-            input_row, text="🔒 Eksekusi Tutup Hari & Cetak Z-Report", command=self._do_close_the_day
+            input_row, text="Eksekusi Tutup Hari & Cetak Z-Report", command=self._do_close_the_day
         )
         self.btn_eod_exec.pack(side="right")
 
@@ -258,7 +258,7 @@ class EODView(tk.Frame):
         guide_box.pack(fill="x", pady=(SP_4, SP_0))
         lbl_eod_guide = tk.Label(
             guide_box,
-            text="💡 Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report) "
+            text="Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report)"
                  "beserta penghitungan fisik uang laci kasir. Sistem akan MENOLAK Tutup Hari jika masih ada shift berstatus OPEN "
                  "demi mencegah celah kecurangan. Setelah Tutup Hari berhasil, seluruh transaksi dikunci permanen dan Laporan Resmi Z-Report diterbitkan.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
@@ -276,17 +276,17 @@ class EODView(tk.Frame):
         hist_head.pack(fill="x")
 
         tk.Label(
-            hist_head, text="📜 RIWAYAT PENUTUPAN HARI (Z-REPORT RESMI TOKO):",
+            hist_head, text="RIWAYAT PENUTUPAN HARI (Z-REPORT RESMI TOKO):",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         btn_reprint_z = create_btn_primary(
-            hist_head, text="🖨️ Cetak Ulang Z-Report Terpilih", command=self._view_selected_z_report
+            hist_head, text="Cetak Ulang Z-Report Terpilih", command=self._view_selected_z_report
         )
         btn_reprint_z.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
-            hist_head, text="🔄 Segarkan Riwayat", command=self.load_data
+            hist_head, text="Segarkan Riwayat", command=self.load_data
         )
         btn_refresh_hist.pack(side="right")
 
@@ -387,8 +387,8 @@ class EODView(tk.Frame):
             p_count = len(self.pending_dates)
             h_count = len(self.daily_history)
             p_suffix = f" ({p_count})" if p_count > 0 else ""
-            self.btn_tab_exec.configure(text=f"🔒 EKSEKUSI TUTUP HARI (EOD){p_suffix}")
-            self.btn_tab_hist.configure(text=f"📜 RIWAYAT Z-REPORT TOKO ({h_count})")
+            self.btn_tab_exec.configure(text=f"EKSEKUSI TUTUP HARI (EOD){p_suffix}")
+            self.btn_tab_hist.configure(text=f"RIWAYAT Z-REPORT TOKO ({h_count})")
 
         def _on_err(err):
             if not self.winfo_exists():
@@ -402,23 +402,23 @@ class EODView(tk.Frame):
             self.tree_pending.delete(row)
 
         if not self.pending_dates:
-            self.lbl_pending_badge.configure(text="✅ 0 Hari (Semua Selesai)", fg=COLOR_GREEN)
+            self.lbl_pending_badge.configure(text="0 Hari (Semua Selesai)", fg=COLOR_GREEN)
             self.tree_pending.insert("", "end", iid="_empty", values=(
-                "-", "-", "Semua Selesai", "-", "-", "-", "-", "-", "✅ Tidak Ada Pending"
+                "-", "-", "Semua Selesai", "-", "-", "-", "-", "-", "Tidak Ada Pending"
             ))
             return
 
         count = len(self.pending_dates)
         has_past = any(p.get("is_past") for p in self.pending_dates)
         badge_color = COLOR_RED if has_past else COLOR_YELLOW
-        self.lbl_pending_badge.configure(text=f"⚠️ {count} Hari Belum Tutup", fg=badge_color)
+        self.lbl_pending_badge.configure(text=f"{count} Hari Belum Tutup", fg=badge_color)
 
         for idx, p in enumerate(self.pending_dates):
             p_date = p.get("date", "-")
-            time_tag = "⚠️ Terlewat" if p.get("is_past") else ("📅 Hari Ini" if p.get("is_today") else "-")
+            time_tag = "Terlewat" if p.get("is_past") else ("Hari Ini" if p.get("is_today") else "-")
             total_s = f"{p.get('total_shifts', 0)} Shift"
             closed_s = f"{p.get('closed_shifts', 0)} Selesai"
-            open_s = f"⚠️ {p.get('open_shifts', 0)} Buka" if p.get("open_shifts", 0) > 0 else "0 Terbuka"
+            open_s = f"{p.get('open_shifts', 0)} Buka" if p.get("open_shifts", 0) > 0 else "0 Terbuka"
             trxs = f"{p.get('total_transactions', 0)} Trx"
             sales = format_rupiah(p.get("total_sales", 0))
             status_label = p.get("status_label", "Siap Tutup Hari")
@@ -451,14 +451,14 @@ class EODView(tk.Frame):
             open_cnt = item.get("open_shifts", 0)
             if open_cnt > 0:
                 self.lbl_selected_eod_info.configure(
-                    text=f"⛔ Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka (OPEN)!\n"
+                    text=f"Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka (OPEN)!\n"
                          "Tutup Hari DITOLAK sampai seluruh shift ditutup manual melalui menu Tutup Shift.",
                     fg=COLOR_RED
                 )
                 self.btn_direct_close_shift.pack(side="right", padx=(SP_8, 0))
             else:
                 self.lbl_selected_eod_info.configure(
-                    text=f"✅ Tanggal {selected_iid} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
+                    text=f"Tanggal {selected_iid} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
                     fg=COLOR_GREEN
                 )
                 self.btn_direct_close_shift.pack_forget()
@@ -536,7 +536,7 @@ class EODView(tk.Frame):
             return
 
         store_id = client_config.get("store_id", 1)
-        self.btn_eod_exec.configure(state="disabled", text="⏳ Memproses Tutup Hari...")
+        self.btn_eod_exec.configure(state="disabled", text="Memproses Tutup Hari...")
         self.lbl_eod_info.configure(text="Sedang merekonsiliasi seluruh shift, mengunci transaksi, dan menyusun snapshot stok...")
         self.lbl_eod_info.pack(fill="x", pady=(SP_4, SP_2))
         self.progress_eod.pack(fill="x", pady=(SP_0, SP_6))
@@ -606,7 +606,7 @@ class EODView(tk.Frame):
             self.progress_eod.stop()
             self.progress_eod.pack_forget()
             self.lbl_eod_info.pack_forget()
-            self.btn_eod_exec.configure(state="normal", text="🔒 Eksekusi Tutup Hari & Cetak Z-Report")
+            self.btn_eod_exec.configure(state="normal", text="Eksekusi Tutup Hari & Cetak Z-Report")
 
             messagebox.showinfo("Tutup Hari Selesai", res.get("message", "Tutup hari berhasil diproses!"), parent=self)
             self.main_app.refresh_active_shift()
@@ -648,7 +648,7 @@ class EODView(tk.Frame):
             self.progress_eod.stop()
             self.progress_eod.pack_forget()
             self.lbl_eod_info.pack_forget()
-            self.btn_eod_exec.configure(state="normal", text="🔒 Eksekusi Tutup Hari & Cetak Z-Report")
+            self.btn_eod_exec.configure(state="normal", text="Eksekusi Tutup Hari & Cetak Z-Report")
 
             self.load_data()
 

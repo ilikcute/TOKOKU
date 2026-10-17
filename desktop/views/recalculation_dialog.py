@@ -62,7 +62,7 @@ class InventoryRecalculationDialog(StandardModal):
             title="Engine Rekalkulasi & Sinkronisasi Saldo Persediaan",
             width=1100,
             height=640,
-            icon_symbol="🔧",
+            icon_symbol="",
             resizable=True
         )
 
@@ -74,15 +74,15 @@ class InventoryRecalculationDialog(StandardModal):
     def _build_ui(self):
         # 1. ACTION BUTTONS IN BOTTOM BAR
         self.btn_close = self.btn_cancel
-        self.btn_close.configure(text="✕ Batal [Esc]", command=self._on_close)
+        self.btn_close.configure(text="Batal [Esc]", command=self._on_close)
 
         self.btn_start = create_btn_danger(
-            self.bottom_bar, text="▶️ Mulai Rekalkulasi & Sinkronisasi", size="sm", command=self._start_recalculation
+            self.bottom_bar, text="▶ Mulai Rekalkulasi & Sinkronisasi", size="sm", command=self._start_recalculation
         )
         self.btn_start.pack(side="right", padx=(SP_0, SP_8))
 
         lbl_bot_hint = tk.Label(
-            self.bottom_bar, text="🛡️ Proses berjalan aman di latar belakang tanpa mengubah faktur transaksi fisik.",
+            self.bottom_bar, text="Proses berjalan aman di latar belakang tanpa mengubah faktur transaksi fisik.",
             font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_CANVAS
         )
         lbl_bot_hint.pack(side="left")
@@ -299,7 +299,7 @@ class InventoryRecalculationDialog(StandardModal):
             return
 
         self.is_running = True
-        self.btn_start.configure(state="disabled", text="⏳ Memproses...")
+        self.btn_start.configure(state="disabled", text="Memproses...")
         self.btn_close.configure(state="disabled")
         self.cb_store.configure(state="disabled")
 
@@ -337,7 +337,7 @@ class InventoryRecalculationDialog(StandardModal):
         self.lbl_pct.configure(text="100% Selesai")
         self.lbl_status.configure(text="Status: Rekalkulasi & Sinkronisasi Selesai 100%!", fg=COLOR_GREEN)
 
-        self.btn_start.configure(state="normal", text="▶️ Jalankan Ulang")
+        self.btn_start.configure(state="normal", text="▶ Jalankan Ulang")
         self.btn_close.configure(state="normal")
         self.cb_store.configure(state="readonly")
 
@@ -359,7 +359,7 @@ class InventoryRecalculationDialog(StandardModal):
 
         messagebox.showinfo(
             "Rekalkulasi Berhasil",
-            f"✅ Rekalkulasi & Sinkronisasi Persediaan Selesai!\n\n"
+            f"Rekalkulasi & Sinkronisasi Persediaan Selesai!\n\n"
             f"• Hari Direkonstruksi  : {days} Hari\n"
             f"• Selisih Dipulihkan   : {healed} Item\n"
             f"• Total Produk Toko    : {prods} Produk\n\n"
@@ -380,7 +380,7 @@ class InventoryRecalculationDialog(StandardModal):
         self.lbl_pct.configure(text="Gagal")
         self.lbl_status.configure(text="Status: Terjadi kesalahan saat rekalkulasi!", fg=COLOR_RED)
 
-        self.btn_start.configure(state="normal", text="▶️ Coba Lagi")
+        self.btn_start.configure(state="normal", text="▶ Coba Lagi")
         self.btn_close.configure(state="normal")
         self.cb_store.configure(state="readonly")
 

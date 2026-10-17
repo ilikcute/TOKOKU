@@ -61,7 +61,7 @@ class ReportKKSOView(tk.Frame):
 
         tk.Label(
             head_left,
-            text="📑 LAPORAN HASIL STOCK OPNAME (KKSO)",
+            text="LAPORAN HASIL STOCK OPNAME (KKSO)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
@@ -76,7 +76,7 @@ class ReportKKSOView(tk.Frame):
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Segarkan Data", command=self.load_sessions, size="sm"
+            head_row, text="Segarkan Data", command=self.load_sessions, size="sm"
         )
         btn_refresh.pack(side="right")
 
@@ -110,7 +110,7 @@ class ReportKKSOView(tk.Frame):
         self.cb_status.pack(side="left", padx=(SP_0, SP_12), ipady=2)
         self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._on_filter_changed())
 
-        tk.Label(tb, text="🔍 Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
+        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. KKSO / Petugas...", font=(FONT_NAME, 10), width=180, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
@@ -122,17 +122,17 @@ class ReportKKSOView(tk.Frame):
 
         # Action Buttons on Right Toolbar
         btn_print_ba = create_btn_success(
-            tb, text="🖨️ Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
+            tb, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
         )
         btn_print_ba.pack(side="right", padx=(SP_4, SP_0))
 
         btn_open_recon = create_btn_primary(
-            tb, text="🔍 Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
+            tb, text="Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
         )
         btn_open_recon.pack(side="right", padx=SP_2)
 
         btn_history = create_btn_outline(
-            tb, text="📜 Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
+            tb, text="Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
         )
         btn_history.pack(side="right", padx=SP_2)
 
@@ -227,7 +227,7 @@ class ReportKKSOView(tk.Frame):
             if hasattr(self, "lbl_cutoff_notice"):
                 if len(self.sessions) >= 200:
                     self.lbl_cutoff_notice.configure(
-                        text="⚠️ Menampilkan 200 sesi KKSO terbaru — gunakan filter status atau pencarian untuk melihat sesi lainnya."
+                        text="Menampilkan 200 sesi KKSO terbaru — gunakan filter status atau pencarian untuk melihat sesi lainnya."
                     )
                 else:
                     self.lbl_cutoff_notice.configure(text="")
@@ -325,11 +325,11 @@ class ReportKKSOView(tk.Frame):
                 end_time = "-"
 
             if st == "FINALIZED":
-                stat_badge = "✅ Selesai (Adjusted)"
+                stat_badge = "Selesai (Adjusted)"
             elif st == "DRAFT_RECONCILED":
-                stat_badge = "🔒 Draft Rekonsiliasi"
+                stat_badge = "Draft Rekonsiliasi"
             elif st == "IN_PROGRESS":
-                stat_badge = "⏳ Sedang Dihitung"
+                stat_badge = "Sedang Dihitung"
             else:
                 stat_badge = st
 

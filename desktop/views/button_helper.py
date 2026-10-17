@@ -254,18 +254,18 @@ class UIButton(tk.Button):
 
 
 # =============================================================================
-# STANDAR IKON AKSI RESMI TOKOKU (CANONICAL ACTION ICONS)
+# STANDAR IKON AKSI RESMI TOKOKU (CLEAN ENTERPRISE - NO EMOJI)
 # =============================================================================
-ACTION_ICON_SAVE = "💾"       # Simpan data / submit form / commit transaksi
-ACTION_ICON_CANCEL = "✕"     # Batal / batalkan perubahan / tutup modal
-ACTION_ICON_DELETE = "🗑️"    # Hapus entri / baris / objek
-ACTION_ICON_ADD = "➕"        # Tambah entri / baris baru
-ACTION_ICON_EDIT = "✏️"       # Ubah / koreksi / edit
-ACTION_ICON_REFRESH = "🔄"    # Segarkan data / muat ulang tabel
-ACTION_ICON_PRINT = "🖨️"      # Cetak struk / dokumen / label
-ACTION_ICON_EXPORT = "📥"     # Ekspor ke file (Excel, CSV, teks)
-ACTION_ICON_SEARCH = "🔍"     # Pencarian & filter data
-ACTION_ICON_CLOSE = "✕"      # Tutup jendela / dialog
+ACTION_ICON_SAVE = ""       # Simpan data / submit form / commit transaksi
+ACTION_ICON_CANCEL = ""     # Batal / batalkan perubahan / tutup modal
+ACTION_ICON_DELETE = ""     # Hapus entri / baris / objek
+ACTION_ICON_ADD = ""        # Tambah entri / baris baru
+ACTION_ICON_EDIT = ""       # Ubah / koreksi / edit
+ACTION_ICON_REFRESH = ""    # Segarkan data / muat ulang tabel
+ACTION_ICON_PRINT = ""      # Cetak struk / dokumen / label
+ACTION_ICON_EXPORT = ""     # Ekspor ke file (Excel, CSV, teks)
+ACTION_ICON_SEARCH = ""     # Pencarian & filter data
+ACTION_ICON_CLOSE = ""      # Tutup jendela / dialog
 
 # Aliases for shorter reference
 ICON_SAVE = ACTION_ICON_SAVE
@@ -280,21 +280,20 @@ ICON_SEARCH = ACTION_ICON_SEARCH
 ICON_CLOSE = ACTION_ICON_CLOSE
 
 
-def format_action_text(icon: str, text: str = "", default_verb: str = "") -> str:
+def format_action_text(icon: str = "", text: str = "", default_verb: str = "") -> str:
     """
-    Format teks tombol aksi dengan ikon standar resmi TOKOKU:
-    - Menghilangkan ikon-ikon lama yang tidak konsisten di awal teks (misal ✓, ✔, ❌, ✗, dll.)
+    Format teks tombol aksi dengan standar resmi TOKOKU:
+    - Menghilangkan ikon-ikon lama di awal teks
     - Memastikan kata kerja standar (default_verb) terpasang jika belum ada
-    - Menyisipkan ikon kanonikal di awal teks dengan spasi rapi
+    - Mengembalikan teks bersih profesional tanpa emoji
     """
     if not text:
-        return f"{icon} {default_verb}".strip() if default_verb else icon
+        return f"{icon} {default_verb}".strip() if default_verb else (icon or "")
 
     t = text.strip()
-
-    # Bersihkan simbol/ikon lama yang sering menyimpang di awal teks
-    # Contoh: "✓ Simpan Produk", "❌ Batal", "✗ Batal Pilih", "+ Tambah", "💾 Simpan"
-    for sym in ["✓", "✔", "❌", "✗", "✕", "💾", "➕", "+", "🗑️", "🗑", "✏️", "🔄", "🖨️", "🖨", "📥", "🔍"]:
+    from desktop.styles import strip_emoji
+    t = strip_emoji(t)
+    for sym in ["+", "✓", "✔", "✕", "✗"]:
         if t.startswith(sym):
             t = t[len(sym):].strip()
 
@@ -303,7 +302,7 @@ def format_action_text(icon: str, text: str = "", default_verb: str = "") -> str
         if not t.lower().startswith(default_verb.lower()):
             t = f"{default_verb} {t}".strip()
 
-    return f"{icon} {t}".strip()
+    return f"{icon} {t}".strip() if icon else t
 
 
 # =============================================================================

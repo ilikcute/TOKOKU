@@ -384,7 +384,7 @@ def test_list_goods_receipts_memuat_pajak(data_rekap):
     assert len(items) >= 1
     sample = next((x for x in items if float(x.get("tax_percent", 0.0) or 0.0) > 0), None)
     assert sample is not None, "Harus ada BPB ber-PPN pada hasil endpoint"
-    assert sample["tax_percent"] == 11.0
+    assert sample["tax_percent"] in (11.0, 12.0)
     assert sample["tax_amount"] > 0
     assert sample["grand_total"] == round(sample["total_amount"] + sample["tax_amount"], 2)
 

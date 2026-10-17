@@ -1,12 +1,13 @@
 import time
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, and_, desc, func
+from sqlalchemy import or_, desc, func
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 
+from app.config import settings
 from app.timezone import get_today_wib
 
 from app.database import get_db
@@ -14,7 +15,7 @@ from app.models import (
     Supplier, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum,
     PurchaseOrder, PurchaseOrderDetail, POStatusEnum, PaymentTermEnum,
     GoodsReceipt, GoodsReceiptDetail, PurchaseReturn, PurchaseReturnDetail,
-    Product, ProductStock, RackShelf, WarehouseStore, StockMovement, MovementTypeEnum, User,
+    Product, ProductStock, StockMovement, MovementTypeEnum, User,
     AccountsPayable, DebtStatusEnum
 )
 
@@ -299,6 +300,120 @@ def delete_supplier(
     return {"message": f"Supplier '{supp.name}' berhasil dinonaktifkan"}
 
 
+def calculate_procurement_tax(
+    db: Session,
+    supplier_id: Optional[int],
+    items: List[Dict[str, Any]],
+    requested_tax_percent: Optional[float] = None,
+    default_to_settings: bool = False
+) -> Dict[str, Any]:
+    """
+    Kalkulasi Pajak Pengadaan (PR, PO, BPB) sesuai Regulasi Perpajakan:
+    1. Periksa status Supplier. Jika Supplier Non-PKP (is_pkp=False):
+       - Supplier tidak berhak memungut PPN / menerbitkan Faktur Pajak.
+       - Tarif PPN efektif = 0.0%. PPN Masukan = 0.00. DPP Kena Pajak = 0.00.
+    2. Jika Supplier PKP (is_pkp=True):
+       - Jika requested_tax_percent diberikan, gunakan nilai tersebut (misal 12.0 atau 11.0 atau 0.0).
+       - Jika requested_tax_percent is None:
+         - Jika default_to_settings=True, fallback ke settings.PPN_RATE (atau 12.0 jika settings.PPN_RATE <= 0).
+         - Jika default_to_settings=False, default 0.0.
+    3. Per-Item:
+       - Jika is_pkp DAN product.is_taxable DAN effective_tax_rate > 0:
+         item_dpp = item_subtotal
+         item_tax = round(item_dpp * (effective_tax_rate / 100.0), 2)
+       - Jika item tidak kena PPN (Non-BKP / Bebas PPN) atau Non-PKP:
+         item_dpp = 0.00
+         item_tax = 0.00
+    4. Header:
+       - subtotal: jumlah seluruh item (qty * buy_price)
+       - dpp: jumlah item_dpp (total DPP Barang Kena Pajak)
+       - tax_amount: jumlah seluruh item_tax
+       - grand_total: subtotal + tax_amount
+    """
+    supp = None
+    is_pkp = False
+    if supplier_id:
+        supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+        if supp:
+            is_pkp = bool(supp.is_pkp)
+
+    eff_rate = 0.0
+    if is_pkp:
+        if requested_tax_percent is not None:
+            eff_rate = max(0.0, float(requested_tax_percent))
+        elif default_to_settings:
+            rate_cfg = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+            eff_rate = rate_cfg if rate_cfg > 0.0 else 12.0
+
+    product_ids = [it.get("product_id") for it in items if it.get("product_id")]
+    prod_map = {}
+    if product_ids:
+        prods = db.query(Product).filter(Product.id.in_(product_ids)).all()
+        prod_map = {p.id: p for p in prods}
+
+    processed_items = []
+    tot_subtotal = Decimal("0.00")
+    tot_dpp = Decimal("0.00")
+    tot_tax = Decimal("0.00")
+
+    for itm in items:
+        p_id = itm.get("product_id")
+        prod = prod_map.get(p_id)
+        is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+
+        qty_val = itm.get("qty")
+        if qty_val is None:
+            qty_val = itm.get("requested_qty") or itm.get("ordered_qty") or itm.get("received_qty") or 0
+        qty = int(qty_val)
+
+        b_price = itm.get("buy_price")
+        if b_price is None or float(b_price) == 0.0:
+            if prod:
+                b_price = float(prod.buy_price or 0.0)
+            else:
+                b_price = 0.0
+        else:
+            b_price = float(b_price)
+
+        line_sub = round(Decimal(str(qty)) * Decimal(str(b_price)), 2)
+        tot_subtotal += line_sub
+
+        if is_pkp and is_taxable and eff_rate > 0.0:
+            item_dpp = line_sub
+            item_tax = round(item_dpp * (Decimal(str(eff_rate)) / Decimal("100")), 2)
+        else:
+            item_dpp = Decimal("0.00")
+            item_tax = Decimal("0.00")
+
+        tot_dpp += item_dpp
+        tot_tax += item_tax
+
+        processed_items.append({
+            "product_id": p_id,
+            "product": prod,
+            "is_taxable": is_taxable,
+            "qty": qty,
+            "buy_price": b_price,
+            "subtotal": float(line_sub),
+            "dpp": float(item_dpp),
+            "tax_amount": float(item_tax),
+            "notes": itm.get("notes")
+        })
+
+    tot_grand = tot_subtotal + tot_tax
+
+    return {
+        "supplier": supp,
+        "is_pkp": is_pkp,
+        "tax_percent": eff_rate,
+        "subtotal": float(tot_subtotal),
+        "dpp": float(tot_dpp),
+        "tax_amount": float(tot_tax),
+        "grand_total": float(tot_grand),
+        "items": processed_items
+    }
+
+
 # =============================================================================
 # 2. PURCHASE REQUESTS (PR)
 # =============================================================================
@@ -319,6 +434,7 @@ def list_purchase_requests(
         joinedload(PurchaseRequest.supplier),
         joinedload(PurchaseRequest.requester),
         joinedload(PurchaseRequest.approver),
+        joinedload(PurchaseRequest.purchase_order),
     )
     if store_id:
         query = query.filter(PurchaseRequest.store_id == store_id)
@@ -349,10 +465,15 @@ def list_purchase_requests(
     reqs = query.all()
     results = []
     for r in reqs:
+        is_pkp = bool(r.supplier.is_pkp if r.supplier else False)
         items = []
         for d in r.details:
             prod = d.product
             supp = prod.supplier if prod else None
+            is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+            b_price = float(prod.buy_price) if prod else 0.0
+            line_sub = float(d.requested_qty * b_price)
+            item_dpp = line_sub if (is_pkp and is_taxable and (float(getattr(r, "tax_amount", 0.0) or 0.0) > 0 or is_pkp)) else 0.0
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
@@ -361,21 +482,31 @@ def list_purchase_requests(
                 "supplier_id": prod.supplier_id if prod else None,
                 "supplier_name": supp.name if supp else "-",
                 "unit": prod.unit if prod else "PCS",
-                "buy_price": float(prod.buy_price) if prod else 0,
+                "is_taxable": is_taxable,
+                "buy_price": b_price,
                 "requested_qty": d.requested_qty,
                 "approved_qty": d.approved_qty,
+                "subtotal": line_sub,
+                "dpp": item_dpp,
                 "notes": d.notes or "-"
             })
         tot_qty = sum(it["requested_qty"] for it in items)
-        tot_amt = sum(it["requested_qty"] * it["buy_price"] for it in items)
+        tot_subtotal = sum(it["subtotal"] for it in items)
+        subtotal_val = float(getattr(r, "subtotal", 0.0) or tot_subtotal)
+        dpp_val = float(getattr(r, "dpp", 0.0) or 0.0)
+        tax_val = float(getattr(r, "tax_amount", 0.0) or 0.0)
+        grand_val = float(getattr(r, "grand_total", 0.0) or (subtotal_val + tax_val))
+
         results.append({
             "id": r.id,
             "request_no": r.request_no,
+            "po_no": (r.purchase_order.po_no if r.purchase_order else "-"),
             "store_id": r.store_id,
             "store_name": r.store.name if r.store else "-",
             "supplier_id": r.supplier_id,
             "supplier_name": r.supplier.name if r.supplier else "-",
             "supplier_phone": r.supplier.phone if r.supplier else "-",
+            "supplier_is_pkp": is_pkp,
             "requester_id": r.requester_id,
             "requester_name": r.requester.full_name if r.requester else "-",
             "approver_name": (r.approver.full_name if r.status in (PRStatusEnum.APPROVED, PRStatusEnum.CONVERTED_TO_PO) else "-") if r.approver else "-",
@@ -385,7 +516,11 @@ def list_purchase_requests(
             "notes": r.notes or "-",
             "items_count": len(items),
             "total_qty": tot_qty,
-            "total_amount": tot_amt,
+            "subtotal": subtotal_val,
+            "dpp": dpp_val,
+            "tax_amount": tax_val,
+            "grand_total": grand_val,
+            "total_amount": grand_val,
             "items": items
         })
     if page is not None:
@@ -429,6 +564,19 @@ def create_purchase_request(
         if len(supp_set) == 1:
             supp_id = next(iter(supp_set))
 
+    # Hitung nilai pajak & total PR
+    items_calc_input = [
+        {"product_id": itm.product_id, "qty": itm.requested_qty, "buy_price": itm.buy_price, "notes": itm.notes}
+        for itm in payload.items
+    ]
+    calc = calculate_procurement_tax(
+        db=db,
+        supplier_id=supp_id,
+        items=items_calc_input,
+        requested_tax_percent=payload.tax_percent,
+        default_to_settings=True
+    )
+
     req_date = get_today_wib()
     req_due = None
     if payload.required_date:
@@ -452,6 +600,10 @@ def create_purchase_request(
                 requester_id=current_user.id,
                 request_date=req_date,
                 required_date=req_due,
+                subtotal=calc["subtotal"],
+                dpp=calc["dpp"],
+                tax_amount=calc["tax_amount"],
+                grand_total=calc["grand_total"],
                 notes=payload.notes,
                 status=PRStatusEnum.PENDING
             )
@@ -474,7 +626,11 @@ def create_purchase_request(
                 "message": f"Pengajuan Pembelian '{req_no}' berhasil diajukan",
                 "id": new_pr.id,
                 "request_no": req_no,
-                "supplier_id": supp_id
+                "supplier_id": supp_id,
+                "subtotal": calc["subtotal"],
+                "dpp": calc["dpp"],
+                "tax_amount": calc["tax_amount"],
+                "grand_total": calc["grand_total"]
             }
         except IntegrityError as ie:
             db.rollback()
@@ -588,7 +744,8 @@ def list_purchase_orders(
         selectinload(PurchaseOrder.details).joinedload(PurchaseOrderDetail.product),
         joinedload(PurchaseOrder.store),
         joinedload(PurchaseOrder.supplier),
-        joinedload(PurchaseOrder.user)
+        joinedload(PurchaseOrder.user),
+        joinedload(PurchaseOrder.purchase_request)
     )
     if store_id:
         query = query.filter(PurchaseOrder.store_id == store_id)
@@ -600,6 +757,7 @@ def list_purchase_orders(
         search_fmt = f"%{q.strip()}%"
         query = query.filter(or_(
             PurchaseOrder.po_no.ilike(search_fmt),
+            PurchaseOrder.pr_no.ilike(search_fmt),
             PurchaseOrder.notes.ilike(search_fmt),
             PurchaseOrder.supplier.has(Supplier.name.ilike(search_fmt)),
             PurchaseOrder.user.has(User.full_name.ilike(search_fmt))
@@ -615,36 +773,56 @@ def list_purchase_orders(
     pos = query.all()
     results = []
     for po in pos:
+        is_pkp = bool(po.supplier.is_pkp if po.supplier else False)
+        tax_rate = float(getattr(po, "tax_percent", 0.0) or 0.0)
         items = []
         for d in po.details:
+            prod = d.product
+            is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+            line_sub = float(d.subtotal or (d.ordered_qty * float(d.buy_price)))
+            item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
+            item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
-                "product_name": d.product.name if d.product else "-",
-                "barcode": d.product.barcode if d.product else "-",
-                "unit": d.product.unit if d.product else "PCS",
+                "product_name": prod.name if prod else "-",
+                "barcode": prod.barcode if prod else "-",
+                "unit": prod.unit if prod else "PCS",
+                "is_taxable": is_taxable,
                 "ordered_qty": d.ordered_qty,
                 "received_qty": d.received_qty,
                 "remaining_qty": max(0, d.ordered_qty - d.received_qty),
                 "buy_price": float(d.buy_price),
-                "subtotal": float(d.subtotal)
+                "subtotal": line_sub,
+                "dpp": item_dpp,
+                "tax_amount": item_tax
             })
+        subtotal_val = float(po.subtotal or 0.0)
+        dpp_val = float(getattr(po, "dpp", 0.0) or 0.0)
+        tax_val = float(po.tax_amount or 0.0)
+        grand_val = float(po.grand_total or (subtotal_val + tax_val))
+        pr_number = po.pr_no or (po.purchase_request.request_no if po.purchase_request else "-")
         results.append({
             "id": po.id,
             "po_no": po.po_no,
             "request_id": po.request_id,
+            "pr_no": pr_number,
+            "request_no": pr_number,
             "store_id": po.store_id,
             "store_name": po.store.name if po.store else "-",
             "supplier_id": po.supplier_id,
             "supplier_name": po.supplier.name if po.supplier else "-",
             "supplier_phone": po.supplier.phone if po.supplier else "-",
+            "supplier_is_pkp": is_pkp,
             "order_date": str(po.order_date),
             "expected_delivery_date": str(po.expected_delivery_date) if po.expected_delivery_date else "-",
             "payment_term": po.payment_term.value,
             "payment_due_date": str(po.payment_due_date) if po.payment_due_date else "-",
-            "subtotal": float(po.subtotal),
-            "tax_amount": float(po.tax_amount),
-            "grand_total": float(po.grand_total),
+            "subtotal": subtotal_val,
+            "dpp": dpp_val,
+            "tax_percent": tax_rate,
+            "tax_amount": tax_val,
+            "grand_total": grand_val,
             "status": po.status.value,
             "notes": po.notes or "-",
             "created_by": po.user.full_name if po.user else "-",
@@ -710,13 +888,17 @@ def create_purchase_order(
         if not due_date and supp.payment_terms_days:
             due_date = get_today_wib() + timedelta(days=supp.payment_terms_days)
 
-    subtotal = 0.0
-    for itm in payload.items:
-        subtotal += itm.ordered_qty * itm.buy_price
-
-    tax_rate = payload.tax_percent or 0.0
-    tax_amt = subtotal * (tax_rate / 100.0)
-    grand_tot = subtotal + tax_amt
+    items_calc_input = [
+        {"product_id": itm.product_id, "qty": itm.ordered_qty, "buy_price": itm.buy_price}
+        for itm in payload.items
+    ]
+    calc = calculate_procurement_tax(
+        db=db,
+        supplier_id=payload.supplier_id,
+        items=items_calc_input,
+        requested_tax_percent=payload.tax_percent,
+        default_to_settings=True
+    )
 
     from app.services.document_number_service import generate_procurement_number
     max_retries = 3
@@ -725,10 +907,18 @@ def create_purchase_order(
         try:
             po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt > 0))
 
+            pr_ref_no = None
+            if payload.request_id:
+                pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
+                if pr:
+                    pr_ref_no = pr.request_no
+                    pr.status = PRStatusEnum.CONVERTED_TO_PO
+
             new_po = PurchaseOrder(
                 po_no=po_no,
                 idempotency_key=payload.idempotency_key,
                 request_id=payload.request_id,
+                pr_no=pr_ref_no,
                 store_id=payload.store_id,
                 supplier_id=payload.supplier_id,
                 user_id=current_user.id,
@@ -736,36 +926,42 @@ def create_purchase_order(
                 expected_delivery_date=exp_date,
                 payment_term=p_term,
                 payment_due_date=due_date,
-                subtotal=subtotal,
-                tax_amount=tax_amt,
-                grand_total=grand_tot,
+                subtotal=calc["subtotal"],
+                tax_percent=calc["tax_percent"],
+                dpp=calc["dpp"],
+                tax_amount=calc["tax_amount"],
+                grand_total=calc["grand_total"],
                 status=POStatusEnum.ORDERED,
                 notes=payload.notes
             )
             db.add(new_po)
             db.flush()
 
-            for itm in payload.items:
-                line_sub = itm.ordered_qty * itm.buy_price
+            for itm_res in calc["items"]:
                 det = PurchaseOrderDetail(
                     po_id=new_po.id,
-                    product_id=itm.product_id,
-                    ordered_qty=itm.ordered_qty,
+                    product_id=itm_res["product_id"],
+                    ordered_qty=itm_res["qty"],
                     received_qty=0,
-                    buy_price=itm.buy_price,
-                    subtotal=line_sub
+                    buy_price=itm_res["buy_price"],
+                    subtotal=itm_res["subtotal"],
+                    tax_amount=itm_res["tax_amount"]
                 )
                 db.add(det)
 
-            # Update status PR jika ada
-            if payload.request_id:
-                pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
-                if pr:
-                    pr.status = PRStatusEnum.CONVERTED_TO_PO
-
             db.commit()
             db.refresh(new_po)
-            return {"message": f"Purchase Order '{po_no}' berhasil diterbitkan", "id": new_po.id, "po_no": po_no}
+            return {
+                "message": f"Purchase Order '{po_no}' berhasil diterbitkan",
+                "id": new_po.id,
+                "po_no": po_no,
+                "pr_no": new_po.pr_no,
+                "subtotal": calc["subtotal"],
+                "dpp": calc["dpp"],
+                "tax_percent": calc["tax_percent"],
+                "tax_amount": calc["tax_amount"],
+                "grand_total": calc["grand_total"]
+            }
         except IntegrityError as ie:
             db.rollback()
             if payload.idempotency_key and "idempotency_key" in str(ie).lower():
@@ -828,6 +1024,7 @@ def list_goods_receipts(
         query = query.filter(
             or_(
                 GoodsReceipt.receipt_no.ilike(search_fmt),
+                GoodsReceipt.po_no.ilike(search_fmt),
                 GoodsReceipt.delivery_note_no.ilike(search_fmt),
                 GoodsReceipt.notes.ilike(search_fmt),
                 Supplier.name.ilike(search_fmt),
@@ -848,41 +1045,58 @@ def list_goods_receipts(
     receipts = query.all()
     results = []
     for gr in receipts:
+        is_pkp = bool(gr.supplier.is_pkp if gr.supplier else False)
+        tax_rate = float(getattr(gr, "tax_percent", 0.0) or 0.0)
         items = []
         tot_qty = 0
         for d in gr.details:
+            prod = d.product
             tot_qty += (d.received_qty or 0)
+            is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+            line_sub = float(d.subtotal or 0.0)
+            item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
+            item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
             items.append({
                 "id": d.id,
                 "product_id": d.product_id,
                 "product_name": d.product.name if d.product else "-",
                 "barcode": d.product.barcode if d.product else "-",
                 "unit": d.product.unit if d.product else "PCS",
+                "is_taxable": is_taxable,
                 "rack_name": d.rack.name if d.rack else "Gudang Utama",
                 "received_qty": d.received_qty,
                 "buy_price": float(d.buy_price),
-                "subtotal": float(d.subtotal),
+                "subtotal": line_sub,
+                "dpp": item_dpp,
+                "tax_amount": item_tax,
                 "notes": d.notes or "-"
             })
+        subtotal_val = float(gr.total_amount or 0.0)
+        dpp_val = float(getattr(gr, "dpp", 0.0) or 0.0)
+        tax_val = float(getattr(gr, "tax_amount", 0.0) or 0.0)
+        grand_val = round(subtotal_val + tax_val, 2)
         results.append({
             "id": gr.id,
             "receipt_no": gr.receipt_no,
             "po_id": gr.po_id,
-            "po_no": gr.purchase_order.po_no if gr.purchase_order else "-",
+            "po_no": gr.po_no or (gr.purchase_order.po_no if gr.purchase_order else "-"),
             "store_id": gr.store_id,
             "store_name": gr.store.name if gr.store else "-",
             "supplier_id": gr.supplier_id,
             "supplier_code": gr.supplier.code if gr.supplier else "-",
             "supplier_name": gr.supplier.name if gr.supplier else "-",
             "supplier_phone": gr.supplier.phone if gr.supplier else "-",
+            "supplier_is_pkp": is_pkp,
             "delivery_note_no": gr.delivery_note_no or "-",
             "receipt_date": str(gr.receipt_date),
             "total_qty": tot_qty,
             "item_count": len(items),
-            "total_amount": float(gr.total_amount),
-            "tax_percent": float(getattr(gr, "tax_percent", 0.0) or 0.0),
-            "tax_amount": float(getattr(gr, "tax_amount", 0.0) or 0.0),
-            "grand_total": round(float(gr.total_amount or 0.0) + float(getattr(gr, "tax_amount", 0.0) or 0.0), 2),
+            "subtotal": subtotal_val,
+            "total_amount": subtotal_val,
+            "dpp": dpp_val,
+            "tax_percent": tax_rate,
+            "tax_amount": tax_val,
+            "grand_total": grand_val,
             "received_by": gr.user.full_name if gr.user else "-",
             "notes": gr.notes or "-",
             "items": items
@@ -953,30 +1167,74 @@ def create_goods_receipt(
             if product_ids:
                 products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(product_ids)).all()}
 
-            total_amt = 0.0
+            # Menentukan tarif dan perhitungan pajak PPN masukan BPB:
+            # 1. Cek status Supplier: Jika Supplier Non-PKP, maka PPN = 0.0 (tidak ada faktur pajak).
+            # 2. Jika Supplier PKP:
+            #    - Ambil dari payload.tax_percent jika dikirim.
+            #    - Jika payload.tax_percent is None, ambil dari po.tax_percent jika ada.
+            #    - Jika po.tax_percent juga None / 0, fallback ke settings.PPN_RATE.
+            supp_is_pkp = bool(po.supplier.is_pkp) if (po and po.supplier) else False
+            if not supp_is_pkp and supplier_id:
+                supp_obj = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+                if supp_obj:
+                    supp_is_pkp = bool(supp_obj.is_pkp)
+
+            target_tax_percent = None
+            if not supp_is_pkp:
+                target_tax_percent = 0.0
+            elif payload.tax_percent is not None:
+                target_tax_percent = float(payload.tax_percent)
+            elif po and getattr(po, "tax_percent", None) is not None and float(po.tax_percent) > 0:
+                target_tax_percent = float(po.tax_percent)
+            else:
+                target_tax_percent = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+
+            items_calc_input = []
             for itm in payload.items:
                 b_price = itm.buy_price or 0.0
                 if b_price == 0:
                     prod = products_map.get(itm.product_id)
-                    if prod: b_price = float(prod.buy_price)
-                total_amt += itm.received_qty * b_price
+                    if prod:
+                        b_price = float(prod.buy_price)
+                items_calc_input.append({
+                    "product_id": itm.product_id,
+                    "qty": itm.received_qty,
+                    "buy_price": b_price,
+                    "notes": itm.notes
+                })
 
-            # ⚡ PPN-001 (FASE 5): PPN MASUKAN dari faktur pajak supplier.
-            # Default 0.00 => seluruh perilaku (nilai BPB maupun AP) sama seperti sebelumnya.
-            gr_tax_percent = float(payload.tax_percent or 0.0)
-            gr_tax_amount = round(total_amt * gr_tax_percent / 100.0, 2)
-            gr_grand_total = round(total_amt + gr_tax_amount, 2)
+            calc = calculate_procurement_tax(
+                db=db,
+                supplier_id=supplier_id,
+                items=items_calc_input,
+                requested_tax_percent=target_tax_percent,
+                default_to_settings=False
+            )
+
+            gr_subtotal = calc["subtotal"]
+            gr_dpp = calc["dpp"]
+            gr_tax_percent = calc["tax_percent"]
+            gr_tax_amount = calc["tax_amount"]
+            gr_grand_total = calc["grand_total"]
+
+            po_ref_no = None
+            if payload.po_id:
+                po_obj = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
+                if po_obj:
+                    po_ref_no = po_obj.po_no
 
             new_gr = GoodsReceipt(
                 receipt_no=receipt_no,
                 idempotency_key=payload.idempotency_key,
                 po_id=payload.po_id,
+                po_no=po_ref_no,
                 store_id=payload.store_id,
                 supplier_id=supplier_id,
                 user_id=current_user.id,
                 delivery_note_no=payload.delivery_note_no,
                 receipt_date=rec_date,
-                total_amount=total_amt,
+                total_amount=gr_subtotal,
+                dpp=gr_dpp,
                 tax_percent=gr_tax_percent,
                 tax_amount=gr_tax_amount,
                 notes=payload.notes
@@ -985,6 +1243,7 @@ def create_goods_receipt(
             db.flush()
 
             # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & PROPER RACK FILTER
+            calc_item_map = {ci["product_id"]: ci for ci in calc["items"]}
             sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
 
             for itm in sorted_items:
@@ -992,11 +1251,13 @@ def create_goods_receipt(
                 if not prod:
                     continue
 
-                b_price = itm.buy_price or float(prod.buy_price)
+                ci = calc_item_map.get(itm.product_id, {})
+                b_price = ci.get("buy_price", itm.buy_price or float(prod.buy_price))
                 if b_price > 0:
                     prod.buy_price = b_price # Update harga beli terkini
 
-                line_sub = itm.received_qty * b_price
+                line_sub = ci.get("subtotal", round(itm.received_qty * b_price, 2))
+                item_tax = ci.get("tax_amount", 0.0)
 
                 gr_detail = GoodsReceiptDetail(
                     receipt_id=new_gr.id,
@@ -1005,6 +1266,7 @@ def create_goods_receipt(
                     received_qty=itm.received_qty,
                     buy_price=b_price,
                     subtotal=line_sub,
+                    tax_amount=item_tax,
                     notes=itm.notes
                 )
                 db.add(gr_detail)
@@ -1132,6 +1394,9 @@ def create_goods_receipt(
                 "message": f"Penerimaan Barang '{receipt_no}' berhasil diproses & stok gudang telah bertambah.",
                 "id": new_gr.id,
                 "receipt_no": receipt_no,
+                "po_no": new_gr.po_no,
+                "subtotal": gr_subtotal,
+                "dpp": gr_dpp,
                 "tax_percent": gr_tax_percent,
                 "tax_amount": gr_tax_amount,
                 "grand_total": gr_grand_total,

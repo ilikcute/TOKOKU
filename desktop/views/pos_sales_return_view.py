@@ -85,7 +85,7 @@ class POSSalesReturnView(tk.Frame):
 
         tk.Label(
             head_row,
-            text="🔄 RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            text="RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             font=FONT_SECTION,
             fg=COLOR_CYAN,
             bg=BG_SURFACE
@@ -106,7 +106,7 @@ class POSSalesReturnView(tk.Frame):
         self.warn_shift_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_RED)
         self.lbl_warn_shift = tk.Label(
             self.warn_shift_box,
-            text="⚠️ PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
+            text="PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
             font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR
         )
         self.lbl_warn_shift.pack(anchor="w")
@@ -130,7 +130,7 @@ class POSSalesReturnView(tk.Frame):
         self.ent_trx_no.bind("<Return>", lambda e: self._do_search_transaction())
         attach_focus_lifecycle(self.ent_trx_no)
 
-        self.btn_search = create_btn_primary(search_card, text="🔍 Cari Nota", command=self._do_search_transaction)
+        self.btn_search = create_btn_primary(search_card, text="Cari Nota", command=self._do_search_transaction)
         self.btn_search.pack(side="left")
 
         # --- 2. META INFO TRANSAKSI ASAL ---
@@ -148,7 +148,7 @@ class POSSalesReturnView(tk.Frame):
         bottom_bar.pack(side="bottom", fill="x", pady=(SP_0, SP_6))
 
         self.btn_submit_return = create_btn_danger(
-            bottom_bar, text="↩️ Proses Retur & Pengembalian Dana",
+            bottom_bar, text="Proses Retur & Pengembalian Dana",
             command=self._submit_return, size="sm"
         )
         self.btn_submit_return.pack(side="right", padx=(SP_6, SP_0))
@@ -198,13 +198,13 @@ class POSSalesReturnView(tk.Frame):
         adjust_bar = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_2)
         adjust_bar.pack(side="bottom", fill="x", padx=SP_12, pady=(SP_2, SP_2))
 
-        btn_toggle = create_btn_outline(adjust_bar, text="☑️ Centang / Batal Item [Spasi]", command=self._toggle_selected_item, size="sm")
+        btn_toggle = create_btn_outline(adjust_bar, text="Centang / Batal Item [Spasi]", command=self._toggle_selected_item, size="sm")
         btn_toggle.pack(side="left", padx=(SP_0, SP_4))
 
-        btn_plus = create_btn_outline(adjust_bar, text="➕ Tambah Qty (+)", command=lambda: self._adjust_selected_qty(1), size="sm")
+        btn_plus = create_btn_outline(adjust_bar, text="Tambah Qty (+)", command=lambda: self._adjust_selected_qty(1), size="sm")
         btn_plus.pack(side="left", padx=SP_2)
 
-        btn_minus = create_btn_outline(adjust_bar, text="➖ Kurang Qty (-)", command=lambda: self._adjust_selected_qty(-1), size="sm")
+        btn_minus = create_btn_outline(adjust_bar, text="Kurang Qty (-)", command=lambda: self._adjust_selected_qty(-1), size="sm")
         btn_minus.pack(side="left", padx=SP_2)
 
         tk.Label(
@@ -289,9 +289,9 @@ class POSSalesReturnView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_search.configure(state="normal", text="🔍 Cari Nota")
+            self.btn_search.configure(state="normal", text="Cari Nota")
             if not res or not res.get("transaction_no"):
-                self.lbl_trx_meta.configure(text=f"❌ Transaksi #{trx_no} tidak ditemukan!", fg=COLOR_RED)
+                self.lbl_trx_meta.configure(text=f"Transaksi #{trx_no} tidak ditemukan!", fg=COLOR_RED)
                 messagebox.showerror("Tidak Ditemukan", f"Transaksi dengan nomor '{trx_no}' tidak ditemukan!", parent=self)
                 return
 
@@ -301,15 +301,15 @@ class POSSalesReturnView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.btn_search.configure(state="normal", text="🔍 Cari Nota")
-            self.lbl_trx_meta.configure(text=f"❌ Gagal memuat transaksi: {err}", fg=COLOR_RED)
+            self.btn_search.configure(state="normal", text="Cari Nota")
+            self.lbl_trx_meta.configure(text=f"Gagal memuat transaksi: {err}", fg=COLOR_RED)
             messagebox.showerror("Gagal", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_transaction_details(self, trx):
         meta_text = (
-            f"✓ Nota: {trx.get('transaction_no')} | Waktu: {trx.get('created_at')} | "
+            f"Nota: {trx.get('transaction_no')} | Waktu: {trx.get('created_at')} |"
             f"Kasir: {trx.get('cashier_name', '-')} | Pelanggan: {trx.get('customer_name', 'Umum')} | "
             f"Metode: {trx.get('payment_method')} | Total Belanja Asli: {format_rupiah(trx.get('grand_total', 0))}"
         )
@@ -349,7 +349,7 @@ class POSSalesReturnView(tk.Frame):
 
         total_refund = 0.0
         for idx, (p_id, state) in enumerate(self.return_items_state.items(), start=1):
-            chk_icon = "☑️" if state["selected"] else "⬜"
+            chk_icon = "" if state["selected"] else "⬜"
             subtotal = (state["qty_ret"] * state["unit_price"]) if state["selected"] else 0.0
             if state["selected"]:
                 total_refund += subtotal
@@ -466,7 +466,7 @@ class POSSalesReturnView(tk.Frame):
 
             messagebox.showinfo(
                 "Retur Sukses",
-                f"✓ Retur penjualan berhasil diproses{ret_no_txt}!\n\n"
+                f"Retur penjualan berhasil diproses{ret_no_txt}!\n\n"
                 f"Dana sebesar {format_rupiah(total_refund)} telah dikeluarkan ({refund_method_val}).\n"
                 f"Stok barang telah berhasil dikembalikan ke toko.",
                 parent=self
@@ -506,7 +506,7 @@ class POSSalesReturnView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.btn_submit_return.configure(state="normal", text="↩️ Proses Retur & Pengembalian Dana")
+            self.btn_submit_return.configure(state="normal", text="Proses Retur & Pengembalian Dana")
             messagebox.showerror("Gagal Memproses Retur", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

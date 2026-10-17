@@ -71,7 +71,7 @@ class ReportMovementSummaryView(tk.Frame):
 
         tk.Label(
             head_left,
-            text="📊 LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG",
+            text="LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
@@ -86,7 +86,7 @@ class ReportMovementSummaryView(tk.Frame):
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_summary_data, size="sm"
+            head_row, text="Refresh Data", command=self.load_summary_data, size="sm"
         )
         btn_refresh.pack(side="right")
 
@@ -146,7 +146,7 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_from_cal = create_btn_outline(
-            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
+            self.f_daily_inputs, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
         )
         btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
@@ -158,12 +158,12 @@ class ReportMovementSummaryView(tk.Frame):
         self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_to_cal = create_btn_outline(
-            self.f_daily_inputs, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
+            self.f_daily_inputs, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
         )
         btn_daily_to_cal.pack(side="left", padx=(SP_0, SP_12))
 
         btn_load = create_btn_primary(
-            row1, text="🔍 Tampilkan Rekap Mutasi", size="sm", command=self.load_summary_data
+            row1, text="Tampilkan Rekap Mutasi", size="sm", command=self.load_summary_data
         )
         btn_load.pack(side="left")
 
@@ -171,7 +171,7 @@ class ReportMovementSummaryView(tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x", pady=(SP_4, SP_0))
 
-        tk.Label(row2, text="🔍 Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row2, text="Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.ent_search = ctk.CTkEntry(
             row2, placeholder_text="Pencarian barcode / nama produk...", font=(FONT_NAME, 10), width=240, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
@@ -182,18 +182,18 @@ class ReportMovementSummaryView(tk.Frame):
         attach_focus_lifecycle(self.ent_search)
 
         self.btn_open_card = create_btn_outline(
-            row2, text="📋 Buka Kartu Stok Item", size="sm", command=self._open_selected_stock_card
+            row2, text="Buka Kartu Stok Item", size="sm", command=self._open_selected_stock_card
         )
         self.btn_open_card.pack(side="left", padx=SP_4)
         self.btn_open_card.configure(state="disabled")
 
         btn_export_excel = create_btn_success(
-            row2, text="📊 Export Excel", size="sm", command=self._export_excel
+            row2, text="Export Excel", size="sm", command=self._export_excel
         )
         btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         btn_export_csv = create_btn_outline(
-            row2, text="📄 CSV", size="sm", command=self._export_csv
+            row2, text="CSV", size="sm", command=self._export_csv
         )
         btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 

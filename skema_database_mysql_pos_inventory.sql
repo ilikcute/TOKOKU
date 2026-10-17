@@ -693,6 +693,10 @@ CREATE TABLE purchase_requests (
 	request_date DATE, 
 	required_date DATE, 
 	notes TEXT, 
+	subtotal NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
+	dpp NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
+	grand_total NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	status ENUM('PENDING','APPROVED','REJECTED','CONVERTED_TO_PO'), 
 	created_at DATETIME, 
 	PRIMARY KEY (id), 
@@ -734,11 +738,14 @@ CREATE TABLE purchase_orders (
 	payment_term ENUM('CASH','TEMPO'), 
 	payment_due_date DATE, 
 	subtotal NUMERIC(15, 2), 
+	tax_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00, 
+	dpp NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	tax_amount NUMERIC(15, 2), 
 	grand_total NUMERIC(15, 2), 
 	status ENUM('DRAFT','ORDERED','PARTIAL_RECEIVED','RECEIVED','CANCELLED'), 
 	notes TEXT, 
 	created_at DATETIME, 
+	pr_no VARCHAR(50), 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(request_id) REFERENCES purchase_requests (id), 
 	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id), 
@@ -749,6 +756,7 @@ CREATE TABLE purchase_orders (
 CREATE INDEX ix_purchase_orders_id ON purchase_orders (id);
 
 CREATE UNIQUE INDEX ix_purchase_orders_po_no ON purchase_orders (po_no);
+CREATE INDEX ix_purchase_orders_pr_no ON purchase_orders (pr_no);
 
 DROP TABLE IF EXISTS purchase_order_details;
 CREATE TABLE purchase_order_details (
@@ -759,6 +767,7 @@ CREATE TABLE purchase_order_details (
 	received_qty INTEGER, 
 	buy_price NUMERIC(15, 2), 
 	subtotal NUMERIC(15, 2), 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(po_id) REFERENCES purchase_orders (id), 
 	FOREIGN KEY(product_id) REFERENCES products (id)
@@ -772,12 +781,14 @@ CREATE TABLE goods_receipts (
 	receipt_no VARCHAR(50) NOT NULL, 
 	idempotency_key VARCHAR(64), 
 	po_id INTEGER, 
+	po_no VARCHAR(50), 
 	store_id INTEGER NOT NULL, 
 	supplier_id INTEGER NOT NULL, 
 	user_id INTEGER NOT NULL, 
 	delivery_note_no VARCHAR(100), 
 	receipt_date DATE, 
 	total_amount NUMERIC(15, 2), 
+	dpp NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	tax_percent NUMERIC(5, 2) NOT NULL DEFAULT 0.00, 
 	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	notes TEXT, 
@@ -792,6 +803,7 @@ CREATE TABLE goods_receipts (
 CREATE UNIQUE INDEX ix_goods_receipts_receipt_no ON goods_receipts (receipt_no);
 
 CREATE UNIQUE INDEX ix_goods_receipts_idempotency_key ON goods_receipts (idempotency_key);
+CREATE INDEX ix_goods_receipts_po_no ON goods_receipts (po_no);
 
 DROP TABLE IF EXISTS goods_receipt_details;
 CREATE TABLE goods_receipt_details (
@@ -802,6 +814,7 @@ CREATE TABLE goods_receipt_details (
 	received_qty INTEGER NOT NULL, 
 	buy_price NUMERIC(15, 2), 
 	subtotal NUMERIC(15, 2), 
+	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00, 
 	notes VARCHAR(255), 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(receipt_id) REFERENCES goods_receipts (id), 

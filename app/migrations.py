@@ -686,6 +686,23 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-145", "Add transaction_details.is_reward", "ALTER TABLE transaction_details ADD COLUMN is_reward TINYINT(1) NOT NULL DEFAULT 0;"),
         # 33. ⚡ QRIS / EDC REFERENCE NO (RRN): Nomor referensi pembayaran non-tunai
         MigrationStep("MIG-146", "Add transactions.reference_no", "ALTER TABLE transactions ADD COLUMN reference_no VARCHAR(100) NULL;"),
+        # 34. ⚡ PROCUREMENT-PPN-DPP: Sinkronisasi Nilai DPP & PPN pada alur pengadaan (PR, PO, BPB)
+        MigrationStep("MIG-147", "Add purchase_orders.tax_percent", "ALTER TABLE purchase_orders ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-148", "Add purchase_orders.dpp", "ALTER TABLE purchase_orders ADD COLUMN dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-149", "Add purchase_order_details.tax_amount", "ALTER TABLE purchase_order_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-150", "Add goods_receipts.dpp", "ALTER TABLE goods_receipts ADD COLUMN dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-151", "Add goods_receipt_details.tax_amount", "ALTER TABLE goods_receipt_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-152", "Add purchase_requests.subtotal", "ALTER TABLE purchase_requests ADD COLUMN subtotal DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-153", "Add purchase_requests.dpp", "ALTER TABLE purchase_requests ADD COLUMN dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-154", "Add purchase_requests.tax_amount", "ALTER TABLE purchase_requests ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-155", "Add purchase_requests.grand_total", "ALTER TABLE purchase_requests ADD COLUMN grand_total DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
+        # 35. ⚡ PROCUREMENT-REFERENCE-NO: Kolom nomor referensi eksplisit pada PO (pr_no) dan BPB (po_no)
+        MigrationStep("MIG-156", "Add purchase_orders.pr_no", "ALTER TABLE purchase_orders ADD COLUMN pr_no VARCHAR(50) NULL;"),
+        MigrationStep("MIG-157", "Create index idx_po_pr_no", "CREATE INDEX idx_po_pr_no ON purchase_orders (pr_no);"),
+        MigrationStep("MIG-158", "Add goods_receipts.po_no", "ALTER TABLE goods_receipts ADD COLUMN po_no VARCHAR(50) NULL;"),
+        MigrationStep("MIG-159", "Create index idx_gr_po_no", "CREATE INDEX idx_gr_po_no ON goods_receipts (po_no);"),
+        MigrationStep("MIG-160", "Backfill purchase_orders.pr_no from purchase_requests", "UPDATE purchase_orders SET pr_no = (SELECT request_no FROM purchase_requests WHERE purchase_requests.id = purchase_orders.request_id) WHERE request_id IS NOT NULL AND (pr_no IS NULL OR pr_no = '');"),
+        MigrationStep("MIG-161", "Backfill goods_receipts.po_no from purchase_orders", "UPDATE goods_receipts SET po_no = (SELECT po_no FROM purchase_orders WHERE purchase_orders.id = goods_receipts.po_id) WHERE po_id IS NOT NULL AND (po_no IS NULL OR po_no = '');"),
     ]
     return steps
 

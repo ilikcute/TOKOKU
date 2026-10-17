@@ -66,7 +66,7 @@ class LogViewerDialog(StandardModal):
             subtitle="Pemeriksaan rekaman operasional, komunikasi API, proses background, dan stack trace error.",
             width=880,
             height=620,
-            icon_symbol="📋",
+            icon_symbol="",
             resizable=True
         )
         self.log_mode = tk.StringVar(value="main")  # 'main' atau 'error'
@@ -86,14 +86,14 @@ class LogViewerDialog(StandardModal):
         mode_frame.pack(side="left")
 
         rb_main = tk.Radiobutton(
-            mode_frame, text="📄 Semua Aktivitas (tokoku.log)", variable=self.log_mode,
+            mode_frame, text="Semua Aktivitas (tokoku.log)", variable=self.log_mode,
             value="main", command=self._load_log_content, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS,
             font=FONT_LABEL, fg=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD
         )
         rb_main.pack(side="left", padx=(SP_0, SP_8))
 
         rb_error = tk.Radiobutton(
-            mode_frame, text="⚠️ Khusus Error & Trouble (error.log)", variable=self.log_mode,
+            mode_frame, text="Khusus Error & Trouble (error.log)", variable=self.log_mode,
             value="error", command=self._load_log_content, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS,
             font=FONT_LABEL, fg=COLOR_RED_HOVER, selectcolor=BG_SURFACE_CARD
         )
@@ -104,21 +104,21 @@ class LogViewerDialog(StandardModal):
         btn_box.pack(side="right")
 
         btn_refresh = tk.Button(
-            btn_box, text="🔄 Segarkan", font=(FONT_NAME, 8, "bold"),
+            btn_box, text="Segarkan", font=(FONT_NAME, 8, "bold"),
             bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, relief="flat", padx=SP_10, pady=SP_4,
             cursor="hand2", command=self._load_log_content
         )
         btn_refresh.pack(side="left", padx=SP_4)
 
         btn_open_folder = tk.Button(
-            btn_box, text="📂 Buka Folder Log", font=(FONT_NAME, 8, "bold"),
+            btn_box, text="Buka Folder Log", font=(FONT_NAME, 8, "bold"),
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, relief="flat", padx=SP_10, pady=SP_4,
             cursor="hand2", command=self._on_open_folder_clicked
         )
         btn_open_folder.pack(side="left", padx=SP_4)
 
         btn_open_editor = tk.Button(
-            btn_box, text="📝 Buka di Notepad", font=(FONT_NAME, 8, "bold"),
+            btn_box, text="Buka di Notepad", font=(FONT_NAME, 8, "bold"),
             bg=TEXT_MUTED, fg=TEXT_ON_DARK, relief="flat", padx=SP_10, pady=SP_4,
             cursor="hand2", command=self._on_open_in_notepad
         )
@@ -174,7 +174,7 @@ class LogViewerDialog(StandardModal):
         footer.pack(fill="x", pady=(SP_8, SP_0))
 
         tk.Label(
-            footer, text="🔍 Cari Kata Kunci:", font=(FONT_NAME, 8, "bold"),
+            footer, text="Cari Kata Kunci:", font=(FONT_NAME, 8, "bold"),
             fg=TEXT_MUTED, bg=BG_MODAL_CARD
         ).pack(side="left", padx=(SP_0, SP_4))
 

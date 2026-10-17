@@ -1,9 +1,9 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from typing import List, Optional
-from datetime import datetime, date, time, timedelta
+from datetime import datetime, date, timedelta
 
 logger = logging.getLogger("tokoku.eod")
 

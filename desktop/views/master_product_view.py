@@ -82,22 +82,22 @@ class MasterProductView(tk.Frame):
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(r1, text="📦 MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
+        tk.Label(r1, text="MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_import = create_btn_warning(r1, text="📤 Import", command=self.open_import_dialog)
+        btn_import = create_btn_warning(r1, text="Import", command=self.open_import_dialog)
         btn_import.pack(side="right", padx=2)
 
-        self.btn_export = create_btn_outline(r1, text="📥 Export", command=self.export_products)
+        self.btn_export = create_btn_outline(r1, text="Export", command=self.export_products)
         self.btn_export.pack(side="right", padx=2)
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus", command=self._delete_selected_product)
+        self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_product)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit", command=self.open_edit_product_dialog)
+        self.btn_edit = create_btn_primary(r1, text="Edit", command=self.open_edit_product_dialog)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -118,25 +118,25 @@ class MasterProductView(tk.Frame):
         self.ent_search.bind("<KeyRelease>", lambda e: self._schedule_search_refresh())
         attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(r2, text="🏷️ Kategori:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(r2, text="Kategori:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_category = ttk.Combobox(r2, state="readonly", width=13)
         self.cb_filter_category.pack(side="left", padx=(0, 6))
         self.cb_filter_category.set("Semua Kategori")
         self.cb_filter_category.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
-        tk.Label(r2, text="🏬 Rak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(r2, text="Rak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_rack = ttk.Combobox(r2, state="readonly", width=13)
         self.cb_filter_rack.pack(side="left", padx=(0, 6))
         self.cb_filter_rack.set("Semua Rak")
         self.cb_filter_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
-        tk.Label(r2, text="🏢 Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(r2, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_supplier = ttk.Combobox(r2, state="readonly", width=13)
         self.cb_filter_supplier.pack(side="left", padx=(0, 6))
         self.cb_filter_supplier.set("Semua Supplier")
         self.cb_filter_supplier.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(r2, text="📏 Satuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(r2, text="Satuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_unit = ttk.Combobox(r2, state="readonly", width=10)
         self.cb_filter_unit.pack(side="left", padx=(0, 6))
         self.cb_filter_unit.set("Semua Satuan")
@@ -146,7 +146,7 @@ class MasterProductView(tk.Frame):
         btn_reset_filter.pack(side="left", padx=(0, 6))
 
         self.lbl_sort_info = tk.Label(
-            r2, text="🔀 Urutan: Nama (A-Z)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            r2, text="Urutan: Nama (A-Z)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
         self.lbl_sort_info.pack(side="left")
 
@@ -459,7 +459,7 @@ class MasterProductView(tk.Frame):
         # Update UI sort and count indicators
         sort_dir = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
         col_name = self.cols_title.get(self.sort_col, self.sort_col)
-        self.lbl_sort_info.configure(text=f"🔀 Diurutkan: {col_name} ({sort_dir}) [Klik judul kolom tabel untuk mengubah]")
+        self.lbl_sort_info.configure(text=f"Diurutkan: {col_name} ({sort_dir}) [Klik judul kolom tabel untuk mengubah]")
         self.lbl_filter_count.configure(text=f"Menampilkan {len(filtered)} dari {self.paginator.total_items} produk")
 
         page_items = filtered
@@ -481,7 +481,7 @@ class MasterProductView(tk.Frame):
                 rack_str = str(p["rack_name"])
 
             if sell_p < buy_p:
-                margin_str = f"⚠️ {margin_pct:+.1f}% ({format_rupiah(margin_amt)})"
+                margin_str = f"{margin_pct:+.1f}% ({format_rupiah(margin_amt)})"
                 tag = "margin_minus"
             elif sell_p == buy_p:
                 margin_str = "0.0% (Impas)"
@@ -490,7 +490,7 @@ class MasterProductView(tk.Frame):
                 margin_str = f"+{margin_pct:.1f}% ({format_rupiah(margin_amt)})"
                 tag = "margin_plus"
 
-            ppn_str = "✔ Ya" if p.get("is_taxable", True) else "— Tidak"
+            ppn_str = "Ya" if p.get("is_taxable", True) else "— Tidak"
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
@@ -582,7 +582,7 @@ class MasterProductView(tk.Frame):
             title="Tambah Master Produk & Stok Awal",
             width=890,
             height=690,
-            icon_symbol="📦",
+            icon_symbol="",
             subtitle="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
             resizable=True
         )
@@ -757,7 +757,7 @@ class MasterProductView(tk.Frame):
                         except Exception:
                             pass
 
-        btn_helper_text = "🎯 Hitung dr DPP" if price_inc else "🎯 Dari Harga Jual"
+        btn_helper_text = "Hitung dr DPP" if price_inc else "Dari Harga Jual"
         btn_from_kasir = create_btn_outline(
             f_inc_top, text=btn_helper_text, size="sm", command=_calc_helper_price
         )
@@ -802,7 +802,7 @@ class MasterProductView(tk.Frame):
                 pass
 
         btn_apply_margin = create_btn_primary(
-            f_calc, text="⚡ Hitung Otomatis", size="sm", command=_apply_target_margin
+            f_calc, text="Hitung Otomatis", size="sm", command=_apply_target_margin
         )
         btn_apply_margin.pack(side="left")
 
@@ -833,22 +833,22 @@ class MasterProductView(tk.Frame):
                             s_net = "+" if dpp_pct > 0 else ""
                             if dpp_diff < 0:
                                 lbl_margin_badge.configure(
-                                    text=f"⚠️ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    text=f"Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
                                     fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                                 )
                             else:
                                 lbl_margin_badge.configure(
-                                    text=f"✅ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    text=f"Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
                                     fg=COLOR_GREEN, bg=BG_SUCCESS
                                 )
                         elif diff == 0:
                             lbl_margin_badge.configure(
-                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                                 fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                             )
                         else:
                             lbl_margin_badge.configure(
-                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                                 fg=COLOR_RED, bg=BG_ERROR
                             )
                     else:
@@ -858,17 +858,17 @@ class MasterProductView(tk.Frame):
                         )
                         if diff > 0:
                             lbl_margin_badge.configure(
-                                text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
+                                text=f"Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
                                 fg=COLOR_GREEN, bg=BG_SUCCESS
                             )
                         elif diff == 0:
                             lbl_margin_badge.configure(
-                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                                 fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                             )
                         else:
                             lbl_margin_badge.configure(
-                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                                 fg=COLOR_RED, bg=BG_ERROR
                             )
                 else:
@@ -888,17 +888,17 @@ class MasterProductView(tk.Frame):
 
                     if diff > 0:
                         lbl_margin_badge.configure(
-                            text=f"✅ Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                            text=f"Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
                             fg=COLOR_GREEN, bg=BG_SUCCESS
                         )
                     elif diff == 0:
                         lbl_margin_badge.configure(
-                            text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                            text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                             fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                         )
                     else:
                         lbl_margin_badge.configure(
-                            text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                            text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                             fg=COLOR_RED, bg=BG_ERROR
                         )
             except Exception:
@@ -1002,7 +1002,7 @@ class MasterProductView(tk.Frame):
                 if sell_p < buy_p:
                     sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
-                        f"🚨 PERINGATAN MARGIN MINUS:\n\n"
+                        f"PERINGATAN MARGIN MINUS:\n\n"
                         f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
                         f"• {sell_type_name}: {format_rupiah(sell_p)}\n"
                         f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
@@ -1061,7 +1061,7 @@ class MasterProductView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Produk")
+                btn_save.configure(state="normal", text="Simpan Produk")
                 ent_sku.configure(state="normal")
                 ent_bc.configure(state="normal")
                 ent_name.configure(state="normal")
@@ -1103,7 +1103,7 @@ class MasterProductView(tk.Frame):
             title=f"Edit Produk: {prod['name']}",
             width=890,
             height=690,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle="Perbarui SKU, Barcode, Kategori, Lokasi Rak, Satuan, Harga, dan Batas Stok",
             resizable=True
         )
@@ -1325,7 +1325,7 @@ class MasterProductView(tk.Frame):
                         except Exception:
                             pass
 
-        btn_helper_text = "🎯 Hitung dr DPP" if price_inc else "🎯 Dari Harga Jual"
+        btn_helper_text = "Hitung dr DPP" if price_inc else "Dari Harga Jual"
         btn_from_kasir = create_btn_outline(
             f_inc_top, text=btn_helper_text, size="sm", command=_calc_helper_price_edit
         )
@@ -1370,7 +1370,7 @@ class MasterProductView(tk.Frame):
                 pass
 
         btn_apply_margin = create_btn_primary(
-            f_calc, text="⚡ Hitung Otomatis", size="sm", command=_apply_target_margin_edit
+            f_calc, text="Hitung Otomatis", size="sm", command=_apply_target_margin_edit
         )
         btn_apply_margin.pack(side="left")
 
@@ -1401,22 +1401,22 @@ class MasterProductView(tk.Frame):
                             s_net = "+" if dpp_pct > 0 else ""
                             if dpp_diff < 0:
                                 lbl_margin_badge.configure(
-                                    text=f"⚠️ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    text=f"Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin RUGI: {dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
                                     fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                                 )
                             else:
                                 lbl_margin_badge.configure(
-                                    text=f"✅ Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
+                                    text=f"Gross Margin: {s_gross}{pct:.2f}% ({format_rupiah(diff)}) • Net Margin: {s_net}{dpp_pct:.2f}% ({format_rupiah(dpp_diff)})",
                                     fg=COLOR_GREEN, bg=BG_SUCCESS
                                 )
                         elif diff == 0:
                             lbl_margin_badge.configure(
-                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                                 fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                             )
                         else:
                             lbl_margin_badge.configure(
-                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                                 fg=COLOR_RED, bg=BG_ERROR
                             )
                     else:
@@ -1426,17 +1426,17 @@ class MasterProductView(tk.Frame):
                         )
                         if diff > 0:
                             lbl_margin_badge.configure(
-                                text=f"✅ Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
+                                text=f"Margin: +{pct:.2f}% (Profit {format_rupiah(diff)} / item) • Bebas PPN",
                                 fg=COLOR_GREEN, bg=BG_SUCCESS
                             )
                         elif diff == 0:
                             lbl_margin_badge.configure(
-                                text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                                text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                                 fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                             )
                         else:
                             lbl_margin_badge.configure(
-                                text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                                text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                                 fg=COLOR_RED, bg=BG_ERROR
                             )
                 else:
@@ -1456,17 +1456,17 @@ class MasterProductView(tk.Frame):
 
                     if diff > 0:
                         lbl_margin_badge.configure(
-                            text=f"✅ Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
+                            text=f"Margin DPP: +{pct:.2f}% (Profit {format_rupiah(diff)} / item)",
                             fg=COLOR_GREEN, bg=BG_SUCCESS
                         )
                     elif diff == 0:
                         lbl_margin_badge.configure(
-                            text="⚠️ Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
+                            text="Margin: 0.00% (Impas / BEP - Tanpa Keuntungan)",
                             fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
                         )
                     else:
                         lbl_margin_badge.configure(
-                            text=f"🚨 PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
+                            text=f"PERINGATAN: Margin Minus! ({pct:.2f}%) - Rugi {format_rupiah(abs(diff))} di bawah HPP!",
                             fg=COLOR_RED, bg=BG_ERROR
                         )
             except Exception:
@@ -1557,7 +1557,7 @@ class MasterProductView(tk.Frame):
                 if sell_p < buy_p:
                     sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
-                        f"🚨 PERINGATAN MARGIN MINUS:\n\n"
+                        f"PERINGATAN MARGIN MINUS:\n\n"
                         f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
                         f"• {sell_type_name}: {format_rupiah(sell_p)}\n"
                         f"• Potensi Kerugian : {format_rupiah(buy_p - sell_p)} / item\n\n"
@@ -1611,7 +1611,7 @@ class MasterProductView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan")
+                btn_save.configure(state="normal", text="Simpan Perubahan")
                 ent_sku.configure(state="normal")
                 ent_bc.configure(state="normal")
                 ent_name.configure(state="normal")
@@ -1669,10 +1669,10 @@ class MasterProductView(tk.Frame):
         sort_reverse = self.sort_reverse
 
         # Indikasi loading UI
-        orig_btn_text = "📥 Export"
+        orig_btn_text = "Export"
         if hasattr(self, "btn_export"):
             try:
-                self.btn_export.configure(state="disabled", text="⏳ Mengekspor...")
+                self.btn_export.configure(state="disabled", text="Mengekspor...")
             except Exception:
                 pass
         try:
@@ -2051,13 +2051,13 @@ class MasterProductView(tk.Frame):
             title="Import Data Master Produk (Excel / CSV)",
             width=920,
             height=640,
-            icon_symbol="📤",
+            icon_symbol="",
             subtitle="Unggah File Spreadsheet .xlsx atau .csv untuk Menambah & Memperbarui Produk Secara Massal",
             resizable=True
         )
 
         btn_exec = create_btn_success(
-            dlg.bottom_bar, text="🚀 Eksekusi Import Produk", size="sm"
+            dlg.bottom_bar, text="Eksekusi Import Produk", size="sm"
         )
         btn_exec.configure(state="disabled")
         btn_exec.pack(side="right", padx=(0, 8))
@@ -2072,14 +2072,14 @@ class MasterProductView(tk.Frame):
         ctrl_frame.pack(fill="x", pady=(0, 10))
 
         btn_pick = tk.Button(
-            ctrl_frame, text="📂 Pilih File Excel / CSV...", font=(FONT_NAME, 9, "bold"),
+            ctrl_frame, text="Pilih File Excel / CSV...", font=(FONT_NAME, 9, "bold"),
             bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=12, pady=4
         )
         btn_pick.pack(side="left", padx=(0, 10))
 
         btn_dl = tk.Button(
-            ctrl_frame, text="📋 Unduh Template Contoh", font=(FONT_NAME, 9, "bold"),
+            ctrl_frame, text="Unduh Template Contoh", font=(FONT_NAME, 9, "bold"),
             bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=12, pady=4,
             command=lambda: self.download_template(dlg)
@@ -2326,12 +2326,12 @@ class MasterProductView(tk.Frame):
                     ))
 
                 filename = fp.split("/")[-1].split("\\")[-1]
-                lbl_file_info.configure(text=f"📄 {filename} ({len(parsed_data)} baris)")
+                lbl_file_info.configure(text=f"{filename} ({len(parsed_data)} baris)")
                 lbl_summary.configure(
-                    text=f"✅ Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk dengan barcode/SKU sama akan diperbarui.",
+                    text=f"Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk dengan barcode/SKU sama akan diperbarui.",
                     fg=COLOR_GREEN
                 )
-                btn_exec.configure(state="normal", text=f"🚀 Eksekusi Import ({len(parsed_data)} Produk)")
+                btn_exec.configure(state="normal", text=f"Eksekusi Import ({len(parsed_data)} Produk)")
 
             except Exception as e:
                 parsed_data = []
@@ -2368,7 +2368,7 @@ class MasterProductView(tk.Frame):
 
                 messagebox.showinfo(
                     "Import Berhasil!",
-                    f"🎉 Berhasil memproses data import!\n\n"
+                    f"Berhasil memproses data import!\n\n"
                     f"• Produk Baru Dibuat: {created}\n"
                     f"• Produk Diperbarui: {updated}"
                     f"{err_msg}",
@@ -2381,7 +2381,7 @@ class MasterProductView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_exec.configure(state="normal", text=f"🚀 Eksekusi Import ({len(parsed_data)} Produk)")
+                btn_exec.configure(state="normal", text=f"Eksekusi Import ({len(parsed_data)} Produk)")
                 btn_pick.configure(state="normal")
                 messagebox.showerror("Gagal Import", str(err), parent=dlg)
 

@@ -44,7 +44,7 @@ class AccountFormModal(tk.Toplevel):
         self.on_saved = on_saved
         self.is_edit = account_data is not None
 
-        title = "✏️ Ubah Akun CoA" if self.is_edit else "➕ Tambah Akun Baru"
+        title = "Ubah Akun CoA" if self.is_edit else "Tambah Akun Baru"
         self.title(title)
         w = scale_dpi(540)
         h = scale_dpi(580)
@@ -63,7 +63,7 @@ class AccountFormModal(tk.Toplevel):
         # Header
         hdr = ctk.CTkFrame(self, fg_color=BG_MODAL_HEADER, corner_radius=0)
         hdr.pack(fill="x")
-        title_text = f"✏️ EDIT AKUN: {self.account_data.get('code', '')}" if self.is_edit else "➕ TAMBAH AKUN COA BARU"
+        title_text = f"EDIT AKUN: {self.account_data.get('code', '')}" if self.is_edit else "TAMBAH AKUN COA BARU"
         ctk.CTkLabel(
             hdr, text=title_text,
             font=ctk.CTkFont(family=FONT_NAME, size=15, weight="bold"),
@@ -177,7 +177,7 @@ class AccountFormModal(tk.Toplevel):
             "is_active": self.chk_active_var.get()
         }
 
-        self.btn_save.configure(state="disabled", text="⏳ Menyimpan...")
+        self.btn_save.configure(state="disabled", text="Menyimpan...")
 
         def _do_save():
             if self.is_edit:
@@ -193,7 +193,7 @@ class AccountFormModal(tk.Toplevel):
             self.destroy()
 
         def _on_error(err):
-            self.btn_save.configure(state="normal", text="💾 Simpan Akun")
+            self.btn_save.configure(state="normal", text="Simpan Akun")
             messagebox.showerror("Gagal Simpan", f"Gagal menyimpan akun:\n{err}", parent=self)
 
         run_in_background(_do_save, on_done=_on_done, on_error=_on_error, root=self)
@@ -216,7 +216,7 @@ class AccountingCoAView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             header_card,
-            text="📒 BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
+            text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
             font=ctk.CTkFont(family=FONT_NAME, size=16, weight="bold"),
             text_color=TEXT_WHITE
         ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
@@ -266,9 +266,9 @@ class AccountingCoAView(ctk.CTkFrame):
         btn_box = ctk.CTkFrame(filter_card, fg_color="transparent")
         btn_box.pack(side="right", padx=SP_12, pady=SP_8)
 
-        create_btn_primary(btn_box, text="➕ Tambah Akun", command=self._on_add, width=scale_dpi(130)).pack(side="left", padx=SP_4)
-        create_btn_secondary(btn_box, text="✏️ Edit", command=self._on_edit, width=scale_dpi(80)).pack(side="left", padx=SP_4)
-        create_btn_secondary(btn_box, text="🔄 Segarkan", command=self.load_data, width=scale_dpi(90)).pack(side="left", padx=SP_4)
+        create_btn_primary(btn_box, text="Tambah Akun", command=self._on_add, width=scale_dpi(130)).pack(side="left", padx=SP_4)
+        create_btn_secondary(btn_box, text="Edit", command=self._on_edit, width=scale_dpi(80)).pack(side="left", padx=SP_4)
+        create_btn_secondary(btn_box, text="Segarkan", command=self.load_data, width=scale_dpi(90)).pack(side="left", padx=SP_4)
 
         # 4. Treeview Table
         table_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8)
@@ -376,9 +376,9 @@ class AccountingCoAView(ctk.CTkFrame):
 
         for idx, a in enumerate(filtered):
             tag = get_zebra_tag(idx)
-            is_cash_str = "✅ Ya" if a.get("is_cash") else "-"
-            is_sys_str = "🔒 Sistem" if a.get("is_system") else "Kustom"
-            status_str = "🟢 Aktif" if a.get("is_active") else "🔴 Nonaktif"
+            is_cash_str = "Ya" if a.get("is_cash") else "-"
+            is_sys_str = "Sistem" if a.get("is_system") else "Kustom"
+            status_str = "Aktif" if a.get("is_active") else "Nonaktif"
 
             self.tree.insert(
                 "", "end", iid=str(a.get("id")),

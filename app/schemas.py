@@ -947,6 +947,7 @@ class CustomerOut(BaseModel):
 class PRItemSchema(BaseModel):
     product_id: int
     requested_qty: int = Field(..., gt=0, description="Kuantitas permintaan barang (wajib > 0)")
+    buy_price: Optional[float] = Field(None, ge=0, description="Estimasi harga beli satuan")
     notes: Optional[str] = None
 
 class PRCreateSchema(BaseModel):
@@ -954,6 +955,7 @@ class PRCreateSchema(BaseModel):
     store_id: int
     supplier_id: Optional[int] = None
     required_date: Optional[str] = None # YYYY-MM-DD
+    tax_percent: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
     items: List[PRItemSchema] = Field(..., min_length=1, description="Daftar item PR (wajib minimal 1 item)")
 
@@ -976,7 +978,7 @@ class POCreateSchema(BaseModel):
     expected_delivery_date: Optional[str] = None
     payment_term: Optional[str] = "CASH" # CASH, TEMPO
     payment_due_date: Optional[str] = None
-    tax_percent: Optional[float] = Field(0.0, ge=0)
+    tax_percent: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
     items: List[POItemSchema] = Field(..., min_length=1, description="Daftar item PO (wajib minimal 1 item)")
 
@@ -996,8 +998,8 @@ class GoodsReceiptCreateSchema(BaseModel):
     delivery_note_no: Optional[str] = None
     receipt_date: Optional[str] = None
     # ⚡ PPN-001 (FASE 5): tarif PPN MASUKAN dari faktur pajak supplier.
-    # 0.0 (default) = tidak ada faktur pajak / supplier non-PKP → AP tidak berubah.
-    tax_percent: Optional[float] = Field(0.0, ge=0, description="Tarif PPN masukan (%) dari faktur pajak supplier")
+    # 0.0 = tidak ada faktur pajak / supplier non-PKP → AP tidak berubah.
+    tax_percent: Optional[float] = Field(None, ge=0, description="Tarif PPN masukan (%) dari faktur pajak supplier")
     notes: Optional[str] = None
     items: List[ReceiptItemSchema] = Field(..., min_length=1, description="Daftar item BPB (wajib minimal 1 item)")
 

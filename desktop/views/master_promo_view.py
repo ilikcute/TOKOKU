@@ -117,18 +117,18 @@ class MasterPromoView(tk.Frame):
         r1.pack(fill="x", pady=(0, 6))
 
         tk.Label(
-            r1, text="🎁 MASTER DATA PROMOSI & DISKON",
+            r1, text="MASTER DATA PROMOSI & DISKON",
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data)
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        self.btn_del = create_btn_danger(r1, text="🗑️ Hapus Promosi", command=self._delete_selected_promo)
+        self.btn_del = create_btn_danger(r1, text="Hapus Promosi", command=self._delete_selected_promo)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")
 
-        self.btn_edit = create_btn_primary(r1, text="✏️ Edit Promosi", command=self._edit_selected_promo)
+        self.btn_edit = create_btn_primary(r1, text="Edit Promosi", command=self._edit_selected_promo)
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
@@ -408,7 +408,7 @@ class MasterPromoView(tk.Frame):
             title="Edit Promosi & Diskon" if is_edit else "Tambah Promosi & Diskon Baru",
             width=860,
             height=720,
-            icon_symbol="🏷️",
+            icon_symbol="",
             subtitle="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
             resizable=True
         )
@@ -416,7 +416,7 @@ class MasterPromoView(tk.Frame):
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Promosi" if not is_edit else "Simpan Perubahan", size="sm")
         btn_save.pack(side="right", padx=(0, 8))
 
-        btn_simulate = create_btn_primary(dlg.bottom_bar, text="⚡ Jalankan Simulasi Margin", size="sm")
+        btn_simulate = create_btn_primary(dlg.bottom_bar, text="Jalankan Simulasi Margin", size="sm")
         btn_simulate.pack(side="left", padx=8)
 
         # 3. SCROLLABLE / EXPANDABLE CONTENT CARD
@@ -492,12 +492,12 @@ class MasterPromoView(tk.Frame):
         f_search_prod = tk.Frame(card1, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
         f_search_prod.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=SP_4)
 
-        PROD_SEARCH_HINT = "🔍 Cari Nama / Barcode / SKU / Kode..."
+        PROD_SEARCH_HINT = "Cari Nama / Barcode / SKU / Kode..."
         ent_search_prod = tk.Entry(f_search_prod, font=(FONT_NAME, 8), bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0)
         ent_search_prod.insert(0, PROD_SEARCH_HINT)
         ent_search_prod.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
 
-        btn_clear_prod = tk.Button(f_search_prod, text="✕", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_prod = tk.Button(f_search_prod, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_prod.pack(side="right", padx=(2, 6))
 
         has_prods = bool(self.products)
@@ -540,12 +540,12 @@ class MasterPromoView(tk.Frame):
         f_search_rew = tk.Frame(f_rew_box, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
         f_search_rew.pack(side="left", padx=(0, 4))
 
-        REW_SEARCH_HINT = "🔍 Cari..."
+        REW_SEARCH_HINT = "Cari..."
         ent_search_rew = tk.Entry(f_search_rew, font=(FONT_NAME, 8), bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0, width=11)
         ent_search_rew.insert(0, REW_SEARCH_HINT)
         ent_search_rew.pack(side="left", fill="x", expand=True, padx=(4, 2), ipady=3)
 
-        btn_clear_rew = tk.Button(f_search_rew, text="✕", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_rew = tk.Button(f_search_rew, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_rew.pack(side="right", padx=(2, 4))
 
         cb_reward_prod = ttk.Combobox(f_rew_box, values=prod_items, state="readonly", font=(FONT_NAME, 8))
@@ -602,7 +602,7 @@ class MasterPromoView(tk.Frame):
         if is_edit and promo.get("start_date") and promo["start_date"] != "-":
             ent_start_date.insert(0, str(promo["start_date"]))
         btn_pick_start = create_btn_primary(
-            f_start, text="📅", size="sm",
+            f_start, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_start_date, ent_start_date.get(), title="Pilih Tanggal Mulai Promo")
         )
         btn_pick_start.pack(side="right", padx=(4, 0))
@@ -616,7 +616,7 @@ class MasterPromoView(tk.Frame):
         if is_edit and promo.get("end_date") and promo["end_date"] != "-":
             ent_end_date.insert(0, str(promo["end_date"]))
         btn_pick_end = create_btn_primary(
-            f_end, text="📅", size="sm",
+            f_end, text="Pilih Tgl", size="sm",
             command=lambda: DatePickerModal(dlg, ent_end_date, ent_end_date.get(), title="Pilih Tanggal Berakhir Promo")
         )
         btn_pick_end.pack(side="right", padx=(4, 0))
@@ -675,7 +675,7 @@ class MasterPromoView(tk.Frame):
         card4.pack(fill="both", expand=True)
 
         self.lbl_sim_status = tk.Label(
-            card4, text="🟢 Status Margin: AMAN (Siap Disimulasikan)", font=(FONT_NAME, 9, "bold"),
+            card4, text="Status Margin: AMAN (Siap Disimulasikan)", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_GREEN, bg=BG_SUCCESS, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
         )
         self.lbl_sim_status.pack(fill="x", pady=(0, 6))
@@ -1067,7 +1067,7 @@ class MasterPromoView(tk.Frame):
                     items = res.get("items") or []
                     if not items:
                         self.lbl_sim_status.configure(
-                            text="ℹ️ Pilih produk atau kategori untuk melihat simulasi margin realtime",
+                            text="ℹ Pilih produk atau kategori untuk melihat simulasi margin realtime",
                             fg=TEXT_MUTED, bg=BG_MODAL_CANVAS
                         )
                         return
@@ -1106,7 +1106,7 @@ class MasterPromoView(tk.Frame):
                     if not dlg.winfo_exists():
                         return
                     self.lbl_sim_status.configure(
-                        text=f"⚠️ Gagal simulasi: {err}",
+                        text=f"Gagal simulasi: {err}",
                         fg=TEXT_ERROR, bg=BG_ERROR
                     )
 
@@ -1482,7 +1482,7 @@ class MasterPromoView(tk.Frame):
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
-                btn_save.configure(state="normal", text="💾 Simpan Perubahan" if is_edit else "💾 Simpan Promosi")
+                btn_save.configure(state="normal", text="Simpan Perubahan" if is_edit else "Simpan Promosi")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

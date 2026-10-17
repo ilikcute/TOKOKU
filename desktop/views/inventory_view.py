@@ -73,17 +73,17 @@ class InventoryView(tk.Frame):
         self.lbl_kkso_banner.pack(side="left", padx=SP_16, pady=8)
 
         self.btn_kkso_count = create_btn_warning(
-            self.kkso_banner_frame, text="📝 Input Fisik KKSO", command=self.open_active_kkso_count
+            self.kkso_banner_frame, text="Input Fisik KKSO", command=self.open_active_kkso_count
         )
         self.btn_kkso_count.pack(side="right", padx=(4, 12), pady=6)
 
         self.btn_kkso_reconcile = create_btn_success(
-            self.kkso_banner_frame, text="📊 Rekonsiliasi & Finalisasi", command=self.open_active_kkso_reconciliation
+            self.kkso_banner_frame, text="Rekonsiliasi & Finalisasi", command=self.open_active_kkso_reconciliation
         )
         self.btn_kkso_reconcile.pack(side="right", padx=4, pady=6)
 
         self.btn_kkso_cancel = create_btn_danger(
-            self.kkso_banner_frame, text="✕ Batalkan KKSO", command=self._cancel_active_kkso
+            self.kkso_banner_frame, text="Batalkan KKSO", command=self._cancel_active_kkso
         )
         self.btn_kkso_cancel.pack(side="right", padx=4, pady=6)
 
@@ -106,7 +106,7 @@ class InventoryView(tk.Frame):
 
         # Rightmost action: Segarkan Data (PACK FIRST on right inside act_frame)
         self.btn_ref = create_btn_secondary(
-            act_frame, text="🔄 Segarkan" if self.compact else "🔄 Segarkan Data", size="sm", command=self.load_data
+            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="sm", command=self.load_data
         )
         self.btn_ref.pack(side="right", padx=(SP_4, 0))
 
@@ -127,7 +127,7 @@ class InventoryView(tk.Frame):
         title_box.pack(side="left", padx=SP_16, pady=SP_8)
 
         tk.Label(
-            title_box, text="📦 DAFTAR PRODUK & POSISI STOK",
+            title_box, text="DAFTAR PRODUK & POSISI STOK",
             font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -145,12 +145,12 @@ class InventoryView(tk.Frame):
 
         # Right side actions on filter bar: KKSO & Koreksi Stok Satuan (PACK FIRST on right to guarantee space)
         self.btn_kkso_start = create_btn_primary(
-            filt_inner, text="📋 KKSO" if self.compact else "📋 Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
+            filt_inner, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
         )
         self.btn_kkso_start.pack(side="right", padx=(SP_4, 0))
 
         self.btn_so_single = create_btn_warning(
-            filt_inner, text="📝 Koreksi Stok" if self.compact else "📝 Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+            filt_inner, text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
         )
         self.btn_so_single.pack(side="right", padx=(SP_4, SP_4))
         self.btn_so_single.configure(state="disabled")
@@ -171,7 +171,7 @@ class InventoryView(tk.Frame):
         self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         self.btn_reset_filter = create_btn_outline(
-            filt_inner, text="🔄 Reset" if self.compact else "🔄 Reset Filter", size="sm",
+            filt_inner, text="Reset" if self.compact else "Reset Filter", size="sm",
             command=self._reset_filters
         )
         self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
@@ -232,13 +232,13 @@ class InventoryView(tk.Frame):
         """Mengatur mode ringkas (compact) untuk tombol toolbar dan paginator."""
         self.compact = compact
         if hasattr(self, "btn_ref"):
-            self.btn_ref.configure(text="🔄 Segarkan" if compact else "🔄 Segarkan Data")
+            self.btn_ref.configure(text="Segarkan" if compact else "Segarkan Data")
         if hasattr(self, "btn_so_single"):
-            self.btn_so_single.configure(text="📝 Koreksi Stok" if compact else "📝 Koreksi Stok Satuan")
+            self.btn_so_single.configure(text="Koreksi Stok" if compact else "Koreksi Stok Satuan")
         if hasattr(self, "btn_kkso_start"):
-            self.btn_kkso_start.configure(text="📋 KKSO" if compact else "📋 Kertas Kerja SO (KKSO)")
+            self.btn_kkso_start.configure(text="KKSO" if compact else "Kertas Kerja SO (KKSO)")
         if hasattr(self, "btn_reset_filter"):
-            self.btn_reset_filter.configure(text="🔄 Reset" if compact else "🔄 Reset Filter")
+            self.btn_reset_filter.configure(text="Reset" if compact else "Reset Filter")
         if hasattr(self, "paginator") and hasattr(self.paginator, "compact"):
             self.paginator.compact = compact
 
@@ -309,7 +309,7 @@ class InventoryView(tk.Frame):
             if kk:
                 target_str = f"Rak: {kk.get('target_rack_name')}" if kk.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
                 self.lbl_kkso_banner.configure(
-                    text=f"📋 Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
+                    text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
                 )
                 self.kkso_banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
             else:
@@ -318,7 +318,7 @@ class InventoryView(tk.Frame):
             # Render Low Stock Alert Banner
             alerts = data.get("alerts", [])
             if alerts:
-                self.lbl_banner.configure(text=f"⚠️ Peringatan: Terdapat {len(alerts)} produk dengan stok toko di bawah batas minimum!")
+                self.lbl_banner.configure(text=f"Peringatan: Terdapat {len(alerts)} produk dengan stok toko di bawah batas minimum!")
                 self.banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
             else:
                 self.banner_frame.pack_forget()
@@ -365,11 +365,11 @@ class InventoryView(tk.Frame):
             asset_val = tot_stock * buy_p
 
             if tot_stock <= 0:
-                status_str = "⛔ Habis (0)"
+                status_str = "Habis (0)"
             elif tot_stock <= min_stk:
-                status_str = "⚠️ Stok Menipis"
+                status_str = "Stok Menipis"
             else:
-                status_str = "✅ Stok Aman"
+                status_str = "Stok Aman"
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_num + idx + 1,
@@ -502,7 +502,7 @@ class InventoryView(tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🔍", font=("Segoe UI Emoji", 14),
+            header, text="Cari", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -598,7 +598,7 @@ class InventoryView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_save.configure(state="normal", text="💾 Simpan Hasil Opname")
+                btn_save.configure(state="normal", text="Simpan Hasil Opname")
                 ent_act.configure(state="normal")
                 ent_notes.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
@@ -622,7 +622,7 @@ class StartKKSODialog(StandardModal):
             title="Buat Sesi Stock Opname (KKSO)",
             width=620,
             height=560,
-            icon_symbol="📋",
+            icon_symbol="",
             subtitle="Capture Saldo Komputer Baseline & Siapkan Lembar Hitung Fisik",
             resizable=False
         )
@@ -672,7 +672,7 @@ class StartKKSODialog(StandardModal):
         rule_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         rule_box.pack(fill="x", pady=(0, 6))
         tk.Label(
-            rule_box, text="ℹ️ Mekanisme Live Audit & Saldo Berjalan:",
+            rule_box, text="ℹ Mekanisme Live Audit & Saldo Berjalan:",
             font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS
         ).pack(anchor="w")
         rule_text = (
@@ -749,7 +749,7 @@ class KKSOQRCodeDialog(StandardModal):
             title=f"Buka Lembar Hitung di HP (KKSO: {session_data.get('opname_no')})",
             width=540,
             height=600,
-            icon_symbol="📱",
+            icon_symbol="",
             subtitle="Scan QR Code dengan kamera HP atau buka tautan di browser",
             resizable=False
         )
@@ -760,7 +760,7 @@ class KKSOQRCodeDialog(StandardModal):
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
         self.btn_copy = create_btn_primary(
-            self.bottom_bar, text="📋 Salin URL", size="sm",
+            self.bottom_bar, text="Salin URL", size="sm",
             command=self._copy_url
         )
         self.btn_copy.pack(side="right", padx=(0, 8))
@@ -790,7 +790,7 @@ class KKSOQRCodeDialog(StandardModal):
 
         info_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
-        tk.Label(info_box, text="💡 Petunjuk Penggunaan:", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w")
+        tk.Label(info_box, text="Petunjuk Penggunaan:", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w")
         info_text = (
             "1. Pastikan Smartphone / Tablet terhubung ke Wi-Fi yang sama dengan PC.\n"
             "2. Arahkan kamera HP ke QR Code di atas, lalu buka link yang muncul.\n"
@@ -960,7 +960,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🔍", font=("Segoe UI Emoji", 14),
+            header, text="Cari", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -984,12 +984,12 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup Lembar Hitung", size="md", command=self.destroy
+            bottom_bar, text="Tutup Lembar Hitung", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
         btn_reconcile = create_btn_primary(
-            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi ➡️", size="md",
+            bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi", size="md",
             command=self._go_to_reconciliation
         )
         btn_reconcile.pack(side="right", padx=(0, 8))
@@ -1047,7 +1047,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_wh_qty)
 
         self.btn_save_item = create_btn_success(
-            input_card, text="💾 Simpan Hitung", size="sm",
+            input_card, text="Simpan Hitung", size="sm",
             command=self._save_current_item_count
         )
         self.btn_save_item.grid(row=1, column=4, sticky="ew", pady=4)
@@ -1066,14 +1066,14 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_filter)
 
         self.btn_open_qr = create_btn_outline(
-            mid_bar, text="📱 Buka di HP (QR Code)", size="sm",
+            mid_bar, text="Buka di HP (QR Code)", size="sm",
             command=self._open_qr_code_dialog
         )
         self.btn_open_qr.pack(side="left", padx=(0, 8))
 
         self.var_auto_sync = tk.BooleanVar(value=True)
         self.chk_auto_sync = tk.Checkbutton(
-            mid_bar, text="🔄 Auto-Sync Live Monitor (4 dtk)", variable=self.var_auto_sync,
+            mid_bar, text="Auto-Sync Live Monitor (4 dtk)", variable=self.var_auto_sync,
             font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_SURFACE_CARD
         )
@@ -1200,16 +1200,16 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             unit = best_match.get("unit", "PCS")
             if len(matches) > 1:
                 self.lbl_selected_prod.configure(
-                    text=f"📦 {p_name} ({p_bc}) — {unit} [{len(matches)} varian cocok — Enter untuk isi fisik / klik tabel]"
+                    text=f"{p_name} ({p_bc}) — {unit} [{len(matches)} varian cocok — Enter untuk isi fisik / klik tabel]"
                 )
             else:
                 self.lbl_selected_prod.configure(
-                    text=f"📦 {p_name} ({p_bc}) — {unit} [Enter untuk isi fisik]"
+                    text=f"{p_name} ({p_bc}) — {unit} [Enter untuk isi fisik]"
                 )
         else:
             self.selected_item = None
             self.lbl_selected_prod.configure(
-                text=f"⚠️ '{raw}' tidak ada di lembar KKSO [Tekan Enter untuk cari di Master Produk]"
+                text=f"'{raw}' tidak ada di lembar KKSO [Tekan Enter untuk cari di Master Produk]"
             )
 
     def _render_worksheet(self, query=None):
@@ -1240,7 +1240,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     iid = str(it["product_id"])
                     new_iids.add(iid)
 
-                    status_str = "✅ Dihitung" if it.get("is_counted") else "⏳ Belum"
+                    status_str = "Dihitung" if it.get("is_counted") else "Belum"
                     t_str = it.get("counted_at")
                     if t_str and "T" in str(t_str):
                         try:
@@ -1386,7 +1386,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
     def _set_active_item(self, it, from_tree_click=False):
         self.selected_item = it
         self.lbl_selected_prod.configure(
-            text=f"📦 {it.get('product_name')} ({it.get('product_barcode') or '-'}) — Satuan: {it.get('unit', 'PCS')}"
+            text=f"{it.get('product_name')} ({it.get('product_barcode') or '-'}) — Satuan: {it.get('unit', 'PCS')}"
         )
         self.ent_disp_qty.delete(0, "end")
         self.ent_disp_qty.insert(0, str(it.get("physical_qty_display", 0)))
@@ -1520,7 +1520,7 @@ class KKSORevisionDialog(StandardModal):
             title=f"Koreksi Hitung Ulang: {p_name[:35]}",
             width=640,
             height=580,
-            icon_symbol="✏️",
+            icon_symbol="",
             subtitle=f"Barcode: {item_data.get('product_barcode', '-')} | Satuan: {item_data.get('unit', 'PCS')}",
             resizable=False
         )
@@ -1531,7 +1531,7 @@ class KKSORevisionDialog(StandardModal):
     def _build_ui(self):
         # 1. Action Button in bottom bar
         self.btn_save = create_btn_success(
-            self.bottom_bar, text="💾 Simpan Koreksi Revisi", size="sm",
+            self.bottom_bar, text="Simpan Koreksi Revisi", size="sm",
             command=self._submit_revision
         )
         self.btn_save.pack(side="right", padx=(0, 8))
@@ -1554,17 +1554,17 @@ class KKSORevisionDialog(StandardModal):
 
         f0 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f0.grid(row=0, column=0, sticky="w")
-        tk.Label(f0, text="🏬 Fisik Toko Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f0, text="Fisik Toko Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
         tk.Label(f0, text=f"{init_disp} {unit_str}", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
         f1 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f1.grid(row=0, column=1, sticky="w")
-        tk.Label(f1, text="📦 Fisik Gudang Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f1, text="Fisik Gudang Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
         tk.Label(f1, text=f"{init_wh} {unit_str}", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
         f2 = tk.Frame(info_card, bg=BG_INPUT_MUTED)
         f2.grid(row=0, column=2, sticky="w")
-        tk.Label(f2, text="🔢 Total Fisik Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(f2, text="Total Fisik Awal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
         tk.Label(f2, text=f"{init_tot} {unit_str}", font=FONT_SUB_SECTION, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
 
         # Form Inputs
@@ -1616,7 +1616,7 @@ class KKSORevisionDialog(StandardModal):
 
         # Live calculation preview (Pure Total Physical)
         self.lbl_calc_preview = tk.Label(
-            card, text=f"📊 Total Hitungan Fisik Baru: 0 {unit_str}",
+            card, text=f"Total Hitungan Fisik Baru: 0 {unit_str}",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=8, pady=6,
             highlightbackground=BORDER_DEFAULT
         )
@@ -1638,7 +1638,7 @@ class KKSORevisionDialog(StandardModal):
             tot = d + w
             unit_str = self.item_data.get("unit", "PCS")
             self.lbl_calc_preview.configure(
-                text=f"📊 Total Hitungan Fisik Baru: {tot} {unit_str}"
+                text=f"Total Hitungan Fisik Baru: {tot} {unit_str}"
             )
         except Exception:
             pass
@@ -1683,7 +1683,7 @@ class KKSORevisionDialog(StandardModal):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.btn_save.configure(state="normal", text="💾 Simpan Koreksi Revisi")
+            self.btn_save.configure(state="normal", text="Simpan Koreksi Revisi")
             messagebox.showerror("Gagal", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -1714,7 +1714,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(header, text="📜", font=("Segoe UI Emoji", 14), bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
+        lbl_badge = tk.Label(header, text="", font=("Segoe UI Emoji", 14), bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
         lbl_badge.pack(side="left", padx=(0, 12))
 
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
@@ -1727,7 +1727,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
@@ -1843,7 +1843,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📊", font=("Segoe UI Emoji", 14),
+            header, text="Grafik", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -1866,24 +1866,24 @@ class KKSOReconciliationDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = create_btn_secondary(
-            bottom_bar, text="✕ Tutup Draft", size="md", command=self.destroy
+            bottom_bar, text="Tutup Draft", size="md", command=self.destroy
         )
         btn_cancel.pack(side="right")
 
         self.btn_finalize = create_btn_success(
-            bottom_bar, text="✅ Posting & Finalisasi Penyesuaian Stok", size="md",
+            bottom_bar, text="Posting & Finalisasi Penyesuaian Stok", size="md",
             command=self._finalize_opname
         )
         self.btn_finalize.pack(side="right", padx=(0, 8))
 
         btn_print = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", size="md",
+            bottom_bar, text="Cetak Berita Acara KKSO", size="md",
             command=self._print_preview_kkso
         )
         btn_print.pack(side="left")
 
         btn_history = create_btn_outline(
-            bottom_bar, text="📜 Riwayat Log Revisi", size="md",
+            bottom_bar, text="Riwayat Log Revisi", size="md",
             command=self._open_revision_history
         )
         btn_history.pack(side="left", padx=(8, 0))
@@ -1912,7 +1912,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         info_bar.pack(fill="x", pady=(0, 8))
 
         btn_recount = create_btn_warning(
-            info_bar, text="✏️ Koreksi / Hitung Ulang Selisih", size="sm",
+            info_bar, text="Koreksi / Hitung Ulang Selisih", size="sm",
             command=self._open_revision_dialog
         )
         btn_recount.pack(side="left", padx=(0, 12))
@@ -1934,7 +1934,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_filter)
 
         btn_ref_live = create_btn_secondary(
-            info_bar, text="🔄 Refresh Hitungan", size="sm",
+            info_bar, text="Refresh Hitungan", size="sm",
             command=self.load_reconciliation
         )
         btn_ref_live.pack(side="right")
@@ -2058,10 +2058,10 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
             if not is_cnt:
                 tag = "uncounted"
-                stat_str = "⏳ Belum Hitung"
+                stat_str = "Belum Hitung"
             elif is_rev:
                 tag = "revised"
-                stat_str = f"✏️ Revisi ({'+' if diff_q > 0 else ''}{diff_q})"
+                stat_str = f"Revisi ({'+' if diff_q > 0 else ''}{diff_q})"
             elif diff_q > 0:
                 tag = "surplus"
                 stat_str = f"+{diff_q} (Lebih)"
@@ -2070,7 +2070,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 stat_str = f"{diff_q} (Kurang)"
             else:
                 tag = "match"
-                stat_str = "✅ Sesuai"
+                stat_str = "Sesuai"
 
             self.tree.insert("", "end", iid=str(it["id"]), values=(
                 idx,
@@ -2168,7 +2168,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            self.btn_finalize.configure(state="normal", text="✅ Posting & Finalisasi Penyesuaian Stok")
+            self.btn_finalize.configure(state="normal", text="Posting & Finalisasi Penyesuaian Stok")
             messagebox.showerror("Gagal Finalisasi", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -2320,7 +2320,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="🖨️", font=("Segoe UI Emoji", 14),
+            header, text="Cetak", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2343,24 +2343,24 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
         btn_print = create_btn_primary(
-            bottom_bar, text="🖨️ Kirim ke Printer", size="md",
+            bottom_bar, text="Kirim ke Printer", size="md",
             command=self._do_print
         )
         btn_print.pack(side="right", padx=(0, 8))
 
         btn_save = create_btn_success(
-            bottom_bar, text="💾 Simpan Teks (.txt)", size="md",
+            bottom_bar, text="Simpan Teks (.txt)", size="md",
             command=self._do_save_file
         )
         btn_save.pack(side="right", padx=(0, 8))
 
         btn_copy = create_btn_outline(
-            bottom_bar, text="📋 Salin Semua Teks", size="md",
+            bottom_bar, text="Salin Semua Teks", size="md",
             command=self._do_copy
         )
         btn_copy.pack(side="left")
@@ -2424,7 +2424,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         if success:
             messagebox.showinfo(
                 "Cetak Berhasil",
-                f"✅ Perintah cetak dokumen Berita Acara KKSO telah berhasil dikirim ke printer!\n\n"
+                f"Perintah cetak dokumen Berita Acara KKSO telah berhasil dikirim ke printer!\n\n"
                 f"• Target Printer: {target_p or 'Default Windows Printer'}\n"
                 f"• Status: {msg}",
                 parent=self
@@ -2474,7 +2474,7 @@ class KKSOReportDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📑", font=("Segoe UI Emoji", 14),
+            header, text="", font=("Segoe UI Emoji", 14),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2497,24 +2497,24 @@ class KKSOReportDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
         btn_print_ba = create_btn_success(
-            bottom_bar, text="🖨️ Cetak Berita Acara KKSO", size="md",
+            bottom_bar, text="Cetak Berita Acara KKSO", size="md",
             command=self._print_selected_session
         )
         btn_print_ba.pack(side="right", padx=(0, 8))
 
         btn_open_recon = create_btn_primary(
-            bottom_bar, text="🔍 Buka Detail / Rekonsiliasi", size="md",
+            bottom_bar, text="Buka Detail / Rekonsiliasi", size="md",
             command=self._open_selected_recon
         )
         btn_open_recon.pack(side="right", padx=(0, 8))
 
         btn_history = create_btn_outline(
-            bottom_bar, text="📜 Riwayat Log Revisi", size="md",
+            bottom_bar, text="Riwayat Log Revisi", size="md",
             command=self._open_selected_revisions
         )
         btn_history.pack(side="left")
@@ -2556,7 +2556,7 @@ class KKSOReportDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_search)
 
         btn_refresh = create_btn_secondary(
-            filter_bar, text="🔄 Segarkan", size="sm",
+            filter_bar, text="Segarkan", size="sm",
             command=self.load_sessions
         )
         btn_refresh.pack(side="right")
@@ -2700,11 +2700,11 @@ class KKSOReportDialog(tk.Toplevel):
                 end_time = "-"
 
             if st == "FINALIZED":
-                stat_badge = "✅ Selesai (Adjusted)"
+                stat_badge = "Selesai (Adjusted)"
             elif st == "DRAFT_RECONCILED":
-                stat_badge = "🔒 Draft Rekonsiliasi"
+                stat_badge = "Draft Rekonsiliasi"
             elif st == "IN_PROGRESS":
-                stat_badge = "⏳ Sedang Dihitung"
+                stat_badge = "Sedang Dihitung"
             else:
                 stat_badge = st
 
@@ -2806,7 +2806,7 @@ class StockCardDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📋", font=(FONT_NAME, 16),
+            header, text="Daftar", font=(FONT_NAME, 16),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2820,7 +2820,7 @@ class StockCardDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         tk.Label(
-            title_box, text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
+            title_box, text="Buku Besar Pergerakan Persediaan: Saldo Awal Mutasi Masuk/Keluar Saldo Akhir Berjalan",
             font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
@@ -2829,12 +2829,12 @@ class StockCardDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
         self.btn_print = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Kartu Stok", size="md",
+            bottom_bar, text="Cetak Kartu Stok", size="md",
             command=self._do_print_preview
         )
         self.btn_print.pack(side="right", padx=(0, 8))
@@ -2874,7 +2874,7 @@ class StockCardDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_end)
 
         self.btn_query = create_btn_primary(
-            row2, text="🔍 Tampilkan Kartu Stok", size="sm",
+            row2, text="Tampilkan Kartu Stok", size="sm",
             command=self.load_stock_card
         )
         self.btn_query.pack(side="left", padx=(0, 12))
@@ -3057,7 +3057,7 @@ class StockCardDialog(tk.Toplevel):
 
         # Update Info Banner
         info_txt = (
-            f"📦 [{prod.get('barcode')}] {prod.get('name')}  |  "
+            f"[{prod.get('barcode')}] {prod.get('name')} |"
             f"Kategori: {prod.get('category_name')}  |  "
             f"Harga Beli: {format_rupiah(prod.get('buy_price', 0))}  |  "
             f"Harga Jual: {format_rupiah(prod.get('sell_price', 0))}  |  "
@@ -3189,7 +3189,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="📊", font=(FONT_NAME, 16),
+            header, text="Grafik", font=(FONT_NAME, 16),
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -3212,24 +3212,24 @@ class StockMovementSummaryDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="✕ Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self.destroy
         )
         btn_close.pack(side="right")
 
         btn_print = create_btn_primary(
-            bottom_bar, text="🖨️ Cetak Teks / Preview", size="md",
+            bottom_bar, text="Cetak Teks / Preview", size="md",
             command=self._do_print_preview
         )
         btn_print.pack(side="right", padx=(0, 8))
 
         btn_export = create_btn_success(
-            bottom_bar, text="📊 Export ke Excel (.xlsx)", size="md",
+            bottom_bar, text="Export ke Excel (.xlsx)", size="md",
             command=self._export_to_excel
         )
         btn_export.pack(side="right", padx=(0, 8))
 
         btn_stk_card = create_btn_outline(
-            bottom_bar, text="📋 Buka Kartu Stok Item Terpilih", size="md",
+            bottom_bar, text="Buka Kartu Stok Item Terpilih", size="md",
             command=self._open_selected_stock_card
         )
         btn_stk_card.pack(side="left")
@@ -3279,7 +3279,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         attach_focus_lifecycle(self.ent_daily_to)
 
         btn_load = create_btn_primary(
-            row1, text="🔍 Tampilkan Rekap Mutasi", size="sm",
+            row1, text="Tampilkan Rekap Mutasi", size="sm",
             command=self.load_summary_data
         )
         btn_load.pack(side="left")

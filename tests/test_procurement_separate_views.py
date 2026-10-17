@@ -184,8 +184,8 @@ def test_pr_supplier_product_dynamic_filter():
             _find_btns(child)
     _find_btns(dlg)
 
-    btn_cal = next((b for b in buttons if "📅" in b.cget("text")), None)
-    assert btn_cal is not None, "Calendar DatePicker button '📅' must exist in PR dialog!"
+    btn_cal = next((b for b in buttons if any(k in b.cget("text") for k in ("📅", "Pilih Tgl"))), None)
+    assert btn_cal is not None, "Calendar DatePicker button must exist in PR dialog!"
 
     assert dlg.resizable() == (True, True), "Dialog must be natively resizable!"
     btn_max = next((b for b in buttons if "Maximize" in b.cget("text")), None)
@@ -415,8 +415,8 @@ def test_po_dialog_auto_populate_from_approved_pr(monkeypatch):
     assert btn_max is None, "In-form Maximize button should not exist as OS native controls are used!"
 
     # Verify Calendar DatePicker button exists
-    btn_cal = next((b for b in buttons if "📅" in b.cget("text")), None)
-    assert btn_cal is not None, "Calendar DatePicker button '📅' must exist!"
+    btn_cal = next((b for b in buttons if any(k in b.cget("text") for k in ("📅", "Pilih Tgl"))), None)
+    assert btn_cal is not None, "Calendar DatePicker button must exist!"
 
     btn_edit = next((b for b in buttons if "Ubah Qty" in b.cget("text")), None)
     assert btn_edit is not None, "Button 'Ubah Qty Order' must exist!"

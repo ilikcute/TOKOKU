@@ -68,7 +68,7 @@ class ReportStockCardView(tk.Frame):
 
         tk.Label(
             head_left,
-            text="📋 LAPORAN KARTU STOK PERSEDIAAN BARANG",
+            text="LAPORAN KARTU STOK PERSEDIAAN BARANG",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
@@ -76,14 +76,14 @@ class ReportStockCardView(tk.Frame):
 
         tk.Label(
             head_left,
-            text="Buku Besar Pergerakan Persediaan: Saldo Awal ➔ Mutasi Masuk/Keluar ➔ Saldo Akhir Berjalan",
+            text="Buku Besar Pergerakan Persediaan: Saldo Awal Mutasi Masuk/Keluar Saldo Akhir Berjalan",
             font=(FONT_NAME, 9),
             fg=TEXT_SECONDARY,
             bg=BG_SURFACE
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="🔄 Refresh Data", command=self.load_products_and_card, size="sm"
+            head_row, text="Refresh Data", command=self.load_products_and_card, size="sm"
         )
         btn_refresh.pack(side="right")
 
@@ -99,7 +99,7 @@ class ReportStockCardView(tk.Frame):
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="📦 Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row1, text="Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # Search entry with dropdown
         self.search_frame = tk.Frame(row1, bg=BG_SURFACE_CARD)
@@ -129,7 +129,7 @@ class ReportStockCardView(tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x")
 
-        tk.Label(row2, text="📅 Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(row2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start = ctk.CTkEntry(
             row2, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
@@ -137,7 +137,7 @@ class ReportStockCardView(tk.Frame):
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
         btn_start_cal = create_btn_outline(
-            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
+            row2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -150,12 +150,12 @@ class ReportStockCardView(tk.Frame):
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 
         btn_end_cal = create_btn_outline(
-            row2, text="📅", size="sm", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
+            row2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         self.btn_query = create_btn_primary(
-            row2, text="🔍 Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
+            row2, text="Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
         )
         self.btn_query.pack(side="left", padx=(SP_0, SP_12))
 
@@ -173,7 +173,7 @@ class ReportStockCardView(tk.Frame):
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row3.pack(fill="x", pady=(SP_6, SP_0))
 
-        tk.Label(row3, text="🔍 Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row3, text="Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.cb_movement_type = ttk.Combobox(
             row3, values=["Semua Mutasi", "Pembelian (BPB)", "Penjualan", "Retur Pembelian", "Retur Penjualan", "Stok Opname (+)", "Stok Opname (-)", "Transfer Masuk", "Transfer Keluar", "Lainnya"],
             state="readonly", width=20, font=(FONT_NAME, 9)
@@ -184,12 +184,12 @@ class ReportStockCardView(tk.Frame):
 
         # Export Buttons
         self.btn_export_excel = create_btn_success(
-            row2, text="📊 Export Excel", command=self._export_excel, size="sm"
+            row2, text="Export Excel", command=self._export_excel, size="sm"
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
         self.btn_export_csv = create_btn_outline(
-            row2, text="📄 CSV", command=self._export_csv, size="sm"
+            row2, text="CSV", command=self._export_csv, size="sm"
         )
         self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
@@ -468,7 +468,7 @@ class ReportStockCardView(tk.Frame):
 
         # Update Info Banner
         info_txt = (
-            f"📦 [{prod.get('barcode', '-')}] {prod.get('name', '-')}  |  "
+            f"[{prod.get('barcode', '-')}] {prod.get('name', '-')} |"
             f"Kategori: {prod.get('category_name', '-')}  |  "
             f"Harga Beli: {format_rupiah(prod.get('buy_price', 0))}  |  "
             f"Harga Jual: {format_rupiah(prod.get('sell_price', 0))}  |  "

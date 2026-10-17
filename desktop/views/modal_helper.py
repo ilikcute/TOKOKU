@@ -34,7 +34,7 @@ class StandardModal(tk.Toplevel):
         title="Dialog Sistem",
         width=600,
         height=500,
-        icon_symbol="📋",
+        icon_symbol="",
         subtitle=None,
         resizable=True,
         scrollable=False,
