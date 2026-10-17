@@ -88,3 +88,38 @@ def test_main_window_lazy_dialog_attributes():
     assert hasattr(MainWindow, "_open_telegram_config_dialog")
     assert hasattr(MainWindow, "_show_shortcuts_dialog")
     assert hasattr(MainWindow, "_show_about_dialog")
+
+
+def test_sync_lock_prevents_concurrent_execution():
+    from app.sync_service import _SYNC_LOCK, sync_mysql_to_sqlite_mirror
+
+    # Simulasikan lock sedang dipegang oleh thread lain
+    _SYNC_LOCK.acquire()
+    try:
+        # Panggilan sync saat lock aktif harus keluar secara tenang tanpa error
+        result = sync_mysql_to_sqlite_mirror()
+        assert result.get("success") is True
+        assert "sedang berlangsung" in result.get("message", "")
+    finally:
+        _SYNC_LOCK.release()
+
+
+def test_is_port_in_use_helper():
+    from desktop_app import is_port_in_use
+    import socket
+
+    # Buat server socket sementara pada ephemeral port
+    test_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    test_sock.bind(("127.0.0.1", 0))
+    test_sock.listen(1)
+    assigned_port = test_sock.getsockname()[1]
+
+    try:
+        # Port yang sedang listening harus terdeteksi True
+        assert is_port_in_use(assigned_port) is True
+    finally:
+        test_sock.close()
+
+    # Port yang sudah ditutup harus terdeteksi False
+    assert is_port_in_use(assigned_port) is False
+

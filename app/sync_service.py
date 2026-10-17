@@ -19,19 +19,31 @@ SQLITE_DB_PATH = os.path.abspath("tokoku.db")
 SQLITE_URL = f"sqlite:///{SQLITE_DB_PATH}"
 SYNC_METADATA_FILE = os.path.abspath("sync_metadata.json")
 
+import threading
 from sqlalchemy.pool import NullPool
 
+# Thread-safe lock untuk memastikan hanya satu proses sinkronisasi SQLite yang berjalan dalam satu waktu
+_SYNC_LOCK = threading.Lock()
+
 def get_sqlite_engine(enable_fk: bool = True):
-    eng = create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 30}, poolclass=NullPool)
-    if not enable_fk:
-        from sqlalchemy import event
-        import sqlite3
-        @event.listens_for(eng, "connect")
-        def _disable_fk(dbapi_connection, connection_record):
-            if isinstance(dbapi_connection, sqlite3.Connection):
-                cursor = dbapi_connection.cursor()
-                cursor.execute("PRAGMA foreign_keys=OFF;")
-                cursor.close()
+    eng = create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 60}, poolclass=NullPool)
+    from sqlalchemy import event
+    import sqlite3
+
+    @event.listens_for(eng, "connect")
+    def _configure_sqlite_conn(dbapi_connection, connection_record):
+        if isinstance(dbapi_connection, sqlite3.Connection):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA busy_timeout = 60000;")
+            try:
+                cursor.execute("PRAGMA journal_mode = WAL;")
+            except Exception:
+                pass
+            if not enable_fk:
+                cursor.execute("PRAGMA foreign_keys = OFF;")
+            else:
+                cursor.execute("PRAGMA foreign_keys = ON;")
+            cursor.close()
     return eng
 
 
@@ -152,16 +164,26 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
     Menyalin seluruh Master Data dari MySQL Server ke Database SQLite Lokal (tokoku.db).
     Sehingga saat koneksi MySQL terputus, seluruh data user, produk, harga, dan stok
     sudah tersedia secara offline.
+    Dilengkapi thread lock agar proses tidak pernah berjalan ganda/bentrok.
     """
-    mysql_engine = None if mysql_session else get_mysql_engine()
-    if not mysql_session and not mysql_engine:
-        return {"success": False, "message": "URL Database MySQL tidak dikonfigurasi."}
+    if not _SYNC_LOCK.acquire(blocking=False):
+        logger.info("Sinkronisasi Master Data ke SQLite sedang berlangsung di thread lain. Permintaan baru dilewati.")
+        return {"success": True, "message": "Proses sinkronisasi sedang berlangsung di latar belakang."}
 
-    sqlite_engine = get_sqlite_engine(enable_fk=False)
+    mysql_db = None
+    sqlite_db = None
+    should_close_mysql = False
+    mysql_engine = None
+    sqlite_engine = None
 
     try:
-        # 1. Buat seluruh tabel di SQLite jika belum ada & migrasikan kolom baru
-        Base.metadata.create_all(bind=sqlite_engine)
+        mysql_engine = None if mysql_session else get_mysql_engine()
+        if not mysql_session and not mysql_engine:
+            return {"success": False, "message": "URL Database MySQL tidak dikonfigurasi."}
+
+        sqlite_engine = get_sqlite_engine(enable_fk=False)
+
+        # 1. Pastikan skema tabel SQLite dan migrasi kolom sudah terbentuk
         ensure_sqlite_schema_migrations(sqlite_engine)
 
         if mysql_session is not None:
@@ -216,8 +238,14 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
                 bulk_dicts.append(row_dict)
 
             if bulk_dicts:
-                sqlite_db.bulk_insert_mappings(model_cls, bulk_dicts)
-            sqlite_db.commit()
+                # Chunked insert per 1,000 baris untuk efisiensi dan keamanan database SQLite
+                CHUNK_SIZE = 1000
+                for i in range(0, len(bulk_dicts), CHUNK_SIZE):
+                    sqlite_db.bulk_insert_mappings(model_cls, bulk_dicts[i:i + CHUNK_SIZE])
+                    sqlite_db.commit()
+            else:
+                sqlite_db.commit()
+
             synced_counts[table_name] = len(src_rows)
             logger.info(f"Synced {len(src_rows)} records into SQLite `{table_name}`.")
 
@@ -245,7 +273,7 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         }
 
     except Exception as e:
-        if sqlite_db:
+        if sqlite_db is not None:
             try:
                 sqlite_db.rollback()
             except Exception:
@@ -253,21 +281,28 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         logger.error(f"Error during MySQL to SQLite sync: {e}")
         return {"success": False, "message": f"Terjadi kesalahan saat sinkronisasi: {e}"}
     finally:
-        if should_close_mysql and mysql_db:
+        if should_close_mysql and mysql_db is not None:
             try:
                 mysql_db.close()
             except Exception:
                 pass
-        if sqlite_db:
+        if sqlite_db is not None:
             try:
                 sqlite_db.close()
             except Exception:
                 pass
         from app.database import engine
         if mysql_engine and mysql_engine is not engine:
-            mysql_engine.dispose()
+            try:
+                mysql_engine.dispose()
+            except Exception:
+                pass
         if sqlite_engine:
-            sqlite_engine.dispose()
+            try:
+                sqlite_engine.dispose()
+            except Exception:
+                pass
+        _SYNC_LOCK.release()
 
 
 def sync_offline_trxs_to_mysql():

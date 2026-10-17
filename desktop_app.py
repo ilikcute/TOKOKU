@@ -100,11 +100,21 @@ from desktop.config import client_config
 from desktop.api_client import api_client
 from desktop.main_window import MainWindow
 
+def is_port_in_use(port, host="127.0.0.1"):
+    """Memeriksa apakah port TCP tertentu sudah digunakan/listening oleh proses lain di sistem."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            return s.connect_ex((host, int(port))) == 0
+    except Exception:
+        return False
+
 def is_server_online(url):
     import urllib.request
     try:
         req = urllib.request.Request(f"{url}/api/health", method="GET")
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
             return resp.status == 200
     except Exception:
         return False
@@ -112,9 +122,14 @@ def is_server_online(url):
 def start_background_server():
     """Menjalankan server FastAPI backend otomatis di background jika belum aktif (khusus Server Utama)"""
     try:
+        from app.config import settings
+        # Guard ganda sebelum mengikat socket
+        if is_port_in_use(settings.PORT):
+            logger.info(f"Port {settings.PORT} sudah aktif di sistem. Melewati eksekusi background server.")
+            return
+
         logger.info("Memulai Background Server FastAPI (Uvicorn)...")
         import uvicorn
-        from app.config import settings
         try:
             from main import app as fastapi_app
             config = uvicorn.Config(
@@ -134,6 +149,13 @@ def start_background_server():
             )
         server = uvicorn.Server(config)
         server.run()
+    except (SystemExit, KeyboardInterrupt):
+        logger.info("Background server thread selesai/dimatikan.")
+    except OSError as e:
+        if getattr(e, "errno", None) == 10048 or "10048" in str(e):
+            logger.warning(f"Port server sudah digunakan oleh proses lain di komputer ini ({e}).")
+        else:
+            logger.error(f"Background server socket error: {e}", exc_info=True)
     except Exception as e:
         logger.error(f"Background server error: {e}", exc_info=True)
 
@@ -150,8 +172,18 @@ def main():
     # Hanya komputer Server yang menjalankan background server lokal jika offline
     # Komputer Client Workstation tidak menjalankan server lokal dan langsung menghubungkan ke server IP jaringan
     if not is_client_workstation and ("localhost" in server_url or "127.0.0.1" in server_url):
-        if not is_server_online(server_url):
-            logger.info(f"Menyalakan backend server TOKOKU di {server_url}...")
+        try:
+            from urllib.parse import urlparse
+            target_port = urlparse(server_url).port or 8000
+        except Exception:
+            target_port = 8000
+
+        if is_server_online(server_url):
+            logger.info("Backend server terdeteksi sudah aktif dan responsif.")
+        elif is_port_in_use(target_port):
+            logger.info(f"Port {target_port} terdeteksi sudah digunakan/listening. Melewati inisialisasi background server ganda.")
+        else:
+            logger.info(f"Menyalakan backend server TOKOKU di {server_url} (Port {target_port})...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
             t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
@@ -159,14 +191,12 @@ def main():
             # Tunggu server siap secara cepat (maksimal 4 detik agar startup tidak lambat)
             for attempt in range(20):
                 time.sleep(0.2)
-                if is_server_online(server_url):
+                if is_server_online(server_url) or is_port_in_use(target_port):
                     logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
                     print(f"[✓] Backend Server Siap ({attempt * 0.2:.1f}s).")
                     break
             else:
                 logger.info("Server backend sedang proses inisialisasi di latar belakang.")
-        else:
-            logger.info("Backend server terdeteksi sudah aktif.")
 
     # Jalankan GUI Desktop Tkinter
     # High-DPI Adaptation: Aktifkan Per-Monitor High-DPI Awareness di Windows
