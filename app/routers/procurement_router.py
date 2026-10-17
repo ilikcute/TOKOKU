@@ -155,8 +155,8 @@ def list_suppliers(
 @router.get("/suppliers/{supplier_id}", response_model=SupplierOut)
 def get_supplier(
     supplier_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     s = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not s:
@@ -229,7 +229,7 @@ def create_supplier(
     db.add(supp)
     db.commit()
     db.refresh(supp)
-    return get_supplier(supp.id, db)
+    return get_supplier(supplier_id=supp.id, db=db, current_user=current_user)
 
 @router.put("/suppliers/{supplier_id}", response_model=SupplierOut)
 def update_supplier(
@@ -275,7 +275,7 @@ def update_supplier(
 
     db.commit()
     db.refresh(supp)
-    return get_supplier(supp.id, db)
+    return get_supplier(supplier_id=supp.id, db=db, current_user=current_user)
 
 @router.delete("/suppliers/{supplier_id}")
 def delete_supplier(

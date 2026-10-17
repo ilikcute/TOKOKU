@@ -81,6 +81,21 @@ def run_tests():
         assert supp.notes == "Supplier updated test notes"
         print("✅ Supplier update successful")
 
+        # Test router endpoints directly
+        from app.routers.procurement_router import get_supplier, update_supplier, create_supplier
+        from app.models import User
+        admin_user = db.query(User).first() or User(id=1, username="admin")
+
+        # 2.a Test get_supplier
+        fetched = get_supplier(supp.id, db=db)
+        assert fetched.id == supp.id
+        print("✅ get_supplier endpoint returned valid response")
+
+        # 2.b Test update_supplier
+        update_payload = SupplierUpdate(notes="Updated via endpoint")
+        updated_supp = update_supplier(supplier_id=supp.id, payload=update_payload, current_user=admin_user, db=db)
+        assert updated_supp.notes == "Updated via endpoint"
+        print("✅ update_supplier endpoint returned valid response")
     finally:
         db.close()
 
