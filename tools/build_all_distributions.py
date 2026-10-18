@@ -87,6 +87,7 @@ def clean_dist_temporary(keep_final_setups=True):
                     "TOKOKU_POS_Server_Setup.exe",
                     "TOKOKU_POS_Update_Setup.exe",
                     "TOKOKU_POS_Update.zip",
+                    "Migrasi_Database_Produksi_TOKOKU.exe",
                 ):
                     continue
             if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe"):
