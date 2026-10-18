@@ -808,11 +808,27 @@ class POSView(tk.Frame):
         """
         Auto-polling promosi aktif di background setiap 45 detik.
         ⚡ OPTIMASI JARINGAN LAN: Polling berkala hanya mengambil daftar promo aktif
-        (include_customers=False) kecuali daftar pelanggan lokal masih kosong.
+        (include_customers=False) HANYA KETIKA halaman POS sedang aktif di layar.
+        Jika pengguna sedang berada di Dashboard / Laporan Keuangan / Pembelian / Menu lain,
+        polling dilewati agar tidak membebani server dan jaringan.
         """
         if not is_widget_alive(self):
             return
-        if not getattr(self, "is_checking_out", False) and getattr(api_client, "token", None):
+
+        # Cek apakah POSView sedang aktif ditampilkan ke pengguna
+        is_pos_active = False
+        app = getattr(self, "main_app", None) or getattr(self, "main_window", None)
+        if app and getattr(app, "active_view_key", None) == "pos":
+            is_pos_active = True
+        elif hasattr(self, "winfo_viewable") and self.winfo_viewable():
+            is_pos_active = True
+
+        if (
+            is_pos_active
+            and not getattr(self, "is_checking_out", False)
+            and not getattr(api_client, "is_maintenance_busy", False)
+            and getattr(api_client, "token", None)
+        ):
             self.load_active_promotions(include_customers=False)
         if is_widget_alive(self):
             self._promo_poll_timer = self.after(45000, self._start_promo_polling)

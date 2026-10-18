@@ -291,16 +291,17 @@ class DatePickerModal(tk.Toplevel):
                         if companion_date:
                             diff = abs((d - companion_date).days)
                             if diff > self.max_range_days:
-                                messagebox.showwarning(
-                                    "Rentang Tanggal Terlalu Lebar",
-                                    f"Rentang tanggal maksimal {self.max_range_days} hari.\n\n"
-                                    f"Tanggal yang dipilih: {formatted}\n"
-                                    f"Tanggal acuan: {companion_date}\n"
-                                    f"Selisih: {diff} hari\n\n"
-                                    f"Silakan pilih tanggal yang lebih dekat dengan tanggal acuan.",
-                                    parent=self
-                                )
-                                return
+                                # Otomatis sesuaikan companion_entry ke bulan yang sama (atau batas max_range_days)
+                                # agar pengguna dapat bebas memilih bulan-bulan yang terlewat tanpa terblokir!
+                                from datetime import timedelta
+                                max_d = calendar.monthrange(d.year, d.month)[1]
+                                if d < companion_date:
+                                    adj_companion = min(date(d.year, d.month, max_d), d + timedelta(days=self.max_range_days - 1))
+                                else:
+                                    adj_companion = max(date(d.year, d.month, 1), d - timedelta(days=self.max_range_days - 1))
+                                if hasattr(self.companion_entry, "delete") and hasattr(self.companion_entry, "insert"):
+                                    self.companion_entry.delete(0, "end")
+                                    self.companion_entry.insert(0, adj_companion.strftime("%Y-%m-%d"))
                 except Exception:
                     pass
 

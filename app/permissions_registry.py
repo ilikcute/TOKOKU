@@ -377,3 +377,12 @@ def get_default_role_permissions(role_name: str) -> list:
         if role_name in p.get("default_roles", []):
             matched_keys.append(p["key"])
     return matched_keys
+
+
+DEFAULT_ROLE_PERMISSIONS = {
+    "Admin": [p["key"] for p in APP_MODULE_PERMISSIONS],
+    "Supervisor": [p["key"] for p in APP_MODULE_PERMISSIONS if "Supervisor" in p.get("default_roles", [])],
+    "Cashier": [p["key"] for p in APP_MODULE_PERMISSIONS if "Cashier" in p.get("default_roles", [])],
+    "Warehouse": [p["key"] for p in APP_MODULE_PERMISSIONS if "Warehouse" in p.get("default_roles", [])],
+}
+

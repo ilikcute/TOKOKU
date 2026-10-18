@@ -106,16 +106,33 @@ def start_ui_pump(root, interval_ms=30):
             try:
                 cb, args = task
                 if cb:
+                    call_args = args
+                    if len(args) == 2:
+                        try:
+                            import inspect
+                            sig = inspect.signature(cb)
+                            pos_params = [
+                                p for p in sig.parameters.values()
+                                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                            ]
+                            has_varargs = any(
+                                p.kind == inspect.Parameter.VAR_POSITIONAL
+                                for p in sig.parameters.values()
+                            )
+                            if not has_varargs and len(pos_params) == 1:
+                                call_args = (args[0],)
+                        except Exception:
+                            pass
                     try:
-                        cb(*args)
+                        cb(*call_args)
                     except TypeError as te:
                         te_str = str(te)
                         # Kompatibilitas fleksibel untuk callback signature (result, exc) vs (result,)
                         if "positional argument" in te_str:
-                            if len(args) == 1:
-                                cb(args[0], None)
-                            elif len(args) == 2 and args[1] is None:
-                                cb(args[0])
+                            if len(call_args) == 1:
+                                cb(call_args[0], None)
+                            elif len(call_args) == 2:
+                                cb(call_args[0])
                             else:
                                 raise
                         else:
@@ -227,6 +244,7 @@ class APIClient:
         self.base_url = (base_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
         self.token = None
         self.user = None
+        self.is_maintenance_busy = False
         self.session = requests.Session() if HAS_REQUESTS else None
         self._on_session_expired = None
         self._cache = TTLCache(ttl_seconds=60)
@@ -242,7 +260,7 @@ class APIClient:
         try:
             retry = None
             if Retry is not None:
-                retry = Retry(total=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504))
+                retry = Retry(total=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504), raise_on_status=False)
             adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=retry)
             self.session.mount("http://", adapter)
             self.session.mount("https://", adapter)
@@ -350,6 +368,9 @@ class APIClient:
             except requests.exceptions.Timeout as e:
                 logger.warning(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s")
                 raise APIError(f"Koneksi ke Server Backend ({self.base_url}) melebihi batas waktu (Timeout). Pastikan server backend sedang berjalan dan responsif.", status_code=504)
+            except requests.exceptions.RetryError as e:
+                logger.warning(f"[API Retry Exhausted] {method.upper()} {path} -> Server sibuk / tidak merespons normal: {e}")
+                raise APIError("Server sedang sibuk atau sedang melakukan pemeliharaan database. Silakan coba beberapa saat lagi.", status_code=503)
             except requests.exceptions.ConnectionError as e:
                 logger.error(f"[API Connection Error] {method.upper()} {path} -> Gagal tersambung ke {self.base_url}: {e}")
                 raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
@@ -1048,11 +1069,12 @@ class APIClient:
             params["month"] = int(month)
         return self.request("GET", "/api/inventory/monthly-balances", params=params)
 
-    def recalculate_inventory(self, store_id=1, start_date=None, timeout=None):
+    def recalculate_inventory(self, store_id=1, start_date=None, timeout=300):
         params = {"store_id": store_id}
         if start_date:
             params["start_date"] = str(start_date)
-        return self.request("POST", "/api/inventory/recalculate", params=params, timeout=timeout)
+        eff_timeout = 300 if timeout is None else timeout
+        return self.request("POST", "/api/inventory/recalculate", params=params, timeout=eff_timeout)
 
     # --- DASHBOARD SUMMARY ---
     def get_dashboard_summary(self, store_id=None):
@@ -1528,6 +1550,15 @@ class APIClient:
         if store_id is not None: params["store_id"] = store_id
         if year is not None: params["year"] = int(year)
         return self.request("GET", "/api/financial/reports/notes", params=params)
+
+    def recalculate_financial_journals(self, store_id=None, start_date=None, timeout=300):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        if start_date:
+            params["start_date"] = str(start_date)
+        eff_timeout = 300 if timeout is None else timeout
+        return self.request("POST", "/api/financial/recalculate", params=params, timeout=eff_timeout)
 
     # --- LICENSE & SERVER ACTIVATION ---
     def activate_license(self, app_code, install_date, user_name, phone, hwid, serial):

@@ -68,6 +68,10 @@ class OpnameStatusEnum(str, Enum):
     FINALIZED = "FINALIZED"                   # Selesai & saldo sudah disesuaikan
     CANCELLED = "CANCELLED"                   # Dibatalkan tanpa perubahan saldo
 
+# Alias untuk backwards compatibility
+StockOpnameStatusEnum = OpnameStatusEnum
+CashMovementTypeEnum = CashMovementEnum
+
 class CustomerTierEnum(str, Enum):
     REGULAR = "REGULAR"       # Member Standar (Poin reguler)
     SILVER = "SILVER"         # Member Silver (Diskon 2% + Poin x1.2)

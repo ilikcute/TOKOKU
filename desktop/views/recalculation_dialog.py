@@ -322,7 +322,7 @@ class InventoryRecalculationDialog(StandardModal):
             return api_client.recalculate_inventory(
                 store_id=target_store_id,
                 start_date=start_date.strftime("%Y-%m-%d") if start_date else None,
-                timeout=None
+                timeout=300
             )
 
         run_in_background(_task, on_done=self._on_success, on_error=self._on_error, root=self)
@@ -344,11 +344,13 @@ class InventoryRecalculationDialog(StandardModal):
         days = res.get("days_rebuilt", 0)
         healed = res.get("discrepancies_healed", 0)
         prods = res.get("total_products", 0)
+        journals_healed = res.get("journals_healed", 0)
 
         self._log(f"Langkah 3: Rekonstruksi snapshot harian selesai ({days} hari diproses).", level="SUCCESS")
-        self._log("Langkah 4: Snapshot bulanan (MonthlyStockBalance) terkunci dan diperbarui.", level="SUCCESS")
+        self._log("Langkah 4: Snapshot bulanan (MonthlyStockBalance) diperbarui.", level="SUCCESS")
         self._log(f"Langkah 5: Sinkronisasi fisik real-time selesai ({healed} selisih stok dipulihkan).", level="SUCCESS")
-        self._log(f"Langkah 6: Total {prods} produk toko telah terverifikasi dan 100% klop dengan audit trail.", level="SUCCESS")
+        self._log(f"Langkah 6: Sinkronisasi Buku Besar Laporan Keuangan (GL) selesai ({journals_healed} jurnal bulan terlewat dipulihkan).", level="SUCCESS")
+        self._log(f"Langkah 7: Total {prods} produk toko telah terverifikasi dan 100% klop dengan audit trail.", level="SUCCESS")
         self._log("PROSES REKALKULASI & SINKRONISASI SELESAI DENGAN SUKSES!", level="SUCCESS")
 
         # Update KPI Badges

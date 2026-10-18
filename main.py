@@ -5,10 +5,17 @@ from fastapi import FastAPI, Request, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError, ProgrammingError
 
 from app.config import settings, _INSECURE_SECRET_KEYS
-from app.database import engine, Base, SessionLocal, ensure_schema_migrations
+from app.database import (
+    engine,
+    Base,
+    SessionLocal,
+    ensure_schema_migrations,
+    is_restore_in_progress,
+    heal_database_schema_if_needed,
+)
 from app.routers import (
     auth_router,
     store_router,
@@ -151,7 +158,8 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         403: "FORBIDDEN",
         404: "NOT_FOUND",
         409: "CONFLICT",
-        422: "UNPROCESSABLE_ENTITY"
+        422: "UNPROCESSABLE_ENTITY",
+        503: "SERVICE_UNAVAILABLE",
     }
     code = code_map.get(exc.status_code, f"HTTP_{exc.status_code}")
     
@@ -206,6 +214,74 @@ async def integrity_exception_handler(request: Request, exc: IntegrityError):
         }
     )
 
+
+def _handle_schema_mismatch_or_restore(req_id: str, exc: Exception):
+    """
+    Menangani error 1054 (Unknown column) dan 1146 (Table doesn't exist)
+    saat proses Restore Database sedang berjalan atau sesaat setelah Restore
+    backup versi lama selesai (auto-heal skema otomatis).
+    """
+    err_str = str(exc)
+    err_lower = err_str.lower()
+    is_schema_err = any(
+        k in err_lower
+        for k in ("1054", "1146", "unknown column", "doesn't exist", "no such column", "no such table")
+    )
+    if not is_schema_err:
+        return None
+
+    if is_restore_in_progress():
+        logger.warning(f"[{req_id}] Permintaan ditunda sementara karena Restore Database sedang berjalan: {exc}")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "DATABASE_RESTORE_IN_PROGRESS",
+                    "message": "Database sedang dalam proses pemulihan (Restore). Mohon tunggu beberapa saat...",
+                    "details": None,
+                    "request_id": req_id
+                }
+            }
+        )
+
+    healed = heal_database_schema_if_needed(exc)
+    if healed:
+        logger.info(f"[{req_id}] Auto-heal skema database berhasil dijalankan untuk memulihkan kolom/tabel terbaru.")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "DATABASE_SCHEMA_HEALED",
+                    "message": "Skema database baru saja diperbarui otomatis ke versi terbaru. Silakan muat ulang atau coba sesaat lagi.",
+                    "details": None,
+                    "request_id": req_id
+                }
+            }
+        )
+    return None
+
+
+@app.exception_handler(ProgrammingError)
+async def programming_exception_handler(request: Request, exc: ProgrammingError):
+    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    heal_resp = _handle_schema_mismatch_or_restore(req_id, exc)
+    if heal_resp is not None:
+        return heal_resp
+
+    logger.error(f"[{req_id}] Database ProgrammingError: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "DATABASE_PROGRAMMING_ERROR",
+                "message": "Terjadi ketidaksesuaian struktur tabel database. Silakan muat ulang atau hubungi administrator.",
+                "details": None,
+                "request_id": req_id
+            }
+        }
+    )
+
+
 @app.exception_handler(OperationalError)
 async def operational_exception_handler(request: Request, exc: OperationalError):
     req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
@@ -223,6 +299,11 @@ async def operational_exception_handler(request: Request, exc: OperationalError)
                 }
             }
         )
+
+    heal_resp = _handle_schema_mismatch_or_restore(req_id, exc)
+    if heal_resp is not None:
+        return heal_resp
+
     logger.error(f"[{req_id}] Database OperationalError: {exc}")
     return JSONResponse(
         status_code=500,
@@ -239,6 +320,10 @@ async def operational_exception_handler(request: Request, exc: OperationalError)
 @app.exception_handler(Exception)
 async def generic_exception_handler(request: Request, exc: Exception):
     req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    heal_resp = _handle_schema_mismatch_or_restore(req_id, exc)
+    if heal_resp is not None:
+        return heal_resp
+
     logger.exception(f"[{req_id}] Unhandled Server Exception: {exc}")
     
     return JSONResponse(
@@ -272,39 +357,30 @@ app.include_router(financial_router.router)
 app.include_router(license_router.router)
 
 
-@app.get("/mobile/opname")
-def mobile_opname_direct():
-    import os
-    from fastapi.responses import HTMLResponse
-    template_path = os.path.join(os.path.dirname(__file__), "app", "templates", "mobile_opname.html")
-    if os.path.exists(template_path):
-        with open(template_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse(content="<h1>Template Mobile KKSO tidak ditemukan</h1>", status_code=404)
-
-@app.get("/")
-def root():
-    return JSONResponse({
-        "status": "Online",
-        "app": settings.APP_NAME,
-        "version": "1.0.0",
-        "message": "TOKOKU POS & Inventory Backend Server is running.",
-        "docs_url": "/docs"
-    })
-
-@app.get("/api/health")
+@app.get("/api/health", tags=["System"])
 def health_check():
+    from app.database import engine
+    db_type = "SQLite (Fallback Lokal)" if "sqlite" in str(engine.url) else "MySQL Server"
     return {
-        "status": "Healthy",
-        "app": settings.APP_NAME,
-        "database": str(engine.url).split("@")[-1] if "@" in str(engine.url) else "connected"
+        "status": "OK",
+        "application": settings.APP_NAME,
+        "database_engine": db_type
     }
+
+# Mount Static Files untuk Katalog Web & Mobile Opname (jika folder tersedia)
+import os
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
+
+static_dir = os.path.join(os.path.dirname(__file__), "app", "static")
+if os.path.exists(static_dir):
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+@app.get("/", include_in_schema=False)
+def root_redirect():
+    return RedirectResponse(url="/docs")
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(
-        "main:app",
-        host=settings.HOST,
-        port=settings.PORT,
-        reload=settings.DEBUG
-    )
+    # Menjalankan server secara langsung dengan port 8000
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=settings.DEBUG)

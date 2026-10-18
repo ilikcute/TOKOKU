@@ -83,6 +83,21 @@ def test_procurement_view_instantiation():
     assert len(view.tree_gr.get_children()) == 1
     assert len(view.tree_ret.get_children()) == 1
     
+    # Check ttk.Notebook and tabs
+    assert hasattr(view, "notebook")
+    tabs = view.notebook.tabs()
+    assert len(tabs) == 4
+    
+    # Test tab selection
+    view.select_tab("po")
+    assert view.notebook.index(view.notebook.select()) == 1
+    view.select_tab("gr")
+    assert view.notebook.index(view.notebook.select()) == 2
+    view.select_tab("ret")
+    assert view.notebook.index(view.notebook.select()) == 3
+    view.select_tab("pr")
+    assert view.notebook.index(view.notebook.select()) == 0
+    
     root.destroy()
 
 if __name__ == "__main__":

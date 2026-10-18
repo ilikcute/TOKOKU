@@ -188,88 +188,105 @@ def test_k1_sales_return_cumulative_limit_protection(pos_setup):
     db = next(get_db())
     headers = data["headers_admin"]
 
-    # 1. Checkout nota belanja: 2 unit Prod A (Rp 15.000) dan 1 unit Prod C (Rp 30.000)
-    checkout_payload = {
-        "idempotency_key": str(uuid.uuid4()),
-        "shift_id": data["shift"].id,
-        "store_id": data["store"].id,
-        "customer_name": "Konsumen Uji Retur K1",
-        "payment_method": "CASH",
-        "pay_amount": 100000.0,
-        "items": [
-            {"product_id": data["prod_a"].id, "qty": 2, "sell_price": 15000.0, "discount_amount": 0.0},
-            {"product_id": data["prod_c"].id, "qty": 1, "sell_price": 30000.0, "discount_amount": 0.0}
-        ]
-    }
-    co_res = client.post("/api/pos/checkout", json=checkout_payload, headers=headers)
-    assert co_res.status_code == 200, co_res.text
-    trx_no = co_res.json()["receipt"]["transaction_no"]
+    # Isolasi: Nonaktifkan promo aktif lain agar kalkulasi refund deterministik (tidak terpotong diskon nota minimal belanja)
+    from app.routers.pos_router import invalidate_promo_cache
+    other_promos = db.query(Promotion).filter(Promotion.is_active == True).all()
+    other_promo_ids = [p.id for p in other_promos]
+    for p in other_promos:
+        p.is_active = False
+    db.commit()
+    invalidate_promo_cache()
 
-    # 2. Retur Pertama: 1 unit Prod A -> Harus SUKSES (sisa 1 unit)
-    ret_1_payload = {
-        "transaction_no": trx_no,
-        "store_id": data["store"].id,
-        "shift_id": data["shift"].id,
-        "notes": "Retur ke-1 Prod A",
-        "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Cacat"}]
-    }
-    res_ret1 = client.post("/api/pos/return", json=ret_1_payload, headers=headers)
-    assert res_ret1.status_code == 200, res_ret1.text
-    ret_summary = res_ret1.json()["return_summary"]
-    assert ret_summary["total_refund_amount"] == 15000.0
+    try:
+        # 1. Checkout nota belanja: 2 unit Prod A (Rp 15.000) dan 1 unit Prod C (Rp 30.000)
+        checkout_payload = {
+            "idempotency_key": str(uuid.uuid4()),
+            "shift_id": data["shift"].id,
+            "store_id": data["store"].id,
+            "customer_name": "Konsumen Uji Retur K1",
+            "payment_method": "CASH",
+            "pay_amount": 100000.0,
+            "items": [
+                {"product_id": data["prod_a"].id, "qty": 2, "sell_price": 15000.0, "discount_amount": 0.0},
+                {"product_id": data["prod_c"].id, "qty": 1, "sell_price": 30000.0, "discount_amount": 0.0}
+            ]
+        }
+        co_res = client.post("/api/pos/checkout", json=checkout_payload, headers=headers)
+        assert co_res.status_code == 200, co_res.text
+        trx_no = co_res.json()["receipt"]["transaction_no"]
 
-    # 3. Retur Kedua (Fraud Attempt): Coba ajukan 2 unit Prod A lagi
-    # Sebelum fix: lolos karena 2 > 2 bernilai False (hanya membandingkan ke qty awal).
-    # Sesudah fix: DITOLAK 400 karena sisa yang bisa diretur tinggal 1 unit (2 - 1 = 1).
-    ret_2_fraud = {
-        "transaction_no": trx_no,
-        "store_id": data["store"].id,
-        "shift_id": data["shift"].id,
-        "notes": "Retur ke-2 Fraud Attempt Prod A",
-        "items": [{"product_id": data["prod_a"].id, "qty": 2, "reason": "Fictitious"}]
-    }
-    res_ret2 = client.post("/api/pos/return", json=ret_2_fraud, headers=headers)
-    assert res_ret2.status_code == 400
-    assert "melebihi sisa kuantitas yang dapat diretur" in res_ret2.json()["error"]["message"]
+        # 2. Retur Pertama: 1 unit Prod A -> Harus SUKSES (sisa 1 unit)
+        ret_1_payload = {
+            "transaction_no": trx_no,
+            "store_id": data["store"].id,
+            "shift_id": data["shift"].id,
+            "notes": "Retur ke-1 Prod A",
+            "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Cacat"}]
+        }
+        res_ret1 = client.post("/api/pos/return", json=ret_1_payload, headers=headers)
+        assert res_ret1.status_code == 200, res_ret1.text
+        ret_summary = res_ret1.json()["return_summary"]
+        assert ret_summary["total_refund_amount"] == 15000.0
 
-    # 4. Retur Ketiga: Ajukan 1 unit Prod A (tepat menghabiskan kuantitas pembelian) -> Harus SUKSES
-    ret_3_payload = {
-        "transaction_no": trx_no,
-        "store_id": data["store"].id,
-        "shift_id": data["shift"].id,
-        "notes": "Retur ke-3 Menghabiskan Prod A",
-        "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Salah varian"}]
-    }
-    res_ret3 = client.post("/api/pos/return", json=ret_3_payload, headers=headers)
-    assert res_ret3.status_code == 200
+        # 3. Retur Kedua (Fraud Attempt): Coba ajukan 2 unit Prod A lagi
+        # Sebelum fix: lolos karena 2 > 2 bernilai False (hanya membandingkan ke qty awal).
+        # Sesudah fix: DITOLAK 400 karena sisa yang bisa diretur tinggal 1 unit (2 - 1 = 1).
+        ret_2_fraud = {
+            "transaction_no": trx_no,
+            "store_id": data["store"].id,
+            "shift_id": data["shift"].id,
+            "notes": "Retur ke-2 Fraud Attempt Prod A",
+            "items": [{"product_id": data["prod_a"].id, "qty": 2, "reason": "Fictitious"}]
+        }
+        res_ret2 = client.post("/api/pos/return", json=ret_2_fraud, headers=headers)
+        assert res_ret2.status_code == 400
+        assert "melebihi sisa kuantitas yang dapat diretur" in res_ret2.json()["error"]["message"]
 
-    # 5. Retur Keempat (Exhausted Attempt): Coba retur 1 unit Prod A lagi saat seluruhnya sudah diretur -> DITOLAK 400
-    ret_4_exhausted = {
-        "transaction_no": trx_no,
-        "store_id": data["store"].id,
-        "shift_id": data["shift"].id,
-        "notes": "Retur ke-4 Saat Habis",
-        "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Hantu"}]
-    }
-    res_ret4 = client.post("/api/pos/return", json=ret_4_exhausted, headers=headers)
-    assert res_ret4.status_code == 400
-    assert "sudah diretur seluruhnya" in res_ret4.json()["error"]["message"]
+        # 4. Retur Ketiga: Ajukan 1 unit Prod A (tepat menghabiskan kuantitas pembelian) -> Harus SUKSES
+        ret_3_payload = {
+            "transaction_no": trx_no,
+            "store_id": data["store"].id,
+            "shift_id": data["shift"].id,
+            "notes": "Retur ke-3 Menghabiskan Prod A",
+            "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Salah varian"}]
+        }
+        res_ret3 = client.post("/api/pos/return", json=ret_3_payload, headers=headers)
+        assert res_ret3.status_code == 200
 
-    # 6. Retur Kelima: Manipulasi kirim duplicate product_id dalam payload yang sama
-    # Misal Prod C dibeli 1 unit, kasir kirim 2 baris Prod C masing-masing qty 1
-    ret_5_dup = {
-        "transaction_no": trx_no,
-        "store_id": data["store"].id,
-        "shift_id": data["shift"].id,
-        "notes": "Retur ke-5 Duplicate Lines",
-        "items": [
-            {"product_id": data["prod_c"].id, "qty": 1, "reason": "Duplikat 1"},
-            {"product_id": data["prod_c"].id, "qty": 1, "reason": "Duplikat 2"}
-        ]
-    }
-    res_ret5 = client.post("/api/pos/return", json=ret_5_dup, headers=headers)
-    assert res_ret5.status_code == 400
-    assert "melebihi sisa kuantitas yang dapat diretur" in res_ret5.json()["error"]["message"]
+        # 5. Retur Keempat (Exhausted Attempt): Coba retur 1 unit Prod A lagi saat seluruhnya sudah diretur -> DITOLAK 400
+        ret_4_exhausted = {
+            "transaction_no": trx_no,
+            "store_id": data["store"].id,
+            "shift_id": data["shift"].id,
+            "notes": "Retur ke-4 Saat Habis",
+            "items": [{"product_id": data["prod_a"].id, "qty": 1, "reason": "Hantu"}]
+        }
+        res_ret4 = client.post("/api/pos/return", json=ret_4_exhausted, headers=headers)
+        assert res_ret4.status_code == 400
+        assert "sudah diretur seluruhnya" in res_ret4.json()["error"]["message"]
+
+        # 6. Retur Kelima: Manipulasi kirim duplicate product_id dalam payload yang sama
+        # Misal Prod C dibeli 1 unit, kasir kirim 2 baris Prod C masing-masing qty 1
+        ret_5_dup = {
+            "transaction_no": trx_no,
+            "store_id": data["store"].id,
+            "shift_id": data["shift"].id,
+            "notes": "Retur ke-5 Duplicate Lines",
+            "items": [
+                {"product_id": data["prod_c"].id, "qty": 1, "reason": "Duplikat 1"},
+                {"product_id": data["prod_c"].id, "qty": 1, "reason": "Duplikat 2"}
+            ]
+        }
+        res_ret5 = client.post("/api/pos/return", json=ret_5_dup, headers=headers)
+        assert res_ret5.status_code == 400
+        assert "melebihi sisa kuantitas yang dapat diretur" in res_ret5.json()["error"]["message"]
+    finally:
+        for pid in other_promo_ids:
+            p_obj = db.query(Promotion).filter(Promotion.id == pid).first()
+            if p_obj:
+                p_obj.is_active = True
+        db.commit()
+        invalidate_promo_cache()
 
 
 # =============================================================================

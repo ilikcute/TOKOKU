@@ -58,7 +58,28 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
     except JWTError:
         raise credentials_exception
 
-    user = db.query(User).filter(User.username == username).first()
+    try:
+        user = db.query(User).filter(User.username == username).first()
+    except Exception as db_exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        err_lower = str(db_exc).lower()
+        if any(k in err_lower for k in ("1146", "1054", "doesn't exist", "unknown column", "no such table", "no such column")):
+            from app.database import is_restore_in_progress, heal_database_schema_if_needed
+            if is_restore_in_progress():
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Database sedang dalam proses pemulihan (Restore). Mohon tunggu beberapa saat..."
+                )
+            if heal_database_schema_if_needed(db_exc):
+                user = db.query(User).filter(User.username == username).first()
+            else:
+                raise
+        else:
+            raise
+
     if user is None:
         raise credentials_exception
     if not user.is_active:
@@ -98,46 +119,46 @@ def get_user_permissions(user: User) -> List[str]:
     if not user.role:
         return []
     role_name = user.role.name
-    if role_name.lower() == "admin":
-        from app.permissions_registry import get_all_registered_permissions
-        return [p["key"] for p in get_all_registered_permissions()] + ["*"]
 
-    from app.permissions_registry import get_default_role_permissions
+    # Admin selalu memiliki akses penuh ke seluruh modul
+    if role_name == "Admin":
+        from app.permissions_registry import get_default_role_permissions
+        return get_default_role_permissions("Admin")
+
     if user.role.permissions:
         try:
-            perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
-            if isinstance(perms, list) and perms:
+            perms = json.loads(user.role.permissions)
+            if isinstance(perms, list):
                 return perms
         except Exception:
             pass
+
+    from app.permissions_registry import get_default_role_permissions
     return get_default_role_permissions(role_name)
 
 
-def require_permission(permission: Union[str, List[str]]):
+def require_permission(permission_keys: Union[str, List[str]]):
     """
-    Dependency FastAPI untuk otorisasi berbasis granular permission key (RBAC).
-    
-    Aturan evaluasi:
-    1. Role 'Admin' selalu memiliki hak akses penuh (Super Admin bypass).
-    2. Jika pengguna memiliki permission '*', diizinkan.
-    3. Jika permission berupa string tunggal atau list, cukup salah satu cocok untuk diizinkan.
-    4. Jika tidak memiliki hak akses, melempar HTTP 403 Forbidden.
+    Dependency RBAC Granular: Memastikan user memiliki minimal salah satu
+    dari permission_keys yang diminta (atau merupakan Admin).
     """
-    needed_permissions = [permission] if isinstance(permission, str) else list(permission)
+    if isinstance(permission_keys, str):
+        req_keys = {permission_keys}
+    else:
+        req_keys = set(permission_keys)
 
-    def permission_checker(current_user: User = Depends(get_current_user)):
+    def perm_checker(current_user: User = Depends(get_current_user)):
         user_role = current_user.role.name if current_user.role else ""
-        if user_role.lower() == "admin":
+        if user_role == "Admin":
             return current_user
 
         user_perms = set(get_user_permissions(current_user))
-        if "*" in user_perms or any(p in user_perms for p in needed_permissions):
-            return current_user
+        if not req_keys.intersection(user_perms):
+            keys_fmt = ", ".join(repr(k) for k in sorted(req_keys))
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Akses ditolak. Akun Anda ({user_role}) tidak memiliki izin untuk fitur ini ({', '.join(sorted(req_keys))}). Role Anda memerlukan hak akses modul: {keys_fmt}."
+            )
+        return current_user
 
-        perm_desc = ", ".join(needed_permissions)
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Akses ditolak. Fitur ini memerlukan hak akses modul: '{perm_desc}'"
-        )
-    return permission_checker
-
+    return perm_checker

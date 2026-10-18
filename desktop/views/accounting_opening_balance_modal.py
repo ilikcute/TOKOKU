@@ -3,6 +3,7 @@
 =============================================================================
 Memungkinkan penetapan saldo awal per toko per tahun buku (source_type='OPENING_BALANCE').
 Memvalidasi persamaan akuntansi: Total Debit == Total Kredit sebelum posting.
+Desain visual konsisten dengan tema desain TOKOKU POS.
 =============================================================================
 """
 
@@ -15,19 +16,22 @@ from decimal import Decimal
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
     BG_MODAL_HEADER, BG_MODAL_CANVAS,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK, TEXT_WHITE,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK, TEXT_WHITE,
     BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_PRIMARY,
+    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_PRIMARY, COLOR_CYAN,
     BG_SUCCESS, BG_ERROR,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, set_window_icon, scale_dpi
+    format_rupiah, center_window, set_window_icon, scale_dpi,
+    attach_focus_lifecycle
 )
-from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_20
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
-from desktop.views.button_helper import create_btn_primary, create_btn_secondary
+from desktop.views.button_helper import (
+    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_cancel
+)
 
 logger = get_logger("tokoku.gui.accounting_opening_balance")
 
@@ -41,11 +45,11 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.on_saved_callback = on_saved_callback
 
         self.title("Inisialisasi Saldo Awal & Modal Usaha")
-        w = scale_dpi(920)
+        w = scale_dpi(940)
         h = scale_dpi(680)
         center_window(self, w, h, parent)
-        self.minsize(scale_dpi(800), scale_dpi(580))
-        self.configure(bg=BG_MODAL_CANVAS)
+        self.minsize(scale_dpi(840), scale_dpi(580))
+        self.configure(bg=BG_MAIN)
         self.transient(parent)
         set_window_icon(self)
 
@@ -58,91 +62,98 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_MODAL_HEADER, corner_radius=0)
-        header_card.pack(fill="x", padx=0, pady=0)
+        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
 
-        ctk.CTkLabel(
-            header_card,
-            text="SALDO AWAL BUKU BESAR & MODAL PEMILIK",
-            font=ctk.CTkFont(family=FONT_NAME, size=16, weight="bold"),
-            text_color=TEXT_WHITE
-        ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
+        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
+        head_row.pack(fill="x")
 
-        ctk.CTkLabel(
-            header_card,
-            text="Tetapkan posisi saldo awal akun (Kas, Bank, Persediaan, Piutang, Peralatan vs Utang & Modal). Total Debit WAJIB sama dengan Total Kredit.",
-            font=ctk.CTkFont(family=FONT_NAME, size=11),
-            text_color=BORDER_DEFAULT
-        ).pack(anchor="w", padx=SP_20, pady=(0, SP_12))
+        title_box = tk.Frame(head_row, bg=BG_SURFACE)
+        title_box.pack(side="left")
 
-        # 2. Control Bar (Toko & Tahun)
-        ctrl_frame = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8)
-        ctrl_frame.pack(fill="x", padx=SP_16, pady=SP_12)
+        tk.Label(
+            title_box,
+            text="SALDO AWAL BUKU BESAR & MODAL PEMILIK (OPENING BALANCE)",
+            font=(FONT_NAME, 12, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE
+        ).pack(anchor="w")
 
-        ctk.CTkLabel(ctrl_frame, text="Toko / Cabang:", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_16, SP_8), pady=SP_12)
-        self.cb_store = ctk.CTkComboBox(ctrl_frame, values=["Memuat toko..."], width=scale_dpi(220), state="readonly")
-        self.cb_store.pack(side="left", padx=SP_4, pady=SP_12)
+        tk.Label(
+            title_box,
+            text="Tetapkan posisi saldo awal akun (Kas, Bank, Persediaan, Piutang vs Utang & Modal). Total Debit WAJIB seimbang dengan Total Kredit.",
+            font=(FONT_NAME, 9),
+            fg=TEXT_MUTED,
+            bg=BG_SURFACE
+        ).pack(anchor="w", pady=(2, 0))
 
-        ctk.CTkLabel(ctrl_frame, text="Tahun Buku:", font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"), text_color=TEXT_PRIMARY).pack(side="left", padx=(SP_16, SP_8), pady=SP_12)
+        # 2. Control Bar Card (Toko & Tahun)
+        ctrl_frame = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        ctrl_frame.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+
+        tb = tk.Frame(ctrl_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        tb.pack(fill="x")
+
+        tk.Label(tb, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.cb_store = ttk.Combobox(tb, values=["Memuat toko..."], width=28, state="readonly", font=(FONT_NAME, 9))
+        self.cb_store.pack(side="left", padx=(0, SP_12), ipady=2)
+
+        tk.Label(tb, text="Tahun Buku:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         current_year = today_wib().year
-        self.sp_year = ctk.CTkComboBox(ctrl_frame, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=scale_dpi(100), state="readonly")
+        self.sp_year = ttk.Combobox(tb, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=10, state="readonly", font=(FONT_NAME, 9))
         self.sp_year.set(str(current_year))
-        self.sp_year.pack(side="left", padx=SP_4, pady=SP_12)
+        self.sp_year.pack(side="left", padx=(0, SP_12), ipady=2)
 
-        self.btn_load = create_btn_primary(ctrl_frame, text="Muat Saldo Awal", command=self._fetch_opening_data, width=scale_dpi(140))
-        self.btn_load.pack(side="left", padx=(SP_16, SP_12), pady=SP_12)
+        self.btn_load = create_btn_primary(tb, text="Muat Saldo Awal", command=self._fetch_opening_data, size="sm")
+        self.btn_load.pack(side="left")
 
         # 3. Scrollable Table Container
-        self.scroll_frame = ctk.CTkScrollableFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8)
-        self.scroll_frame.pack(fill="both", expand=True, padx=SP_16, pady=0)
+        self.scroll_frame = ctk.CTkScrollableFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        self.scroll_frame.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_8))
 
         # Table Header
         self._build_table_headers()
 
         # 4. Summary & Action Bar
-        bottom_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=0)
-        bottom_card.pack(fill="x", padx=0, pady=0)
+        bottom_card = tk.Frame(self, bg=BG_MAIN)
+        bottom_card.pack(fill="x", side="bottom", padx=SP_16, pady=(0, SP_12))
 
-        summary_box = ctk.CTkFrame(bottom_card, fg_color=BG_CARD, corner_radius=8)
-        summary_box.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
+        summary_box = ctk.CTkFrame(bottom_card, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        summary_box.pack(fill="x", pady=(0, SP_8))
 
-        self.lbl_tot_debit = ctk.CTkLabel(
+        self.lbl_tot_debit = tk.Label(
             summary_box, text="Total Debit: Rp 0",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_BLUE
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         )
-        self.lbl_tot_debit.pack(side="left", padx=SP_16, pady=SP_8)
+        self.lbl_tot_debit.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_tot_credit = ctk.CTkLabel(
+        self.lbl_tot_credit = tk.Label(
             summary_box, text="Total Kredit: Rp 0",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_BLUE
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         )
-        self.lbl_tot_credit.pack(side="left", padx=SP_16, pady=SP_8)
+        self.lbl_tot_credit.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_diff = ctk.CTkLabel(
+        self.lbl_diff = tk.Label(
             summary_box, text="Selisih: Rp 0",
-            font=ctk.CTkFont(family=FONT_NAME, size=13, weight="bold"),
-            text_color=COLOR_GREEN
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_diff.pack(side="left", padx=SP_16, pady=SP_8)
+        self.lbl_diff.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_status = ctk.CTkLabel(
+        self.lbl_status = tk.Label(
             summary_box, text="Menunggu Data",
-            font=ctk.CTkFont(family=FONT_NAME, size=12, weight="bold"),
-            text_color=TEXT_MUTED
+            font=(FONT_NAME, 10, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
-        self.lbl_status.pack(side="right", padx=SP_16, pady=SP_8)
+        self.lbl_status.pack(side="right", padx=SP_12, pady=SP_8)
 
         # Buttons
-        btn_box = ctk.CTkFrame(bottom_card, fg_color="transparent")
-        btn_box.pack(fill="x", padx=SP_16, pady=(0, SP_12))
+        btn_box = tk.Frame(bottom_card, bg=BG_MAIN)
+        btn_box.pack(fill="x")
 
         self.btn_save = create_btn_primary(
             btn_box,
             text="Simpan & Posting Saldo Awal",
             command=self._on_save,
-            width=scale_dpi(220)
+            size="sm"
         )
         self.btn_save.pack(side="right", padx=(SP_8, 0))
 
@@ -150,19 +161,19 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             btn_box,
             text="Tutup",
             command=self.destroy,
-            width=scale_dpi(100)
+            size="sm"
         ).pack(side="right")
 
     def _build_table_headers(self):
-        hdr = ctk.CTkFrame(self.scroll_frame, fg_color=TEXT_SECONDARY, corner_radius=4)
+        hdr = ctk.CTkFrame(self.scroll_frame, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         hdr.pack(fill="x", padx=SP_4, pady=(0, SP_4))
 
-        ctk.CTkLabel(hdr, text="Kode", width=scale_dpi(80), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
-        ctk.CTkLabel(hdr, text="Nama Akun", width=scale_dpi(230), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
-        ctk.CTkLabel(hdr, text="Golongan", width=scale_dpi(130), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
-        ctk.CTkLabel(hdr, text="Saldo Normal", width=scale_dpi(90), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
-        ctk.CTkLabel(hdr, text="Debit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
-        ctk.CTkLabel(hdr, text="Kredit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=TEXT_WHITE).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Kode", width=scale_dpi(80), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Nama Akun", width=scale_dpi(240), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Golongan Laporan", width=scale_dpi(140), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Saldo Normal", width=scale_dpi(95), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Debit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
+        ctk.CTkLabel(hdr, text="Kredit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_6)
 
     def _load_stores_and_init(self):
         def _fetch():
@@ -261,14 +272,14 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             group = acc.get("report_group", "-")
             normal_bal = acc.get("normal_balance", "DEBIT")
 
-            row_bg = BG_SURFACE if idx % 2 == 0 else BG_CARD
+            row_bg = BG_SURFACE if idx % 2 == 0 else BG_SURFACE_CARD
             row_frame = ctk.CTkFrame(self.scroll_frame, fg_color=row_bg, corner_radius=4)
             row_frame.pack(fill="x", padx=SP_4, pady=1)
 
-            ctk.CTkLabel(row_frame, text=code, width=scale_dpi(80), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_BLUE).pack(side="left", padx=SP_8, pady=SP_4)
-            ctk.CTkLabel(row_frame, text=name, width=scale_dpi(230), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_PRIMARY).pack(side="left", padx=SP_8, pady=SP_4)
-            ctk.CTkLabel(row_frame, text=group, width=scale_dpi(130), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=10), text_color=TEXT_MUTED).pack(side="left", padx=SP_8, pady=SP_4)
-            ctk.CTkLabel(row_frame, text=normal_bal, width=scale_dpi(90), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=10, weight="bold"), text_color=COLOR_GREEN if normal_bal == "DEBIT" else COLOR_PRIMARY).pack(side="left", padx=SP_8, pady=SP_4)
+            ctk.CTkLabel(row_frame, text=code, width=scale_dpi(80), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_BLUE).pack(side="left", padx=SP_8, pady=SP_4)
+            ctk.CTkLabel(row_frame, text=name, width=scale_dpi(240), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_PRIMARY).pack(side="left", padx=SP_8, pady=SP_4)
+            ctk.CTkLabel(row_frame, text=group, width=scale_dpi(140), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=10), text_color=TEXT_MUTED).pack(side="left", padx=SP_8, pady=SP_4)
+            ctk.CTkLabel(row_frame, text=normal_bal, width=scale_dpi(95), anchor="center", font=ctk.CTkFont(family=FONT_NAME, size=10, weight="bold"), text_color=COLOR_GREEN if normal_bal == "DEBIT" else COLOR_PRIMARY).pack(side="left", padx=SP_8, pady=SP_4)
 
             init_deb = existing_lines.get(code, {}).get("debit", 0.0)
             init_cred = existing_lines.get(code, {}).get("credit", 0.0)
@@ -277,18 +288,22 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             cred_var = tk.StringVar(value=f"{init_cred:,.2f}" if init_cred else "0.00")
 
             ent_deb = ctk.CTkEntry(
-                row_frame, textvariable=deb_var, width=scale_dpi(130),
+                row_frame, textvariable=deb_var, width=scale_dpi(140),
                 justify="right", font=ctk.CTkFont(family=FONT_NAME, size=11),
+                fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
                 state="disabled" if is_already_posted else "normal"
             )
             ent_deb.pack(side="left", padx=SP_8, pady=SP_4)
+            attach_focus_lifecycle(ent_deb)
 
             ent_cred = ctk.CTkEntry(
-                row_frame, textvariable=cred_var, width=scale_dpi(130),
+                row_frame, textvariable=cred_var, width=scale_dpi(140),
                 justify="right", font=ctk.CTkFont(family=FONT_NAME, size=11),
+                fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
                 state="disabled" if is_already_posted else "normal"
             )
             ent_cred.pack(side="left", padx=SP_8, pady=SP_4)
+            attach_focus_lifecycle(ent_cred)
 
             deb_var.trace_add("write", lambda *args: self._recalculate_totals())
             cred_var.trace_add("write", lambda *args: self._recalculate_totals())
@@ -303,7 +318,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             entry_no = self.existing_entry.get("entry_no")
             self.lbl_status.configure(
                 text=f"SUDAH DIPOSTING ({entry_no}) — DIKUNCI",
-                text_color=COLOR_BLUE
+                fg=COLOR_BLUE
             )
             self.btn_save.configure(state="disabled", text="Saldo Awal Sudah Diposting")
         else:
@@ -337,14 +352,14 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
 
         if not (self.existing_entry and self.existing_entry.get("entry_no")):
             if tot_deb > 0 and tot_cred > 0 and diff == Decimal("0.00"):
-                self.lbl_status.configure(text="SEIMBANG (DEBIT == KREDIT)", text_color=COLOR_GREEN)
-                self.lbl_diff.configure(text_color=COLOR_GREEN)
+                self.lbl_status.configure(text="SEIMBANG (DEBIT == KREDIT)", fg=COLOR_GREEN)
+                self.lbl_diff.configure(fg=COLOR_GREEN)
             elif tot_deb == 0 and tot_cred == 0:
-                self.lbl_status.configure(text="Belum Diisi", text_color=TEXT_MUTED)
-                self.lbl_diff.configure(text_color=TEXT_MUTED)
+                self.lbl_status.configure(text="Belum Diisi", fg=TEXT_MUTED)
+                self.lbl_diff.configure(fg=TEXT_MUTED)
             else:
-                self.lbl_status.configure(text="TIDAK SEIMBANG", text_color=COLOR_RED)
-                self.lbl_diff.configure(text_color=COLOR_RED)
+                self.lbl_status.configure(text="TIDAK SEIMBANG", fg=COLOR_RED)
+                self.lbl_diff.configure(fg=COLOR_RED)
 
     def _on_save(self):
         tot_deb = Decimal("0.00")
@@ -414,3 +429,6 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
             messagebox.showerror("Gagal Simpan", f"Gagal memposting saldo awal:\n{err}", parent=self)
 
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
+
+
+__all__ = ["AccountingOpeningBalanceModal"]

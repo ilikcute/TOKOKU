@@ -535,7 +535,7 @@ class MainWindow(tk.Tk):
             elif action_key == "open_pos_sales_return":
                 cmd = self.open_pos_sales_return
             elif action_key == "_open_procurement_po":
-                cmd = lambda: self._open_procurement_tab(2)
+                cmd = lambda: self._open_procurement_tab(1)
             elif action_key == "_open_procurement_return":
                 cmd = lambda: self._open_procurement_tab(3)
             elif action_key == "master_products":
@@ -1454,7 +1454,19 @@ class MainWindow(tk.Tk):
         def _update_ui(res):
             if not self.winfo_exists():
                 return
-            if res and res.get("has_active_shift"):
+            if res is None:
+                # Jika terjadi gangguan jaringan/server sementara (res=None),
+                # pertahankan state active_shift yang sudah ada agar kasir tidak terkunci keluar.
+                self._update_statusbar_user()
+                if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
+                    self.views["pos"].update_shift_header()
+                if callable(on_done_callback):
+                    try:
+                        on_done_callback(res)
+                    except Exception:
+                        pass
+                return
+            if isinstance(res, dict) and res.get("has_active_shift"):
                 self.active_shift = res["shift"]
                 if self.active_shift.get("is_cross_day"):
                     days = self.active_shift.get("days_open", 1)
@@ -1484,7 +1496,7 @@ class MainWindow(tk.Tk):
                 except Exception:
                     pass
 
-        run_in_background(_fetch, on_done=_update_ui, root=self)
+        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: _update_ui(None), root=self)
 
     def check_pending_eod_notification(self):
         """Memeriksa apakah ada hari operasional lampau yang belum Tutup Hari (EOD) dan menampilkan notifikasi."""
@@ -1541,7 +1553,7 @@ class MainWindow(tk.Tk):
             else:
                 messagebox.showwarning("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, root=self)
+        run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self)
 
     def _open_period_closing_tab(self, sub_tab="eod"):
         if not self._guard():

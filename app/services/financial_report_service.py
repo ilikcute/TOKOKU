@@ -86,7 +86,8 @@ def get_account_balances(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     store_id: Optional[int] = None,
-    account_types: Optional[List[AccountTypeEnum]] = None
+    account_types: Optional[List[AccountTypeEnum]] = None,
+    exclude_source_types: Optional[List[JournalSourceTypeEnum]] = None
 ) -> Dict[str, Dict[str, Any]]:
     """
     Menghitung agregat mutasi debit, kredit, dan saldo normal per akun dari journal_lines.
@@ -126,6 +127,9 @@ def get_account_balances(
 
     if end_date:
         lines_q = lines_q.filter(JournalEntry.entry_date <= end_date)
+
+    if exclude_source_types:
+        lines_q = lines_q.filter(~JournalEntry.source_type.in_(exclude_source_types))
 
     lines_agg = lines_q.group_by(JournalLine.account_id).all()
     agg_map = {r.account_id: (to_decimal(r.total_debit), to_decimal(r.total_credit)) for r in lines_agg}
@@ -245,13 +249,17 @@ def get_income_statement(
     s_date = start_date or date(today.year, today.month, 1)
     e_date = end_date or today
 
-    # Ambil saldo akun nominal (PENDAPATAN dan BEBAN) pada periode berjalan
+    # Ambil saldo akun nominal (PENDAPATAN dan BEBAN) pada periode berjalan.
+    # ⚡ PENTING: Kecualikan jurnal penutup bulanan (EOM_CLOSING) agar laporan Laba Rugi
+    # bulan-bulan yang sudah lewat / sudah ditutup buku tetap menampilkan nilai pendapatan,
+    # HPP, dan beban operasional riil (tidak ter-nol-kan oleh jurnal penutup EOM).
     acc_map = get_account_balances(
         db=db,
         start_date=s_date,
         end_date=e_date,
         store_id=effective_store_id,
-        account_types=[AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
+        account_types=[AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN],
+        exclude_source_types=[JournalSourceTypeEnum.EOM_CLOSING]
     )
 
     # 1. Komponen Pendapatan Usaha
@@ -480,12 +488,18 @@ def get_balance_sheet(
             tot_equity += effective_val
 
     # 5. Hitung Laba/Rugi Berjalan (Unclosed Net Income)
-    # Jika akun nominal pendapatan & beban belum ditutup ke Ikhtisar LR / Laba Ditahan,
-    # masukkan laba bersih berjalan ke dalam ekuitas agar Neraca seimbang sempurna!
-    if income_statement is not None:
+    # Karena get_income_statement mengecualikan EOM_CLOSING (agar laporan LR historis tetap utuh),
+    # sedangkan akun 3301 (Laba Ditahan) di acc_map sudah menampung laba yang ditutup via EOM_CLOSING,
+    # maka laba tahun berjalan yang BELUM ditutup (unclosed_earnings) adalah:
+    # total laba bersih tahun berjalan dikurangi laba yang sudah dipindahkan ke 3301 via EOM_CLOSING.
+    year_start = date(as_of.year, 1, 1)
+    if (
+        income_statement is not None
+        and income_statement.get("start_date") == year_start
+        and income_statement.get("end_date") == as_of
+    ):
         income_stmt = income_statement
     else:
-        year_start = date(as_of.year, 1, 1)
         income_stmt = get_income_statement(
             db=db,
             start_date=year_start,
@@ -495,9 +509,54 @@ def get_balance_sheet(
         )
     current_year_earnings = income_stmt["net_income"]
 
-    # Cek apakah akun 3201 Ikhtisar Laba Rugi sudah menampung ini (jika sudah EOM ditutup)
+    closed_eom_in_year_q = db.query(
+        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00"))
+    ).join(
+        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
+    ).join(
+        Account, Account.id == JournalLine.account_id
+    ).filter(
+        Account.code == "3301",
+        JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+        JournalEntry.entry_date >= year_start,
+        JournalEntry.entry_date <= as_of
+    )
+    if effective_store_id:
+        closed_eom_in_year_q = closed_eom_in_year_q.filter(JournalEntry.store_id == effective_store_id)
+    closed_eom_in_year = quantize_money(to_decimal(closed_eom_in_year_q.scalar() or 0.0))
+
+    # Perhitungkan juga akumulasi laba/rugi tahun-tahun sebelumnya yang belum pernah ditutup EOM (jika ada)
+    prior_year_end = date(as_of.year - 1, 12, 31)
+    prior_nom_map = get_account_balances(
+        db=db,
+        as_of_date=prior_year_end,
+        store_id=effective_store_id,
+        account_types=[AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
+    )
+    prior_unclosed_earnings = ZERO_MONEY
+    for d_nom in prior_nom_map.values():
+        val_nom = d_nom["normal_balance_amount"]
+        if d_nom["account_type"] == AccountTypeEnum.PENDAPATAN:
+            prior_unclosed_earnings += (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.DEBIT else val_nom)
+        elif d_nom["account_type"] == AccountTypeEnum.BEBAN:
+            prior_unclosed_earnings -= (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.KREDIT else val_nom)
+    prior_unclosed_earnings = quantize_money(prior_unclosed_earnings)
+
+    if prior_unclosed_earnings != ZERO_MONEY:
+        equity_items.append({
+            "code": "PRIOR_EARNINGS",
+            "name": f"Akumulasi Laba/Rugi Periode Lalu (s.d. {as_of.year - 1})",
+            "report_group": "Laba Ditahan",
+            "is_contra": prior_unclosed_earnings < ZERO_MONEY,
+            "amount": abs(prior_unclosed_earnings),
+            "net_amount": prior_unclosed_earnings
+        })
+        tot_equity += prior_unclosed_earnings
+
+    # Cek apakah akun 3201 Ikhtisar Laba Rugi sudah menampung sebagian
     ikhtisar_balance = acc_map.get("3201", {}).get("normal_balance_amount", ZERO_MONEY)
-    unclosed_earnings = quantize_money(current_year_earnings - ikhtisar_balance)
+    unclosed_earnings = quantize_money(current_year_earnings - closed_eom_in_year - ikhtisar_balance)
 
     if unclosed_earnings != ZERO_MONEY:
         equity_items.append({
@@ -568,18 +627,23 @@ def get_equity_statement(
     current_year_start = date(year, 1, 1)
     current_year_end = as_of_date or date(year, 12, 31)
 
-    # 1. Saldo Ekuitas Awal Tahun (as of prior_year_end + OPENING_BALANCE di tahun berjalan)
+    # 1. Saldo Ekuitas Awal Tahun (as of prior_year_end + laba tahun lalu yang belum di-EOM + OPENING_BALANCE di tahun berjalan)
     prior_balances = get_account_balances(
         db=db,
         as_of_date=prior_year_end,
         store_id=effective_store_id,
-        account_types=[AccountTypeEnum.EKUITAS]
+        account_types=[AccountTypeEnum.EKUITAS, AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
     )
     initial_equity = ZERO_MONEY
     for d in prior_balances.values():
         val = d["normal_balance_amount"]
-        is_contra = d["normal_balance"] == NormalBalanceEnum.DEBIT
-        initial_equity += (-val if is_contra else val)
+        if d["account_type"] == AccountTypeEnum.EKUITAS:
+            is_contra = d["normal_balance"] == NormalBalanceEnum.DEBIT
+            initial_equity += (-val if is_contra else val)
+        elif d["account_type"] == AccountTypeEnum.PENDAPATAN:
+            initial_equity += (-val if d["normal_balance"] == NormalBalanceEnum.DEBIT else val)
+        elif d["account_type"] == AccountTypeEnum.BEBAN:
+            initial_equity -= (-val if d["normal_balance"] == NormalBalanceEnum.KREDIT else val)
 
     # Tambahkan ekuitas dari jurnal OPENING_BALANCE pada awal tahun berjalan jika ada
     opening_equity_q = db.query(
@@ -643,8 +707,13 @@ def get_equity_statement(
         closed_eom_q = closed_eom_q.filter(JournalEntry.store_id == effective_store_id)
     closed_eom_earnings = quantize_money(to_decimal(closed_eom_q.scalar() or 0.0))
 
-    # b. Laba/rugi yang BELUM ditutup (Unclosed Net Income dari sisa periode berjalan)
-    if income_statement is not None:
+    # b. Total Laba/Rugi Bersih Tahun Berjalan (get_income_statement kini mengecualikan EOM_CLOSING,
+    #    sehingga income_stmt["net_income"] sudah mencakup seluruh bulan baik yang sudah EOM maupun belum)
+    if (
+        income_statement is not None
+        and income_statement.get("start_date") == current_year_start
+        and income_statement.get("end_date") == current_year_end
+    ):
         income_stmt = income_statement
     else:
         income_stmt = get_income_statement(
@@ -654,9 +723,8 @@ def get_equity_statement(
             store_id=effective_store_id,
             consolidated=consolidated
         )
-    unclosed_earnings = income_stmt["net_income"]
-
-    # Total Laba Bersih Tahun Berjalan = Laba Ditutup (EOM) + Laba Belum Ditutup
+    total_year_net_income = quantize_money(to_decimal(income_stmt["net_income"]))
+    unclosed_earnings = quantize_money(total_year_net_income - closed_eom_earnings)
     net_income = quantize_money(closed_eom_earnings + unclosed_earnings)
 
     # 4. Prive / Dividen Pemilik (3401 & 3402) selama tahun Y

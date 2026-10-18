@@ -144,6 +144,9 @@ class ReportFinancialView(ctk.CTkFrame):
         btn_xlsx = create_btn_success(tb_row1, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
         btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
 
+        btn_recalc = create_btn_outline(tb_row1, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
+        btn_recalc.pack(side="right", padx=(SP_4, SP_0))
+
         btn_refresh = create_btn_primary(tb_row1, text="Segarkan Laporan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(SP_4, SP_0))
 
@@ -188,18 +191,36 @@ class ReportFinancialView(ctk.CTkFrame):
             command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off")
         ).pack(side="left", padx=(SP_0, SP_12))
 
-        # Tahun Buku (Ekuitas & CALK)
-        tk.Label(tb_row1, text="Tahun (Ekuitas/CALK):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        # Tahun Buku (Ekuitas & CALK) & Pemilih Bulan Historis
+        tk.Label(tb_row1, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_year = ttk.Combobox(
             tb_row1,
-            values=[str(y) for y in range(today.year - 4, today.year + 4)],
-            width=8,
+            values=[str(y) for y in range(today.year - 5, today.year + 4)],
+            width=7,
             state="readonly",
             font=(FONT_NAME, 9)
         )
         self.sp_year.set(str(today.year))
         self.sp_year.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.sp_year.bind("<<ComboboxSelected>>", lambda e: self.load_data())
+        self.sp_year.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
+
+        tk.Label(tb_row1, text="Bulan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.MONTH_OPTIONS = [
+            "Semua / Kustom",
+            "01 - Januari", "02 - Februari", "03 - Maret", "04 - April",
+            "05 - Mei", "06 - Juni", "07 - Juli", "08 - Agustus",
+            "09 - September", "10 - Oktober", "11 - November", "12 - Desember"
+        ]
+        self.cb_month = ttk.Combobox(
+            tb_row1,
+            values=self.MONTH_OPTIONS,
+            width=14,
+            state="readonly",
+            font=(FONT_NAME, 9)
+        )
+        self.cb_month.current(today.month)
+        self.cb_month.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+        self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
         # Baris 2: Rentang Periode Laba Rugi & Arus Kas + Presets + Status Indicator
         tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
@@ -236,7 +257,14 @@ class ReportFinancialView(ctk.CTkFrame):
             tb_row2,
             text="Pilih Tgl",
             size="sm",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, title="Pilih Tanggal Awal LR")
+            command=lambda: DatePickerModal(
+                self.winfo_toplevel(),
+                target_entry=self.ent_start,
+                initial_date_str=self.ent_start.get(),
+                companion_entry=self.ent_end,
+                on_select=lambda d: self._on_custom_period_changed(start_dt=d),
+                title="Pilih Tanggal Awal LR"
+            )
         ).pack(side="left", padx=(SP_0, SP_4))
 
         tk.Label(tb_row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
@@ -255,16 +283,24 @@ class ReportFinancialView(ctk.CTkFrame):
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
         attach_focus_lifecycle(self.ent_end)
-        self.ent_end.bind("<Return>", lambda e: self.load_data())
+        self.ent_end.bind("<Return>", lambda e: self._on_custom_period_changed())
 
         create_btn_outline(
             tb_row2,
             text="Pilih Tgl",
             size="sm",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, title="Pilih Tanggal Akhir LR")
+            command=lambda: DatePickerModal(
+                self.winfo_toplevel(),
+                target_entry=self.ent_end,
+                initial_date_str=self.ent_end.get(),
+                companion_entry=self.ent_start,
+                on_select=lambda d: self._on_custom_period_changed(end_dt=d),
+                title="Pilih Tanggal Akhir LR"
+            )
         ).pack(side="left", padx=(SP_0, SP_10))
 
         # Quick Presets
+        create_btn_outline(tb_row2, text="Bulan Lalu", size="sm", command=self._set_last_month).pack(side="left", padx=(SP_0, SP_4))
         create_btn_outline(tb_row2, text="Bulan Ini", size="sm", command=self._set_this_month).pack(side="left", padx=(SP_0, SP_4))
         create_btn_outline(tb_row2, text="Tahun Ini", size="sm", command=self._set_this_year).pack(side="left", padx=(SP_0, SP_8))
 
@@ -306,6 +342,77 @@ class ReportFinancialView(ctk.CTkFrame):
         self._build_tab_trial_balance()
         self._build_tab_notes()
 
+    def _on_year_or_month_selected(self):
+        """Menyelaraskan rentang tanggal Laba Rugi, Arus Kas, & Cut-Off Neraca saat Tahun/Bulan dipilih."""
+        import calendar
+        today = today_wib()
+        year_str = self.sp_year.get().strip() if hasattr(self, "sp_year") else str(today.year)
+        year_val = int(year_str) if year_str.isdigit() else today.year
+
+        month_str = self.cb_month.get().strip() if hasattr(self, "cb_month") else "Semua / Kustom"
+        if month_str and " - " in month_str and month_str.split(" - ")[0].isdigit():
+            m_val = int(month_str.split(" - ")[0])
+            _, last_day = calendar.monthrange(year_val, m_val)
+            s_dt = date(year_val, m_val, 1)
+            e_dt = date(year_val, m_val, last_day)
+            if year_val == today.year and m_val == today.month:
+                e_dt = today
+            self.ent_start.delete(0, "end")
+            self.ent_start.insert(0, str(s_dt))
+            self.ent_end.delete(0, "end")
+            self.ent_end.insert(0, str(e_dt))
+            self.ent_as_of.delete(0, "end")
+            self.ent_as_of.insert(0, str(e_dt))
+        else:
+            # Mode Semua / Kustom untuk Tahun terpilih
+            s_dt = date(year_val, 1, 1)
+            e_dt = today if year_val == today.year else date(year_val, 12, 31)
+            self.ent_start.delete(0, "end")
+            self.ent_start.insert(0, str(s_dt))
+            self.ent_end.delete(0, "end")
+            self.ent_end.insert(0, str(e_dt))
+            self.ent_as_of.delete(0, "end")
+            self.ent_as_of.insert(0, str(e_dt))
+
+        self.load_data()
+
+    def _on_custom_period_changed(self, start_dt=None, end_dt=None):
+        """Menyelaraskan Cut-Off Neraca & Tahun Buku ketika pengguna memilih rentang tanggal manual."""
+        if hasattr(self, "cb_month"):
+            self.cb_month.set("Semua / Kustom")
+        end_raw = str(end_dt) if end_dt else self.ent_end.get().strip()
+        try:
+            parsed_end = datetime.strptime(end_raw, "%Y-%m-%d").date()
+            self.ent_as_of.delete(0, "end")
+            self.ent_as_of.insert(0, str(parsed_end))
+            if hasattr(self, "sp_year"):
+                self.sp_year.set(str(parsed_end.year))
+        except Exception:
+            pass
+        self.load_data()
+
+    def _set_last_month(self):
+        import calendar
+        today = today_wib()
+        if today.month == 1:
+            yr, mo = today.year - 1, 12
+        else:
+            yr, mo = today.year, today.month - 1
+        _, last_day = calendar.monthrange(yr, mo)
+        first_day = date(yr, mo, 1)
+        end_day = date(yr, mo, last_day)
+        self.ent_start.delete(0, "end")
+        self.ent_start.insert(0, str(first_day))
+        self.ent_end.delete(0, "end")
+        self.ent_end.insert(0, str(end_day))
+        self.ent_as_of.delete(0, "end")
+        self.ent_as_of.insert(0, str(end_day))
+        if hasattr(self, "sp_year"):
+            self.sp_year.set(str(yr))
+        if hasattr(self, "cb_month") and hasattr(self, "MONTH_OPTIONS"):
+            self.cb_month.current(mo)
+        self.load_data()
+
     def _set_this_month(self):
         today = today_wib()
         first_day = date(today.year, today.month, 1)
@@ -313,6 +420,12 @@ class ReportFinancialView(ctk.CTkFrame):
         self.ent_start.insert(0, str(first_day))
         self.ent_end.delete(0, "end")
         self.ent_end.insert(0, str(today))
+        self.ent_as_of.delete(0, "end")
+        self.ent_as_of.insert(0, str(today))
+        if hasattr(self, "sp_year"):
+            self.sp_year.set(str(today.year))
+        if hasattr(self, "cb_month"):
+            self.cb_month.current(today.month)
         self.load_data()
 
     def _set_this_year(self):
@@ -322,9 +435,48 @@ class ReportFinancialView(ctk.CTkFrame):
         self.ent_start.insert(0, str(first_day))
         self.ent_end.delete(0, "end")
         self.ent_end.insert(0, str(today))
+        self.ent_as_of.delete(0, "end")
+        self.ent_as_of.insert(0, str(today))
         if hasattr(self, "sp_year"):
             self.sp_year.set(str(today.year))
+        if hasattr(self, "cb_month"):
+            self.cb_month.set("Semua / Kustom")
         self.load_data()
+
+    def _run_financial_recalculation(self):
+        """Menjalankan rekalkulasi & backfill jurnal buku besar (GL) untuk memulihkan laporan bulan-bulan yang terlewat."""
+        store_id, consolidated, _, _, _, _ = self._get_filter_params()
+        target_store = None if consolidated else store_id
+
+        if hasattr(self, "lbl_status_sync"):
+            self.lbl_status_sync.configure(text="Merekalkulasi GL...", fg=COLOR_WARNING)
+
+        def _task():
+            return api_client.recalculate_financial_journals(store_id=target_store)
+
+        def _on_done(res):
+            healed_eod = res.get("healed_eod_journals", 0) if isinstance(res, dict) else 0
+            healed_doc = res.get("healed_document_journals", 0) if isinstance(res, dict) else 0
+            refreshed_eom = res.get("refreshed_eom_journals", 0) if isinstance(res, dict) else 0
+            cost_lines = res.get("backfilled_cost_lines", 0) if isinstance(res, dict) else 0
+            messagebox.showinfo(
+                "Rekalkulasi Laporan Keuangan Selesai",
+                f"Rekalkulasi & Sinkronisasi Buku Besar (GL) Berhasil!\n\n"
+                f"• Jurnal Penjualan Harian (EOD) Dipulihkan : {healed_eod}\n"
+                f"• Jurnal Dokumen (BPB/Retur/AP/AR/Opname) : {healed_doc}\n"
+                f"• Jurnal Penutup Bulanan (EOM) Disinkronkan : {refreshed_eom}\n"
+                f"• Baris HPP Historis Diperbarui : {cost_lines}\n\n"
+                f"Seluruh laporan keuangan bulan-bulan yang terlewat kini siap ditampilkan.",
+                parent=self
+            )
+            self.load_data()
+
+        def _on_err(exc):
+            if hasattr(self, "lbl_status_sync"):
+                self.lbl_status_sync.configure(text="Gagal Rekalkulasi", fg=COLOR_RED)
+            messagebox.showerror("Gagal Rekalkulasi GL", f"Gagal merekalkulasi jurnal laporan keuangan:\n{exc}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     # -------------------------------------------------------------------------
     # TAB 1: NERACA (BALANCE SHEET)

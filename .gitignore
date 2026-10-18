@@ -32,6 +32,7 @@ MANIFEST
 *.spec
 !license_tools/license_key_generator.spec
 !tokoku_pos.spec
+!tokoku_production_migrator.spec
 
 
 # Installer logs

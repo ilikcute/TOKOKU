@@ -183,7 +183,17 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
 
         sqlite_engine = get_sqlite_engine(enable_fk=False)
 
-        # 1. Pastikan skema tabel SQLite dan migrasi kolom sudah terbentuk
+        # 1. Pastikan skema tabel MySQL (pasca-restore backup versi lama) dan SQLite sudah sinkron
+        try:
+            from app.migrations import run_all_migrations, ensure_orm_columns_exist
+            target_mysql_bind = mysql_engine or (mysql_session.get_bind() if mysql_session is not None else None)
+            if target_mysql_bind is not None:
+                added_cols = ensure_orm_columns_exist(target_mysql_bind)
+                if added_cols > 0:
+                    run_all_migrations(target_mysql_bind, raise_on_error=False, force_recheck=True)
+        except Exception as mig_err:
+            logger.warning(f"Pemeriksaan skema MySQL sebelum mirror sync: {mig_err}")
+
         ensure_sqlite_schema_migrations(sqlite_engine)
 
         if mysql_session is not None:

@@ -9,6 +9,7 @@ from app.models import (
     POSTerminal, Supplier
 )
 from app.auth import get_password_hash
+from app.permissions_registry import DEFAULT_ROLE_PERMISSIONS, get_default_role_permissions
 
 logger = logging.getLogger(__name__)
 

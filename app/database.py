@@ -1,5 +1,7 @@
 import logging
 import os
+import threading
+import time
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.config import settings
@@ -9,6 +11,11 @@ logging.basicConfig(level=logging.INFO)
 
 db_url = settings.DATABASE_URL
 engine = None
+
+# File penanda sementara ketika proses Restore Database sedang berlangsung
+RESTORE_LOCK_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".restore_in_progress.lock"))
+_SCHEMA_HEAL_LOCK = threading.Lock()
+_LAST_SCHEMA_HEAL_TS = 0.0
 
 # Auto-create MySQL database if it doesn't exist
 if db_url.startswith("mysql"):
@@ -100,13 +107,98 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.close()
 
-def ensure_schema_migrations(raise_on_error: bool = True):
+
+def is_restore_in_progress() -> bool:
+    """Memeriksa apakah proses Restore Database sedang berjalan aktif."""
+    try:
+        if os.path.exists(RESTORE_LOCK_FILE):
+            age = time.time() - os.path.getmtime(RESTORE_LOCK_FILE)
+            if age < 600:
+                return True
+            try:
+                os.remove(RESTORE_LOCK_FILE)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
+
+def ensure_schema_migrations(raise_on_error: bool = True, force_recheck: bool = False):
     """
     Menjalankan migrasi skema database dengan runner terstruktur.
     Mendelegasikan eksekusi ke app.migrations.run_all_migrations.
     """
     from app.migrations import run_all_migrations
-    return run_all_migrations(engine, raise_on_error=raise_on_error)
+    return run_all_migrations(engine, raise_on_error=raise_on_error, force_recheck=force_recheck)
+
+
+def heal_database_schema_if_needed(exc: Exception = None) -> bool:
+    """
+    Self-healing otomatis ketika server mendeteksi error skema (1054 Unknown column /
+    1146 Table doesn't exist), misalnya sesaat setelah pengguna melakukan Restore
+    file backup SQL versi lama saat server sedang berjalan.
+    """
+    global _LAST_SCHEMA_HEAL_TS
+    if is_restore_in_progress():
+        return False
+
+    now = time.time()
+    if now - _LAST_SCHEMA_HEAL_TS < 3.0:
+        # Jika thread lain baru saja menjalankan auto-heal dalam 3 detik terakhir,
+        # tunggu lock selesai lalu kembalikan True.
+        with _SCHEMA_HEAL_LOCK:
+            return (time.time() - _LAST_SCHEMA_HEAL_TS) < 15.0
+
+    with _SCHEMA_HEAL_LOCK:
+        now = time.time()
+        if now - _LAST_SCHEMA_HEAL_TS < 3.0:
+            return True
+
+        if is_restore_in_progress():
+            return False
+
+        try:
+            logger.warning(
+                f"Terdeteksi ketidakcocokan skema database ({exc}). "
+                "Menjalankan auto-heal migrasi skema otomatis..."
+            )
+            try:
+                engine.dispose()
+            except Exception:
+                pass
+
+            from app.migrations import run_all_migrations, ensure_orm_columns_exist
+            run_all_migrations(engine, raise_on_error=False, force_recheck=True)
+            ensure_orm_columns_exist(engine)
+
+            # Pastikan akun default tersedia jika tabel users baru dibuat dan kosong
+            try:
+                from app.models import User
+                from app.seed_data import seed_initial_data
+                chk_db = SessionLocal()
+                try:
+                    if chk_db.query(User).first() is None:
+                        logger.info("Tabel users kosong pasca-pemulihan skema. Melakukan seeding akun default...")
+                        seed_initial_data(chk_db, include_sample_products=False)
+                finally:
+                    chk_db.close()
+            except Exception as seed_err:
+                logger.debug(f"Auto-seed pasca schema heal dilewati: {seed_err}")
+
+            # Invalidate in-memory caches jika ada
+            try:
+                from app.routers.pos_router import _invalidate_promotions_cache
+                _invalidate_promotions_cache()
+            except Exception:
+                pass
+
+            _LAST_SCHEMA_HEAL_TS = time.time()
+            logger.info("Auto-heal migrasi skema database berhasil diselesaikan.")
+            return True
+        except Exception as heal_err:
+            logger.error(f"Gagal menjalankan auto-heal skema database: {heal_err}")
+            return False
 
 
 def get_db():

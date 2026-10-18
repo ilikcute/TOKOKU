@@ -596,6 +596,7 @@ class BackupRestoreDialog(StandardModal):
             self._load_history_list()
 
         def _on_error(err):
+            api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_backup.configure(state="normal", text="Jalankan Backup Sekarang")
@@ -924,10 +925,16 @@ class BackupRestoreDialog(StandardModal):
 
         clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
 
+        api_client.is_maintenance_busy = True
+
         def _task():
-            return run_database_restore(fpath, clean_target_db=clean_target)
+            try:
+                return run_database_restore(fpath, clean_target_db=clean_target)
+            finally:
+                api_client.is_maintenance_busy = False
 
         def _on_done(res):
+            api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
             self.is_processing = False
             self.btn_run_restore.configure(state="normal", text="Mulai Restore Database...")

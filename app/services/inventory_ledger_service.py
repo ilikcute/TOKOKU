@@ -144,7 +144,14 @@ def record_stock_movement(
 # =============================================================================
 # 2. DAILY STOCK BALANCE SNAPSHOT GENERATION (END OF DAY HELPER)
 # =============================================================================
-def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date) -> Dict[str, Any]:
+def generate_daily_stock_snapshot(
+    db: Session,
+    store_id: int,
+    closing_date: date,
+    _preloaded_products: Optional[List[Any]] = None,
+    _preloaded_avg_cost_map: Optional[Dict[int, float]] = None,
+    _preloaded_prev_map: Optional[Dict[int, int]] = None
+) -> Dict[str, Any]:
     """
     Mengkompilasi dan menyimpan snapshot saldo harian ke tabel `daily_stock_balances`
     untuk seluruh produk aktif di toko pada tanggal `closing_date` dengan breakdown transaksi terperinci.
@@ -154,15 +161,21 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     end_dt = datetime.combine(closing_date, datetime.max.time())
     prev_date = closing_date - timedelta(days=1)
 
-    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
-    products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    # ⚡ OPTIMASI 100K+ SKU: Gunakan preloaded tuple jika dipanggil dari loop rekalkulasi
+    if _preloaded_products is not None:
+        products = _preloaded_products
+    else:
+        products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
 
     # Ambil saldo akhir hari kemarin sebagai baseline saldo awal
-    prev_balances_q = db.query(DailyStockBalance).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == prev_date
-    ).all()
-    prev_map = {b.product_id: b.closing_qty for b in prev_balances_q}
+    if _preloaded_prev_map is not None:
+        prev_map = _preloaded_prev_map
+    else:
+        prev_balances_q = db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.balance_date == prev_date
+        ).all()
+        prev_map = {b.product_id: b.closing_qty for b in prev_balances_q}
 
     # Ambil seluruh mutasi stok pada tanggal closing_date
     movements = db.query(StockMovement).filter(
@@ -276,8 +289,15 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     new_daily_records = []
 
     # ⚡ HPP Moving Average: Pre-fetch cost map untuk efisiensi O(1) & valuasi akuntansi
-    avg_costs = db.query(ProductAvgCost).filter(ProductAvgCost.store_id == store_id).all()
-    avg_cost_map = {pac.product_id: float(pac.avg_cost) for pac in avg_costs if pac.avg_cost and pac.avg_cost > 0}
+    if _preloaded_avg_cost_map is not None:
+        avg_cost_map = _preloaded_avg_cost_map
+    else:
+        avg_costs = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
+            ProductAvgCost.store_id == store_id
+        ).all()
+        avg_cost_map = {pac.product_id: float(pac.avg_cost) for pac in avg_costs if pac.avg_cost and pac.avg_cost > 0}
+
+    next_prev_map: Dict[int, int] = {}
 
     for p in products:
         p_id = p.id
@@ -308,6 +328,7 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
         tot_out = s_qty + p_ret_qty + dmg_qty + op_deficit + tf_out + oth_out
 
         closing_qty = max(0, opening_qty + tot_in - tot_out)
+        next_prev_map[p_id] = closing_qty
         cost_val = float(closing_qty) * buy_p
 
         # Upsert record daily balance (O(1) memory lookup)
@@ -389,7 +410,8 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     return {
         "store_id": store_id,
         "balance_date": str(closing_date),
-        "products_processed": processed_count
+        "products_processed": processed_count,
+        "_closing_map": next_prev_map
     }
 
 
@@ -412,18 +434,30 @@ def generate_monthly_stock_snapshot(
     processed_count = 0
     now = datetime.now()
 
-    # APP-001 OPTIMIZATION: Single batch lookups for monthly snapshot
-    first_day_records = db.query(DailyStockBalance).filter(
+    # APP-001 + HISTORICAL MONTH OPTIMIZATION:
+    # Ambil saldo awal dari snapshot harian paling awal di bulan tsb (atau penutupan terakhir sebelum first_date),
+    # dan saldo akhir dari snapshot harian paling akhir di bulan tsb agar bulan-bulan yang tidak memiliki
+    # record tepat di tgl 1 atau tgl terakhir bulan tetap memiliki saldo awal & akhir yang akurat.
+    month_daily_records = db.query(DailyStockBalance).filter(
         DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == first_date
-    ).all()
-    first_day_map = {r.product_id: r for r in first_day_records}
+        DailyStockBalance.balance_date >= first_date,
+        DailyStockBalance.balance_date <= last_date
+    ).order_by(DailyStockBalance.balance_date.asc()).all()
 
-    last_day_records = db.query(DailyStockBalance).filter(
+    first_day_map = {}
+    last_day_map = {}
+    for r in month_daily_records:
+        if r.product_id not in first_day_map:
+            first_day_map[r.product_id] = r
+        last_day_map[r.product_id] = r
+
+    # Fallback ke penutupan terakhir sebelum first_date untuk produk yang belum punya record di bulan ini
+    prev_month_end = first_date - timedelta(days=1)
+    prev_month_records = db.query(DailyStockBalance).filter(
         DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == last_date
+        DailyStockBalance.balance_date == prev_month_end
     ).all()
-    last_day_map = {r.product_id: r for r in last_day_records}
+    prev_closing_map = {r.product_id: r.closing_qty for r in prev_month_records}
 
     daily_stats_records = db.query(
         DailyStockBalance.product_id,
@@ -469,7 +503,7 @@ def generate_monthly_stock_snapshot(
         last_day_bal = last_day_map.get(p_id)
         daily_stats = daily_stats_map.get(p_id)
 
-        opening_qty = first_day_bal.opening_qty if first_day_bal else 0
+        opening_qty = first_day_bal.opening_qty if first_day_bal else prev_closing_map.get(p_id, 0)
         p_qty = int(daily_stats.tot_purchase) if daily_stats else 0
         s_ret_qty = int(daily_stats.tot_sales_return) if daily_stats else 0
         op_surplus = int(daily_stats.tot_opname_surplus) if daily_stats else 0
@@ -529,9 +563,10 @@ def generate_monthly_stock_snapshot(
                 m_rec.closing_qty = closing_qty
                 m_rec.buy_price = buy_p
                 m_rec.total_cost_value = cost_val
-                m_rec.is_locked = True
-                m_rec.closed_at = now
-                m_rec.closed_by = user_id
+                if user_id is not None:
+                    m_rec.is_locked = True
+                    m_rec.closed_at = now
+                    m_rec.closed_by = user_id
         else:
             new_monthly_records.append({
                 "store_id": store_id,
@@ -555,8 +590,8 @@ def generate_monthly_stock_snapshot(
                 "closing_qty": closing_qty,
                 "buy_price": buy_p,
                 "total_cost_value": cost_val,
-                "is_locked": True,
-                "closed_at": now,
+                "is_locked": bool(user_id is not None),
+                "closed_at": now if user_id is not None else None,
                 "closed_by": user_id
             })
         processed_count += 1
@@ -600,23 +635,44 @@ def recalculate_and_heal_inventory_ledger(
             f"Seluruh shift kasir wajib ditutup terlebih dahulu sebelum rekalkulasi saldo persediaan dijalankan."
         )
 
-    # 1. Tentukan tanggal mulai rekalkulasi
+    # 1. Tentukan tanggal mulai rekalkulasi snapshot stok dari mutasi stok paling awal
     if not start_from_date:
-        earliest_mov = db.query(func.min(StockMovement.created_at))\
-            .filter(or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id))\
-            .scalar()
+        earliest_mov = db.query(func.min(StockMovement.created_at)).filter(
+            or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id)
+        ).scalar()
         if earliest_mov:
-            start_from_date = earliest_mov.date()
+            d_val = earliest_mov.date() if isinstance(earliest_mov, datetime) else earliest_mov
+            start_from_date = date(d_val.year, d_val.month, 1)
         else:
-            start_from_date = today
+            start_from_date = date(today.year, today.month, 1)
 
-    # 2. Loop dari start_from_date sampai hari ini
+    # Pre-fetch master produk & HPP Moving Average 1x di luar loop harian agar super cepat
+    preloaded_products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    avg_costs_rows = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
+        ProductAvgCost.store_id == store_id
+    ).all()
+    preloaded_avg_map = {
+        pac.product_id: float(pac.avg_cost)
+        for pac in avg_costs_rows
+        if pac.avg_cost and pac.avg_cost > 0
+    }
+
+    # 2. Loop dari start_from_date sampai hari ini dengan in-memory prev_map chaining
+    import calendar
     curr_date = start_from_date
     days_count = 0
+    running_prev_map = None
     while curr_date <= today:
-        generate_daily_stock_snapshot(db, store_id, curr_date)
+        snap_res = generate_daily_stock_snapshot(
+            db,
+            store_id,
+            curr_date,
+            _preloaded_products=preloaded_products,
+            _preloaded_avg_cost_map=preloaded_avg_map,
+            _preloaded_prev_map=running_prev_map
+        )
+        running_prev_map = snap_res.get("_closing_map")
         # Jika akhir bulan, update snapshot bulanan
-        import calendar
         _, last_d = calendar.monthrange(curr_date.year, curr_date.month)
         if curr_date.day == last_d or curr_date == today:
             generate_monthly_stock_snapshot(db, store_id, curr_date.year, curr_date.month)
@@ -652,6 +708,18 @@ def recalculate_and_heal_inventory_ledger(
             db.add(new_stk)
             discrepancies_fixed += 1
 
+    # 4. Rekalkulasi & Backfill Jurnal Buku Besar (GL) untuk seluruh bulan yang terlewat (inception)
+    gl_recalc_stats = {}
+    try:
+        from app.services.journal_service import recalculate_and_heal_financial_journals
+        gl_recalc_stats = recalculate_and_heal_financial_journals(
+            db=db,
+            store_id=store_id,
+            start_from_date=None
+        )
+    except Exception as gl_err:
+        logger.warning(f"[RECALC GL] Warning saat sinkronisasi jurnal keuangan: {gl_err}")
+
     db.commit()
 
     return {
@@ -661,6 +729,9 @@ def recalculate_and_heal_inventory_ledger(
         "days_rebuilt": days_count,
         "discrepancies_healed": discrepancies_fixed,
         "total_products": len(latest_balances),
+        "journals_healed": gl_recalc_stats.get("total_journals_healed", 0),
+        "healed_eod_journals": gl_recalc_stats.get("healed_eod_journals", 0),
+        "healed_document_journals": gl_recalc_stats.get("healed_document_journals", 0),
         "timestamp": now.strftime("%d-%m-%Y %H:%M:%S")
     }
 

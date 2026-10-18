@@ -9,7 +9,7 @@ import logging
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional, Union
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 from sqlalchemy.engine import Engine, Connection
 
 logger = logging.getLogger("app.migrations")
@@ -460,22 +460,14 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-097", "Add users.locked_until", "ALTER TABLE users ADD COLUMN locked_until DATETIME NULL;"),
 
         # 19. ⚡ PPN / VAT Support — FASE 0 (kolom netral, perilaku transaksi BELUM berubah)
-        # Semua kolom di bawah ini bernilai netral (0 / default) sehingga penjualan,
-        # laporan, dan tutup buku tetap berjalan persis seperti sebelumnya. Perhitungan
-        # pajak baru aktif pada Fase 2 lewat settings.PPN_RATE.
-        #
-        # 19a. Master: penanda kena PPN per produk + default per kategori.
         MigrationStep("MIG-098", "Add products.is_taxable", "ALTER TABLE products ADD COLUMN is_taxable TINYINT(1) NOT NULL DEFAULT 1;"),
         MigrationStep("MIG-099", "Add categories.default_is_taxable", "ALTER TABLE categories ADD COLUMN default_is_taxable TINYINT(1) NOT NULL DEFAULT 1;"),
 
-        # 19b. Header nota. CATATAN PENTING: kolom transactions.tax sudah ada di
-        # models.py dan di berkas skema bootstrap, tetapi TIDAK PERNAH masuk daftar
-        # migrasi — sehingga database lama yang tabelnya dibuat sebelum kolom itu
-        # ditambahkan ke model akan gagal saat checkout. MIG-100 menutup celah itu.
+        # 19b. Header nota.
         MigrationStep("MIG-100", "Add transactions.tax (legacy column backfill)", "ALTER TABLE transactions ADD COLUMN tax DECIMAL(15,2) NULL;"),
         MigrationStep("MIG-101", "Add transactions.dpp", "ALTER TABLE transactions ADD COLUMN dpp DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
 
-        # 19c. Snapshot pajak per baris detail (wajib untuk cetak ulang struk & retur historis).
+        # 19c. Snapshot pajak per baris detail.
         MigrationStep("MIG-102", "Add transaction_details.is_taxable", "ALTER TABLE transaction_details ADD COLUMN is_taxable TINYINT(1) NOT NULL DEFAULT 0;"),
         MigrationStep("MIG-103", "Add transaction_details.tax_rate", "ALTER TABLE transaction_details ADD COLUMN tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-104", "Add transaction_details.tax_base", "ALTER TABLE transaction_details ADD COLUMN tax_base DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
@@ -500,13 +492,10 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-117", "Add sales_return_details.tax_amount", "ALTER TABLE sales_return_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
 
         # 20. ⚡ PPN-001 (FASE 5): PPN MASUKAN pada penerimaan barang (BPB).
-        # Default 0.00: penerimaan tanpa faktur pajak supplier tetap berperilaku
-        # seperti sebelumnya, dan AP tidak berubah nilainya.
         MigrationStep("MIG-118", "Add goods_receipts.tax_percent", "ALTER TABLE goods_receipts ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-119", "Add goods_receipts.tax_amount", "ALTER TABLE goods_receipts ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
 
         # 21. ⚡ PPN-001 (FASE 5): PPN MASUKAN pada retur pembelian (Purchase Returns).
-        # Mengurangi PPN masukan masa pajak yang bersangkutan saat ada retur ke supplier (Nota Retur).
         MigrationStep("MIG-120", "Add purchase_returns.tax_percent", "ALTER TABLE purchase_returns ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-121", "Add purchase_returns.tax_amount", "ALTER TABLE purchase_returns ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-122", "Add purchase_return_details.tax_amount", "ALTER TABLE purchase_return_details ADD COLUMN tax_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00;"),
@@ -791,10 +780,95 @@ def get_all_migration_steps() -> List[MigrationStep]:
     return steps
 
 
-def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[MigrationResult]:
+def ensure_orm_columns_exist(engine: Engine) -> int:
+    """
+    Memastikan seluruh tabel dan kolom yang didefinisikan pada SQLAlchemy Model
+    (Base.metadata.tables) benar-benar ada di database aktif (MySQL maupun SQLite).
+    Berfungsi sebagai jaring pengaman otomatis apabila file backup SQL dari versi lama
+    di-restore atau terdapat kolom yang belum terbentuk meskipun tercatat di schema_migrations.
+    """
+    import app.models  # noqa: F401
+    from app.database import Base
+
+    added_count = 0
+    try:
+        Base.metadata.create_all(bind=engine)
+        dialect = engine.dialect.name.lower()
+
+        with engine.connect() as conn:
+            existing_cols_by_table = {}
+            if dialect.startswith("mysql"):
+                rows = conn.execute(text("""
+                    SELECT LOWER(table_name), LOWER(column_name)
+                    FROM information_schema.columns
+                    WHERE table_schema = DATABASE()
+                """)).fetchall()
+                for t_name, c_name in rows:
+                    existing_cols_by_table.setdefault(str(t_name).lower(), set()).add(str(c_name).lower())
+            else:
+                inspector = inspect(conn)
+                for t_name in inspector.get_table_names():
+                    cols = {c["name"].lower() for c in inspector.get_columns(t_name)}
+                    existing_cols_by_table[t_name.lower()] = cols
+
+            for table_name, table in Base.metadata.tables.items():
+                t_key = table_name.lower()
+                if t_key not in existing_cols_by_table:
+                    continue
+                existing_cols = existing_cols_by_table[t_key]
+                for col in table.columns:
+                    if col.name.lower() not in existing_cols:
+                        try:
+                            col_type = col.type.compile(dialect=engine.dialect)
+                            default_clause = ""
+                            if col.server_default is not None and hasattr(col.server_default, "arg"):
+                                raw_srv = str(col.server_default.arg).strip()
+                                if raw_srv:
+                                    default_clause = f" DEFAULT {raw_srv}"
+                            elif col.default is not None and hasattr(col.default, "arg") and col.default.arg is not None and not callable(col.default.arg):
+                                arg = col.default.arg
+                                if isinstance(arg, bool):
+                                    default_clause = f" DEFAULT {1 if arg else 0}"
+                                elif isinstance(arg, (int, float)):
+                                    default_clause = f" DEFAULT {arg}"
+                                elif isinstance(arg, str):
+                                    default_clause = f" DEFAULT '{arg}'"
+                                elif hasattr(arg, "value"):
+                                    default_clause = f" DEFAULT '{arg.value}'"
+
+                            if not default_clause and not col.nullable:
+                                ct_up = col_type.upper()
+                                if any(k in ct_up for k in ("INT", "DECIMAL", "NUMERIC", "FLOAT", "BOOL")):
+                                    default_clause = " DEFAULT 0"
+                                elif any(k in ct_up for k in ("CHAR", "TEXT")):
+                                    default_clause = " DEFAULT ''"
+
+                            null_clause = " NULL" if (col.nullable and not default_clause) else (" NOT NULL" if default_clause and not col.nullable else "")
+                            alter_sql = f"ALTER TABLE `{table_name}` ADD COLUMN `{col.name}` {col_type}{null_clause}{default_clause};"
+                            conn.execute(text(alter_sql))
+                            conn.commit()
+                            existing_cols.add(col.name.lower())
+                            added_count += 1
+                            logger.info(f"Auto-healed missing ORM column `{table_name}.{col.name}` ({col_type}{default_clause})")
+                        except Exception as col_err:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
+                            if not is_idempotent_db_error(col_err):
+                                logger.warning(f"Gagal menambahkan kolom `{table_name}.{col.name}`: {col_err}")
+    except Exception as e:
+        logger.warning(f"Pemeriksaan jaring pengaman kolom ORM dilewati: {e}")
+
+    return added_count
+
+
+def run_all_migrations(engine: Engine, raise_on_error: bool = True, force_recheck: bool = False) -> List[MigrationResult]:
     """
     Mengeksekusi semua migrasi skema database secara terstruktur.
     Setiap step menghasilkan status SUCCESS, SKIPPED (already exists), atau FAILED.
+    Jika force_recheck=True (misal pasca-restore database), seluruh step diverifikasi ulang
+    tanpa melewati versi yang sudah tercatat di schema_migrations.
     """
     import app.models  # Pastikan model ORM terdaftar
     from app.database import Base
@@ -843,11 +917,12 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
 
             # S5: Ambil riwayat versi yang sudah pernah diaplikasikan
             applied_versions = set()
-            try:
-                rows = conn.execute(text("SELECT version FROM schema_migrations;")).fetchall()
-                applied_versions = {str(r[0]) for r in rows if r[0]}
-            except Exception as e:
-                logger.debug(f"Belum ada data schema_migrations: {e}")
+            if not force_recheck:
+                try:
+                    rows = conn.execute(text("SELECT version FROM schema_migrations;")).fetchall()
+                    applied_versions = {str(r[0]) for r in rows if r[0]}
+                except Exception as e:
+                    logger.debug(f"Belum ada data schema_migrations: {e}")
 
             for step in steps:
                 # Filter dialek database
@@ -858,7 +933,7 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
                         continue
 
                 # S5: Lewati migrasi yang sudah tercatat sukses diterapkan sebelumnya
-                if step.step_id in applied_versions:
+                if not force_recheck and step.step_id in applied_versions:
                     results.append(MigrationResult(
                         step_id=step.step_id,
                         description=step.description,
@@ -935,6 +1010,9 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True) -> List[Migr
                     conn.commit()
                 except Exception:
                     pass
+
+    # Jaring pengaman akhir: pastikan seluruh kolom di Base.metadata.tables benar-benar ada
+    ensure_orm_columns_exist(engine)
 
     # Hitung ringkasan
     success_count = sum(1 for r in results if r.status == MigrationStatus.SUCCESS)

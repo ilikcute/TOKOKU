@@ -176,6 +176,13 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
         disposable_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/{disposable_db}"
         disp_engine = create_engine(disposable_engine_url, pool_pre_ping=True)
 
+        # Pastikan migrasi terbaru diterapkan pada disposable DB jika dump berasal dari skema lama
+        try:
+            from app.migrations import run_all_migrations
+            run_all_migrations(disp_engine, raise_on_error=False, force_recheck=True)
+        except Exception as mig_err:
+            print(f"[Notice] Migrasi verifikasi disposable DB: {mig_err}")
+
         with disp_engine.connect() as disp_conn:
             # Check Table Count
             tables = [r[0] for r in disp_conn.execute(text("SHOW TABLES;")).fetchall()]
@@ -617,6 +624,8 @@ def restore_mysql_database(
     2. Verifikasi SHA-256 Checksum (tolak jika tidak cocok / file korup)
     3. Safety Net: Otomatis membuat full backup kondisi database saat ini sebelum restore dieksekusi
     4. Eksekusi Restore aman via mysql CLI dengan temporary .cnf file (tanpa ekspos kredensial)
+    4.5. Otomatis menjalankan migrasi skema terbaru (run_all_migrations + ensure_orm_columns_exist)
+         agar file backup dari versi lama langsung kompatibel 100% dengan aplikasi saat ini.
     5. Verifikasi integritas & jumlah tabel pasca-restore
     6. Return metadata hasil restore dan path file safety backup
     """
@@ -684,23 +693,30 @@ def restore_mysql_database(
     else:
         print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database target `{target_db}` masih kosong / baru, safety backup dilewati.")
 
-    # Clean Recreate: Kosongkan database target setelah Safety Net tersimpan untuk mencegah residu tabel orfan
-    if clean_target_db and target_db_has_tables:
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
-        clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
-        try:
-            with clean_engine.connect() as conn:
-                conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
-                conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
-                conn.commit()
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
-        except Exception as cln_err:
-            print(f"[Warning] Gagal melakukan clean recreate `{target_db}`: {cln_err}, melanjutkan restore di atas skema yang ada.")
-        finally:
-            clean_engine.dispose()
+    restore_lock_path = os.path.join(PROJECT_ROOT, ".restore_in_progress.lock")
+    try:
+        with open(restore_lock_path, "w", encoding="utf-8") as lf:
+            lf.write(datetime.now().isoformat())
+    except Exception:
+        pass
 
     cnf_path = create_temp_mysql_option_file(cfg)
     try:
+        # Clean Recreate: Kosongkan database target setelah Safety Net tersimpan untuk mencegah residu tabel orfan
+        if clean_target_db and target_db_has_tables:
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
+            clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
+            try:
+                with clean_engine.connect() as conn:
+                    conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
+                    conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
+                    conn.commit()
+                print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
+            except Exception as cln_err:
+                print(f"[Warning] Gagal melakukan clean recreate `{target_db}`: {cln_err}, melanjutkan restore di atas skema yang ada.")
+            finally:
+                clean_engine.dispose()
+
         # 4. Eksekusi Restore via mysql CLI
         print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
         mysql_bin = find_mysql_binary("mysql")
@@ -723,15 +739,32 @@ def restore_mysql_database(
         if proc.returncode != 0:
             raise RuntimeError(f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr}")
 
-        # 5. Pasca-Restore Verification
+        # 4.5. Sinkronisasi Migrasi Skema Pasca-Restore (agar backup versi lama kompatibel dengan fitur terbaru)
         target_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/{target_db}"
         verify_engine = create_engine(target_engine_url, pool_pre_ping=True)
 
+        try:
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
+            from app.migrations import run_all_migrations, ensure_orm_columns_exist
+            run_all_migrations(verify_engine, raise_on_error=False, force_recheck=True)
+            ensure_orm_columns_exist(verify_engine)
+        except Exception as mig_err:
+            print(f"[Warning] Sinkronisasi migrasi skema pasca-restore: {mig_err}")
+
+        # 5. Pasca-Restore Verification
         with verify_engine.connect() as conn:
             tables = [r[0] for r in conn.execute(text("SHOW TABLES;")).fetchall()]
             products_cnt = conn.execute(text("SELECT COUNT(*) FROM products;")).scalar() if "products" in tables else 0
             users_cnt = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar() if "users" in tables else 0
         verify_engine.dispose()
+
+        # Segarkan connection pool global aplikasi jika ada di proses yang sama
+        try:
+            from app.database import engine as global_app_engine
+            if global_app_engine is not None:
+                global_app_engine.dispose()
+        except Exception:
+            pass
 
         print(f"[{datetime.now().strftime('%H:%M:%S')}] [SUCCESS] Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
 
@@ -747,6 +780,11 @@ def restore_mysql_database(
             "restored_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         }
     finally:
+        if os.path.exists(restore_lock_path):
+            try:
+                os.remove(restore_lock_path)
+            except Exception:
+                pass
         if os.path.exists(cnf_path):
             try:
                 os.remove(cnf_path)
@@ -766,6 +804,7 @@ def restore_sqlite_database(
     2. Verifikasi SHA-256 Checksum
     3. Safety Net: Backup tokoku.db saat ini ke safety_backup_dir
     4. Online Restore via source_conn.backup(target_conn)
+    4.5. Sinkronisasi migrasi skema otomatis jika file SQLite adalah database aplikasi TOKOKU
     5. Verifikasi integritas tabel pasca-restore
     """
     if not os.path.exists(backup_db_filepath):
@@ -808,7 +847,22 @@ def restore_sqlite_database(
         dst_conn.close()
         src_conn.close()
 
-    # 5. Pasca-Restore Verification
+    # 5. Pasca-Restore Verification & Schema Sync
+    chk_conn = sqlite3.connect(target_sqlite_path)
+    tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+    chk_conn.close()
+
+    if "users" in tables and "products" in tables:
+        try:
+            from sqlalchemy.pool import NullPool
+            from app.migrations import run_all_migrations, ensure_orm_columns_exist
+            sq_engine = create_engine(f"sqlite:///{os.path.abspath(target_sqlite_path)}", connect_args={"check_same_thread": False}, poolclass=NullPool)
+            run_all_migrations(sq_engine, raise_on_error=False, force_recheck=True)
+            ensure_orm_columns_exist(sq_engine)
+            sq_engine.dispose()
+        except Exception as mig_err:
+            print(f"[Warning] Sinkronisasi skema SQLite pasca-restore: {mig_err}")
+
     chk_conn = sqlite3.connect(target_sqlite_path)
     tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
     prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0

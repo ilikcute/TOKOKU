@@ -188,8 +188,8 @@ def main():
             t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
 
-            # Tunggu server siap secara cepat (maksimal 4 detik agar startup tidak lambat)
-            for attempt in range(20):
+            # Tunggu server siap secara adaptif (maksimal 6 detik jika sedang inisialisasi database)
+            for attempt in range(30):
                 time.sleep(0.2)
                 if is_server_online(server_url) or is_port_in_use(target_port):
                     logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")

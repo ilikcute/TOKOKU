@@ -37,7 +37,9 @@ from app.schemas import (
     CashFlowStatementOut, NotesToFinancialStatementsOut
 )
 from app.auth import get_current_user, require_permission
-from app.services.journal_service import post_entry, post_opening_balance
+from app.services.journal_service import (
+    post_entry, post_opening_balance, recalculate_and_heal_financial_journals
+)
 from app.services.financial_report_service import (
     get_trial_balance as svc_get_trial_balance,
     get_balance_sheet as svc_get_balance_sheet,
@@ -521,3 +523,38 @@ def get_notes_report(
 ):
     """Menampilkan Catatan Atas Laporan Keuangan (CALK / Notes to Financial Statements)."""
     return svc_get_notes(db, year=year, store_id=store_id, consolidated=consolidated)
+
+
+@router.post("/recalculate")
+def recalculate_financial_reports(
+    store_id: Optional[int] = Query(None, description="ID Toko (kosongkan untuk semua toko)"),
+    start_date: Optional[str] = Query(None, description="Tanggal mulai rekalkulasi opsional (YYYY-MM-DD)"),
+    current_user: User = Depends(require_permission(["report_financial", "accounting_journal", "inventory_recalculation"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚡ ENGINE REKALKULASI & SINKRONISASI LAPORAN KEUANGAN (GL BACKFILL):
+    Memulihkan seluruh jurnal transaksi, HPP, EOD, dan EOM pada bulan-bulan yang terlewat
+    agar laporan keuangan (Neraca, Laba Rugi, Ekuitas, Arus Kas, Neraca Saldo, CALK)
+    untuk bulan-bulan yang terlewat dapat dilihat kembali secara akurat.
+    """
+    s_dt = None
+    if start_date:
+        try:
+            s_dt = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date tidak valid (YYYY-MM-DD)!")
+
+    try:
+        res = recalculate_and_heal_financial_journals(
+            db=db,
+            store_id=store_id,
+            start_from_date=s_dt,
+            user_id=current_user.id
+        )
+        db.commit()
+        return res
+    except Exception as exc:
+        db.rollback()
+        logger.error(f"Gagal melakukan rekalkulasi jurnal laporan keuangan: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Gagal melakukan rekalkulasi laporan keuangan: {str(exc)}")

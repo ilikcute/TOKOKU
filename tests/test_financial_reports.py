@@ -299,6 +299,19 @@ def test_equity_statement_with_monthly_eom_closing(rep_db):
     assert eq["unclosed_earnings"] == Decimal("2000000.00")
     assert eq["net_income"] == Decimal("3300000.00")
 
+    # ⚡ REGRESI BULAN TERLEWAT / SUDAH DITUTUP EOM:
+    # Pastikan Laporan Laba Rugi (get_income_statement) untuk bulan Januari 2026 yang SUDAH ditutup EOM
+    # tetap menampilkan nilai penjualan, HPP, beban, dan laba bersih Januari (BUKAN Rp 0)!
+    pnl_jan = get_income_statement(rep_db, start_date=date(2026, 1, 1), end_date=date(2026, 1, 31), store_id=1)
+    assert pnl_jan["gross_sales"] == Decimal("15000000.00")
+    assert pnl_jan["net_sales"] == Decimal("14500000.00")
+    assert pnl_jan["cogs"] == Decimal("10000000.00")
+    assert pnl_jan["net_income"] == Decimal("1300000.00")
+
+    # Dan Laba Rugi kumulatif Jan-Feb 2026 menampilkan total Jan + Feb (1.3jt + 2jt = 3.3jt)
+    pnl_ytd = get_income_statement(rep_db, start_date=date(2026, 1, 1), end_date=date(2026, 2, 28), store_id=1)
+    assert pnl_ytd["net_income"] == Decimal("3300000.00")
+
     assert eq["beginning_equity"] == Decimal("220000000.00")
     assert eq["withdrawals"] == Decimal("1000000.00")
     assert eq["ending_equity"] == Decimal("222300000.00")
