@@ -811,7 +811,7 @@ def get_cash_flow_statement(
                     cash_for_refunds += abs(entry_net_cash)
             elif je.source_type == JournalSourceTypeEnum.SALES_RETURN:
                 cash_for_refunds += abs(entry_net_cash)
-            elif je.source_type in (JournalSourceTypeEnum.PURCHASE_RECEIPT, JournalSourceTypeEnum.AP_PAYMENT) or any(c.startswith("2101") or c.startswith("13") or c.startswith("14") for c in non_cash_codes):
+            elif je.source_type in (JournalSourceTypeEnum.PURCHASE_RECEIPT, JournalSourceTypeEnum.AP_PAYMENT) or any(c.startswith("2101") or c.startswith("13") for c in non_cash_codes):
                 cash_for_suppliers += abs(entry_net_cash)
             elif any(c.startswith("6") for c in non_cash_codes) or je.source_type == JournalSourceTypeEnum.CASH_MOVEMENT:
                 if entry_net_cash < ZERO_MONEY:

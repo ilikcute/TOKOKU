@@ -116,7 +116,8 @@ def detect_scanner_ports():
             num_values = winreg.QueryInfoKey(key)[1]
             for i in range(num_values):
                 dev_name, port_val, _ = winreg.EnumValue(key, i)
-                port_str = f"{port_val} ({dev_name.split('\\')[-1]})"
+                dev_short = dev_name.split("\\")[-1]
+                port_str = f"{port_val} ({dev_short})"
                 if port_str not in ports:
                     ports.append(port_str)
     except Exception:

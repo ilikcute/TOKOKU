@@ -103,26 +103,12 @@ class ProcurementPOView(tk.Frame):
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
 
-        self.btn_create_bpb = create_btn_success(
-            tb_r1, text="+ Terima Barang (BPB)", command=self.open_bpb_for_selected_po, size="sm"
-        )
-        self.btn_create_bpb.pack(side="left", padx=SP_4)
-        self.btn_create_bpb.configure(state="disabled")
-
         # Row 2: Filter Pencarian & Status
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
         tk.Label(tb_r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        po_statuses = [
-            "ALL",
-            "NOT_FINISHED (Perlu Diterima)",
-            "ORDERED (Belum Diterima)",
-            "PARTIAL_RECEIVED (Diterima Sebagian)",
-            "RECEIVED (Selesai Diterima)",
-            "CANCELLED (Dibatalkan)"
-        ]
-        self.cb_po_filter = ttk.Combobox(tb_r2, values=po_statuses, state="readonly", width=22)
+        self.cb_po_filter = ttk.Combobox(tb_r2, values=["ALL", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"], state="readonly", width=14)
         self.cb_po_filter.current(0)
         self.cb_po_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_po_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
@@ -135,9 +121,9 @@ class ProcurementPOView(tk.Frame):
 
         tk.Label(tb_r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_search_po = ctk.CTkEntry(
-            tb_r2, placeholder_text="No. PO / Ref PR / Ref BPB / Supplier...", font=(FONT_NAME, 9),
+            tb_r2, placeholder_text="No. PO / Supplier / Pembuat...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
         self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
         self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
@@ -154,39 +140,31 @@ class ProcurementPOView(tk.Frame):
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
-        cols = (
-            "no", "po_no", "pr_no", "supplier", "order_date", "total",
-            "qty_summary", "status", "receipt_status", "bpb_no",
-            "term", "due_date", "created_by"
-        )
+        cols = ("no", "po_no", "pr_no", "supplier", "order_date", "exp_date", "term", "due_date", "total", "status", "created_by")
         self.tree_po = ttk.Treeview(tbl_box, columns=cols, show="headings", height=12)
         self.tree_po.heading("no", text="No.")
         self.tree_po.heading("po_no", text="Nomor PO")
         self.tree_po.heading("pr_no", text="Ref. PR")
         self.tree_po.heading("supplier", text="Supplier")
         self.tree_po.heading("order_date", text="Tgl Order")
-        self.tree_po.heading("total", text="Total Nilai PO")
-        self.tree_po.heading("qty_summary", text="Qty (Pesan/Masuk/Sisa)")
-        self.tree_po.heading("status", text="Status PO")
-        self.tree_po.heading("receipt_status", text="Status Penerimaan")
-        self.tree_po.heading("bpb_no", text="Ref. BPB")
+        self.tree_po.heading("exp_date", text="Tgl Exp. Order")
         self.tree_po.heading("term", text="Term")
         self.tree_po.heading("due_date", text="Jatuh Tempo")
+        self.tree_po.heading("total", text="Total Nilai PO")
+        self.tree_po.heading("status", text="Status")
         self.tree_po.heading("created_by", text="Dibuat Oleh")
 
         self.tree_po.column("no", width=36, anchor="center")
         self.tree_po.column("po_no", width=140, anchor="w")
-        self.tree_po.column("pr_no", width=120, anchor="w")
-        self.tree_po.column("supplier", width=150, anchor="w")
-        self.tree_po.column("order_date", width=95, anchor="center")
-        self.tree_po.column("total", width=115, anchor="e")
-        self.tree_po.column("qty_summary", width=135, anchor="center")
-        self.tree_po.column("status", width=95, anchor="center")
-        self.tree_po.column("receipt_status", width=130, anchor="center")
-        self.tree_po.column("bpb_no", width=140, anchor="w")
+        self.tree_po.column("pr_no", width=130, anchor="w")
+        self.tree_po.column("supplier", width=160, anchor="w")
+        self.tree_po.column("order_date", width=105, anchor="center")
+        self.tree_po.column("exp_date", width=105, anchor="center")
         self.tree_po.column("term", width=65, anchor="center")
-        self.tree_po.column("due_date", width=95, anchor="center")
-        self.tree_po.column("created_by", width=110, anchor="w")
+        self.tree_po.column("due_date", width=105, anchor="center")
+        self.tree_po.column("total", width=120, anchor="e")
+        self.tree_po.column("status", width=95, anchor="center")
+        self.tree_po.column("created_by", width=115, anchor="w")
 
         sb = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree_po.yview)
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_po.xview)
@@ -206,47 +184,8 @@ class ProcurementPOView(tk.Frame):
         if hasattr(self, "btn_print") and self.btn_print.winfo_exists():
             self.btn_print.configure(state=st)
 
-        can_bpb = False
-        if has_sel:
-            sel_id = self.tree_po.selection()[0]
-            po = next((p for p in self.po_list if str(p.get("id")) == str(sel_id)), None)
-            if po and (po.get("status") in ("ORDERED", "PARTIAL_RECEIVED") or po.get("can_bpb")):
-                can_bpb = True
-        if hasattr(self, "btn_create_bpb") and self.btn_create_bpb.winfo_exists():
-            self.btn_create_bpb.configure(state="normal" if can_bpb else "disabled")
-
-    def open_bpb_for_selected_po(self, po=None):
-        """Buka proses Penerimaan Barang (BPB) untuk PO terpilih, baik via switch tab atau instansiasi view"""
-        if not po:
-            sel = self.tree_po.selection()
-            if not sel:
-                messagebox.showinfo("Pilih PO", "Pilih baris Purchase Order yang ingin diproses penerimaan barangnya (BPB)!", parent=self)
-                return
-            po = next((p for p in self.po_list if str(p.get("id")) == str(sel[0])), None)
-            if not po:
-                return
-
-        if po.get("status") not in ("ORDERED", "PARTIAL_RECEIVED") and not po.get("can_bpb"):
-            messagebox.showinfo(
-                "Status PO",
-                f"Purchase Order {po.get('po_no', '-')} berstatus '{po.get('status', '-')}' dan sudah tidak dapat diproses penerimaan barangnya.",
-                parent=self
-            )
-            return
-
-        po_id = po.get("id")
-        if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
-            self.main_app.switch_to_tab("procurement_gr")
-            gr_view = getattr(self.main_app, "views", {}).get("procurement_gr")
-            if gr_view and hasattr(gr_view, "open_add_gr_dialog"):
-                self.after(100, lambda: gr_view.open_add_gr_dialog(preferred_po_id=po_id))
-        else:
-            from desktop.views.procurement_gr_view import ProcurementGRView
-            gr_view = ProcurementGRView(self, getattr(self, "main_app", None))
-            gr_view.open_add_gr_dialog(preferred_po_id=po_id)
-
     def _reset_po_filters(self):
-        self.cb_po_filter.current(0)
+        self.cb_po_filter.set("ALL")
         self.cb_po_supp_filter.set("Semua Supplier")
         self.ent_search_po.delete(0, "end")
         self.load_data()
@@ -261,57 +200,17 @@ class ProcurementPOView(tk.Frame):
             start_num = (self.paginator_po.current_page - 1) * self.paginator_po.page_size
 
         for idx, p in enumerate(self.po_list):
-            items = p.get("items", []) or []
-            tot_q = p.get("total_qty")
-            rec_q = p.get("total_received_qty")
-            rem_q = p.get("total_remaining_qty")
-            if tot_q is None:
-                tot_q = sum(int(it.get("ordered_qty", 0) or 0) for it in items)
-            if rec_q is None:
-                rec_q = sum(int(it.get("received_qty", 0) or 0) for it in items)
-            if rem_q is None:
-                rem_q = max(0, tot_q - rec_q)
-
-            qty_summary_str = f"{tot_q} / {rec_q} / {rem_q}"
-
-            rec_stat = p.get("receipt_status")
-            if not rec_stat:
-                st = str(p.get("status", "")).upper()
-                if st == "RECEIVED":
-                    rec_stat = "Selesai Diterima"
-                elif st == "PARTIAL_RECEIVED" or (rec_q > 0 and rem_q > 0):
-                    rec_stat = "Diterima Sebagian"
-                elif st == "ORDERED":
-                    rec_stat = "Belum Diterima"
-                elif st == "CANCELLED":
-                    rec_stat = "Dibatalkan"
-                else:
-                    rec_stat = st or "-"
-            else:
-                if rec_stat == "RECEIVED":
-                    rec_stat = "Selesai Diterima"
-                elif rec_stat == "PARTIAL":
-                    rec_stat = "Diterima Sebagian"
-                elif rec_stat == "PENDING":
-                    rec_stat = "Belum Diterima"
-
-            bpb_str = p.get("bpb_no") or "-"
-            if bpb_str == "-" and p.get("bpb_list"):
-                bpb_str = ", ".join(p.get("bpb_list"))
-
             self.tree_po.insert("", "end", iid=str(p["id"]), values=(
                 start_num + idx + 1,
                 p["po_no"],
                 p.get("pr_no") or p.get("request_no") or "-",
                 p.get("supplier_name", "-"),
                 p["order_date"],
-                format_rupiah(p["grand_total"]),
-                qty_summary_str,
-                p["status"],
-                rec_stat,
-                bpb_str,
+                p.get("expected_delivery_date", "-"),
                 p.get("payment_term", p.get("payment_terms", "TEMPO")),
                 p.get("payment_due_date", p.get("due_date", "-")),
+                format_rupiah(p["grand_total"]),
+                p["status"],
                 p.get("created_by_name", p.get("created_by", "Admin"))
             ), tags=(get_zebra_tag(idx),))
 
@@ -339,13 +238,12 @@ class ProcurementPOView(tk.Frame):
 
         store_id = client_config.get("store_id", 1)
         flt = self.cb_po_filter.get()
-        flt_key = flt.split()[0] if flt else "ALL"
         supp_flt = self.cb_po_supp_filter.get()
         q = self.ent_search_po.get().strip()
         page = self.paginator_po.current_page
         eff_limit = None if self.paginator_po.current_page_size_str == "Semua" else self.paginator_po.page_size
         supp_id = self._resolve_supplier_id(supp_flt)
-        status_param = flt_key if flt_key and flt_key != "ALL" else None
+        status_param = flt if flt and flt != "ALL" else None
 
         def _task():
             # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
@@ -1210,13 +1108,6 @@ class ProcurementPOView(tk.Frame):
         )
         btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
 
-        if po.get("status") in ("ORDERED", "PARTIAL_RECEIVED") or po.get("can_bpb"):
-            btn_bpb_in = create_btn_success(
-                bottom_bar, text="+ Terima Barang (BPB)", size="sm",
-                command=lambda: [dlg.destroy(), self.open_bpb_for_selected_po(po)]
-            )
-            btn_bpb_in.pack(side="right", padx=(SP_0, SP_10))
-
         # 3. MAIN CARD CONTAINER
         card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
@@ -1251,14 +1142,6 @@ class ProcurementPOView(tk.Frame):
         c1_r1_b.pack(fill="x", pady=SP_2)
         tk.Label(c1_r1_b, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(c1_r1_b, text=po.get("pr_no") or po.get("request_no") or "-", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
-
-        bpb_ref_str = po.get("bpb_no") or "-"
-        if bpb_ref_str == "-" and po.get("bpb_list"):
-            bpb_ref_str = ", ".join(po.get("bpb_list"))
-        c1_r1_c = tk.Frame(col1, bg=BG_INPUT_MUTED)
-        c1_r1_c.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r1_c, text="Ref. BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r1_c, text=bpb_ref_str, font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c1_r2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r2.pack(fill="x", pady=SP_2)
@@ -1296,51 +1179,16 @@ class ProcurementPOView(tk.Frame):
 
         c3_r1 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         c3_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c3_r1, text="Status PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=12, anchor="w").pack(side="left")
+        tk.Label(c3_r1, text="Status PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         lbl_status = tk.Label(
             c3_r1, text=f"  {po.get('status', '-')}  ",
             font=(FONT_NAME, 9, "bold"), fg=st_fg, bg=st_bg, relief="solid", bd=1, padx=SP_6, pady=SP_2
         )
         lbl_status.pack(side="left")
 
-        rec_stat = po.get("receipt_status")
-        if not rec_stat:
-            st = str(po.get("status", "")).upper()
-            if st == "RECEIVED":
-                rec_stat = "Selesai Diterima"
-            elif st == "PARTIAL_RECEIVED":
-                rec_stat = "Diterima Sebagian"
-            elif st == "ORDERED":
-                rec_stat = "Belum Diterima"
-            else:
-                rec_stat = st or "-"
-        else:
-            if rec_stat == "RECEIVED":
-                rec_stat = "Selesai Diterima"
-            elif rec_stat == "PARTIAL":
-                rec_stat = "Diterima Sebagian"
-            elif rec_stat == "PENDING":
-                rec_stat = "Belum Diterima"
-
-        rec_colors = {
-            "Selesai Diterima": (BG_SUCCESS, COLOR_GREEN_HOVER),
-            "Diterima Sebagian": (BG_WARNING, COLOR_YELLOW_HOVER),
-            "Belum Diterima": (BG_INFO_CONTAINER, TEXT_INFO)
-        }
-        r_bg, r_fg = rec_colors.get(rec_stat, (BG_MODAL_CANVAS, TEXT_MUTED))
-
-        c3_r1_b = tk.Frame(col3, bg=BG_INPUT_MUTED)
-        c3_r1_b.pack(fill="x", pady=SP_2)
-        tk.Label(c3_r1_b, text="Penerimaan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=12, anchor="w").pack(side="left")
-        lbl_rec_status = tk.Label(
-            c3_r1_b, text=f"  {rec_stat}  ",
-            font=(FONT_NAME, 9, "bold"), fg=r_fg, bg=r_bg, relief="solid", bd=1, padx=SP_6, pady=SP_2
-        )
-        lbl_rec_status.pack(side="left")
-
         c3_r2 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         c3_r2.pack(fill="x", pady=SP_2)
-        tk.Label(c3_r2, text="Pembuat PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=12, anchor="w").pack(side="left")
+        tk.Label(c3_r2, text="Pembuat PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(c3_r2, text=po.get("created_by_name", po.get("created_by", "Admin")), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Rekapan Summary Box
@@ -1383,25 +1231,21 @@ class ProcurementPOView(tk.Frame):
         tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
 
-        cols = ("no", "barcode", "name", "qty", "received_qty", "remaining_qty", "price", "subtotal")
+        cols = ("no", "barcode", "name", "qty", "price", "subtotal")
         tree_dtl = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=8)
         tree_dtl.heading("no", text="No.")
         tree_dtl.heading("barcode", text="Barcode")
         tree_dtl.heading("name", text="Nama Produk")
         tree_dtl.heading("qty", text="Qty Order")
-        tree_dtl.heading("received_qty", text="Qty Diterima (BPB)")
-        tree_dtl.heading("remaining_qty", text="Qty Sisa")
         tree_dtl.heading("price", text="Harga Satuan")
         tree_dtl.heading("subtotal", text="Subtotal Estimasi")
 
-        tree_dtl.column("no", width=36, minwidth=36, anchor="center")
-        tree_dtl.column("barcode", width=120, minwidth=100, anchor="center")
-        tree_dtl.column("name", width=250, minwidth=180, anchor="w")
-        tree_dtl.column("qty", width=95, minwidth=75, anchor="center")
-        tree_dtl.column("received_qty", width=110, minwidth=85, anchor="center")
-        tree_dtl.column("remaining_qty", width=95, minwidth=75, anchor="center")
-        tree_dtl.column("price", width=120, minwidth=95, anchor="e")
-        tree_dtl.column("subtotal", width=135, minwidth=110, anchor="e")
+        tree_dtl.column("no", width=40, minwidth=40, anchor="center")
+        tree_dtl.column("barcode", width=130, minwidth=110, anchor="center")
+        tree_dtl.column("name", width=280, minwidth=200, anchor="w")
+        tree_dtl.column("qty", width=110, minwidth=80, anchor="center")
+        tree_dtl.column("price", width=130, minwidth=100, anchor="e")
+        tree_dtl.column("subtotal", width=150, minwidth=120, anchor="e")
 
         sb_dtl_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_dtl.yview)
         sb_dtl_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_dtl.xview)
@@ -1412,20 +1256,12 @@ class ProcurementPOView(tk.Frame):
         sb_dtl_y.pack(side="right", fill="y")
 
         for idx, it in enumerate(items):
-            u = it.get("unit", "PCS")
-            q_ord = it.get("ordered_qty", 0)
-            q_rec = it.get("received_qty", 0)
-            q_rem = it.get("remaining_qty", max(0, q_ord - q_rec))
-            qty_str = f"{q_ord} {u}"
-            rec_str = f"{q_rec} {u}"
-            rem_str = f"{q_rem} {u}"
+            qty_str = f"{it.get('ordered_qty', 0)} {it.get('unit', 'PCS')}"
             tree_dtl.insert("", "end", values=(
                 idx + 1,
                 it.get("barcode", "-"),
                 it.get("product_name", "-"),
                 qty_str,
-                rec_str,
-                rem_str,
                 format_rupiah(it.get("buy_price", 0)),
                 format_rupiah(it.get("subtotal", 0))
             ), tags=(get_zebra_tag(idx),))

@@ -75,14 +75,15 @@ def get_active_shift(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
     )
+    shift = None
     if register_no:
-        shift = query.filter(ShiftLog.register_no == register_no).first()
-        if not shift:
-            # Fallback: jika kasir memiliki shift aktif di register lain (misal perbedaan nama station / register),
-            # gunakan shift aktif kasir tersebut agar tidak terjadi status gantung / deadlock di POS.
-            shift = query.first()
-    else:
-        shift = query.first()
+        shift = query.filter(ShiftLog.register_no == register_no).order_by(ShiftLog.id.desc()).first()
+
+    # Fallback resiliency: Jika shift dengan register_no persis tidak ditemukan
+    # tetapi kasir memiliki shift berstatus OPEN (misal perbedaan station_id POS-01 vs POS-02),
+    # tetap kembalikan shift aktif kasir agar tidak deadlock / tidak salah baca.
+    if not shift:
+        shift = query.order_by(ShiftLog.id.desc()).first()
 
     if not shift:
         return {"has_active_shift": False, "shift": None}
@@ -511,7 +512,9 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
     gross_items = to_decimal(agg.gross_items if agg else 0)
     line_discounts = to_decimal(agg.line_discounts if agg else 0)
     promo_discounts = to_decimal(promo_disc)
-    total_discount = line_discounts + promo_discounts
+    # Transaction.discount_promo pada header sudah mencakup akumulasi diskon baris (line_discounts).
+    # Gunakan nilai maksimum agar tidak terjadi penghitungan ganda (double-counting) diskon.
+    total_discount = max(line_discounts, promo_discounts)
     tot_cogs = to_decimal(agg.tot_cogs if agg else 0)
 
     # Retur penjualan selama shift berjalan

@@ -322,7 +322,11 @@ class POSSalesReturnModal(StandardModal):
         for idx, item in enumerate(raw_items, start=1):
             p_id = item.get("product_id") or idx
             qty_orig = int(item.get("qty", 1))
-            unit_price = float(item.get("sell_price", 0))
+            unit_price = float(
+                item.get("net_unit_price") if item.get("net_unit_price") is not None else (
+                    item.get("price") if item.get("price") is not None else item.get("sell_price", 0)
+                )
+            )
 
             self.return_items_state[p_id] = {
                 "product_id": p_id,

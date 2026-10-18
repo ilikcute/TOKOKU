@@ -6,7 +6,10 @@ from sqlalchemy.orm import sessionmaker, Session
 
 from main import app
 from app.database import get_db, Base
-from app.models import User, Role, WarehouseStore, Unit, Category, Product, Transaction
+from app.models import (
+    User, Role, WarehouseStore, Unit, Category, Product,
+    Transaction, TransactionPayment, JournalEntry, JournalLine, ProductAvgCost
+)
 from app.auth import get_password_hash, create_access_token
 from app.seed_data import seed_initial_data
 
@@ -154,6 +157,12 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
 
     products = db_new.query(Product).all()
     assert len(products) >= 9
+
+    assert db_new.query(Transaction).count() == 0
+    assert db_new.query(TransactionPayment).count() == 0
+    assert db_new.query(JournalEntry).count() == 0
+    assert db_new.query(JournalLine).count() == 0
+    assert db_new.query(ProductAvgCost).count() == 0
     db_new.close()
 
 

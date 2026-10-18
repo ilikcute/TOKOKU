@@ -232,19 +232,28 @@ class Product(Base):
     def generate_next_code(cls, db_session) -> str:
         """
         Menghasilkan Kode Produk unik 8 digit berikutnya (00000001 s.d 99999999).
+        ⚡ OPTIMASI 100K+ SKU (O(1) Memory): Tidak lagi memuat seluruh `cls.code` (.all())
+        ke memori RAM, melainkan hanya memeriksa kandidat kode tertinggi di database.
         """
         from sqlalchemy import func
         max_id = db_session.query(func.max(cls.id)).scalar() or 0
-        all_codes = db_session.query(cls.code).all()
-        highest = max_id
-        for (c,) in all_codes:
+        highest = int(max_id)
+
+        top_codes = (
+            db_session.query(cls.code)
+            .filter(cls.code.isnot(None), func.length(cls.code) <= 8)
+            .order_by(func.length(cls.code).desc(), cls.code.desc())
+            .limit(250)
+            .all()
+        )
+        for (c,) in top_codes:
             if c and str(c).strip().isdigit():
                 val = int(str(c).strip())
-                if val > highest:
+                if val < 90000000 and val > highest:
                     highest = val
         next_val = highest + 1
         candidate = f"{next_val:08d}"
-        while db_session.query(cls).filter(cls.code == candidate).first():
+        while db_session.query(cls.id).filter(cls.code == candidate).first():
             next_val += 1
             candidate = f"{next_val:08d}"
         return candidate
@@ -696,25 +705,6 @@ class Transaction(Base):
         Index("idx_trx_created_id", desc("created_at"), desc("id")),
     )
 
-class TransactionPayment(Base):
-    """
-    Rincian multi-tender pembayaran campuran (Split Bill):
-    Mencatat pemecahan pembayaran antara Tunai, QRIS, Kartu Debit EDC, dan Kredit/Tempo.
-    """
-    __tablename__ = "transaction_payments"
-    id = Column(Integer, primary_key=True, index=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False, index=True)
-    payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
-    amount = Column(Numeric(15, 2), nullable=False)
-    reference_no = Column(String(100), nullable=True) # RRN QRIS, EDC approval code, dll.
-    created_at = Column(DateTime, default=datetime.now)
-
-    transaction = relationship("Transaction", back_populates="payments")
-
-    __table_args__ = (
-        Index("idx_tp_trx_method", "transaction_id", "payment_method"),
-    )
-
 class TransactionDetail(Base):
     __tablename__ = "transaction_details"
     id = Column(Integer, primary_key=True, index=True)
@@ -747,6 +737,23 @@ class TransactionDetail(Base):
     __table_args__ = (
         Index("idx_td_trx_prod", "transaction_id", "product_id"),
     )
+
+
+class TransactionPayment(Base):
+    """
+    ⚡ SPLIT-BILL-001: Rincian pembayaran multi-metode (Split Bill) per transaksi POS.
+    Mendukung kombinasi Tunai (CASH), QRIS, Kartu EDC (DEBIT), dan Piutang (CREDIT) dalam satu struk.
+    """
+    __tablename__ = "transaction_payments"
+    id = Column(Integer, primary_key=True, index=True)
+    transaction_id = Column(Integer, ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False, index=True)
+    payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
+    amount = Column(Numeric(15, 2), default=0.00, nullable=False)       # Porsi tagihan bersih untuk metode ini
+    pay_amount = Column(Numeric(15, 2), default=0.00, nullable=False)   # Nominal uang diterima (khusus CASH bisa > amount)
+    reference_no = Column(String(100), nullable=True)                   # RRN QRIS / Kode Approval EDC
+    created_at = Column(DateTime, default=datetime.now)
+
+    transaction = relationship("Transaction", back_populates="payments")
 
 # -----------------------------------------------------------------------------
 # CLOSE THE DAY / END OF DAY (Z-REPORT) MODEL

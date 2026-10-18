@@ -305,7 +305,20 @@ def post_eod_batch(
         g_amt = quantize_money(to_decimal(t.grand_total))
         tot_grand_total += g_amt
         p_meth = t.payment_method
-        if p_meth in sales_by_method:
+        t_payments = getattr(t, "payments", None) or []
+        if p_meth == PaymentMethodEnum.SPLIT and t_payments:
+            allocated_sum = Decimal("0.00")
+            for sp in t_payments:
+                sp_m = sp.payment_method
+                sp_a = quantize_money(to_decimal(sp.amount or 0.0))
+                if sp_m in sales_by_method:
+                    sales_by_method[sp_m] += sp_a
+                else:
+                    sales_by_method[PaymentMethodEnum.CASH] += sp_a
+                allocated_sum += sp_a
+            if allocated_sum != g_amt:
+                sales_by_method[PaymentMethodEnum.CASH] += quantize_money(g_amt - allocated_sum)
+        elif p_meth in sales_by_method:
             sales_by_method[p_meth] += g_amt
         else:
             sales_by_method[PaymentMethodEnum.CASH] += g_amt

@@ -154,8 +154,8 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     end_dt = datetime.combine(closing_date, datetime.max.time())
     prev_date = closing_date - timedelta(days=1)
 
-    # Ambil seluruh produk aktif
-    products = db.query(Product).filter(Product.is_active == True).all()
+    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
+    products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
 
     # Ambil saldo akhir hari kemarin sebagai baseline saldo awal
     prev_balances_q = db.query(DailyStockBalance).filter(
@@ -219,41 +219,47 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
     processed_count = 0
     now = datetime.now()
 
-    # APP-001 OPTIMIZATION: Single batch aggregation for missing opening balances
+    # APP-001 + 100K+ SKU OPTIMIZATION: Chunked batch aggregation for missing opening balances
     missing_prev_ids = [p.id for p in products if p.id not in prev_map]
     opening_calc_map = {}
     if missing_prev_ids:
-        in_before_rows = db.query(
-            StockMovement.product_id,
-            func.coalesce(func.sum(StockMovement.qty), 0)
-        ).filter(
-            StockMovement.product_id.in_(missing_prev_ids),
-            StockMovement.to_store_id == store_id,
-            StockMovement.created_at < start_dt
-        ).group_by(StockMovement.product_id).all()
-        in_before_map = dict(in_before_rows)
+        in_before_map = {}
+        out_before_map = {}
+        adj_before_map = {}
+        CHUNK_IN_SIZE = 5000
+        for i in range(0, len(missing_prev_ids), CHUNK_IN_SIZE):
+            id_chunk = missing_prev_ids[i:i + CHUNK_IN_SIZE]
+            in_before_rows = db.query(
+                StockMovement.product_id,
+                func.coalesce(func.sum(StockMovement.qty), 0)
+            ).filter(
+                StockMovement.product_id.in_(id_chunk),
+                StockMovement.to_store_id == store_id,
+                StockMovement.created_at < start_dt
+            ).group_by(StockMovement.product_id).all()
+            in_before_map.update(dict(in_before_rows))
 
-        # ⚡ INV-001: Use func.abs(StockMovement.qty) so outbound quantity is positive
-        out_before_rows = db.query(
-            StockMovement.product_id,
-            func.coalesce(func.sum(func.abs(StockMovement.qty)), 0)
-        ).filter(
-            StockMovement.product_id.in_(missing_prev_ids),
-            StockMovement.from_store_id == store_id,
-            StockMovement.created_at < start_dt
-        ).group_by(StockMovement.product_id).all()
-        out_before_map = dict(out_before_rows)
+            # ⚡ INV-001: Use func.abs(StockMovement.qty) so outbound quantity is positive
+            out_before_rows = db.query(
+                StockMovement.product_id,
+                func.coalesce(func.sum(func.abs(StockMovement.qty)), 0)
+            ).filter(
+                StockMovement.product_id.in_(id_chunk),
+                StockMovement.from_store_id == store_id,
+                StockMovement.created_at < start_dt
+            ).group_by(StockMovement.product_id).all()
+            out_before_map.update(dict(out_before_rows))
 
-        adj_before_rows = db.query(
-            StockMovement.product_id,
-            func.coalesce(func.sum(StockMovement.qty), 0)
-        ).filter(
-            StockMovement.product_id.in_(missing_prev_ids),
-            StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
-            or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
-            StockMovement.created_at < start_dt
-        ).group_by(StockMovement.product_id).all()
-        adj_before_map = dict(adj_before_rows)
+            adj_before_rows = db.query(
+                StockMovement.product_id,
+                func.coalesce(func.sum(StockMovement.qty), 0)
+            ).filter(
+                StockMovement.product_id.in_(id_chunk),
+                StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
+                or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
+                StockMovement.created_at < start_dt
+            ).group_by(StockMovement.product_id).all()
+            adj_before_map.update(dict(adj_before_rows))
 
         for mid in missing_prev_ids:
             in_b = in_before_map.get(mid, 0)
@@ -374,7 +380,9 @@ def generate_daily_stock_snapshot(db: Session, store_id: int, closing_date: date
         processed_count += 1
 
     if new_daily_records:
-        db.bulk_insert_mappings(DailyStockBalance, new_daily_records)
+        BULK_CHUNK = 2000
+        for i in range(0, len(new_daily_records), BULK_CHUNK):
+            db.bulk_insert_mappings(DailyStockBalance, new_daily_records[i:i + BULK_CHUNK])
     db.flush()
     logger.info(f"[EOD LEDGER] Snapshot harian toko #{store_id} tgl {closing_date} berhasil diproses ({processed_count} produk).")
 
@@ -399,7 +407,8 @@ def generate_monthly_stock_snapshot(
     first_date = date(year, month, 1)
     last_date = date(year, month, last_day)
 
-    products = db.query(Product).filter(Product.is_active == True).all()
+    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
+    products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
     processed_count = 0
     now = datetime.now()
 

@@ -324,8 +324,10 @@ class POSSalesReturnView(tk.Frame):
         for idx, item in enumerate(raw_items, start=1):
             p_id = item.get("product_id") or idx
             q_orig = item.get("qty", 0)
-            u_price = item.get("price", 0.0)
-            p_name = item.get("product_name", "-")
+            u_price = item.get("net_unit_price") if item.get("net_unit_price") is not None else (
+                item.get("price") if item.get("price") is not None else item.get("sell_price", 0.0)
+            )
+            p_name = item.get("product_name") or item.get("name") or "-" 
             bcode = item.get("barcode", "-")
             unit_name = item.get("unit", "PCS")
 

@@ -12,17 +12,19 @@ from app.models import (
     Promotion, Customer, ProductStock, StockMovement,
     DailyStockBalance, MonthlyStockBalance, PriceTagQueue,
     StockOpnameSession, StockOpnameItem, StockOpnameRevision,
-    ShiftLog, CashMovement, Transaction, TransactionDetail,
+    ShiftLog, CashMovement, Transaction, TransactionDetail, TransactionPayment,
     DailyClosing, MonthlyClosing, POSTerminal, Supplier,
     PurchaseRequest, PurchaseRequestDetail, PurchaseOrder,
     PurchaseOrderDetail, GoodsReceipt, GoodsReceiptDetail,
     PurchaseReturn, PurchaseReturnDetail,
     SalesReturn, SalesReturnDetail,
-    AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment
+    AccountsPayable, PayableInstallment, AccountsReceivable, ReceivableInstallment,
+    JournalEntry, JournalLine, ProductAvgCost
 )
 
 from app.auth import get_current_user, require_permission, verify_password
 from app.seed_data import seed_initial_data
+from app.services.account_seed import seed_default_chart_of_accounts
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["Settings & Maintenance"])
@@ -95,9 +97,11 @@ def execute_database_factory_reset(
         else:
             db.execute(text("PRAGMA foreign_keys = OFF;"))
 
-        # 3. Hapus seluruh record dari semua tabel operasional, transaksi, dan master data
+        # 3. Hapus seluruh record dari semua tabel operasional, jurnal akuntansi, transaksi, dan master data
         if is_mysql:
             table_names = [
+                "journal_lines", "journal_entries",
+                "product_avg_costs",
                 "payable_installments", "accounts_payable",
                 "receivable_installments", "accounts_receivable",
                 "sales_return_details", "sales_returns",
@@ -105,7 +109,7 @@ def execute_database_factory_reset(
                 "goods_receipt_details", "goods_receipts",
                 "purchase_order_details", "purchase_orders",
                 "purchase_request_details", "purchase_requests",
-                "transaction_details", "transactions",
+                "transaction_payments", "transaction_details", "transactions",
                 "cash_movements", "shift_logs",
                 "daily_closings", "monthly_closings",
                 "stock_opname_revisions", "stock_opname_items", "stock_opname_sessions",
@@ -122,6 +126,9 @@ def execute_database_factory_reset(
                     logger.debug(f"Truncate {tbl} fallback: {ex_t}")
                     db.execute(text(f"DELETE FROM `{tbl}`;"))
         else:
+            db.query(JournalLine).delete(synchronize_session=False)
+            db.query(JournalEntry).delete(synchronize_session=False)
+            db.query(ProductAvgCost).delete(synchronize_session=False)
             db.query(PayableInstallment).delete(synchronize_session=False)
             db.query(AccountsPayable).delete(synchronize_session=False)
             db.query(ReceivableInstallment).delete(synchronize_session=False)
@@ -136,6 +143,7 @@ def execute_database_factory_reset(
             db.query(PurchaseOrder).delete(synchronize_session=False)
             db.query(PurchaseRequestDetail).delete(synchronize_session=False)
             db.query(PurchaseRequest).delete(synchronize_session=False)
+            db.query(TransactionPayment).delete(synchronize_session=False)
             db.query(TransactionDetail).delete(synchronize_session=False)
             db.query(Transaction).delete(synchronize_session=False)
             db.query(CashMovement).delete(synchronize_session=False)
@@ -174,8 +182,9 @@ def execute_database_factory_reset(
         db.commit()
         logger.info("Pembersihan tabel database selesai. Memulai restore data default...")
 
-        # 5. Restore User, Role, Store, Racks, Units, Categories, & Sample Products
+        # 5. Restore User, Role, Store, Racks, Units, Categories, Sample Products, & Chart of Accounts
         seed_initial_data(db, include_sample_products=payload.include_sample_products)
+        seed_default_chart_of_accounts(db)
         db.commit()
         db.expunge_all()
 

@@ -1,13 +1,10 @@
 import os
 import json
 import logging
-import sqlite3
-import threading
 from datetime import datetime, date
 from decimal import Decimal
-from sqlalchemy import create_engine, event, text, inspect
+from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.models import (
@@ -22,11 +19,16 @@ SQLITE_DB_PATH = os.path.abspath("tokoku.db")
 SQLITE_URL = f"sqlite:///{SQLITE_DB_PATH}"
 SYNC_METADATA_FILE = os.path.abspath("sync_metadata.json")
 
+import threading
+from sqlalchemy.pool import NullPool
+
 # Thread-safe lock untuk memastikan hanya satu proses sinkronisasi SQLite yang berjalan dalam satu waktu
 _SYNC_LOCK = threading.Lock()
 
 def get_sqlite_engine(enable_fk: bool = True):
     eng = create_engine(SQLITE_URL, connect_args={"check_same_thread": False, "timeout": 60}, poolclass=NullPool)
+    from sqlalchemy import event
+    import sqlite3
 
     @event.listens_for(eng, "connect")
     def _configure_sqlite_conn(dbapi_connection, connection_record):
@@ -223,29 +225,32 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
         sqlite_db.commit()
 
         # 4. Masukkan data master baru dari MySQL ke SQLite secara Dependency Order (parent ke child)
+        # ⚡ OPTIMASI 100K+ SKU: Streaming bertahap (yield_per) per 1.000 baris agar konsumsi RAM konstan O(1)
+        CHUNK_SIZE = 1000
         for model_cls, table_name in master_models:
-            src_rows = mysql_db.query(model_cls).all()
+            col_names = [col.name for col in model_cls.__table__.columns]
+            batch_dicts = []
+            total_copied = 0
 
-            bulk_dicts = []
-            for row in src_rows:
-                # Salin attribute dict bersih (kecuali relationship instance)
-                row_dict = {}
-                for col in model_cls.__table__.columns:
-                    val = getattr(row, col.name, None)
-                    row_dict[col.name] = val
-                bulk_dicts.append(row_dict)
-
-            if bulk_dicts:
-                # Chunked insert per 1,000 baris untuk efisiensi dan keamanan database SQLite
-                CHUNK_SIZE = 1000
-                for i in range(0, len(bulk_dicts), CHUNK_SIZE):
-                    sqlite_db.bulk_insert_mappings(model_cls, bulk_dicts[i:i + CHUNK_SIZE])
+            for row in mysql_db.query(model_cls).yield_per(CHUNK_SIZE):
+                row_dict = {col_name: getattr(row, col_name, None) for col_name in col_names}
+                batch_dicts.append(row_dict)
+                if len(batch_dicts) >= CHUNK_SIZE:
+                    sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
                     sqlite_db.commit()
+                    total_copied += len(batch_dicts)
+                    batch_dicts.clear()
+
+            if batch_dicts:
+                sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
+                sqlite_db.commit()
+                total_copied += len(batch_dicts)
+                batch_dicts.clear()
             else:
                 sqlite_db.commit()
 
-            synced_counts[table_name] = len(src_rows)
-            logger.info(f"Synced {len(src_rows)} records into SQLite `{table_name}`.")
+            synced_counts[table_name] = total_copied
+            logger.info(f"Synced {total_copied} records into SQLite `{table_name}`.")
 
         # 5. Aktifkan kembali Foreign Key checks setelah seluruh data master terpasang
         sqlite_db.execute(text("PRAGMA foreign_keys = ON;"))

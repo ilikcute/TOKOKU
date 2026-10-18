@@ -946,13 +946,17 @@ def get_tax_details(
 
     sales_returns = []
     for sr in sr_rows:
+        sr_total = float(getattr(sr, "total_amount", None) or getattr(sr, "total_refund", None) or 0.0)
+        sr_tax = float(sr.tax_amount or 0.0)
         sales_returns.append({
             "id": sr.id,
             "return_no": sr.return_no,
             "return_date": sr.return_date.strftime("%Y-%m-%d") if sr.return_date else "-",
             "ref_transaction_no": sr.transaction.transaction_no if sr.transaction else "-",
-            "total_refund": float(sr.total_refund or 0.0),
-            "tax_amount": float(sr.tax_amount or 0.0),
+            "total_refund": sr_total,
+            "total_amount": sr_total,
+            "dpp": round(max(0.0, sr_total - sr_tax), 2),
+            "tax_amount": sr_tax,
             "notes": sr.notes or "-",
         })
 

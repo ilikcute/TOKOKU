@@ -746,6 +746,47 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-160", "Backfill purchase_orders.pr_no from purchase_requests", "UPDATE purchase_orders SET pr_no = (SELECT request_no FROM purchase_requests WHERE purchase_requests.id = purchase_orders.request_id) WHERE request_id IS NOT NULL AND (pr_no IS NULL OR pr_no = '');"),
         MigrationStep("MIG-161", "Backfill goods_receipts.po_no from purchase_orders", "UPDATE goods_receipts SET po_no = (SELECT po_no FROM purchase_orders WHERE purchase_orders.id = goods_receipts.po_id) WHERE po_id IS NOT NULL AND (po_no IS NULL OR po_no = '');"),
         MigrationStep("MIG-162", "Seed account 1401 PPN Masukan and remap historical BPB/Return VAT lines from 1502", _migrate_ppn_masukan_account_1401),
+        # 36. ⚡ SPLIT-BILL-001: Dukungan Pembayaran Split Bill Multi-Metode pada POS
+        MigrationStep(
+            "MIG-163",
+            "Extend transactions.payment_method ENUM with SPLIT (MySQL)",
+            "ALTER TABLE transactions MODIFY COLUMN payment_method ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT') NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-164",
+            "Create transaction_payments table for Split Bill (MySQL)",
+            """
+            CREATE TABLE IF NOT EXISTS transaction_payments (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                transaction_id INT NOT NULL,
+                payment_method ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT') NOT NULL,
+                amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                pay_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                reference_no VARCHAR(100) NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_tp_trx (transaction_id),
+                CONSTRAINT fk_tp_trx FOREIGN KEY (transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-164-SQLITE",
+            "Create transaction_payments table for Split Bill (SQLite)",
+            """
+            CREATE TABLE IF NOT EXISTS transaction_payments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                transaction_id INTEGER NOT NULL,
+                payment_method VARCHAR(20) NOT NULL,
+                amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                pay_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                reference_no VARCHAR(100) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            """,
+            dialect="sqlite"
+        ),
     ]
     return steps
 

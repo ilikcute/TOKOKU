@@ -668,7 +668,7 @@ class MasterPromoView(tk.Frame):
         tk.Label(f_tier, text="Uji Simulasi Konsumen:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
         cb_sim_tier = ttk.Combobox(f_tier, values=["REGULAR (0%)", "SILVER (2%)", "GOLD (5%)", "PLATINUM (10%)"], state="readonly", width=16, font=(FONT_NAME, 8))
         cb_sim_tier.pack(side="left")
-        cb_sim_tier.set("PLATINUM (5%)")
+        cb_sim_tier.set("PLATINUM (10%)")
 
         # --- Sub-Card 4: Live Interactive Price & Margin Simulator ---
         card4 = tk.LabelFrame(content_frame, text=" 4. LIVE SIMULATOR HARGA & PROTEKSI MARGIN KONSUMEN ", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -1204,7 +1204,7 @@ class MasterPromoView(tk.Frame):
                     var_floor.set(True)          # Proteksi Floor Price HPP wajib aktif
                     var_auto_pt.set(True)        # Otomatis antrean cetak price tag
                     cb_tier.set("ALL")
-                    cb_sim_tier.set("PLATINUM (5%)")
+                    cb_sim_tier.set("PLATINUM (10%)")
 
             # -------------------------------------------------------------
             # Skenario 2: Potongan Langsung (Direct Discount)
@@ -1299,7 +1299,7 @@ class MasterPromoView(tk.Frame):
                     var_floor.set(True)
                     var_auto_pt.set(True)
                     cb_tier.set("ALL")
-                    cb_sim_tier.set("PLATINUM (5%)")
+                    cb_sim_tier.set("PLATINUM (10%)")
 
             # -------------------------------------------------------------
             # Skenario 3: Minimal Belanja (Min Spending)
@@ -1352,7 +1352,7 @@ class MasterPromoView(tk.Frame):
                     var_floor.set(True)
                     var_auto_pt.set(False)
                     cb_tier.set("ALL")
-                    cb_sim_tier.set("PLATINUM (5%)")
+                    cb_sim_tier.set("PLATINUM (10%)")
 
             # Update kalkulasi margin realtime di live simulator
             _run_live_simulation()

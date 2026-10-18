@@ -531,10 +531,10 @@ class ShiftView(tk.Frame):
                 return
 
             shift_num = cb_shift.get().split()[0] + " " + cb_shift.get().split()[1]
-            reg_no = ent_reg.get().strip() or client_config.get("station_id") or "POS-01"
+            reg_no = ent_reg.get().strip() or client_config.get("station_id", "POS-01")
             store_id = client_config.get("store_id", 1)
 
-            # Sinkronkan register/station lokal agar konsisten antar modul
+            # Sinkronkan station_id & register_no lokal agar konsisten di semua view & query API
             client_config["register_no"] = reg_no
             client_config["station_id"] = reg_no
 
@@ -570,6 +570,8 @@ class ShiftView(tk.Frame):
 
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
                 dlg.close_modal()
+                if res and isinstance(res, dict):
+                    self.main_app.active_shift = res.get("shift", res)
 
                 def _after_shift_refresh(_res):
                     if self.main_app.winfo_exists():

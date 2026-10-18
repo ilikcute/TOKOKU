@@ -1446,7 +1446,7 @@ class MainWindow(tk.Tk):
                 self.views["pos"].load_catalog()
 
     def refresh_active_shift(self, on_done_callback=None):
-        station_id = client_config.get("station_id") or client_config.get("register_no", "POS-01")
+        station_id = client_config.get("station_id", "POS-01")
 
         def _fetch():
             return api_client.get_active_shift(register_no=station_id)
@@ -1475,15 +1475,14 @@ class MainWindow(tk.Tk):
 
             if "shift" in self.views and self.active_view_key == "shift":
                 self.views["shift"].refresh_shift_ui()
-
             if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
                 self.views["pos"].update_shift_header()
 
             if callable(on_done_callback):
                 try:
                     on_done_callback(res)
-                except Exception as cb_err:
-                    logger.warning(f"Error pada refresh_active_shift callback: {cb_err}")
+                except Exception:
+                    pass
 
         run_in_background(_fetch, on_done=_update_ui, root=self)
 

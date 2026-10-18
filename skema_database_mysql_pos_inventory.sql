@@ -568,22 +568,6 @@ CREATE INDEX ix_transactions_created_at ON transactions (created_at);
 
 CREATE INDEX idx_trx_created_id ON transactions (created_at DESC, id DESC);
 
-DROP TABLE IF EXISTS transaction_payments;
-CREATE TABLE transaction_payments (
-	id INTEGER NOT NULL AUTO_INCREMENT,
-	transaction_id INTEGER NOT NULL,
-	payment_method VARCHAR(20) NOT NULL,
-	amount NUMERIC(15, 2) NOT NULL,
-	reference_no VARCHAR(100),
-	created_at DATETIME,
-	PRIMARY KEY (id),
-	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE INDEX ix_transaction_payments_id ON transaction_payments (id);
-CREATE INDEX ix_transaction_payments_transaction_id ON transaction_payments (transaction_id);
-CREATE INDEX idx_tp_trx_method ON transaction_payments (transaction_id, payment_method);
-
 DROP TABLE IF EXISTS transaction_details;
 CREATE TABLE transaction_details (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
@@ -999,7 +983,7 @@ CREATE TABLE payable_installments (
 	amount NUMERIC(15, 2) NOT NULL, 
 	discount_amount NUMERIC(15, 2) NOT NULL, 
 	penalty_amount NUMERIC(15, 2) NOT NULL, 
-	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT') NOT NULL, 
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT') NOT NULL, 
 	bank_name VARCHAR(50), 
 	reference_no VARCHAR(100), 
 	notes VARCHAR(255), 
@@ -1072,7 +1056,7 @@ CREATE TABLE receivable_installments (
 	amount NUMERIC(15, 2) NOT NULL, 
 	discount_amount NUMERIC(15, 2) NOT NULL, 
 	penalty_amount NUMERIC(15, 2) NOT NULL, 
-	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT') NOT NULL, 
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT') NOT NULL, 
 	reference_no VARCHAR(100), 
 	notes VARCHAR(255), 
 	created_by INTEGER NOT NULL, 
@@ -1323,34 +1307,47 @@ INSERT IGNORE INTO accounts (id, code, name, account_type, normal_balance, repor
 (5, '1201', 'Piutang Usaha (Pelanggan Tempo)', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
 (6, '1202', 'Cadangan Kerugian Piutang', 'ASET', 'KREDIT', 'Aset Kontra', 0, 1, 1, '1201'),
 (7, '1301', 'Persediaan Barang Dagang', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
-(8, '1401', 'PPN Masukan', 'ASET', 'DEBIT', 'Aset Lancar', 0, 1, 1, NULL),
-(9, '1501', 'Peralatan / Perlengkapan', 'ASET', 'DEBIT', 'Aset Tetap', 0, 1, 1, NULL),
-(10, '1502', 'Akumulasi Penyusutan Peralatan', 'ASET', 'KREDIT', 'Aset Kontra', 0, 1, 1, '1501'),
-(11, '2101', 'Utang Usaha (Supplier)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
-(12, '2102', 'Utang Gaji & Penggajian', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
-(13, '2103', 'Utang Pajak', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
-(14, '2201', 'Utang Bank (Jangka Panjang)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Panjang', 0, 1, 1, NULL),
-(15, '3101', 'Modal Pemilik', 'EKUITAS', 'KREDIT', 'Modal', 0, 1, 1, NULL),
-(16, '3201', 'Ikhtisar Laba Rugi', 'EKUITAS', 'KREDIT', 'Ikhtisar LR', 0, 1, 1, NULL),
-(17, '3301', 'Laba Ditahan', 'EKUITAS', 'KREDIT', 'Laba Ditahan', 0, 1, 1, NULL),
-(18, '3401', 'Prive Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
-(19, '3402', 'Bagi Laba / Dividen Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
-(20, '4101', 'Penjualan Barang', 'PENDAPATAN', 'KREDIT', 'Pendapatan Usaha', 0, 1, 1, NULL),
-(21, '4102', 'Retur Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
-(22, '4103', 'Diskon Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
-(23, '4104', 'Potongan Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
-(24, '4201', 'Pendapatan Lain-lain', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
-(25, '4202', 'Pendapatan Selisih Kas (lebih)', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
-(26, '5101', 'Harga Pokok Penjualan (HPP)', 'BEBAN', 'DEBIT', 'HPP', 0, 1, 1, NULL),
-(27, '6101', 'Beban Gaji', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
-(28, '6102', 'Beban Sewa', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
-(29, '6103', 'Beban Listrik & Air', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
-(30, '6104', 'Beban Lain-lain', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL),
-(31, '6105', 'Beban Penyusutan', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
-(32, '6201', 'Beban Selisih Kas (kurang)', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL);
+(8, '1501', 'Peralatan / Perlengkapan', 'ASET', 'DEBIT', 'Aset Tetap', 0, 1, 1, NULL),
+(9, '1502', 'Akumulasi Penyusutan Peralatan', 'ASET', 'KREDIT', 'Aset Kontra', 0, 1, 1, '1501'),
+(10, '2101', 'Utang Usaha (Supplier)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(11, '2102', 'Utang Gaji & Penggajian', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(12, '2103', 'Utang Pajak', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Pendek', 0, 1, 1, NULL),
+(13, '2201', 'Utang Bank (Jangka Panjang)', 'KEWAJIBAN', 'KREDIT', 'Liabilitas Jangka Panjang', 0, 1, 1, NULL),
+(14, '3101', 'Modal Pemilik', 'EKUITAS', 'KREDIT', 'Modal', 0, 1, 1, NULL),
+(15, '3201', 'Ikhtisar Laba Rugi', 'EKUITAS', 'KREDIT', 'Ikhtisar LR', 0, 1, 1, NULL),
+(16, '3301', 'Laba Ditahan', 'EKUITAS', 'KREDIT', 'Laba Ditahan', 0, 1, 1, NULL),
+(17, '3401', 'Prive Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
+(18, '3402', 'Bagi Laba / Dividen Pemilik', 'EKUITAS', 'DEBIT', 'Modal', 0, 1, 1, '3101'),
+(19, '4101', 'Penjualan Barang', 'PENDAPATAN', 'KREDIT', 'Pendapatan Usaha', 0, 1, 1, NULL),
+(20, '4102', 'Retur Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(21, '4103', 'Diskon Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(22, '4104', 'Potongan Penjualan', 'PENDAPATAN', 'DEBIT', 'Pendapatan Kontra', 0, 1, 1, '4101'),
+(23, '4201', 'Pendapatan Lain-lain', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
+(24, '4202', 'Pendapatan Selisih Kas (lebih)', 'PENDAPATAN', 'KREDIT', 'Pendapatan Lain', 0, 1, 1, NULL),
+(25, '5101', 'Harga Pokok Penjualan (HPP)', 'BEBAN', 'DEBIT', 'HPP', 0, 1, 1, NULL),
+(26, '6101', 'Beban Gaji', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(27, '6102', 'Beban Sewa', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(28, '6103', 'Beban Listrik & Air', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(29, '6104', 'Beban Lain-lain', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL),
+(30, '6105', 'Beban Penyusutan', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL),
+(31, '6201', 'Beban Selisih Kas (kurang)', 'BEBAN', 'DEBIT', 'Beban Lain', 0, 1, 1, NULL);
 
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================================
 -- AKHIR DARI SKEMA DATABASE TOKOKU POS & INVENTORY
 -- ============================================================================
+
+DROP TABLE IF EXISTS transaction_payments;
+CREATE TABLE transaction_payments (
+	id INTEGER NOT NULL AUTO_INCREMENT,
+	transaction_id INTEGER NOT NULL,
+	payment_method ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT') NOT NULL,
+	amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+	pay_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+	reference_no VARCHAR(100),
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (id),
+	INDEX idx_tp_trx (transaction_id),
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

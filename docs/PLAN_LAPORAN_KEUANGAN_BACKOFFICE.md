@@ -331,7 +331,6 @@ CREATE TABLE journal_lines (
 | 1201 | Piutang Usaha (Pelanggan Tempo) | ASET | DEBIT | Aset Lancar | | |
 | 1202 | Cadangan Kerugian Piutang ⚠️ | ASET | **KREDIT** | **Aset Kontra** | | diisi manual bila ada piutang ragu-ragu; Neraca neto |
 | 1301 | Persediaan Barang Dagang | ASET | DEBIT | Aset Lancar | | |
-| 1401 | PPN Masukan | ASET | DEBIT | Aset Lancar | | faktur pajak masukan supplier BPB |
 | 1501 | Peralatan / Perlengkapan | ASET | DEBIT | Aset Tetap | | |
 | 1502 | Akumulasi Penyusutan Peralatan ⚠️ | ASET | **KREDIT** | **Aset Kontra** | | penyusutan → Neraca neto |
 | 2101 | Utang Usaha (Supplier) | KEWAJIBAN | KREDIT | Liabilitas Jangka Pendek | | |
@@ -401,11 +400,11 @@ Dari **query agregat atas `Transaction` hari ini** (bukan total shift): `Σ gran
 
 | Kejadian | source_type / source_ref | Baris jurnal |
 |---|---|---|
-| GR/PB (tempo) | `PURCHASE_RECEIPT` / `receipt_no` | D: 1301 Persediaan · D: 1401 PPN Masukan (bila ada) · K: 2101 Utang Usaha |
-| GR/PB (tunai) | sama | D: 1301 · D: 1401 (bila ada) · K: 1101/1102 |
+| GR/PB (tempo) | `PURCHASE_RECEIPT` / `receipt_no` | D: 1301 Persediaan · K: 2101 Utang Usaha |
+| GR/PB (tunai) | sama | D: 1301 · K: 1101/1102 |
 | Bayar AP (cicilan) | `AP_PAYMENT` / `installment_no` | D: 2101 · K: 1101/1102 |
 | Penerimaan AR | `AR_PAYMENT` / `installment_no` | D: 1101/1102 · K: 1201 |
-| Retur beli | `PURCHASE_RETURN` / `return_no` | D: 2101 · K: 1301 · K: 1401 PPN Masukan (bila ada) *(perpetual — lihat catatan §5.2)* |
+| Retur beli | `PURCHASE_RETURN` / `return_no` | D: 2101 · K: 1301 *(perpetual — lihat catatan §5.2)* |
 | Retur jual | `SALES_RETURN` / `return_no` | D: 4102 Retur Penjualan *(Pendapatan Kontra)* · K: akun penerimaan sesuai `refund_method` (default 1101 Kas; `pos_router.py:1653-1661`); **HPP balik**: D: 1301 · K: 5101 |
 | Kas keluar (expense/paid_out) | `CASH_MOVEMENT` / `movement_no` | D: 6104 · K: 1101 |
 | Kas masuk (other income) | `CASH_MOVEMENT` / `movement_no` | D: 1101 · K: 4201 |

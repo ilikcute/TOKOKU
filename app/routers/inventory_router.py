@@ -137,13 +137,12 @@ def start_stock_opname_session(
                 detail=f"Terjadi benturan nomor KKSO pada database. Silakan coba kembali: {str(ie)}"
             )
 
-    # Query produk target untuk pencatatan saldo awal (Capture Saldo On-Hand)
+    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
     if payload.opname_type == "BY_RACK" and payload.target_rack_id:
-        # Ambil produk yang terdaftar di rak tertentu
-        prods = db.query(Product).filter(
+        prods = db.query(Product.id, Product.buy_price).filter(
             Product.is_active == True,
             or_(
-                Product.display_rack_id == payload.target_rack_id,
+                Product.rack_id == payload.target_rack_id,
                 Product.id.in_(
                     db.query(ProductStock.product_id).filter(
                         ProductStock.warehouse_store_id == payload.store_id,
@@ -153,45 +152,54 @@ def start_stock_opname_session(
             )
         ).all()
     else:
-        # Seluruh produk aktif di toko
-        prods = db.query(Product).filter(Product.is_active == True).all()
+        prods = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
 
     if not prods:
         raise HTTPException(status_code=400, detail="Tidak ada produk aktif yang ditemukan untuk cakupan Stock Opname ini.")
 
-    # Snapshot saldo komputer saat ini per produk (batch GROUP BY, bukan 1 query/produk)
+    # Snapshot saldo komputer saat ini per produk dengan chunked IN query (aman untuk >100k SKU)
     prod_ids = [p.id for p in prods]
     stock_totals = {}
-    if prod_ids:
+    CHUNK_IN_SIZE = 5000
+    for i in range(0, len(prod_ids), CHUNK_IN_SIZE):
+        id_chunk = prod_ids[i:i + CHUNK_IN_SIZE]
         stock_rows = db.query(
             ProductStock.product_id,
             func.coalesce(func.sum(ProductStock.stock_qty), 0).label("tot_qty")
         ).filter(
-            ProductStock.product_id.in_(prod_ids),
+            ProductStock.product_id.in_(id_chunk),
             ProductStock.warehouse_store_id == payload.store_id
         ).group_by(ProductStock.product_id).all()
-        stock_totals = {r.product_id: int(r.tot_qty) for r in stock_rows}
+        for r in stock_rows:
+            stock_totals[r.product_id] = int(r.tot_qty)
 
-    for p in prods:
-        # Total stok on-hand toko saat ini
-        tot_stock_val = stock_totals.get(p.id, 0)
-
-        item = StockOpnameItem(
+    BULK_BATCH_SIZE = 2000
+    bulk_items = []
+    for p_id, p_buy_price in prods:
+        tot_stock_val = int(stock_totals.get(p_id, 0))
+        bp_val = float(p_buy_price or 0.0)
+        bulk_items.append(StockOpnameItem(
             session_id=session.id,
-            product_id=p.id,
-            captured_system_stock=int(tot_stock_val),
+            product_id=p_id,
+            captured_system_stock=tot_stock_val,
             physical_qty_display=0,
             physical_qty_warehouse=0,
             total_physical_qty=0,
             sales_out_qty=0,
             received_in_qty=0,
-            adjusted_system_stock=int(tot_stock_val),
-            difference_qty=0 - int(tot_stock_val),
-            buy_price=p.buy_price or 0.0,
-            difference_amount=float(0 - int(tot_stock_val)) * float(p.buy_price or 0.0),
+            adjusted_system_stock=tot_stock_val,
+            difference_qty=0 - tot_stock_val,
+            buy_price=bp_val,
+            difference_amount=float(0 - tot_stock_val) * bp_val,
             is_counted=False
-        )
-        db.add(item)
+        ))
+        if len(bulk_items) >= BULK_BATCH_SIZE:
+            db.bulk_save_objects(bulk_items)
+            bulk_items.clear()
+
+    if bulk_items:
+        db.bulk_save_objects(bulk_items)
+        bulk_items.clear()
 
     db.commit()
     db.refresh(session)
@@ -338,6 +346,10 @@ def list_stock_opname_sessions(
 def get_stock_opname_detail(
     session_id: int,
     token: Optional[str] = Query(None, description="Token Sesi KKSO"),
+    q: Optional[str] = Query(None, description="Filter pencarian nama/SKU/barcode produk"),
+    only_uncounted: bool = Query(False, description="Hanya tampilkan item yang belum dihitung"),
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman opsional untuk katalog besar"),
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Jumlah item per halaman opsional"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
@@ -353,9 +365,37 @@ def get_stock_opname_detail(
 
     authenticate_opname_session_access(session, current_user, token, x_opname_token)
 
-    items = db.query(StockOpnameItem).options(
+    tot_items = db.query(func.count(StockOpnameItem.id)).filter(
+        StockOpnameItem.session_id == session.id
+    ).scalar() or 0
+    cnt_items = db.query(func.count(StockOpnameItem.id)).filter(
+        StockOpnameItem.session_id == session.id,
+        StockOpnameItem.is_counted == True
+    ).scalar() or 0
+
+    items_query = db.query(StockOpnameItem).options(
         joinedload(StockOpnameItem.product).joinedload(Product.category),
-    ).filter(StockOpnameItem.session_id == session.id).all()
+    ).filter(StockOpnameItem.session_id == session.id)
+
+    if only_uncounted:
+        items_query = items_query.filter(StockOpnameItem.is_counted == False)
+
+    if q and q.strip():
+        kw = f"%{q.strip()}%"
+        items_query = items_query.join(Product, Product.id == StockOpnameItem.product_id).filter(
+            or_(
+                Product.name.ilike(kw),
+                Product.sku.ilike(kw),
+                Product.barcode.ilike(kw),
+                Product.code.ilike(kw),
+            )
+        )
+
+    if limit is not None:
+        page_num = page or 1
+        items_query = items_query.offset((page_num - 1) * limit).limit(limit)
+
+    items = items_query.all()
     item_list = []
     for it in items:
         p = it.product
@@ -382,9 +422,6 @@ def get_stock_opname_detail(
             "counted_at": it.counted_at,
             "notes": it.notes
         })
-
-    tot_items = len(items)
-    cnt_items = sum(1 for it in items if it.is_counted)
 
     return {
         "session": {
