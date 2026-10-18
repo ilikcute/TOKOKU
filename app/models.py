@@ -30,6 +30,7 @@ class PaymentMethodEnum(str, Enum):
     QRIS = "QRIS"
     DEBIT = "DEBIT"
     CREDIT = "CREDIT"
+    SPLIT = "SPLIT"
 
 class ShiftStatusEnum(str, Enum):
     OPEN = "OPEN"
@@ -688,10 +689,30 @@ class Transaction(Base):
     customer = relationship("Customer", back_populates="transactions")
     daily_closing = relationship("DailyClosing", back_populates="transactions")
     details = relationship("TransactionDetail", back_populates="transaction", cascade="all, delete-orphan")
+    payments = relationship("TransactionPayment", back_populates="transaction", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("idx_trx_store_created", "store_id", "created_at"),
         Index("idx_trx_created_id", desc("created_at"), desc("id")),
+    )
+
+class TransactionPayment(Base):
+    """
+    Rincian multi-tender pembayaran campuran (Split Bill):
+    Mencatat pemecahan pembayaran antara Tunai, QRIS, Kartu Debit EDC, dan Kredit/Tempo.
+    """
+    __tablename__ = "transaction_payments"
+    id = Column(Integer, primary_key=True, index=True)
+    transaction_id = Column(Integer, ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False, index=True)
+    payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
+    amount = Column(Numeric(15, 2), nullable=False)
+    reference_no = Column(String(100), nullable=True) # RRN QRIS, EDC approval code, dll.
+    created_at = Column(DateTime, default=datetime.now)
+
+    transaction = relationship("Transaction", back_populates="payments")
+
+    __table_args__ = (
+        Index("idx_tp_trx_method", "transaction_id", "payment_method"),
     )
 
 class TransactionDetail(Base):

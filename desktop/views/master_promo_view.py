@@ -666,7 +666,7 @@ class MasterPromoView(tk.Frame):
         cb_tier.set(promo.get("target_tier", "ALL") if is_edit else "ALL")
 
         tk.Label(f_tier, text="Uji Simulasi Konsumen:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
-        cb_sim_tier = ttk.Combobox(f_tier, values=["REGULAR (0%)", "SILVER (2%)", "GOLD (3.5%)", "PLATINUM (5%)"], state="readonly", width=16, font=(FONT_NAME, 8))
+        cb_sim_tier = ttk.Combobox(f_tier, values=["REGULAR (0%)", "SILVER (2%)", "GOLD (5%)", "PLATINUM (10%)"], state="readonly", width=16, font=(FONT_NAME, 8))
         cb_sim_tier.pack(side="left")
         cb_sim_tier.set("PLATINUM (5%)")
 

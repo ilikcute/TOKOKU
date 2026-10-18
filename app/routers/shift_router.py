@@ -76,9 +76,14 @@ def get_active_shift(
         ShiftLog.status == ShiftStatusEnum.OPEN
     )
     if register_no:
-        query = query.filter(ShiftLog.register_no == register_no)
+        shift = query.filter(ShiftLog.register_no == register_no).first()
+        if not shift:
+            # Fallback: jika kasir memiliki shift aktif di register lain (misal perbedaan nama station / register),
+            # gunakan shift aktif kasir tersebut agar tidak terjadi status gantung / deadlock di POS.
+            shift = query.first()
+    else:
+        shift = query.first()
 
-    shift = query.first()
     if not shift:
         return {"has_active_shift": False, "shift": None}
 

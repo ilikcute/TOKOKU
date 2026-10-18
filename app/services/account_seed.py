@@ -78,6 +78,15 @@ DEFAULT_ACCOUNTS = [
         "is_cash": False,
         "parent_code": None,
     },
+    {
+        "code": "1401",
+        "name": "PPN Masukan (Pajak Dibayar di Muka)",
+        "account_type": AccountTypeEnum.ASET,
+        "normal_balance": NormalBalanceEnum.DEBIT,
+        "report_group": "Aset Lancar",
+        "is_cash": False,
+        "parent_code": None,
+    },
 
     # 2. ASET TETAP & KONTRA
     {

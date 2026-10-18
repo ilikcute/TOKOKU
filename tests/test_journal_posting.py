@@ -107,6 +107,11 @@ def test_coa_seed_integrity(gl_db):
     assert acc_map["1202"].normal_balance == NormalBalanceEnum.KREDIT
     assert acc_map["1202"].report_group == "Aset Kontra"
 
+    # 1401: Aset Lancar (Debit) - PPN Masukan
+    assert acc_map["1401"].account_type == AccountTypeEnum.ASET
+    assert acc_map["1401"].normal_balance == NormalBalanceEnum.DEBIT
+    assert acc_map["1401"].report_group == "Aset Lancar"
+
     # 1502: Aset Kontra (Kredit)
     assert acc_map["1502"].account_type == AccountTypeEnum.ASET
     assert acc_map["1502"].normal_balance == NormalBalanceEnum.KREDIT
@@ -301,7 +306,7 @@ def test_journal_concurrent_race_idempotency(gl_db):
 
 
 def test_post_from_goods_receipt_with_vat(gl_db):
-    """Penerimaan BPB dengan PPN Masukan: D 1301 (DPP), D 1502 (PPN), K 2101 (Grand Total)."""
+    """Penerimaan BPB dengan PPN Masukan: D 1301 (DPP), D 1401 (PPN Masukan), K 2101 (Grand Total)."""
     gr = GoodsReceipt(
         receipt_no="BPB-20261012-0001",
         store_id=1,
@@ -325,12 +330,12 @@ def test_post_from_goods_receipt_with_vat(gl_db):
 
     lines = {l.account.code: l for l in entry.lines}
     assert lines["1301"].debit == Decimal("1000000.00")
-    assert lines["1502"].debit == Decimal("110000.00")
+    assert lines["1401"].debit == Decimal("110000.00")
     assert lines["2101"].credit == Decimal("1110000.00")
 
 
 def test_post_from_purchase_return_with_vat(gl_db):
-    """Retur Pembelian dengan Pembalikan PPN: D 2101 (Grand Total), K 1301 (DPP), K 1502 (Pembalikan PPN)."""
+    """Retur Pembelian dengan Pembalikan PPN: D 2101 (Grand Total), K 1301 (DPP), K 1401 (Pembalikan PPN Masukan)."""
     ret = PurchaseReturn(
         return_no="RET-20261012-0001",
         store_id=1,
@@ -356,7 +361,7 @@ def test_post_from_purchase_return_with_vat(gl_db):
     lines = {l.account.code: l for l in entry.lines}
     assert lines["2101"].debit == Decimal("222000.00")
     assert lines["1301"].credit == Decimal("200000.00")
-    assert lines["1502"].credit == Decimal("22000.00")
+    assert lines["1401"].credit == Decimal("22000.00")
 
 
 def test_post_from_ap_and_ar_payments(gl_db):
@@ -935,5 +940,81 @@ def test_batch_eod_posting_with_vat_and_discounts(gl_db):
 
     # Kredit Penjualan Bruto (DPP): (450k + 540k + 110k) - 106,071.42 = 1,100,000.00 - 106,071.42 = 993,928.58
     assert credit_by_code["4101"] == Decimal("1100000.00") - tot_tax_exp
+
+
+def test_bpb_vat_does_not_corrupt_fixed_assets_in_balance_sheet(gl_db):
+    """
+    Verifikasi bahwa PPN Masukan dari BPB dicatat di 1401 (Aset Lancar),
+    sehingga TIDAK merusak akun kontra 1502 (Akumulasi Penyusutan) dan
+    nilai Aset Tetap Bersih (Net Fixed Assets) di Neraca tidak membengkak secara salah.
+    """
+    from app.services.financial_report_service import get_balance_sheet
+
+    # 1. Saldo Awal: Kas 10jt, Peralatan 20jt, Akum. Penyusutan 2jt (Kredit), Modal 28jt
+    post_opening_balance(
+        db=gl_db,
+        store_id=1,
+        year=2026,
+        lines=[
+            {"account_code": "1101", "debit": Decimal("10000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1501", "debit": Decimal("20000000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1502", "debit": Decimal("0.00"), "credit": Decimal("2000000.00")},
+            {"account_code": "3101", "debit": Decimal("0.00"), "credit": Decimal("28000000.00")},
+        ],
+        user_id=1
+    )
+    gl_db.commit()
+
+    # Sebelum BPB: Aset Tetap Bersih = 20.000.000 - 2.000.000 = 18.000.000
+    bs_before = get_balance_sheet(gl_db, as_of_date=date(2026, 1, 1), store_id=1)
+    assert bs_before["assets"]["total_fixed_assets"] == Decimal("18000000.00")
+    assert bs_before["is_balanced"] is True
+
+    # 2. Penerimaan BPB dengan PPN Masukan: DPP 1.000.000, PPN 110.000, Utang 1.110.000
+    gr = GoodsReceipt(
+        receipt_no="BPB-NERACA-VAT-01",
+        store_id=1,
+        supplier_id=1,
+        user_id=1,
+        receipt_date=date(2026, 1, 15),
+        total_amount=Decimal("1000000.00"),
+        tax_percent=11.0,
+        tax_amount=Decimal("110000.00"),
+        notes="Uji BPB PPN Neraca"
+    )
+    gl_db.add(gr)
+    gl_db.commit()
+
+    entry = post_from_goods_receipt(db=gl_db, receipt=gr, user_id=1)
+    gl_db.commit()
+
+    assert entry is not None
+    lines_by_code = {l.account.code: l for l in entry.lines}
+    assert "1401" in lines_by_code
+    assert "1502" not in lines_by_code
+    assert lines_by_code["1401"].debit == Decimal("110000.00")
+
+    # 3. Neraca Setelah BPB
+    bs_after = get_balance_sheet(gl_db, as_of_date=date(2026, 1, 31), store_id=1)
+
+    # Aset Tetap Bersih HARUS TETAP 18.000.000 (tidak boleh membengkak jadi 18.110.000!)
+    assert bs_after["assets"]["total_fixed_assets"] == Decimal("18000000.00")
+
+    # PPN Masukan 1401 berada di Aset Lancar
+    current_asset_codes = {item["code"]: item["amount"] for item in bs_after["assets"]["current_assets"]}
+    assert "1401" in current_asset_codes
+    assert current_asset_codes["1401"] == Decimal("110000.00")
+
+    # Persediaan 1301 bertambah 1.000.000
+    assert current_asset_codes["1301"] == Decimal("1000000.00")
+
+    # Utang Usaha 2101 bertambah 1.110.000
+    current_liab_codes = {item["code"]: item["amount"] for item in bs_after["liabilities"]["current_liabilities"]}
+    assert current_liab_codes["2101"] == Decimal("1110000.00")
+
+    # Neraca harus seimbang (Total Aset == Total Liabilitas + Total Ekuitas)
+    assert bs_after["is_balanced"] is True
+    assert bs_after["discrepancy"] == Decimal("0.00")
+
 
 

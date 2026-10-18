@@ -506,7 +506,7 @@ class ShiftView(tk.Frame):
 
         # Row 1: Station / Register No
         tk.Label(card, text="Station Register *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_8)
-        reg_val = client_config.get("register_no", "POS-01")
+        reg_val = client_config.get("station_id") or client_config.get("register_no", "POS-01")
         ent_reg = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_reg.insert(0, reg_val)
         ent_reg.grid(row=1, column=1, sticky="ew", pady=SP_8, ipady=4)
@@ -531,8 +531,12 @@ class ShiftView(tk.Frame):
                 return
 
             shift_num = cb_shift.get().split()[0] + " " + cb_shift.get().split()[1]
-            reg_no = ent_reg.get().strip() or "POS-01"
+            reg_no = ent_reg.get().strip() or client_config.get("station_id") or "POS-01"
             store_id = client_config.get("store_id", 1)
+
+            # Sinkronkan register/station lokal agar konsisten antar modul
+            client_config["register_no"] = reg_no
+            client_config["station_id"] = reg_no
 
             btn_start.configure(state="disabled", text="Membuka Shift...")
             cb_shift.configure(state="disabled")
@@ -566,8 +570,12 @@ class ShiftView(tk.Frame):
 
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
                 dlg.close_modal()
-                self.main_app.refresh_active_shift()
-                self.main_app.switch_to_tab("pos")
+
+                def _after_shift_refresh(_res):
+                    if self.main_app.winfo_exists():
+                        self.main_app.switch_to_tab("pos")
+
+                self.main_app.refresh_active_shift(on_done_callback=_after_shift_refresh)
 
             def _on_err(err):
                 if not dlg.winfo_exists():

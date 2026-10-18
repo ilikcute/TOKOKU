@@ -117,12 +117,13 @@ def _stabilize_ppn_rate_for_gui():
 def isolated_test_database():
     from sqlalchemy import create_engine, text
 
-    server_url, _, db_name = TEST_DATABASE_URL.rpartition("/")
-    admin_engine = create_engine(server_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
-    with admin_engine.connect() as conn:
-        conn.execute(text(f"DROP DATABASE IF EXISTS `{db_name}`"))
-        conn.execute(text(f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-    admin_engine.dispose()
+    if not TEST_DATABASE_URL.startswith("sqlite"):
+        server_url, _, db_name = TEST_DATABASE_URL.rpartition("/")
+        admin_engine = create_engine(server_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+        with admin_engine.connect() as conn:
+            conn.execute(text(f"DROP DATABASE IF EXISTS `{db_name}`"))
+            conn.execute(text(f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+        admin_engine.dispose()
 
     import app.database as database
     import app.models  # noqa: F401

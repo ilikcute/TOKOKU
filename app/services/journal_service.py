@@ -28,7 +28,7 @@ from app.models import (
     JournalSourceTypeEnum, JournalEntryStatusEnum,
     Transaction, TransactionDetail, DailyClosing, GoodsReceipt, PurchaseReturn,
     SalesReturn, PayableInstallment, ReceivableInstallment, StockOpnameSession,
-    PaymentMethodEnum, User
+    PaymentMethodEnum, PaymentTermEnum, PurchaseOrder, AccountsPayable, User
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
@@ -36,14 +36,12 @@ logger = logging.getLogger("tokoku.accounting.journal")
 
 
 def get_account_by_code(db: Session, code: str) -> Account:
-    """Mengambil record akun berdasarkan kode atau error jika tidak terdaftar."""
+    """Mengambil record akun berdasarkan kode atau menyemai akun standar jika belum terdaftar."""
     acc = db.query(Account).filter(Account.code == code).first()
     if not acc:
-        # Jika database kosong (misal saat inisialisasi testing baru), semai akun default otomatis
-        if db.query(Account).count() == 0:
-            from app.services.account_seed import seed_default_chart_of_accounts
-            seed_default_chart_of_accounts(db)
-            acc = db.query(Account).filter(Account.code == code).first()
+        from app.services.account_seed import seed_default_chart_of_accounts
+        seed_default_chart_of_accounts(db)
+        acc = db.query(Account).filter(Account.code == code).first()
 
     if not acc:
         raise ValueError(f"Akun CoA dengan kode '{code}' tidak ditemukan di sistem!")
@@ -120,7 +118,7 @@ def post_entry(
     acc_map = {}
     if raw_codes:
         acc_rows = db.query(Account).filter(Account.code.in_(raw_codes)).all()
-        if not acc_rows and db.query(Account).count() == 0:
+        if len(acc_rows) < len(raw_codes):
             from app.services.account_seed import seed_default_chart_of_accounts
             seed_default_chart_of_accounts(db)
             acc_rows = db.query(Account).filter(Account.code.in_(raw_codes)).all()
@@ -382,11 +380,6 @@ def post_eod_batch(
         })
 
     # C. Penjualan Bruto (KREDIT - Akun 4101) & D. Utang PPN (KREDIT - Akun 2103)
-    # Total hak bruto penerimaan toko = Penerimaan (grand_total) + Diskon Penjualan (discount_promo).
-    # Dari total bruto ini, sebesar tot_tax dialokasikan ke Utang PPN Keluaran (2103),
-    # dan sisanya adalah Pendapatan Penjualan Barang Bruto (4101) milik toko (DPP).
-    # Formulasi ini menjamin Invarian Akuntansi Mutlak (Total Debit == Total Kredit)
-    # berlaku konsisten baik untuk mode harga eksklusif maupun inklusif PPN.
     tot_sales_credit = quantize_money((tot_grand_total + tot_discount) - tot_tax)
     if tot_sales_credit > Decimal("0.00"):
         lines.append({
@@ -501,12 +494,43 @@ def post_eod_batch(
 # =============================================================================
 # B. REAL-TIME HOOKS (NON-POS TRANSACTIONS)
 # =============================================================================
+def _is_cash_goods_receipt(db: Session, receipt: Optional[GoodsReceipt]) -> bool:
+    """
+    Mengecek apakah penerimaan barang (BPB) berasal dari PO bertermin CASH (Tunai)
+    dan tidak memiliki tagihan AccountsPayable.
+    Jika receipt berdiri sendiri (po_id=None) atau bertermin TEMPO, maka dicatat ke 2101 Utang Usaha.
+    """
+    if not receipt:
+        return False
+    if getattr(receipt, "is_cash_settlement", False):
+        return True
+    if not getattr(receipt, "po_id", None):
+        return False
+
+    # Jika sudah ada record AccountsPayable untuk BPB ini, maka wajib ke 2101 Utang Usaha
+    if getattr(receipt, "id", None):
+        has_ap = db.query(AccountsPayable.id).filter(
+            AccountsPayable.goods_receipt_id == receipt.id
+        ).first()
+        if has_ap:
+            return False
+
+    po_ref = getattr(receipt, "purchase_order", None)
+    if not po_ref and receipt.po_id:
+        po_ref = db.query(PurchaseOrder).filter(PurchaseOrder.id == receipt.po_id).first()
+    if po_ref and po_ref.payment_term:
+        term_str = getattr(po_ref.payment_term, "value", str(po_ref.payment_term)).upper()
+        if term_str == "CASH" or po_ref.payment_term == PaymentTermEnum.CASH:
+            return True
+    return False
+
+
 def post_from_goods_receipt(db: Session, receipt: GoodsReceipt, user_id: int) -> Optional[JournalEntry]:
     """
     Jurnal Penerimaan Barang Supplier (Goods Receipt / BPB):
     D: 1301 Persediaan Barang Dagang (DPP)
-    D: 1502 PPN Masukan (jika ada PPN > 0)
-    K: 2101 Utang Usaha (Supplier) (Grand Total)
+    D: 1401 PPN Masukan (jika ada PPN > 0)
+    K: 2101 Utang Usaha (Supplier) (jika TEMPO / default) atau 1101 Kas Tunai (jika PO CASH)
     """
     dpp_val = quantize_money(to_decimal(receipt.total_amount or 0.0))
     tax_val = quantize_money(to_decimal(getattr(receipt, "tax_amount", 0.0) or 0.0))
@@ -518,6 +542,14 @@ def post_from_goods_receipt(db: Session, receipt: GoodsReceipt, user_id: int) ->
     ref_key = receipt.receipt_no
     entry_dt = receipt.receipt_date.date() if isinstance(receipt.receipt_date, datetime) else (receipt.receipt_date or get_today_wib())
 
+    is_cash_po = _is_cash_goods_receipt(db, receipt)
+    credit_acc = "1101" if is_cash_po else "2101"
+    credit_desc = (
+        f"Pembayaran Tunai Pembelian BPB #{receipt.receipt_no}"
+        if is_cash_po
+        else f"Utang Usaha Supplier BPB #{receipt.receipt_no}"
+    )
+
     lines = [
         {
             "account_code": "1301",
@@ -528,16 +560,16 @@ def post_from_goods_receipt(db: Session, receipt: GoodsReceipt, user_id: int) ->
     ]
     if tax_val > Decimal("0.00"):
         lines.append({
-            "account_code": "1502",
+            "account_code": "1401",
             "debit": tax_val,
             "credit": Decimal("0.00"),
             "description": f"PPN Masukan BPB #{receipt.receipt_no}"
         })
     lines.append({
-        "account_code": "2101",
+        "account_code": credit_acc,
         "debit": Decimal("0.00"),
         "credit": grand_val,
-        "description": f"Utang Usaha Supplier BPB #{receipt.receipt_no}"
+        "description": credit_desc
     })
 
     return post_entry(
@@ -555,9 +587,9 @@ def post_from_goods_receipt(db: Session, receipt: GoodsReceipt, user_id: int) ->
 def post_from_purchase_return(db: Session, ret: PurchaseReturn, user_id: int) -> Optional[JournalEntry]:
     """
     Jurnal Retur Pembelian ke Supplier:
-    D: 2101 Utang Usaha (Supplier) (Grand Total)
+    D: 2101 Utang Usaha (Supplier) (atau 1101 Kas Tunai jika BPB asal dari PO CASH tanpa AP)
     K: 1301 Persediaan Barang Dagang (DPP)
-    K: 1502 PPN Masukan (Pembalikan PPN masukan jika ada > 0)
+    K: 1401 PPN Masukan (Pembalikan PPN masukan jika ada > 0)
     """
     dpp_val = quantize_money(to_decimal(ret.total_amount or 0.0))
     tax_val = quantize_money(to_decimal(getattr(ret, "tax_amount", 0.0) or 0.0))
@@ -569,12 +601,24 @@ def post_from_purchase_return(db: Session, ret: PurchaseReturn, user_id: int) ->
     ref_key = ret.return_no
     entry_dt = ret.return_date or get_today_wib()
 
+    gr_ref = getattr(ret, "goods_receipt", None)
+    if not gr_ref and getattr(ret, "receipt_id", None):
+        gr_ref = db.query(GoodsReceipt).filter(GoodsReceipt.id == ret.receipt_id).first()
+
+    is_cash_ret = _is_cash_goods_receipt(db, gr_ref)
+    debit_acc = "1101" if is_cash_ret else "2101"
+    debit_desc = (
+        f"Pengembalian Kas Retur Pembelian #{ret.return_no}"
+        if is_cash_ret
+        else f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
+    )
+
     lines = [
         {
-            "account_code": "2101",
+            "account_code": debit_acc,
             "debit": grand_val,
             "credit": Decimal("0.00"),
-            "description": f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
+            "description": debit_desc
         },
         {
             "account_code": "1301",
@@ -585,7 +629,7 @@ def post_from_purchase_return(db: Session, ret: PurchaseReturn, user_id: int) ->
     ]
     if tax_val > Decimal("0.00"):
         lines.append({
-            "account_code": "1502",
+            "account_code": "1401",
             "debit": Decimal("0.00"),
             "credit": tax_val,
             "description": f"Pembalikan PPN Masukan Retur Beli #{ret.return_no}"
@@ -606,11 +650,19 @@ def post_from_purchase_return(db: Session, ret: PurchaseReturn, user_id: int) ->
 def post_from_ap_payment(db: Session, installment: PayableInstallment, user_id: int) -> Optional[JournalEntry]:
     """
     Jurnal Pembayaran Utang Usaha (Accounts Payable Payment):
-    D: 2101 Utang Usaha (Supplier)
-    K: 1101 Kas Tunai / 1102 Bank
+    D: 2101 Utang Usaha (Supplier) (sebesar pokok cicilan + diskon pelunasan)
+    D: 6104 Beban Lain-lain (jika ada denda keterlambatan > 0)
+    K: 1101 Kas Tunai / 1102 Bank (sebesar kas keluar aktual + denda)
+    K: 4201 Pendapatan Lain-lain (jika ada potongan/diskon pelunasan dari supplier > 0)
     """
     pay_amount = quantize_money(to_decimal(installment.amount or 0.0))
-    if pay_amount <= Decimal("0.00"):
+    disc_amount = quantize_money(to_decimal(getattr(installment, "discount_amount", 0.0) or 0.0))
+    penalty_amount = quantize_money(to_decimal(getattr(installment, "penalty_amount", 0.0) or 0.0))
+
+    ap_reduction = quantize_money(pay_amount + disc_amount)
+    cash_outflow = quantize_money(pay_amount + penalty_amount)
+
+    if ap_reduction <= Decimal("0.00") and cash_outflow <= Decimal("0.00"):
         return None
 
     # Tentukan akun kredit (Kas / Bank)
@@ -620,27 +672,41 @@ def post_from_ap_payment(db: Session, installment: PayableInstallment, user_id: 
 
     ap_rec = installment.payable
     if not ap_rec and installment.payable_id:
-        from app.models import AccountsPayable
         ap_rec = db.query(AccountsPayable).filter(AccountsPayable.id == installment.payable_id).first()
     store_id = ap_rec.store_id if ap_rec else 1
 
     entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
     ref_key = installment.installment_no
 
-    lines = [
-        {
+    lines = []
+    if ap_reduction > Decimal("0.00"):
+        lines.append({
             "account_code": "2101",
-            "debit": pay_amount,
+            "debit": ap_reduction,
             "credit": Decimal("0.00"),
             "description": f"Pelunasan Utang Usaha No. {ref_key}"
-        },
-        {
+        })
+    if penalty_amount > Decimal("0.00"):
+        lines.append({
+            "account_code": "6104",
+            "debit": penalty_amount,
+            "credit": Decimal("0.00"),
+            "description": f"Beban Denda Keterlambatan Utang No. {ref_key}"
+        })
+    if cash_outflow > Decimal("0.00"):
+        lines.append({
             "account_code": credit_acc,
             "debit": Decimal("0.00"),
-            "credit": pay_amount,
+            "credit": cash_outflow,
             "description": f"Pengeluaran {credit_name} Bayar Utang No. {ref_key}"
-        }
-    ]
+        })
+    if disc_amount > Decimal("0.00"):
+        lines.append({
+            "account_code": "4201",
+            "debit": Decimal("0.00"),
+            "credit": disc_amount,
+            "description": f"Potongan Pelunasan Utang Supplier No. {ref_key}"
+        })
 
     return post_entry(
         db=db,
@@ -657,11 +723,19 @@ def post_from_ap_payment(db: Session, installment: PayableInstallment, user_id: 
 def post_from_ar_payment(db: Session, installment: ReceivableInstallment, user_id: int) -> Optional[JournalEntry]:
     """
     Jurnal Penerimaan Pelunasan Piutang Usaha (Accounts Receivable Payment):
-    D: 1101 Kas Tunai / 1102 Bank
-    K: 1201 Piutang Usaha
+    D: 1101 Kas Tunai / 1102 Bank (sebesar uang diterima)
+    D: 4104 Potongan Penjualan (jika ada diskon pelunasan piutang > 0)
+    K: 1201 Piutang Usaha (sebesar pengurangan pokok piutang: amount + discount_amount)
+    Jika ada denda keterlambatan (penalty_amount > 0) yang menambah tagihan piutang:
+    D: 1201 Piutang Usaha (sebesar penalty_amount)
+    K: 4201 Pendapatan Lain-lain (sebesar penalty_amount)
     """
     pay_amount = quantize_money(to_decimal(installment.amount or 0.0))
-    if pay_amount <= Decimal("0.00"):
+    disc_amount = quantize_money(to_decimal(getattr(installment, "discount_amount", 0.0) or 0.0))
+    penalty_amount = quantize_money(to_decimal(getattr(installment, "penalty_amount", 0.0) or 0.0))
+
+    ar_reduction = quantize_money(pay_amount + disc_amount)
+    if ar_reduction <= Decimal("0.00") and penalty_amount <= Decimal("0.00"):
         return None
 
     is_cash = installment.payment_method == PaymentMethodEnum.CASH
@@ -677,20 +751,41 @@ def post_from_ar_payment(db: Session, installment: ReceivableInstallment, user_i
     entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
     ref_key = installment.installment_no
 
-    lines = [
-        {
+    lines = []
+    if pay_amount > Decimal("0.00"):
+        lines.append({
             "account_code": debit_acc,
             "debit": pay_amount,
             "credit": Decimal("0.00"),
             "description": f"Penerimaan {debit_name} Pelunasan Piutang No. {ref_key}"
-        },
-        {
+        })
+    if disc_amount > Decimal("0.00"):
+        lines.append({
+            "account_code": "4104",
+            "debit": disc_amount,
+            "credit": Decimal("0.00"),
+            "description": f"Potongan Pelunasan Piutang Pelanggan No. {ref_key}"
+        })
+    if ar_reduction > Decimal("0.00"):
+        lines.append({
             "account_code": "1201",
             "debit": Decimal("0.00"),
-            "credit": pay_amount,
+            "credit": ar_reduction,
             "description": f"Pengurangan Piutang Usaha No. {ref_key}"
-        }
-    ]
+        })
+    if penalty_amount > Decimal("0.00"):
+        lines.append({
+            "account_code": "1201",
+            "debit": penalty_amount,
+            "credit": Decimal("0.00"),
+            "description": f"Pembebanan Denda Keterlambatan Piutang No. {ref_key}"
+        })
+        lines.append({
+            "account_code": "4201",
+            "debit": Decimal("0.00"),
+            "credit": penalty_amount,
+            "description": f"Pendapatan Denda Keterlambatan Piutang No. {ref_key}"
+        })
 
     return post_entry(
         db=db,
@@ -707,9 +802,10 @@ def post_from_ar_payment(db: Session, installment: ReceivableInstallment, user_i
 def post_from_sales_return(db: Session, sr: SalesReturn, user_id: int) -> JournalEntry:
     """
     Jurnal Retur Penjualan Kasir:
-    1. Pengembalian Dana / Nilai Jual:
-       D: 4102 Retur Penjualan (Pendapatan Kontra)
-       K: 1101 Kas Tunai (atau akun sesuai refund_method)
+    1. Pengembalian Dana / Pengurangan Piutang & Pembalikan PPN Keluaran:
+       D: 4102 Retur Penjualan (Pendapatan Kontra - sebesar nilai neto DPP retur)
+       D: 2103 Utang Pajak (Pembalikan PPN Keluaran jika tax_amount > 0)
+       K: 1101 Kas Tunai / 1103 QRIS / 1104 Kartu Debit / 1201 Piutang Usaha
     2. Pemulihan Persediaan & HPP:
        D: 1301 Persediaan Barang Dagang
        K: 5101 Harga Pokok Penjualan (HPP)
@@ -717,6 +813,13 @@ def post_from_sales_return(db: Session, sr: SalesReturn, user_id: int) -> Journa
     refund_total = quantize_money(to_decimal(sr.total_amount or 0.0))
     if refund_total <= Decimal("0.00"):
         return None
+
+    tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0) or 0.0))
+    if tax_return < Decimal("0.00"):
+        tax_return = Decimal("0.00")
+    if tax_return > refund_total:
+        tax_return = Decimal("0.00")
+    net_revenue_return = quantize_money(refund_total - tax_return)
 
     # Hitung total pemulihan HPP dari detail barang yang diretur
     cogs_recovery = Decimal("0.00")
@@ -733,23 +836,45 @@ def post_from_sales_return(db: Session, sr: SalesReturn, user_id: int) -> Journa
     entry_dt = sr.return_date or get_today_wib()
     ref_key = sr.return_no
 
-    refund_meth = getattr(sr, "refund_method", PaymentMethodEnum.CASH) or PaymentMethodEnum.CASH
-    credit_acc = "1101" if refund_meth == PaymentMethodEnum.CASH else ("1103" if refund_meth == PaymentMethodEnum.QRIS else "1104")
+    refund_meth = getattr(sr, "refund_method", None)
+    if refund_meth is None and getattr(sr, "transaction", None) is not None:
+        refund_meth = sr.transaction.payment_method
+    refund_meth = refund_meth or PaymentMethodEnum.CASH
 
-    lines = [
-        {
+    if refund_meth == PaymentMethodEnum.CASH:
+        credit_acc = "1101"
+    elif refund_meth == PaymentMethodEnum.QRIS:
+        credit_acc = "1103"
+    elif refund_meth == PaymentMethodEnum.CREDIT:
+        credit_acc = "1201"
+    else:
+        credit_acc = "1104"
+
+    lines = []
+    if net_revenue_return > Decimal("0.00"):
+        lines.append({
             "account_code": "4102",
-            "debit": refund_total,
+            "debit": net_revenue_return,
             "credit": Decimal("0.00"),
             "description": f"Retur Penjualan Konsumen #{sr.return_no}"
-        },
-        {
-            "account_code": credit_acc,
-            "debit": Decimal("0.00"),
-            "credit": refund_total,
-            "description": f"Pengembalian Kas/Dana Retur #{sr.return_no}"
-        }
-    ]
+        })
+    if tax_return > Decimal("0.00"):
+        lines.append({
+            "account_code": "2103",
+            "debit": tax_return,
+            "credit": Decimal("0.00"),
+            "description": f"Pembalikan PPN Keluaran Retur Jual #{sr.return_no}"
+        })
+    lines.append({
+        "account_code": credit_acc,
+        "debit": Decimal("0.00"),
+        "credit": refund_total,
+        "description": (
+            f"Pengurangan Piutang Usaha Retur #{sr.return_no}"
+            if credit_acc == "1201"
+            else f"Pengembalian Kas/Dana Retur #{sr.return_no}"
+        )
+    })
 
     # Pemulihan persediaan bila HPP teridentifikasi
     if cogs_recovery > Decimal("0.00"):
@@ -949,18 +1074,7 @@ def post_eom_closing(
 ) -> JournalEntry:
     """
     Eksekusi Jurnal Penutupan Bulanan (Closing Entries / EOM_CLOSING):
-    Menggunakan pola Compound Closing Entry (Jurnal Penutup Majemuk Langsung):
-    1. Menutup Akun Pendapatan (4101, 4201, 4202) -> Debit sebesar saldo kredit berjalan.
-    2. Menutup Akun Pendapatan Kontra (4102, 4103, 4104) -> Kredit sebesar saldo debit berjalan.
-    3. Menutup Akun HPP & Beban (5101, 6101-6105, 6201) -> Kredit sebesar saldo debit berjalan.
-    4. Mengalokasikan selisih bersih (Laba/Rugi Bersih) langsung ke Akun 3301 Laba Ditahan
-       (Kredit jika Laba Bersih, Debit jika Rugi Bersih).
-    
-    Catatan Arsitektur:
-    Akun perantara 3201 (Ikhtisar Laba Rugi) dipertahankan di CoA untuk kompatibilitas standar
-    akuntansi manual/pelaporan, namun sistem terkomputerisasi TOKOKU mengonsolidasikan mutasi
-    nominal langsung ke 3301 dalam satu jurnal atomik untuk memastikan efisiensi dan rekonsiliasi
-    Laporan Perubahan Ekuitas yang deterministik.
+    Menggunakan pola Compound Closing Entry (Jurnal Penutup Majemuk Langsung).
     """
     import calendar
     _, last_day = calendar.monthrange(year, month)
@@ -1018,13 +1132,11 @@ def post_eom_closing(
         # Hanya akun nominal (Pendapatan & Beban) yang ditutup pada akhir bulan!
         if acc_type == "PENDAPATAN":
             if norm_bal == "KREDIT":
-                # Saldo pendapatan murni (Kredit > Debit)
                 bal = c_val - d_val
                 if bal > Decimal("0.00"):
                     lines.append({"account_code": code, "debit": bal, "credit": Decimal("0.00"), "description": f"Tutup Pendapatan {code}"})
                     net_income += bal
             else:
-                # Pendapatan kontra (Debit > Kredit, e.g. Retur & Diskon)
                 bal = d_val - c_val
                 if bal > Decimal("0.00"):
                     lines.append({"account_code": code, "debit": Decimal("0.00"), "credit": bal, "description": f"Tutup Pendapatan Kontra {code}"})
@@ -1042,7 +1154,6 @@ def post_eom_closing(
 
     # Tutup saldo bersih laba/rugi ke Laba Ditahan (3301)
     if net_income > Decimal("0.00"):
-        # Laba Bersih: Kredit ke Laba Ditahan (3301)
         lines.append({
             "account_code": "3301",
             "debit": Decimal("0.00"),
@@ -1050,7 +1161,6 @@ def post_eom_closing(
             "description": f"Alokasi Laba Bersih Periode {year}-{month:02d} ke Laba Ditahan"
         })
     elif net_income < Decimal("0.00"):
-        # Rugi Bersih: Debit ke Laba Ditahan (3301)
         loss_val = abs(net_income)
         lines.append({
             "account_code": "3301",

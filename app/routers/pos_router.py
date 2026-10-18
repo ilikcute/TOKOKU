@@ -9,7 +9,7 @@ import uuid
 
 from app.database import get_db
 from app.models import (
-    Product, ProductStock, ShiftLog, Transaction, TransactionDetail,
+    Product, ProductStock, ShiftLog, Transaction, TransactionDetail, TransactionPayment,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
     Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
     Category
@@ -245,9 +245,9 @@ def calculate_cart_pricing_and_stock(
 
     tier_discount_map = {
         "REGULAR": Decimal("0.0"),
-        "SILVER": Decimal("1.0"),
-        "GOLD": Decimal("1.5"),
-        "PLATINUM": Decimal("2.0")
+        "SILVER": Decimal("2.0"),
+        "GOLD": Decimal("5.0"),
+        "PLATINUM": Decimal("10.0")
     }
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
     member_disc_pct = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
@@ -757,6 +757,31 @@ def pos_checkout(
                     "subtotal": float(d.subtotal)
                 })
 
+            # Hitung atau ambil data poin member dan rincian pembayaran untuk idempotent replay
+            replay_pts_earned = 0
+            replay_pts_bal = 0
+            if existing_trx.customer_id:
+                cust_replay = db.query(Customer).filter(Customer.id == existing_trx.customer_id).first()
+                if cust_replay:
+                    replay_pts_bal = cust_replay.points_balance or 0
+                    tier_mult_map = {
+                        CustomerTierEnum.REGULAR: 1.0,
+                        CustomerTierEnum.SILVER: 1.2,
+                        CustomerTierEnum.GOLD: 1.5,
+                        CustomerTierEnum.PLATINUM: 2.0,
+                    }
+                    tier_mult = tier_mult_map.get(cust_replay.tier, 1.0)
+                    replay_pts_earned = int((float(existing_trx.grand_total) // 10000) * tier_mult)
+
+            replay_payments = []
+            if hasattr(existing_trx, "payments") and existing_trx.payments:
+                for p in existing_trx.payments:
+                    replay_payments.append({
+                        "payment_method": p.payment_method.value if hasattr(p.payment_method, "value") else str(p.payment_method),
+                        "amount": float(p.amount),
+                        "reference_no": p.reference_no
+                    })
+
             return {
                 "message": "Transaksi sebelumnya telah berhasil diselesaikan (Idempotent response)",
                 "receipt": {
@@ -766,6 +791,9 @@ def pos_checkout(
                     "register_no": existing_trx.shift.register_no if existing_trx.shift else "-",
                     "store_name": existing_trx.store.name if existing_trx.store else "TOKOKU Store",
                     "customer_name": existing_trx.customer_name,
+                    "customer_id": existing_trx.customer_id,
+                    "points_earned": replay_pts_earned,
+                    "points_balance": replay_pts_bal,
                     "items": detail_records,
                     "subtotal": float(existing_trx.subtotal),
                     "discount_promo": float(existing_trx.discount_promo),
@@ -774,9 +802,11 @@ def pos_checkout(
                     "tax_on_rewards": float(_tax_on_rewards_from_details(existing_trx.details)),
                     "grand_total": float(existing_trx.grand_total),
                     "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
-                    "payment_method": existing_trx.payment_method.value,
+                    "payment_method": existing_trx.payment_method.value if hasattr(existing_trx.payment_method, "value") else str(existing_trx.payment_method),
                     "pay_amount": float(existing_trx.pay_amount),
                     "change_amount": float(existing_trx.change_amount),
+                    "reference_no": existing_trx.reference_no,
+                    "payments": replay_payments,
                     "is_idempotent_replay": True
                 }
             }
@@ -802,8 +832,43 @@ def pos_checkout(
     tax_on_rewards_total = pricing_result.get("tax_on_rewards", ZERO_MONEY)
 
     pay_amount_dec = to_decimal(payload.pay_amount)
+    is_split = (payload.payment_method == PaymentMethodEnum.SPLIT) or bool(payload.split_payments)
+    split_cash_req = ZERO_MONEY
 
-    if payload.payment_method == PaymentMethodEnum.CASH:
+    if is_split:
+        if not payload.split_payments or len(payload.split_payments) < 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Transaksi pembayaran campuran (Split Bill) wajib menyertakan minimal 1 rincian metode pembayaran!"
+            )
+        noncash_sum = sum(to_decimal(sp.amount) for sp in payload.split_payments if sp.payment_method != PaymentMethodEnum.CASH)
+        cash_items = [sp for sp in payload.split_payments if sp.payment_method == PaymentMethodEnum.CASH]
+        split_cash_req = max(ZERO_MONEY, grand_total - noncash_sum)
+
+        if noncash_sum > grand_total:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Total pembayaran non-tunai (Rp {noncash_sum:,.0f}) pada Split Bill melebihi total tagihan (Rp {grand_total:,.0f})!"
+            )
+
+        if cash_items:
+            cash_paid = sum(to_decimal(sp.amount) for sp in cash_items)
+            if cash_paid < split_cash_req:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Porsi tunai pada Split Bill kurang! Dibutuhkan: Rp {split_cash_req:,.0f}, Dimasukkan: Rp {cash_paid:,.0f}"
+                )
+            change_amount = quantize_money(cash_paid - split_cash_req)
+            pay_amount_dec = noncash_sum + cash_paid
+        else:
+            if quantize_money(noncash_sum) != quantize_money(grand_total):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Total split bill tidak sama dengan tagihan! Total tagihan: Rp {grand_total:,.0f}, Alokasi split: Rp {noncash_sum:,.0f}"
+                )
+            change_amount = ZERO_MONEY
+            pay_amount_dec = grand_total
+    elif payload.payment_method == PaymentMethodEnum.CASH:
         if pay_amount_dec < grand_total:
             raise HTTPException(
                 status_code=400,
@@ -880,7 +945,7 @@ def pos_checkout(
                 tax=tax_total,
                 dpp=dpp_total,
                 grand_total=grand_total,
-                payment_method=payload.payment_method,
+                payment_method=PaymentMethodEnum.SPLIT if is_split else payload.payment_method,
                 pay_amount=pay_amount_dec,
                 change_amount=change_amount,
                 status="COMPLETED",
@@ -889,6 +954,24 @@ def pos_checkout(
 
             db.add(transaction)
             db.flush()
+
+            # Rekam rincian pembayaran ke transaction_payments
+            if is_split:
+                for sp in payload.split_payments:
+                    sp_allocated = split_cash_req if sp.payment_method == PaymentMethodEnum.CASH else to_decimal(sp.amount)
+                    db.add(TransactionPayment(
+                        transaction_id=transaction.id,
+                        payment_method=sp.payment_method,
+                        amount=sp_allocated,
+                        reference_no=sp.reference_no or (payload.reference_no if sp.payment_method != PaymentMethodEnum.CASH else None)
+                    ))
+            else:
+                db.add(TransactionPayment(
+                    transaction_id=transaction.id,
+                    payment_method=payload.payment_method,
+                    amount=grand_total,
+                    reference_no=payload.reference_no
+                ))
 
             # ⚡ DETERMINISTIC MULTI-RESOURCE LOCK ORDERING
             # Sort items canonically by (store_id, product_id, is_reward)
@@ -1057,43 +1140,85 @@ def pos_checkout(
                 })
 
             # Akumulasi omset di Shift Log & Hook Piutang
-            pay_method_str = getattr(payload.payment_method, "value", str(payload.payment_method)).upper()
+            if is_split:
+                for sp in payload.split_payments:
+                    sp_method_str = getattr(sp.payment_method, "value", str(sp.payment_method)).upper()
+                    sp_amt = split_cash_req if sp.payment_method == PaymentMethodEnum.CASH else to_decimal(sp.amount)
 
-            if pay_method_str == PaymentMethodEnum.CASH:
-                shift.total_cash_sales = to_decimal(shift.total_cash_sales) + grand_total
-            elif pay_method_str == PaymentMethodEnum.QRIS:
-                shift.total_qris_sales = to_decimal(shift.total_qris_sales) + grand_total
-            elif pay_method_str == PaymentMethodEnum.DEBIT:
-                shift.total_debit_sales = to_decimal(shift.total_debit_sales) + grand_total
-            elif pay_method_str == PaymentMethodEnum.CREDIT:
-                shift.total_credit_sales = to_decimal(shift.total_credit_sales) + grand_total
+                    if sp_method_str == PaymentMethodEnum.CASH:
+                        shift.total_cash_sales = to_decimal(shift.total_cash_sales) + sp_amt
+                    elif sp_method_str == PaymentMethodEnum.QRIS:
+                        shift.total_qris_sales = to_decimal(shift.total_qris_sales) + sp_amt
+                    elif sp_method_str == PaymentMethodEnum.DEBIT:
+                        shift.total_debit_sales = to_decimal(shift.total_debit_sales) + sp_amt
+                    elif sp_method_str == PaymentMethodEnum.CREDIT:
+                        shift.total_credit_sales = to_decimal(shift.total_credit_sales) + sp_amt
 
+                        if not cust_obj and canonical_customer_name.lower() in ("umum", "-", ""):
+                            raise HTTPException(
+                                status_code=400,
+                                detail="Porsi pembayaran KREDIT pada Split Bill wajib memilih Member/Pelanggan terdaftar!"
+                            )
 
-                # Hook Atomik: Catat Piutang Pelanggan (Accounts Receivable)
-                cust_terms = 14
-                if cust_obj and cust_obj.payment_terms_days:
-                    cust_terms = cust_obj.payment_terms_days
+                        cust_terms = 14
+                        if cust_obj and cust_obj.payment_terms_days:
+                            cust_terms = cust_obj.payment_terms_days
+                        due_dt = date.today() + timedelta(days=cust_terms)
 
-                due_dt = date.today() + timedelta(days=cust_terms)
+                        ar_record = AccountsReceivable(
+                            receivable_no=f"AR-{trx_no}",
+                            store_id=payload.store_id,
+                            customer_id=cust_id,
+                            customer_name=canonical_customer_name,
+                            transaction_id=transaction.id,
+                            transaction_date=date.today(),
+                            due_date=due_dt,
+                            total_amount=sp_amt,
+                            paid_amount=0.00,
+                            discount_amount=0.00,
+                            penalty_amount=0.00,
+                            remaining_amount=sp_amt,
+                            status=DebtStatusEnum.UNPAID,
+                            notes=f"Piutang otomatis porsi split bill dari transaksi No. {trx_no}",
+                            created_by=current_user.id
+                        )
+                        db.add(ar_record)
+            else:
+                pay_method_str = getattr(payload.payment_method, "value", str(payload.payment_method)).upper()
 
-                ar_record = AccountsReceivable(
-                    receivable_no=f"AR-{trx_no}",
-                    store_id=payload.store_id,
-                    customer_id=cust_id,
-                    customer_name=canonical_customer_name,
-                    transaction_id=transaction.id,
-                    transaction_date=date.today(),
-                    due_date=due_dt,
-                    total_amount=grand_total,
-                    paid_amount=0.00,
-                    discount_amount=0.00,
-                    penalty_amount=0.00,
-                    remaining_amount=grand_total,
-                    status=DebtStatusEnum.UNPAID,
-                    notes=f"Piutang otomatis dari transaksi kasir kredit No. {trx_no}",
-                    created_by=current_user.id
-                )
-                db.add(ar_record)
+                if pay_method_str == PaymentMethodEnum.CASH:
+                    shift.total_cash_sales = to_decimal(shift.total_cash_sales) + grand_total
+                elif pay_method_str == PaymentMethodEnum.QRIS:
+                    shift.total_qris_sales = to_decimal(shift.total_qris_sales) + grand_total
+                elif pay_method_str == PaymentMethodEnum.DEBIT:
+                    shift.total_debit_sales = to_decimal(shift.total_debit_sales) + grand_total
+                elif pay_method_str == PaymentMethodEnum.CREDIT:
+                    shift.total_credit_sales = to_decimal(shift.total_credit_sales) + grand_total
+
+                    cust_terms = 14
+                    if cust_obj and cust_obj.payment_terms_days:
+                        cust_terms = cust_obj.payment_terms_days
+
+                    due_dt = date.today() + timedelta(days=cust_terms)
+
+                    ar_record = AccountsReceivable(
+                        receivable_no=f"AR-{trx_no}",
+                        store_id=payload.store_id,
+                        customer_id=cust_id,
+                        customer_name=canonical_customer_name,
+                        transaction_id=transaction.id,
+                        transaction_date=date.today(),
+                        due_date=due_dt,
+                        total_amount=grand_total,
+                        paid_amount=0.00,
+                        discount_amount=0.00,
+                        penalty_amount=0.00,
+                        remaining_amount=grand_total,
+                        status=DebtStatusEnum.UNPAID,
+                        notes=f"Piutang otomatis dari transaksi kasir kredit No. {trx_no}",
+                        created_by=current_user.id
+                    )
+                    db.add(ar_record)
 
             # Hook Atomik: Akumulasi Belanja & Saldo Poin Loyalty Member
             points_earned = 0
@@ -1127,6 +1252,21 @@ def pos_checkout(
             resp_points_earned = points_earned
             resp_points_balance = cust_obj.points_balance if cust_obj else 0
 
+            # List pembayaran multi-tender untuk receipt
+            resp_payments = [
+                {
+                    "payment_method": sp.payment_method.value if hasattr(sp.payment_method, "value") else str(sp.payment_method),
+                    "amount": float(split_cash_req if sp.payment_method == PaymentMethodEnum.CASH else sp.amount),
+                    "reference_no": sp.reference_no
+                } for sp in payload.split_payments
+            ] if is_split else [
+                {
+                    "payment_method": transaction.payment_method.value if hasattr(transaction.payment_method, "value") else str(transaction.payment_method),
+                    "amount": float(grand_total),
+                    "reference_no": transaction.reference_no
+                }
+            ]
+
             db.commit()
 
             return {
@@ -1150,10 +1290,11 @@ def pos_checkout(
                     "tax_on_rewards": float(tax_on_rewards_total),
                     "grand_total": float(grand_total),
                     "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
-                    "payment_method": payload.payment_method.value,
-                    "pay_amount": float(payload.pay_amount),
+                    "payment_method": transaction.payment_method.value if hasattr(transaction.payment_method, "value") else str(transaction.payment_method),
+                    "pay_amount": float(pay_amount_dec),
                     "change_amount": float(change_amount),
-                    "reference_no": transaction.reference_no
+                    "reference_no": transaction.reference_no,
+                    "payments": resp_payments
                 }
             }
 

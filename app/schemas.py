@@ -626,6 +626,11 @@ class POSCartPreviewSchema(BaseModel):
     customer_name: Optional[str] = "Umum"
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja untuk kalkulasi preview")
 
+class PaymentItemSchema(BaseModel):
+    payment_method: PaymentMethodEnum
+    amount: float = Field(..., gt=0, description="Nominal alokasi pembayaran tender ini (wajib > 0)")
+    reference_no: Optional[str] = Field(None, description="Nomor referensi / RRN / Kode approval")
+
 class POSCheckoutSchema(BaseModel):
     idempotency_key: Optional[str] = None
     shift_id: int
@@ -636,6 +641,7 @@ class POSCheckoutSchema(BaseModel):
     pay_amount: float = Field(..., ge=0, description="Nominal uang yang dibayarkan (wajib >= 0)")
     reference_no: Optional[str] = Field(None, description="Nomor referensi pembayaran / RRN QRIS / EDC")
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja (wajib minimal 1 item)")
+    split_payments: Optional[List[PaymentItemSchema]] = Field(None, description="Rincian multi-tender pembayaran campuran jika metode SPLIT")
 
 
 class POSReturnItemSchema(BaseModel):

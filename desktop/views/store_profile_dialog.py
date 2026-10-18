@@ -20,7 +20,7 @@ from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_4, SP_6, 
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_save, create_btn_add
+from desktop.views.button_helper import create_btn_save
 
 
 class MultilineEntry(tk.Text):
@@ -67,8 +67,9 @@ class MultilineEntry(tk.Text):
 
 class StoreProfileDialog(StandardModal):
     """
-    ⚡ Modern StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin)
+    ⚡ Modern StandardModal: Dialog Profil Toko (Khusus Role Admin)
     Desain Lega 1-Kolom Penuh, Text Area Alamat Multi-Baris, Jarak Tombol Proporsional.
+    Khusus untuk 1 Toko (Single-Store Multi-Station).
     """
     def __init__(self, parent, current_user=None, on_saved=None):
         # 1. SECURITY & ACCESS CONTROL CHECK
@@ -84,7 +85,7 @@ class StoreProfileDialog(StandardModal):
 
         super().__init__(
             parent,
-            title="Pengaturan Profil Toko & Cabang",
+            title="Pengaturan Profil Toko",
             width=700,
             height=465,
             icon_symbol="",
@@ -108,32 +109,23 @@ class StoreProfileDialog(StandardModal):
         card_container.columnconfigure(0, weight=0, minsize=170)
         card_container.columnconfigure(1, weight=1)
 
-        # 0. Selector Toko / Cabang
+        # 0. Selector Toko / Lokasi
         tk.Label(
-            card_container, text="Pilih Cabang / Toko", font=FONT_EMPHASIS,
+            card_container, text="Pilih Toko / Lokasi", font=FONT_EMPHASIS,
             fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
         ).grid(row=0, column=0, sticky="w", pady=(SP_2, SP_6))
 
-        sel_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        sel_box.grid(row=0, column=1, sticky="ew", pady=(SP_2, SP_6))
-        sel_box.columnconfigure(0, weight=1)
-
-        self.cb_store_select = ttk.Combobox(sel_box, state="readonly", font=FONT_CAPTION)
-        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8), ipady=2)
+        self.cb_store_select = ttk.Combobox(card_container, state="readonly", font=FONT_CAPTION)
+        self.cb_store_select.grid(row=0, column=1, sticky="ew", pady=(SP_2, SP_6), ipady=3)
         self.cb_store_select.bind("<<ComboboxSelected>>", self._on_store_selected)
-
-        btn_new_branch = create_btn_add(
-            sel_box, text="+ Cabang Baru", size="sm", command=self._reset_to_new_store
-        )
-        btn_new_branch.grid(row=0, column=1, sticky="e")
 
         # Divider
         div = tk.Frame(card_container, bg=BG_STATUS_BAR, height=1)
         div.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_4, SP_8))
 
-        # 1. Kode Toko
+        # 1. Kode Toko / Lokasi
         tk.Label(
-            card_container, text="Kode Cabang / Toko", font=FONT_LABEL,
+            card_container, text="Kode Toko / Lokasi", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         ).grid(row=2, column=0, sticky="w", pady=SP_4)
         self.ent_code = tk.Entry(
@@ -215,7 +207,10 @@ class StoreProfileDialog(StandardModal):
                 return
             self.stores_list = stores or []
             if self.stores_list:
-                vals = [f"{s['id']} - {s['name']} ({s['code']})" for s in self.stores_list]
+                vals = [
+                    f"{s['name']} ({s['code']}) — {'Gudang' if 'WAREHOUSE' in str(s.get('type', '')).upper() else 'Toko Retail'}"
+                    for s in self.stores_list
+                ]
                 self.cb_store_select["values"] = vals
                 self.cb_store_select.current(0)
                 self._fill_store_form(self.stores_list[0])
@@ -225,7 +220,7 @@ class StoreProfileDialog(StandardModal):
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Memuat Profil", f"Gagal memuat profil toko/cabang:\n{err}", parent=self)
+            messagebox.showerror("Gagal Memuat Profil", f"Gagal memuat profil toko:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
@@ -262,7 +257,7 @@ class StoreProfileDialog(StandardModal):
         self.ent_address.delete(0, "end")
         self.ent_phone.delete(0, "end")
         self.cb_status.current(0)
-        self.cb_store_select.set("— Daftarkan Cabang / Toko Baru —")
+        self.cb_store_select.set("— Daftarkan Profil Toko —")
         self.ent_name.focus_set()
 
     def _on_store_selected(self, event=None):
@@ -281,7 +276,7 @@ class StoreProfileDialog(StandardModal):
         if not code or not name:
             messagebox.showwarning(
                 "Validasi Gagal",
-                "Kode Cabang dan Nama Toko wajib diisi!",
+                "Kode Toko dan Nama Toko wajib diisi!",
                 parent=self
             )
             return
@@ -317,17 +312,17 @@ class StoreProfileDialog(StandardModal):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         else:
-            # Create new store
+            # Create new store (initial setup)
             def _task():
                 return api_client.create_store(payload)
 
             def _on_done(res):
-                messagebox.showinfo("Sukses", f"Cabang Toko baru '{name}' ({code}) berhasil ditambahkan!", parent=self.master)
+                messagebox.showinfo("Sukses", f"Profil Toko '{name}' ({code}) berhasil disimpan!", parent=self.master)
                 if self.on_saved:
                     self.on_saved(payload)
                 self.close_modal()
 
             def _on_err(e):
-                messagebox.showerror("Error", f"Gagal menambahkan cabang toko: {e}", parent=self)
+                messagebox.showerror("Error", f"Gagal menyimpan profil toko: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

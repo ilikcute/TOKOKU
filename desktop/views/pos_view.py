@@ -38,7 +38,8 @@ from desktop.design_system import (
 from desktop.spacing import SP_2, SP_4, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.views.payment_dialog import PaymentDialog
+from desktop.views.payment_dialog import PaymentDialog, make_qris_qr_image
+from desktop.views.modal_helper import StandardModal
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.button_helper import (
@@ -933,10 +934,28 @@ class POSView(tk.Frame):
                 self.promo_listbox.insert("end", "──────────────────────")
                 self.promo_list_items.append(None)
 
-        self.promo_listbox.insert("end", "Silver -2% | Gold -3.5%")
+        self.promo_listbox.insert("end", "Silver -2% | Gold -5.0%")
         self.promo_list_items.append(None)
-        self.promo_listbox.insert("end", "Platinum -5.0%")
+        self.promo_listbox.insert("end", "Platinum -10.0%")
         self.promo_list_items.append(None)
+
+    def update_shift_header(self):
+        """Memperbarui informasi kasir dan status shift di header POS secara dinamis."""
+        if not hasattr(self, "lbl_shift_info") or not self.lbl_shift_info.winfo_exists():
+            return
+        station_id = client_config.get("station_id") or client_config.get("register_no", "POS-01")
+        reg_info = f"Terminal Kasir ({station_id}) - Shift Belum Dibuka"
+        info_color = POSNET_YELLOW
+        if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+            sh = self.main_app.active_shift
+            cashier_name = self.main_app.current_user.get("full_name", "Kasir") if self.main_app.current_user else "Kasir"
+            reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', station_id)}"
+            if sh.get("is_cross_day"):
+                reg_info += f" | [PERINGATAN] SHIFT LINTAS HARI ({sh.get('start_date', '')}) - SEGERA TUTUP!"
+                info_color = POSNET_YELLOW
+            else:
+                info_color = TEXT_SLATE_200
+        self.lbl_shift_info.configure(text=reg_info, fg=info_color)
 
     def _build_ui(self):
         # 1. TOP HEADER BANNER: INFORMASI KASIR & DIGITAL CLOCK (POS.NET NAVY THEME)
@@ -947,18 +966,9 @@ class POSView(tk.Frame):
         h_left.pack(side="left", padx=10, pady=3)
         tk.Label(h_left, text="INFORMASI KASIR - TOKOKU", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(anchor="w")
 
-        reg_info = "Terminal Kasir 01"
-        info_color = TEXT_SLATE_200
-        if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
-            sh = self.main_app.active_shift
-            cashier_name = self.main_app.current_user.get("full_name", "Kasir") if self.main_app.current_user else "Kasir"
-            reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', 'REG-01')}"
-            if sh.get("is_cross_day"):
-                reg_info += f" | [PERINGATAN] SHIFT LINTAS HARI ({sh.get('start_date', '')}) - SEGERA TUTUP!"
-                info_color = POSNET_YELLOW
-
-        self.lbl_shift_info = tk.Label(h_left, text=reg_info, font=(FONT_NAME, 8), fg=info_color, bg=POSNET_NAVY)
+        self.lbl_shift_info = tk.Label(h_left, text="Memuat Informasi Kasir...", font=(FONT_NAME, 8), fg=TEXT_SLATE_200, bg=POSNET_NAVY)
         self.lbl_shift_info.pack(anchor="w")
+        self.update_shift_header()
 
         # Tombol Tutup Kasir / Menu Utama di Header Kanan
         self.btn_close_pos = ctk.CTkButton(
@@ -1251,6 +1261,15 @@ class POSView(tk.Frame):
             btn_grid.columnconfigure(col, weight=1)
             self.btn_pay_methods[m_code] = b
 
+        btn_split = ctk.CTkButton(
+            btn_grid, text="SPLIT BILL / CAMPURAN [F11]", font=(FONT_NAME, 9, "bold"), height=scale_dpi(28),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=6,
+            command=lambda: self.set_payment_method("SPLIT")
+        )
+        btn_split.grid(row=2, column=0, columnspan=2, sticky="ew", padx=2, pady=(2, 1))
+        self.btn_pay_methods["SPLIT"] = btn_split
+
         # 3. RINCIAN FINANSIAL & TOTAL TAGIHAN
         card_totals = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_FIELD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card_totals.pack(fill="x", pady=(0, 2))
@@ -1330,13 +1349,45 @@ class POSView(tk.Frame):
             btn_q.grid(row=0, column=idx, sticky="ew", padx=1)
             quick_row.columnconfigure(idx, weight=1, uniform="qc")
 
-        # B. INPUT NON-TUNAI
+        # B. INPUT NON-TUNAI / QRIS / SPLIT BILL
         self.frame_noncash_input = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
 
         self.lbl_noncash_info = tk.Label(self.frame_noncash_input, text="Tagihan pas lunas", font=FONT_SMALL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
         self.lbl_noncash_info.pack(anchor="w", pady=(0, 2))
 
-        tk.Label(self.frame_noncash_input, text="Mesin EDC / Bank / Ref:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        # QRIS Dynamic Preview Container
+        self.frame_qris_preview = tk.Frame(self.frame_noncash_input, bg=BG_INPUT_MUTED)
+        
+        self.lbl_qris_img = tk.Label(self.frame_qris_preview, text="[ QR CODE QRIS ]", bg="white", relief="solid", bd=1)
+        self.lbl_qris_img.pack(pady=(2, 4))
+        self._pos_qris_photo = None
+
+        qris_action_row = tk.Frame(self.frame_qris_preview, bg=BG_INPUT_MUTED)
+        qris_action_row.pack(fill="x", pady=(0, 4))
+        self.btn_enlarge_qris = ctk.CTkButton(
+            qris_action_row, text="🔍 Perbesar QR (Layar Konsumen)", font=(FONT_NAME, 8, "bold"),
+            height=scale_dpi(24), fg_color=POSNET_NAVY, text_color=TEXT_ON_DARK,
+            corner_radius=4, command=self.show_large_qris_modal
+        )
+        self.btn_enlarge_qris.pack(fill="x", padx=4)
+
+        # SPLIT BILL Action Container
+        self.frame_split_action = tk.Frame(self.frame_noncash_input, bg=BG_INPUT_MUTED)
+        self.lbl_split_desc = tk.Label(
+            self.frame_split_action,
+            text="Gunakan Split Bill untuk membagi pembayaran antara Tunai, QRIS, EDC, dan/atau Piutang.",
+            font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, justify="left"
+        )
+        self.lbl_split_desc.pack(anchor="w", pady=(0, 4))
+        self.btn_open_split_dialog = ctk.CTkButton(
+            self.frame_split_action, text="⚡ Buka Rincian Split Bill [F11]", font=(FONT_NAME, 9, "bold"),
+            height=scale_dpi(28), fg_color=COLOR_BLUE, text_color=TEXT_ON_DARK,
+            corner_radius=6, command=self.open_split_payment_dialog
+        )
+        self.btn_open_split_dialog.pack(fill="x", pady=(0, 2))
+
+        self.lbl_ref_title = tk.Label(self.frame_noncash_input, text="Mesin EDC / Bank / Ref:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
+        self.lbl_ref_title.pack(anchor="w")
         self.ent_ref_code = ctk.CTkEntry(
             self.frame_noncash_input, placeholder_text="Kode Approval / Ref / No. Kartu...", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -1407,6 +1458,7 @@ class POSView(tk.Frame):
         self.bind("<F8>", _wrap(lambda e: self.set_payment_method("QRIS")))
         self.bind("<F9>", _wrap(lambda e: self.ent_customer.focus_set()))
         self.bind("<F10>", _wrap(lambda e: self.reprint_last_receipt()))
+        self.bind("<F11>", _wrap(lambda e: self.open_split_payment_dialog()))
         self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
         self.bind("<Delete>", _wrap(lambda e: self._remove_selected_cart()))
         self.bind("<Control-plus>", _wrap(lambda e: self._change_cart_qty(1)))
@@ -2070,6 +2122,10 @@ class POSView(tk.Frame):
             self.lbl_settle_title.configure(text="PEMBAYARAN TUNAI")
             self.frame_cash_input.pack(fill="x", padx=8, pady=(0, 2))
             self.frame_noncash_input.pack_forget()
+            if hasattr(self, "frame_qris_preview"):
+                self.frame_qris_preview.pack_forget()
+            if hasattr(self, "frame_split_action"):
+                self.frame_split_action.pack_forget()
             self.ent_cash_paid.focus_set()
             self._on_cash_paid_change()
         else:
@@ -2079,36 +2135,142 @@ class POSView(tk.Frame):
                 "QRIS": "PEMBAYARAN QRIS",
                 "DEBIT": "PEMBAYARAN KARTU DEBIT (EDC)",
                 "CREDIT": "PEMBAYARAN KREDIT / PIUTANG KONSUMEN",
+                "SPLIT": "PEMBAYARAN SPLIT BILL (CAMPURAN)",
                 "TRANSFER": "TRANSFER BANK"
             }
             self.lbl_settle_title.configure(text=lbl_titles.get(method, "PEMBAYARAN NON-TUNAI"))
             grand_total = self._get_grand_total()
-            if method == "CREDIT":
+            if method == "QRIS":
+                if hasattr(self, "frame_split_action"):
+                    self.frame_split_action.pack_forget()
+                if hasattr(self, "lbl_ref_title"):
+                    self.lbl_ref_title.configure(text="No. Referensi / RRN QRIS (Opsional):")
+                self._update_qris_preview(grand_total)
+                if hasattr(self, "frame_qris_preview"):
+                    self.frame_qris_preview.pack(fill="x", pady=(2, 4), before=self.lbl_ref_title)
+                self.lbl_noncash_info.configure(text=f"Metode: QRIS - Tagihan Pas: {format_rupiah(grand_total)}")
+                self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
+            elif method == "SPLIT":
+                if hasattr(self, "frame_qris_preview"):
+                    self.frame_qris_preview.pack_forget()
+                if hasattr(self, "lbl_ref_title"):
+                    self.lbl_ref_title.configure(text="Catatan Split Bill / Referensi (Opsional):")
+                if hasattr(self, "frame_split_action"):
+                    self.frame_split_action.pack(fill="x", pady=(4, 6), before=self.lbl_ref_title)
+                self.lbl_noncash_info.configure(text=f"Split Bill - Total Belanja: {format_rupiah(grand_total)}")
+                self.lbl_change.configure(text="SPLIT BILL", fg=TEXT_ON_DARK, bg=POSNET_NAVY)
+            elif method == "CREDIT":
+                if hasattr(self, "frame_qris_preview"):
+                    self.frame_qris_preview.pack_forget()
+                if hasattr(self, "frame_split_action"):
+                    self.frame_split_action.pack_forget()
+                if hasattr(self, "lbl_ref_title"):
+                    self.lbl_ref_title.configure(text="No. PO / Ref Piutang (Opsional):")
                 cust_name = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() or "Umum")
                 terms_d = self.selected_customer.get("payment_terms_days", 14) if self.selected_customer else 14
                 self.lbl_noncash_info.configure(text=f"Piutang Member ({cust_name}) - Tagihan: {format_rupiah(grand_total)} (Tempo: {terms_d} Hari)")
                 self.lbl_change.configure(text="Rp 0 (TEMPO)", fg=TEXT_ON_DARK, bg=POSNET_NAVY)
-                if hasattr(self, "_lbl_kemb_title"):
-                    self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_NAVY)
-                if hasattr(self, "_box_change"):
-                    self._box_change["bg"] = POSNET_NAVY
-                    for child in self._box_change.winfo_children():
-                        try:
-                            child["bg"] = POSNET_NAVY
-                        except Exception:
-                            pass
             else:
+                if hasattr(self, "frame_qris_preview"):
+                    self.frame_qris_preview.pack_forget()
+                if hasattr(self, "frame_split_action"):
+                    self.frame_split_action.pack_forget()
+                if hasattr(self, "lbl_ref_title"):
+                    self.lbl_ref_title.configure(text="Mesin EDC / Bank / Ref:")
                 self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}")
                 self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_lbl_kemb_title"):
-                    self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_box_change"):
-                    self._box_change["bg"] = POSNET_GREEN
-                    for child in self._box_change.winfo_children():
-                        try:
-                            child["bg"] = POSNET_GREEN
-                        except Exception:
-                            pass
+
+            target_bg = POSNET_NAVY if method in ("CREDIT", "SPLIT") else POSNET_GREEN
+            if hasattr(self, "_lbl_kemb_title"):
+                self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=target_bg)
+            if hasattr(self, "_box_change"):
+                self._box_change["bg"] = target_bg
+                for child in self._box_change.winfo_children():
+                    try:
+                        child["bg"] = target_bg
+                    except Exception:
+                        pass
+
+    def _update_qris_preview(self, grand_total: float):
+        """Memperbarui gambar barcode QR Code QRIS dinamis di panel pembayaran."""
+        if not hasattr(self, "lbl_qris_img"):
+            return
+        if grand_total <= 0:
+            self.lbl_qris_img.configure(image="", text="[ Keranjang Kosong ]")
+            self._pos_qris_photo = None
+            return
+        try:
+            self._pos_qris_photo = make_qris_qr_image(grand_total, size=130)
+            if self._pos_qris_photo:
+                self.lbl_qris_img.configure(image=self._pos_qris_photo, text="")
+            else:
+                self.lbl_qris_img.configure(image="", text="[ QR CODE QRIS DINAMIS ]")
+        except Exception as e:
+            logger.warning(f"Gagal generate QRIS preview: {e}")
+            self.lbl_qris_img.configure(image="", text="[ QR CODE QRIS ]")
+
+    def show_large_qris_modal(self):
+        """Membuka modal QRIS berukuran besar untuk ditunjukkan / di-scan langsung oleh konsumen."""
+        grand_total = self._get_grand_total()
+        if grand_total <= 0:
+            messagebox.showinfo("Perhatian", "Keranjang belanja masih kosong!", parent=self)
+            return
+
+        dlg = StandardModal(self, title="QRIS - Pindai Pembayaran Konsumen", min_width=380, min_height=480)
+        card = tk.Frame(dlg.card_container, bg="white", padx=16, pady=16)
+        card.pack(fill="both", expand=True)
+
+        tk.Label(card, text="PEMBAYARAN QRIS NASIONAL", font=(FONT_NAME, 13, "bold"), fg=POSNET_NAVY, bg="white").pack(pady=(0, 4))
+        tk.Label(card, text=f"Total Bayar: {format_rupiah(grand_total)}", font=(FONT_NAME, 16, "bold"), fg=COLOR_GREEN, bg="white").pack(pady=(0, 8))
+
+        large_photo = make_qris_qr_image(grand_total, size=250)
+        dlg._large_photo = large_photo
+        if large_photo:
+            tk.Label(card, image=large_photo, bg="white", relief="solid", bd=1).pack(pady=4)
+        else:
+            tk.Label(card, text="[ Simulasi QR Code QRIS Aktif ]", font=(FONT_NAME, 12, "bold"), fg=POSNET_NAVY, bg="white").pack(pady=20)
+
+        lbl_inst = tk.Label(
+            card,
+            text="Pindai QR ini menggunakan GoPay, OVO, Dana, ShopeePay,\nBCA Mobile, Livin by Mandiri, BRImo, atau m-Banking lainnya.",
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg="white", justify="center"
+        )
+        lbl_inst.pack(pady=(8, 12))
+
+        create_btn_primary(card, text="Tutup / Kembali ke Kasir [Esc]", command=dlg.destroy).pack(fill="x")
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        dlg.bind("<Return>", lambda e: dlg.destroy())
+
+    def open_split_payment_dialog(self):
+        """Membuka jendela form Split Bill (Pembayaran Campuran Multi-Tender)."""
+        if not self.cart:
+            messagebox.showinfo("Keranjang Kosong", "Masukkan barang ke keranjang belanja terlebih dahulu!", parent=self)
+            self.focus_scanner()
+            return
+
+        if not self.main_app.active_shift:
+            messagebox.showwarning("Shift Tidak Aktif", "Buka sesi shift kasir terlebih dahulu sebelum transaksi!", parent=self)
+            self.main_app.switch_to_tab("shift")
+            return
+
+        grand_total = self._get_grand_total()
+        self.set_payment_method("SPLIT")
+
+        PaymentDialog(
+            parent=self,
+            grand_total=grand_total,
+            on_checkout_callback=self._on_payment_dialog_checkout,
+            initial_method="SPLIT"
+        )
+
+    def _on_payment_dialog_checkout(self, method, pay_amount, ref_no=None, split_payments=None):
+        """Callback saat kasir menyelesaikan pembayaran dari PaymentDialog."""
+        self._process_checkout(
+            payment_method=method,
+            pay_amount=pay_amount,
+            reference_no=ref_no,
+            split_payments=split_payments
+        )
 
     @staticmethod
     def _format_cash_input(raw: str) -> str:
@@ -2445,7 +2607,7 @@ class POSView(tk.Frame):
         cust_query = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
         cust_rec = self.selected_customer
 
-        tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 3.5, "PLATINUM": 5.0}
+        tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}
         cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
         member_disc_pct = float(cust_rec.get("discount_percent", 0)) if (cust_rec and cust_rec.get("discount_percent")) else tier_map.get(cust_tier, 0.0)
 
@@ -2703,6 +2865,13 @@ class POSView(tk.Frame):
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
         self._render_tax_rows(dpp_val, tax_val)
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
+        if getattr(self, "selected_payment_method", "CASH") == "QRIS":
+            self._update_qris_preview(grand_total)
+            if hasattr(self, "lbl_noncash_info"):
+                self.lbl_noncash_info.configure(text=f"Metode: QRIS - Tagihan Pas: {format_rupiah(grand_total)}")
+        elif getattr(self, "selected_payment_method", "CASH") == "SPLIT":
+            if hasattr(self, "lbl_noncash_info"):
+                self.lbl_noncash_info.configure(text=f"Split Bill - Total Belanja: {format_rupiah(grand_total)}")
         self._on_cash_paid_change()
 
     def load_catalog(self, query=None, limit=None, update_status=True, debounce=False):
@@ -2864,6 +3033,10 @@ class POSView(tk.Frame):
         grand_total = self._get_grand_total()
         method = self.selected_payment_method
 
+        if method == "SPLIT":
+            self.open_split_payment_dialog()
+            return
+
         if method == "CASH":
             val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
             try:
@@ -2889,7 +3062,7 @@ class POSView(tk.Frame):
         if hasattr(self, "btn_execute_pay") and is_widget_alive(self.btn_execute_pay):
             self.btn_execute_pay.configure(state="normal")
 
-    def _process_checkout(self, payment_method, pay_amount):
+    def _process_checkout(self, payment_method, pay_amount, reference_no=None, split_payments=None):
         # APP-005: Debounce in-flight checkout requests to prevent double-charging
         if getattr(self, "is_checking_out", False):
             return
@@ -2908,10 +3081,14 @@ class POSView(tk.Frame):
         cust_id = self.selected_customer.get("id") if self.selected_customer else None
 
         # Guard: Transaksi Kredit / Piutang wajib memilih member terdaftar (bukan pelanggan 'Umum')
-        if payment_method == "CREDIT" and (not cust_id and cust_name.lower() in ("umum", "")):
+        has_credit_split = False
+        if payment_method == "SPLIT" and split_payments:
+            has_credit_split = any(sp.get("payment_method") == "CREDIT" and float(sp.get("amount", 0)) > 0 for sp in split_payments)
+
+        if (payment_method == "CREDIT" or has_credit_split) and (not cust_id and cust_name.lower() in ("umum", "")):
             messagebox.showwarning(
                 "Pilih Member / Pelanggan",
-                "Transaksi KREDIT / PIUTANG wajib dikaitkan dengan Member / Pelanggan terdaftar.\nSilakan cari atau pilih member terlebih dahulu [F9]!",
+                "Transaksi KREDIT / PIUTANG (termasuk porsi Kredit pada Split Bill) wajib dikaitkan dengan Member / Pelanggan terdaftar.\nSilakan cari atau pilih member terlebih dahulu [F9]!",
                 parent=self
             )
             self.ent_customer.focus_set()
@@ -2951,7 +3128,8 @@ class POSView(tk.Frame):
                 pay_amount=pay_amount,
                 items=items_payload,
                 idempotency_key=idempotency_key,
-                reference_no=ref_code or None
+                reference_no=reference_no or ref_code or None,
+                split_payments=split_payments
             )
 
         def _on_done(res):
@@ -2998,7 +3176,7 @@ class POSView(tk.Frame):
                         print_receipt_silent(
                             receipt_txt,
                             printer_name=client_config.get("printer_name"),
-                            open_drawer=(payment_method == "CASH"),
+                            open_drawer=(payment_method in ("CASH", "SPLIT")),
                             auto_cut=True,
                             transaction_no=self.last_transaction_no
                         )
@@ -3024,12 +3202,12 @@ class POSView(tk.Frame):
                 except Exception as tg_err:
                     print(f"Telegram sale notify error: {tg_err}")
 
-                # Khusus Transaksi Tunai: Buka Modal Kembalian Font Besar & Tebal Hitam
+                # Khusus Transaksi Tunai atau Split Bill dengan Kembalian: Buka Modal Kembalian Font Besar
                 change_amt = float(receipt_data.get("change_amount", 0.0))
                 grand_total = float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0.0))
                 paid_val = float(receipt_data.get("pay_amount", pay_amount))
 
-                if payment_method == "CASH":
+                if (payment_method == "CASH" or (payment_method == "SPLIT" and change_amt > 0)):
                     ChangeReturnModal(
                         self,
                         change_amount=change_amt,

@@ -250,6 +250,48 @@ def _bootstrap_moving_average_costs(conn: Connection, dialect: str) -> None:
         raise
 
 
+def _migrate_ppn_masukan_account_1401(conn: Connection, dialect: str) -> None:
+    """
+    ⚡ GL-PPN-1401: Memisahkan akun PPN Masukan ke 1401 (Aset Lancar) agar tidak
+    bertabrakan dengan 1502 (Akumulasi Penyusutan Peralatan), serta memigrasikan
+    baris jurnal historis BPB & Retur Pembelian yang sempat menggunakan 1502.
+    """
+    from sqlalchemy.orm import Session
+    from app.services.account_seed import seed_default_chart_of_accounts
+    session = Session(bind=conn)
+    try:
+        seed_default_chart_of_accounts(session)
+        session.commit()
+    except Exception:
+        session.rollback()
+    finally:
+        session.close()
+
+    try:
+        acc_1401 = conn.execute(text("SELECT id FROM accounts WHERE code = '1401' LIMIT 1;")).fetchone()
+        acc_1502 = conn.execute(text("SELECT id FROM accounts WHERE code = '1502' LIMIT 1;")).fetchone()
+        if acc_1401 and acc_1502:
+            id_1401 = int(acc_1401[0])
+            id_1502 = int(acc_1502[0])
+            conn.execute(text("""
+                UPDATE journal_lines
+                SET account_id = :id_1401
+                WHERE account_id = :id_1502
+                  AND journal_entry_id IN (
+                      SELECT id FROM journal_entries
+                      WHERE source_type IN ('PURCHASE_RECEIPT', 'PURCHASE_RETURN')
+                  );
+            """), {"id_1401": id_1401, "id_1502": id_1502})
+            conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        if not is_idempotent_db_error(e):
+            logger.warning(f"Migrasi PPN Masukan 1401 dilewati/peringatan: {e}")
+
+
 def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
     """⚡ GL-001 (Milestone 2): Seed Chart of Accounts standar ritel Indonesia jika belum ada."""
     from sqlalchemy.orm import Session
@@ -703,6 +745,7 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-159", "Create index idx_gr_po_no", "CREATE INDEX idx_gr_po_no ON goods_receipts (po_no);"),
         MigrationStep("MIG-160", "Backfill purchase_orders.pr_no from purchase_requests", "UPDATE purchase_orders SET pr_no = (SELECT request_no FROM purchase_requests WHERE purchase_requests.id = purchase_orders.request_id) WHERE request_id IS NOT NULL AND (pr_no IS NULL OR pr_no = '');"),
         MigrationStep("MIG-161", "Backfill goods_receipts.po_no from purchase_orders", "UPDATE goods_receipts SET po_no = (SELECT po_no FROM purchase_orders WHERE purchase_orders.id = goods_receipts.po_id) WHERE po_id IS NOT NULL AND (po_no IS NULL OR po_no = '');"),
+        MigrationStep("MIG-162", "Seed account 1401 PPN Masukan and remap historical BPB/Return VAT lines from 1502", _migrate_ppn_masukan_account_1401),
     ]
     return steps
 

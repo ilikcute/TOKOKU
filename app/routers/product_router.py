@@ -514,8 +514,8 @@ def simulate_promotion(
     tier_discount_map = {
         "REGULAR": 0.0,
         "SILVER": 2.0,
-        "GOLD": 3.5,
-        "PLATINUM": 5.0
+        "GOLD": 5.0,
+        "PLATINUM": 10.0
     }
     member_disc_pct = tier_discount_map.get(customer_tier, 0.0)
 

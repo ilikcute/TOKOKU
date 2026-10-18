@@ -10,9 +10,9 @@ logger = logging.getLogger("tokoku.eod")
 from decimal import Decimal
 from app.database import get_db
 from app.models import (
-    DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
+    DailyClosing, MonthlyClosing, ShiftLog, Transaction, TransactionPayment, ShiftStatusEnum,
     ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum,
-    TransactionDetail, SalesReturn, Product, SalesReturnDetail
+    TransactionDetail, SalesReturn, Product, SalesReturnDetail, PaymentMethodEnum
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_permission
@@ -288,6 +288,18 @@ def close_the_day(
                         c_debit += Decimal(str(pay_val or 0))
                     elif pm_str == "CREDIT":
                         c_credit += Decimal(str(pay_val or 0))
+                    elif pm_str == "SPLIT":
+                        split_rows = db.query(TransactionPayment.payment_method, func.sum(TransactionPayment.amount)).join(Transaction).filter(Transaction.shift_id == s.id, Transaction.payment_method == PaymentMethodEnum.SPLIT).group_by(TransactionPayment.payment_method).all()
+                        for sp_m, sp_v in split_rows:
+                            sp_m_str = getattr(sp_m, "value", str(sp_m or "")).upper()
+                            if sp_m_str == "CASH":
+                                c_cash += Decimal(str(sp_v or 0))
+                            elif sp_m_str == "QRIS":
+                                c_qris += Decimal(str(sp_v or 0))
+                            elif sp_m_str == "DEBIT":
+                                c_debit += Decimal(str(sp_v or 0))
+                            elif sp_m_str == "CREDIT":
+                                c_credit += Decimal(str(sp_v or 0))
                 s.total_cash_sales = c_cash
                 s.total_qris_sales = c_qris
                 s.total_debit_sales = c_debit

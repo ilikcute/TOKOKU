@@ -421,24 +421,42 @@ class ReceiptFormatter:
             lines.append(_format_row("TOTAL AKHIR", grand_total))
             lines.append(sep_line)
 
-            # Payments
-            pm_upper = payment_method.upper().strip()
-            is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER"))
-            is_cash = not is_non_tunai and ("CASH" in pm_upper or "TUNAI" in pm_upper)
-            if is_cash:
-                pay_label = "Bayar Tunai"
-            elif pm_upper in ("NON TUNAI", "NON-TUNAI", "CASHLESS", ""):
-                pay_label = "NON TUNAI"
+            payments = receipt_data.get("payments") or []
+            if payment_method.upper() == "SPLIT" or (payments and len(payments) > 1):
+                lines.append(format_receipt_line("CARA BAYAR (SPLIT BILL):", "", max_width=width))
+                for p in payments:
+                    pm_code = str(p.get("payment_method") or "CASH").upper()
+                    p_amt = Decimal(str(p.get("amount") or 0))
+                    p_name = {
+                        "CASH": " - Tunai",
+                        "QRIS": " - QRIS",
+                        "DEBIT": " - Debit EDC",
+                        "CREDIT": " - Kredit / Tempo"
+                    }.get(pm_code, f" - {pm_code}")
+                    lines.append(_format_row(p_name, p_amt))
+                    p_ref = p.get("reference_no")
+                    if p_ref:
+                        lines.append(format_receipt_line("   Ref:", str(p_ref), max_width=width))
+                if change_amount > 0:
+                    lines.append(_format_row("Kembalian", change_amount))
             else:
-                pay_label = f"NON TUNAI ({payment_method})"
+                pm_upper = payment_method.upper().strip()
+                is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER"))
+                is_cash = not is_non_tunai and ("CASH" in pm_upper or "TUNAI" in pm_upper)
+                if is_cash:
+                    pay_label = "Bayar Tunai"
+                elif pm_upper in ("NON TUNAI", "NON-TUNAI", "CASHLESS", ""):
+                    pay_label = "NON TUNAI"
+                else:
+                    pay_label = f"NON TUNAI ({payment_method})"
 
-            lines.append(_format_row(pay_label, pay_amount))
-            ref_no = receipt_data.get("reference_no")
-            if ref_no:
-                ref_lbl = "RRN QRIS  :" if "QRIS" in pm_upper else "No. Ref   :"
-                lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
-            if is_cash or change_amount > 0:
-                lines.append(_format_row("Kembalian", change_amount))
+                lines.append(_format_row(pay_label, pay_amount))
+                ref_no = receipt_data.get("reference_no")
+                if ref_no:
+                    ref_lbl = "RRN QRIS  :" if "QRIS" in pm_upper else "No. Ref   :"
+                    lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
+                if is_cash or change_amount > 0:
+                    lines.append(_format_row("Kembalian", change_amount))
 
             if total_discount > 0:
                 lines.append(_format_row("ANDA HEMAT", total_discount))
@@ -480,15 +498,46 @@ class ReceiptFormatter:
             lines.append(sep_line)
 
             # Payments
-            lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
-            pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
-            lines.append(_format_row(pay_label, pay_amount))
-            ref_no = receipt_data.get("reference_no")
-            if ref_no:
-                ref_lbl = "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :"
-                lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
-            lines.append(_format_row("Kembalian", change_amount))
+            payments = receipt_data.get("payments") or []
+            if payment_method.upper() == "SPLIT" or (payments and len(payments) > 1):
+                lines.append(format_receipt_line("CARA BAYAR (SPLIT BILL):", "", max_width=width))
+                for p in payments:
+                    pm_code = str(p.get("payment_method") or "CASH").upper()
+                    p_amt = Decimal(str(p.get("amount") or 0))
+                    p_name = {
+                        "CASH": " - Tunai",
+                        "QRIS": " - QRIS",
+                        "DEBIT": " - Debit EDC",
+                        "CREDIT": " - Kredit / Tempo"
+                    }.get(pm_code, f" - {pm_code}")
+                    lines.append(_format_row(p_name, p_amt))
+                    p_ref = p.get("reference_no")
+                    if p_ref:
+                        lines.append(format_receipt_line("   Ref:", str(p_ref), max_width=width))
+                if change_amount > 0:
+                    lines.append(_format_row("Kembalian", change_amount))
+            else:
+                lines.append(format_receipt_line(f"Pembayaran : {payment_method}", "", max_width=width))
+                pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+                lines.append(_format_row(pay_label, pay_amount))
+                ref_no = receipt_data.get("reference_no")
+                if ref_no:
+                    ref_lbl = "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :"
+                    lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
+                lines.append(_format_row("Kembalian", change_amount))
             lines.append(dash_line)
+
+        # 4b. Informasi Loyalitas & Saldo Poin Member (Loyalty Rewards)
+        pts_earned = receipt_data.get("points_earned")
+        pts_balance = receipt_data.get("points_balance")
+        if pts_earned is not None or pts_balance is not None:
+            earned_val = int(pts_earned or 0)
+            bal_val = int(pts_balance or 0)
+            is_member = (customer and str(customer).strip().lower() not in ("umum", "-", "")) or earned_val > 0 or bal_val > 0
+            if is_member and (earned_val > 0 or bal_val > 0):
+                lines.append(format_receipt_line("Poin Diperoleh  :", f"+{earned_val} Poin", max_width=width))
+                lines.append(format_receipt_line("Total Saldo Poin:", f"{bal_val} Poin", max_width=width))
+                lines.append(dash_line)
 
         # 5. Footers
         for fk in ("footer_1", "footer_2", "footer_3"):
@@ -524,6 +573,179 @@ class ReceiptFormatter:
             lines = [(pad + l) if l else "" for l in lines]
 
         return "\n".join(lines)
+
+    @staticmethod
+    def format_sale_receipt_html(receipt_data: Dict[str, Any], template: Optional[Dict[str, Any]] = None) -> str:
+        """
+        Menghasilkan representasi HTML nota/struk belanja ritel modern dengan layout
+        presisi bergaya struk kasir thermal, lengkap dengan informasi PPN, multi-tender
+        (Split Bill), serta perolehan & saldo poin loyalty member pelanggan.
+        """
+        if template is None:
+            from desktop.config import client_config
+            template = client_config.get("active_receipt_template") or {}
+
+        store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
+        addr = template.get("header_address") or receipt_data.get("store_address") or ""
+        phone = template.get("header_phone") or receipt_data.get("store_phone") or ""
+        npwp = template.get("header_npwp") or receipt_data.get("store_npwp") or ""
+
+        trx_no = receipt_data.get("transaction_no") or receipt_data.get("sale_number", "-")
+        created_at = receipt_data.get("created_at") or datetime.now().strftime("%d/%m/%Y %H:%M WIB")
+        if isinstance(created_at, str) and "T" in created_at:
+            created_at = created_at.replace("T", " ").split(".")[0]
+        cashier = receipt_data.get("cashier_name", "Kasir")
+        customer = receipt_data.get("customer_name", "Umum")
+
+        items = receipt_data.get("items", [])
+        items_html = []
+        for it in items:
+            name = (it.get("product_name") or it.get("name", "Item")).strip()
+            qty = Decimal(str(it.get("qty", 1)))
+            sell_price = Decimal(str(it.get("sell_price", 0)))
+            discount = Decimal(str(it.get("discount_amount", 0)))
+            subtotal = Decimal(str(it.get("subtotal", (qty * sell_price) - discount)))
+
+            item_row = f"""
+            <div class="item-name">{name}</div>
+            <div class="item-meta">
+                <span>{qty:g} x {format_rupiah_decimal(sell_price, include_symbol=False)}</span>
+                <span class="align-right">{format_rupiah_decimal(subtotal, include_symbol=False)}</span>
+            </div>
+            """
+            if discount > 0:
+                item_row += f"""
+                <div class="item-meta discount">
+                    <span>(Diskon)</span>
+                    <span class="align-right">-{format_rupiah_decimal(discount, include_symbol=False)}</span>
+                </div>
+                """
+            items_html.append(item_row)
+
+        grand_total = Decimal(str(receipt_data.get("grand_total") or receipt_data.get("final_amount") or 0))
+        subtotal_val = Decimal(str(receipt_data.get("subtotal") or 0))
+        total_discount = Decimal(str(receipt_data.get("discount_promo") or receipt_data.get("total_discount") or 0))
+        dpp_val = Decimal(str(receipt_data.get("dpp") or 0))
+        tax_val = Decimal(str(receipt_data.get("tax") or 0))
+        pay_amount = Decimal(str(receipt_data.get("pay_amount") or grand_total))
+        change_amount = Decimal(str(receipt_data.get("change_amount") or 0))
+        payment_method = receipt_data.get("payment_method", "CASH")
+        payments = receipt_data.get("payments") or []
+
+        # Payment rows
+        payment_rows_html = ""
+        if str(payment_method).upper() == "SPLIT" or (payments and len(payments) > 1):
+            payment_rows_html += '<div class="row row-bold"><span>PEMBAYARAN CAMPURAN (SPLIT):</span></div>'
+            for p in payments:
+                pm_code = str(p.get("payment_method") or "CASH").upper()
+                p_amt = Decimal(str(p.get("amount") or 0))
+                p_name = {
+                    "CASH": " - Tunai",
+                    "QRIS": " - QRIS",
+                    "DEBIT": " - Debit EDC",
+                    "CREDIT": " - Kredit / Tempo"
+                }.get(pm_code, f" - {pm_code}")
+                payment_rows_html += f'<div class="row"><span>{p_name}</span><span>{format_rupiah_decimal(p_amt)}</span></div>'
+                if p.get("reference_no"):
+                    payment_rows_html += f'<div class="row row-sub"><span>   Ref: {p["reference_no"]}</span></div>'
+            if change_amount > 0:
+                payment_rows_html += f'<div class="row"><span>Kembalian</span><span>{format_rupiah_decimal(change_amount)}</span></div>'
+        else:
+            pm_upper = str(payment_method).upper().strip()
+            is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER"))
+            pay_lbl = "Bayar Tunai" if not is_non_tunai and ("CASH" in pm_upper or "TUNAI" in pm_upper) else f"Bayar ({payment_method})"
+            payment_rows_html += f'<div class="row"><span>{pay_lbl}</span><span>{format_rupiah_decimal(pay_amount)}</span></div>'
+            ref_no = receipt_data.get("reference_no")
+            if ref_no:
+                ref_lbl = "RRN QRIS" if "QRIS" in pm_upper else "No. Ref"
+                payment_rows_html += f'<div class="row row-sub"><span>{ref_lbl}:</span><span>{ref_no}</span></div>'
+            payment_rows_html += f'<div class="row"><span>Kembalian</span><span>{format_rupiah_decimal(change_amount)}</span></div>'
+
+        # Loyalty points rows
+        pts_earned = receipt_data.get("points_earned")
+        pts_balance = receipt_data.get("points_balance")
+        points_html = ""
+        if pts_earned is not None or pts_balance is not None:
+            earned_val = int(pts_earned or 0)
+            bal_val = int(pts_balance or 0)
+            is_member = (customer and str(customer).strip().lower() not in ("umum", "-", "")) or earned_val > 0 or bal_val > 0
+            if is_member and (earned_val > 0 or bal_val > 0):
+                points_html = f"""
+                <div class="divider-dashed"></div>
+                <div class="row"><span>Poin Diperoleh:</span><span>+{earned_val} Poin</span></div>
+                <div class="row"><span>Total Saldo Poin:</span><span>{bal_val} Poin</span></div>
+                """
+
+        # Tax / DPP rows
+        tax_html = ""
+        if tax_val > 0 or dpp_val > 0:
+            dpp_fmt = format_rupiah_decimal(dpp_val, include_symbol=False)
+            tax_fmt = format_rupiah_decimal(tax_val, include_symbol=False)
+            tax_html = f'<div class="row row-sub"><span>DPP= {dpp_fmt}</span><span>PPN= {tax_fmt}</span></div>'
+
+        # Footers
+        footers_html = []
+        for fk in ("footer_1", "footer_2", "footer_3"):
+            f_text = template.get(fk)
+            if f_text:
+                footers_html.append(f'<div class="center">{f_text}</div>')
+
+        return f"""<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Struk Penjualan - {trx_no}</title>
+<style>
+@page {{ margin: 0; }}
+body {{ font-family: 'Consolas', 'Courier New', monospace; font-size: 11px; color: #000; margin: 0; padding: 12px; background: #f3f4f6; }}
+.receipt-card {{ width: 320px; margin: 0 auto; background: #fff; padding: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); border-radius: 4px; }}
+.center {{ text-align: center; }}
+.store-title {{ font-size: 14px; font-weight: bold; text-transform: uppercase; margin-bottom: 2px; }}
+.store-sub {{ font-size: 10px; color: #333; }}
+.divider-double {{ border-top: 2px dashed #000; margin: 8px 0; }}
+.divider-single {{ border-top: 1px dashed #666; margin: 6px 0; }}
+.divider-dashed {{ border-top: 1px dotted #888; margin: 6px 0; }}
+.row {{ display: flex; justify-content: space-between; margin: 2px 0; font-size: 10.5px; }}
+.row-bold {{ font-weight: bold; font-size: 11.5px; }}
+.row-sub {{ font-size: 9.5px; color: #555; }}
+.item-name {{ font-weight: bold; font-size: 10.5px; margin-top: 4px; }}
+.item-meta {{ display: flex; justify-content: space-between; font-size: 10px; color: #222; }}
+.align-right {{ text-align: right; }}
+.discount {{ color: #b91c1c; font-style: italic; }}
+.barcode {{ text-align: center; font-family: 'Consolas', monospace; font-size: 12px; letter-spacing: 2px; font-weight: bold; margin-top: 8px; }}
+</style>
+</head>
+<body>
+<div class="receipt-card">
+    <div class="center store-title">{store_name}</div>
+    {f'<div class="center store-sub">{addr}</div>' if addr else ''}
+    {f'<div class="center store-sub">{phone}</div>' if phone else ''}
+    {f'<div class="center store-sub">NPWP: {npwp}</div>' if npwp else ''}
+    <div class="divider-double"></div>
+
+    <div class="row"><span>No. Nota:</span><span>{trx_no}</span></div>
+    <div class="row"><span>Waktu   :</span><span>{created_at}</span></div>
+    <div class="row"><span>Kasir   :</span><span>{cashier}</span></div>
+    <div class="row"><span>Member  :</span><span>{customer}</span></div>
+    <div class="divider-single"></div>
+
+    {''.join(items_html)}
+    <div class="divider-single"></div>
+
+    <div class="row row-bold"><span>TOTAL AKHIR</span><span>{format_rupiah_decimal(grand_total)}</span></div>
+    <div class="divider-single"></div>
+
+    {payment_rows_html}
+    {f'<div class="row" style="color:#047857; font-weight:bold;"><span>ANDA HEMAT</span><span>{format_rupiah_decimal(total_discount)}</span></div>' if total_discount > 0 else ''}
+    {tax_html}
+    {points_html}
+    <div class="divider-double"></div>
+
+    {''.join(footers_html)}
+    {f'<div class="barcode">*{trx_no}*</div>' if template.get("show_barcode", True) else ''}
+</div>
+</body>
+</html>"""
 
     @staticmethod
     def format_x_report(x_data: Dict[str, Any], width: int = ReceiptWidth.CHARS_58) -> str:
