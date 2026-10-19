@@ -68,22 +68,30 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
 @router.get("/active")
 def get_active_shift(
     register_no: Optional[str] = None,
+    store_id: Optional[int] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(ShiftLog).filter(
+    base_query = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
     )
     shift = None
     if register_no:
-        shift = query.filter(ShiftLog.register_no == register_no).order_by(ShiftLog.id.desc()).first()
+        q_exact = base_query.filter(ShiftLog.register_no == register_no)
+        if store_id:
+            q_exact = q_exact.filter(ShiftLog.store_id == store_id)
+        shift = q_exact.order_by(ShiftLog.id.desc()).first()
 
-    # Fallback resiliency: Jika shift dengan register_no persis tidak ditemukan
-    # tetapi kasir memiliki shift berstatus OPEN (misal perbedaan station_id POS-01 vs POS-02),
-    # tetap kembalikan shift aktif kasir agar tidak deadlock / tidak salah baca.
+    # Fallback resiliency (gemini.md Bab 5.3):
+    # 1. Jika shift dengan register_no persis tidak ditemukan tetapi kasir memiliki shift berstatus OPEN
+    #    di toko aktif (store_id) (misal perbedaan station_id POS-01 vs POS-02), kembalikan shift tersebut.
+    if not shift and store_id:
+        shift = base_query.filter(ShiftLog.store_id == store_id).order_by(ShiftLog.id.desc()).first()
+
+    # 2. Jika masih belum ditemukan, ambil shift OPEN terakhir kasir di toko manapun agar kasir tidak deadlock.
     if not shift:
-        shift = query.order_by(ShiftLog.id.desc()).first()
+        shift = base_query.order_by(ShiftLog.id.desc()).first()
 
     if not shift:
         return {"has_active_shift": False, "shift": None}

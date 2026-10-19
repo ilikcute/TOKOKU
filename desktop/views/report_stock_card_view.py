@@ -559,7 +559,10 @@ class ReportStockCardView(tk.Frame):
             self._export_csv()
             return
 
-        prod = self.card_data.get("product", {})
+        prod = dict(self.card_data.get("product", {}))
+        card_data = dict(self.card_data)
+        s_date = self.ent_start.get().strip()
+        e_date = self.ent_end.get().strip()
         filename = filedialog.asksaveasfilename(
             parent=self,
             title="Simpan Laporan Kartu Stok",
@@ -570,7 +573,7 @@ class ReportStockCardView(tk.Frame):
         if not filename:
             return
 
-        try:
+        def _bg_task():
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Kartu Stok"
@@ -585,7 +588,7 @@ class ReportStockCardView(tk.Frame):
 
             ws["A1"] = f"LAPORAN KARTU STOK: [{prod.get('barcode')}] {prod.get('name')}"
             ws["A1"].font = title_font
-            ws["A2"] = f"Periode: {self.ent_start.get()} s/d {self.ent_end.get()} | Saldo Awal: {self.card_data.get('opening_balance', 0)} | Saldo Akhir: {self.card_data.get('closing_balance', 0)}"
+            ws["A2"] = f"Periode: {s_date} s/d {e_date} | Saldo Awal: {card_data.get('opening_balance', 0)} | Saldo Akhir: {card_data.get('closing_balance', 0)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
@@ -598,7 +601,7 @@ class ReportStockCardView(tk.Frame):
                 cell.fill = header_fill
                 cell.alignment = Alignment(horizontal="center", vertical="center")
 
-            movements = self.card_data.get("movements", [])
+            movements = card_data.get("movements", [])
             for idx, m in enumerate(movements, start=1):
                 ws.append([
                     idx,
@@ -625,9 +628,16 @@ class ReportStockCardView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
 
             wb.save(filename)
-            messagebox.showinfo("Export Sukses", f"Laporan Kartu Stok disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {e}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Export Sukses", f"Laporan Kartu Stok disimpan ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _export_csv(self):
         if not self.card_data or not self.card_data.get("movements"):

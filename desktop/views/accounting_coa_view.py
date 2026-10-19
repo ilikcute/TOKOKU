@@ -322,13 +322,13 @@ class AccountingCoAView(tk.Frame):
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="Kode / Nama Akun...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=170
         )
         self.ent_search.pack(side="left", padx=(0, SP_8))
         self.ent_search.bind("<KeyRelease>", lambda _: self._apply_filters(reset_page=True))
         attach_focus_lifecycle(self.ent_search)
 
-        create_btn_outline(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left", padx=(0, SP_10))
+        create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left", padx=(0, SP_10))
 
         # Action Buttons (Kanan)
         create_btn_secondary(tb, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=(SP_4, 0))

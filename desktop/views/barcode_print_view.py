@@ -146,7 +146,8 @@ class BarcodePrintView(tk.Frame):
         tk.Label(f_box, text="Filter Antrean:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         self.ent_search = ctk.CTkEntry(
             f_box, placeholder_text="Cari di antrean...", font=FONT_CAPTION,
-            height=26, width=180, fg_color=BG_INPUT_FIELD, border_color=BORDER_DEFAULT
+            height=26, width=180, fg_color=BG_INPUT_FIELD, border_color=BORDER_DEFAULT,
+            border_width=1, corner_radius=4
         )
         self.ent_search.pack(side="left", padx=(0, 6))
         self.ent_search.bind("<KeyRelease>", lambda e: self._filter_and_render_table())
@@ -557,9 +558,8 @@ class BarcodePrintView(tk.Frame):
                 font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE, justify="center"
             ).pack(pady=(6, 12))
             
-            btn_add_from_mockup = tk.Button(
-                empty_box, text="Tambah Produk Sekarang", font=FONT_LABEL,
-                bg=COLOR_SUCCESS, fg=TEXT_ON_DARK, relief="flat", cursor="hand2", padx=SP_16, pady=SP_6,
+            btn_add_from_mockup = create_btn_success(
+                empty_box, text="Tambah Produk Sekarang", size="md",
                 command=self._open_add_manual_dialog
             )
             btn_add_from_mockup.pack()
@@ -1496,9 +1496,8 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         bot_bar = tk.Frame(self, bg=BG_MODAL_HEADER, padx=16, pady=8)
         bot_bar.pack(fill="x", side="bottom")
 
-        tk.Button(
-            bot_bar, text="Tutup", font=FONT_LABEL,
-            bg=TEXT_PLACEHOLDER, fg=TEXT_ON_DARK, relief="flat", cursor="hand2", padx=SP_16, pady=4,
+        create_btn_secondary(
+            bot_bar, text="Tutup", size="sm",
             command=self.destroy
         ).pack(side="right")
 

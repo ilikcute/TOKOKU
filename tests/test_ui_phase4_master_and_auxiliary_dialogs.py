@@ -1,5 +1,6 @@
 import pytest
 import tkinter as tk
+import customtkinter as ctk
 from unittest.mock import MagicMock, patch
 
 from desktop.views.modal_helper import StandardModal
@@ -18,6 +19,7 @@ from desktop.views.recalculation_dialog import InventoryRecalculationDialog
 from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.activation_dialog import ActivationDialog
 from desktop.views.shift_view import ShiftView
+from desktop.views.standby_dialog import StandbyDialog
 
 @pytest.fixture(scope="module")
 def root_tk():
@@ -197,13 +199,17 @@ def test_instantiate_dialogs_with_standard_modal_contract(root_tk):
         assert hasattr(dlg, "bottom_bar")
         dlg.destroy()
 
-    # 2. DatabaseConfigDialog
+    # 2. DatabaseConfigDialog (Anti-Clipping & Scrollable Overflow)
     with patch("desktop.views.database_config_dialog.api_client") as mock_db_api:
         mock_db_api.token = "test-token"
         mock_db_api.get_sync_status.return_value = {"is_offline_mode": False, "mysql_connected": True}
         dlg_db = DatabaseConfigDialog(root_tk)
         assert hasattr(dlg_db, "card_container")
         assert hasattr(dlg_db, "bottom_bar")
+        assert isinstance(dlg_db.card_container, ctk.CTkScrollableFrame)
+        assert hasattr(dlg_db, "btn_mirror_sync")
+        assert hasattr(dlg_db, "btn_upload_trxs")
+        assert dlg_db.grid_mysql.grid_columnconfigure(0)["minsize"] >= 160
         dlg_db.destroy()
 
     # 3. UserFormDialog
@@ -484,5 +490,54 @@ def test_shift_view_reconcile_dialog_structure(root_tk):
     # Clean up
     dlg.destroy()
     view.destroy()
+
+
+def test_standby_dialog_resilience_and_close_guard(root_tk):
+    """
+    Test StandbyDialog resilience against missing attributes, uninitialized close attempts,
+    and verify _on_close_attempt updates lbl_status without raising AttributeError.
+    """
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    # 1. Test uninitialized instance close attempt (safety guard)
+    bare_dialog = StandbyDialog.__new__(StandbyDialog)
+    # Should not raise AttributeError when lbl_status does not exist
+    bare_dialog._on_close_attempt()
+
+    # 2. Test full instantiation
+    user_info = {
+        "username": "kasir_test",
+        "full_name": "Kasir Satu",
+        "role": "Cashier"
+    }
+    shift_info = {
+        "shift_number": 1,
+        "register_no": "POS-01"
+    }
+
+    dlg = StandbyDialog(root_tk, current_user=user_info, active_shift=shift_info)
+    dlg.update()
+
+    # Verify widget attributes exist and are instantiated
+    assert hasattr(dlg, "lbl_status") and dlg.lbl_status is not None
+    assert hasattr(dlg, "ent_password") and dlg.ent_password is not None
+    assert hasattr(dlg, "btn_unlock") and dlg.btn_unlock is not None
+    assert hasattr(dlg, "btn_logout") and dlg.btn_logout is not None
+
+    # Verify close attempt updates lbl_status gracefully without AttributeError
+    dlg._on_close_attempt()
+    dlg.update()
+    assert "Masukkan kata sandi atau klik Logout untuk keluar." in dlg.lbl_status.cget("text")
+
+    # Verify empty password submission shows warning
+    dlg.ent_password.delete(0, "end")
+    dlg._do_unlock()
+    dlg.update()
+    assert "Kata sandi tidak boleh kosong!" in dlg.lbl_status.cget("text")
+
+    # Clean up
+    dlg.destroy()
+
 
 

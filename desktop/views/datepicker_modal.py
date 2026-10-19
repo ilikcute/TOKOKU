@@ -27,7 +27,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary
+    create_btn_primary, create_btn_success, create_btn_secondary, UIButton
 )
 
 class DatePickerModal(tk.Toplevel):
@@ -138,16 +138,14 @@ class DatePickerModal(tk.Toplevel):
         self.cb_year.bind("<<ComboboxSelected>>", lambda e: self._on_nav_change())
 
         # Month Navigation Buttons (< and >)
-        btn_next = tk.Button(
-            sel_bar, text="▶", font=FONT_LABEL,
-            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="flat", cursor="hand2", padx=SP_8, pady=SP_2,
+        btn_next = create_btn_secondary(
+            sel_bar, text="▶", size="sm",
             command=self._next_month
         )
         btn_next.pack(side="right")
 
-        btn_prev = tk.Button(
-            sel_bar, text="◀", font=FONT_LABEL,
-            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="flat", cursor="hand2", padx=SP_8, pady=SP_2,
+        btn_prev = create_btn_secondary(
+            sel_bar, text="◀", size="sm",
             command=self._prev_month
         )
         btn_prev.pack(side="right", padx=(SP_0, SP_4))
@@ -249,7 +247,7 @@ class DatePickerModal(tk.Toplevel):
                         btn_bg=BG_INPUT_MUTED
                         btn_fg = COLOR_DANGER if c_idx == 0 else TEXT_PRIMARY
 
-                    btn = tk.Button(
+                    btn = UIButton(
                         self.days_frame, text=str(day_num), font=(FONT_NAME, 9, "bold" if (is_selected or is_today) else "normal"),
                         bg=btn_bg, fg=btn_fg, activebackground=COLOR_SKY, activeforeground=TEXT_ON_DARK,
                         relief="solid" if is_selected else "flat", bd=1 if is_selected else 0,

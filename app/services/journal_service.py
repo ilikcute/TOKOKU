@@ -1655,8 +1655,8 @@ def recalculate_and_heal_financial_journals(
                 eom_ref = f"EOM-{sid}-{pair[0]}{pair[1]:02d}"
                 if (JournalSourceTypeEnum.EOM_CLOSING, eom_ref) not in existing_refs:
                     touched_months.add(pair)
-        except Exception:
-            pass
+        except Exception as ex_scan:
+            logger.warning(f"[GL RECALC] Gagal scan status MonthlyClosing toko #{sid}: {ex_scan}")
 
         # 4. Re-post EOM_CLOSING hanya untuk bulan yang disentuh / diperbarui
         for yr, mo in sorted(touched_months):
@@ -1678,3 +1678,194 @@ def recalculate_and_heal_financial_journals(
         "backfilled_cost_lines": backfilled_cost_lines,
         "total_journals_healed": healed_eod_journals + healed_doc_journals + refreshed_eom_journals
     }
+
+
+def export_eod_journal_archive(
+    db: Session,
+    store_id: int,
+    closing_date: date,
+    journal_entry_id: Optional[int] = None
+) -> Optional[str]:
+    """
+    ⚡ GEMINI.md Bab 6.2: Menyimpan file arsip fisik jurnal umum harian EOD ke format Microsoft Excel (.xlsx).
+    Lokasi target: journals/<tahun>/<bulan>/JURNAL_<store_id>_<YYYYMMDD>.xlsx
+    Best-effort: jika terjadi kegagalan penulisan file, catat ke log tanpa melempar exception agar EOD tidak rollback.
+    """
+    try:
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        logger.warning("[EOD-ARCHIVE] Modul openpyxl tidak tersedia, melewati pembuatan arsip fisik jurnal harian.")
+        return None
+
+    try:
+        je = None
+        if journal_entry_id:
+            je = db.query(JournalEntry).filter(JournalEntry.id == journal_entry_id).first()
+        if not je:
+            ref = f"EOD-{store_id}-{closing_date.strftime('%Y%m%d')}"
+            je = db.query(JournalEntry).filter(
+                JournalEntry.store_id == store_id,
+                JournalEntry.source_ref == ref
+            ).first()
+
+        if not je:
+            logger.warning(f"[EOD-ARCHIVE] Jurnal EOD untuk store #{store_id} tgl {closing_date} tidak ditemukan untuk diarsipkan.")
+            return None
+
+        lines = (
+            db.query(JournalLine)
+            .filter(JournalLine.journal_entry_id == je.id)
+            .order_by(JournalLine.id.asc())
+            .all()
+        )
+        if not lines:
+            logger.warning(f"[EOD-ARCHIVE] Baris jurnal {je.entry_no} kosong, arsip tidak dibuat.")
+            return None
+
+        # Peta akun untuk nama akun
+        account_ids = [l.account_id for l in lines if l.account_id]
+        accounts_map = {}
+        if account_ids:
+            accounts_map = {
+                a.id: a for a in db.query(Account).filter(Account.id.in_(account_ids)).all()
+            }
+
+        # Susun direktori journals/<tahun>/<bulan>/
+        proj_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        year_str = f"{closing_date.year:04d}"
+        month_str = f"{closing_date.month:02d}"
+        target_dir = os.path.join(proj_root, "journals", year_str, month_str)
+        os.makedirs(target_dir, exist_ok=True)
+
+        date_compact = closing_date.strftime("%Y%m%d")
+        filename = f"JURNAL_{store_id}_{date_compact}.xlsx"
+        target_file = os.path.join(target_dir, filename)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = f"Jurnal {date_compact}"
+
+        # Styling
+        font_title = Font(name="Segoe UI", size=13, bold=True, color="0F172A")
+        font_meta = Font(name="Segoe UI", size=9, bold=False, color="475569")
+        font_header = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+        font_body = Font(name="Segoe UI", size=10, bold=False, color="0F172A")
+        font_total = Font(name="Segoe UI", size=10, bold=True, color="0F172A")
+
+        fill_header = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+        fill_alt = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+        fill_total = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+
+        thin_border = Border(
+            left=Side(style="thin", color="CBD5E1"),
+            right=Side(style="thin", color="CBD5E1"),
+            top=Side(style="thin", color="CBD5E1"),
+            bottom=Side(style="thin", color="CBD5E1")
+        )
+        double_bottom_border = Border(
+            left=Side(style="thin", color="CBD5E1"),
+            right=Side(style="thin", color="CBD5E1"),
+            top=Side(style="thin", color="CBD5E1"),
+            bottom=Side(style="double", color="0F172A")
+        )
+
+        align_center = Alignment(horizontal="center", vertical="center")
+        align_left = Alignment(horizontal="left", vertical="center")
+        align_right = Alignment(horizontal="right", vertical="center")
+
+        # Header Info Dokumen
+        ws.merge_cells("A1:F1")
+        ws["A1"] = "TOKOKU — ARSIP JURNAL UMUM TUTUP HARI (EOD)"
+        ws["A1"].font = font_title
+        ws["A1"].alignment = align_left
+
+        status_str = je.status.value if hasattr(je.status, "value") else str(je.status or "POSTED")
+        ws.merge_cells("A2:F2")
+        ws["A2"] = (
+            f"Nomor Jurnal: {je.entry_no} | Toko ID: {store_id} | Tanggal Tutup: {closing_date.strftime('%Y-%m-%d')} | "
+            f"Status: {status_str} | Arsip Dibuat: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        )
+        ws["A2"].font = font_meta
+        ws["A2"].alignment = align_left
+
+        headers = ["No", "Kode Akun", "Nama Akun", "Keterangan", "Debit (Rp)", "Kredit (Rp)"]
+        ws.append([])  # Baris 3 kosong
+        ws.append(headers)  # Baris 4 header tabel
+
+        for col_idx in range(1, 7):
+            cell = ws.cell(row=4, column=col_idx)
+            cell.font = font_header
+            cell.fill = fill_header
+            cell.border = thin_border
+            cell.alignment = align_center if col_idx in (1, 2) else (align_right if col_idx in (5, 6) else align_left)
+
+        total_debit = Decimal("0.00")
+        total_credit = Decimal("0.00")
+
+        start_row = 5
+        for idx, line in enumerate(lines, 1):
+            cur_row = start_row + idx - 1
+            acct = accounts_map.get(line.account_id)
+            code_str = line.account_code or (acct.code if acct else "")
+            name_str = acct.name if acct else "-"
+            deb_val = to_decimal(line.debit or 0)
+            cred_val = to_decimal(line.credit or 0)
+            total_debit += deb_val
+            total_credit += cred_val
+
+            ws.append([
+                idx,
+                code_str,
+                name_str,
+                line.description or "-",
+                float(deb_val),
+                float(cred_val)
+            ])
+
+            is_alt = (idx % 2 == 0)
+            row_fill = fill_alt if is_alt else None
+
+            for col_idx in range(1, 7):
+                cell = ws.cell(row=cur_row, column=col_idx)
+                cell.font = font_body
+                cell.border = thin_border
+                if row_fill:
+                    cell.fill = row_fill
+
+                if col_idx == 1:
+                    cell.alignment = align_center
+                elif col_idx == 2:
+                    cell.alignment = align_center
+                elif col_idx in (3, 4):
+                    cell.alignment = align_left
+                elif col_idx in (5, 6):
+                    cell.alignment = align_right
+                    cell.number_format = "#,##0.00"
+
+        # Baris Total
+        tot_row = start_row + len(lines)
+        ws.append(["TOTAL", "", "", "Keseimbangan Jurnal GL", float(total_debit), float(total_credit)])
+        for col_idx in range(1, 7):
+            cell = ws.cell(row=tot_row, column=col_idx)
+            cell.font = font_total
+            cell.fill = fill_total
+            cell.border = double_bottom_border
+            if col_idx == 1:
+                cell.alignment = align_center
+            elif col_idx in (5, 6):
+                cell.alignment = align_right
+                cell.number_format = "#,##0.00"
+
+        # Lebar Kolom Proporsional
+        col_widths = {1: 6, 2: 14, 3: 34, 4: 42, 5: 18, 6: 18}
+        for c_idx, width in col_widths.items():
+            ws.column_dimensions[get_column_letter(c_idx)].width = width
+
+        wb.save(target_file)
+        logger.info(f"[EOD-ARCHIVE] Arsip jurnal harian berhasil disimpan: {target_file}")
+        return target_file
+    except Exception as ex:
+        logger.error(f"[EOD-ARCHIVE] Gagal membuat arsip jurnal fisik harian ({closing_date}): {ex}", exc_info=True)
+        return None

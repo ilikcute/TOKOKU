@@ -458,7 +458,7 @@ class DashboardView(tk.Frame):
         user = self.main_app.current_user
         if user:
             store_name = client_config.get("store_name", "EMS SOFT")
-            station = client_config.get("station_id", "POS-01")
+            station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             self.lbl_title.configure(text=f"{store_name.upper()} - DASHBOARD EKSEKUTIF & ANALITIK")
             self.lbl_subinfo.configure(
                 text=f"Station: {station} | Operator: {user['full_name']} ({user['role'].upper()}) | Live Monitoring Hari Ini"

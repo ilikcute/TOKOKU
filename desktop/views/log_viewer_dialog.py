@@ -42,6 +42,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_outline
 from desktop.logger import (
     get_logger,
     get_log_dir,
@@ -103,24 +104,21 @@ class LogViewerDialog(StandardModal):
         btn_box = tk.Frame(toolbar, bg=BG_MODAL_CARD)
         btn_box.pack(side="right")
 
-        btn_refresh = tk.Button(
-            btn_box, text="Segarkan", font=(FONT_NAME, 8, "bold"),
-            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, relief="flat", padx=SP_10, pady=SP_4,
-            cursor="hand2", command=self._load_log_content
+        btn_refresh = create_btn_secondary(
+            btn_box, text="Segarkan", size="sm",
+            command=self._load_log_content
         )
         btn_refresh.pack(side="left", padx=SP_4)
 
-        btn_open_folder = tk.Button(
-            btn_box, text="Buka Folder Log", font=(FONT_NAME, 8, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, relief="flat", padx=SP_10, pady=SP_4,
-            cursor="hand2", command=self._on_open_folder_clicked
+        btn_open_folder = create_btn_primary(
+            btn_box, text="Buka Folder Log", size="sm",
+            command=self._on_open_folder_clicked
         )
         btn_open_folder.pack(side="left", padx=SP_4)
 
-        btn_open_editor = tk.Button(
-            btn_box, text="Buka di Notepad", font=(FONT_NAME, 8, "bold"),
-            bg=TEXT_MUTED, fg=TEXT_ON_DARK, relief="flat", padx=SP_10, pady=SP_4,
-            cursor="hand2", command=self._on_open_in_notepad
+        btn_open_editor = create_btn_outline(
+            btn_box, text="Buka di Notepad", size="sm",
+            command=self._on_open_in_notepad
         )
         btn_open_editor.pack(side="left", padx=SP_4)
 
@@ -182,10 +180,9 @@ class LogViewerDialog(StandardModal):
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
         self.ent_search.bind("<Return>", lambda e: self._search_text())
 
-        btn_find = tk.Button(
-            footer, text="Cari", font=FONT_MICRO,
-            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, relief="flat", padx=SP_8, pady=SP_2,
-            cursor="hand2", command=self._search_text
+        btn_find = create_btn_secondary(
+            footer, text="Cari", size="sm",
+            command=self._search_text
         )
         btn_find.pack(side="left")
 
@@ -195,10 +192,9 @@ class LogViewerDialog(StandardModal):
         )
         self.lbl_search_result.pack(side="left", padx=SP_8)
 
-        btn_close = tk.Button(
-            footer, text="Tutup Dialog", font=(FONT_NAME, 8, "bold"),
-            bg=BORDER_DEFAULT, fg=TEXT_SECONDARY, relief="flat", padx=SP_16, pady=SP_4,
-            cursor="hand2", command=self.destroy
+        btn_close = create_btn_secondary(
+            footer, text="Tutup Dialog", size="sm",
+            command=self.destroy
         )
         btn_close.pack(side="right")
 

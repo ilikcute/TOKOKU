@@ -45,7 +45,7 @@ from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline,
-    create_btn_save, create_btn_cancel
+    create_btn_save, create_btn_cancel, create_btn_danger
 )
 from desktop.views.pagination_helper import TablePaginator
 
@@ -249,9 +249,8 @@ class ManualJournalModal(tk.Toplevel):
             "ent_note": ent_note
         }
 
-        btn_del = ctk.CTkButton(
-            row_f, text="✕", width=scale_dpi(28), height=scale_dpi(28),
-            fg_color=COLOR_DANGER, hover_color=COLOR_RED_HOVER, text_color=TEXT_WHITE,
+        btn_del = create_btn_danger(
+            row_f, text="✕", size="sm",
             command=lambda r=row_data: self._remove_line_row(r)
         )
         btn_del.pack(side="left", padx=SP_4, pady=SP_4)
@@ -436,7 +435,7 @@ class AccountingJournalView(tk.Frame):
         tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_start = ctk.CTkEntry(
             tb, width=scale_dpi(95), font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=2)
@@ -447,7 +446,7 @@ class AccountingJournalView(tk.Frame):
         tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
         self.ent_end = ctk.CTkEntry(
             tb, width=scale_dpi(95), font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=2)
@@ -470,14 +469,14 @@ class AccountingJournalView(tk.Frame):
         tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150), font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_search.pack(side="left", padx=(0, SP_6))
         self.ent_search.bind("<Return>", lambda _: self.load_data())
         attach_focus_lifecycle(self.ent_search)
 
-        create_btn_outline(tb, text="Terapkan", command=self.load_data, size="sm").pack(side="left", padx=(0, SP_4))
-        create_btn_outline(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left")
+        create_btn_primary(tb, text="Terapkan", command=self.load_data, size="sm").pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left")
 
         # Buttons (Kanan)
         create_btn_success(tb, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=(SP_4, 0))
@@ -784,7 +783,7 @@ class AccountingJournalView(tk.Frame):
             messagebox.showerror("Error", "Modul 'openpyxl' tidak terpasang di sistem python lokal!", parent=self)
             return
 
-        entries_to_export = self.journal_entries
+        export_all = False
         if self.total_count > len(self.journal_entries):
             export_all = messagebox.askyesno(
                 "Opsi Ekspor Buku Besar",
@@ -794,24 +793,6 @@ class AccountingJournalView(tk.Frame):
                 f"• Pilih [No] untuk ekspor halaman aktif saja",
                 parent=self
             )
-            if export_all:
-                try:
-                    s_date = self.ent_start.get().strip() or None
-                    e_date = self.ent_end.get().strip() or None
-                    src_val = self.cb_source.get()
-                    src_type = None if src_val == "Semua Sumber" else src_val
-                    search_q = self.ent_search.get().strip() or None
-                    store_id = client_config.get("store_id", 1)
-                    entries_to_export = api_client.get_all_journal(
-                        store_id=store_id,
-                        start_date=s_date,
-                        end_date=e_date,
-                        source_type=src_type,
-                        search=search_q
-                    )
-                except Exception as ex:
-                    messagebox.showwarning("Peringatan", f"Gagal mengambil seluruh data ({ex}), mengekspor halaman aktif saja.", parent=self)
-                    entries_to_export = self.journal_entries
 
         filepath = filedialog.asksaveasfilename(
             parent=self,
@@ -823,7 +804,30 @@ class AccountingJournalView(tk.Frame):
         if not filepath:
             return
 
-        try:
+        active_entries = list(self.journal_entries)
+        accounts_map = {a.get("code"): a.get("name") for a in getattr(self, "accounts_list", []) if a.get("code")}
+        s_date = self.ent_start.get().strip() or None
+        e_date = self.ent_end.get().strip() or None
+        src_val = self.cb_source.get()
+        src_type = None if src_val == "Semua Sumber" else src_val
+        search_q = self.ent_search.get().strip() or None
+        store_id = client_config.get("store_id", 1)
+
+        def _bg_task():
+            entries = active_entries
+            if export_all:
+                try:
+                    entries = api_client.get_all_journal(
+                        store_id=store_id,
+                        start_date=s_date,
+                        end_date=e_date,
+                        source_type=src_type,
+                        search=search_q
+                    )
+                except Exception as ex:
+                    logger.warning(f"Gagal mengambil seluruh data ({ex}), fallback ke halaman aktif")
+                    entries = active_entries
+
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Buku Besar GL"
@@ -844,7 +848,7 @@ class AccountingJournalView(tk.Frame):
             tot_debit = 0.0
             tot_credit = 0.0
 
-            for j in entries_to_export:
+            for j in entries:
                 entry_no = j.get("entry_no")
                 entry_dt = str(j.get("entry_date", ""))[:10]
                 src = j.get("source_type")
@@ -858,12 +862,7 @@ class AccountingJournalView(tk.Frame):
                     tot_credit += cred
 
                     acc_code = line.get("account_code")
-                    acc_name = line.get("account_name", "")
-                    if not acc_name and acc_code:
-                        for a in self.accounts_list:
-                            if a.get("code") == acc_code:
-                                acc_name = a.get("name")
-                                break
+                    acc_name = line.get("account_name", "") or accounts_map.get(acc_code, "")
 
                     ws.append([
                         entry_no, entry_dt, src, ref, desc,
@@ -886,10 +885,17 @@ class AccountingJournalView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
 
             wb.save(filepath)
-            messagebox.showinfo("Berhasil", f"Buku besar berhasil diekspor ke:\n{filepath}", parent=self)
-        except Exception as e:
-            logger.error(f"Gagal ekspor XLSX: {e}", exc_info=True)
-            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor: {e}", parent=self)
+            return filepath
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Berhasil", f"Buku besar berhasil diekspor ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            logger.error(f"Gagal ekspor XLSX: {err}", exc_info=True)
+            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 __all__ = ["AccountingJournalView", "ManualJournalModal"]

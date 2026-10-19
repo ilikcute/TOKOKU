@@ -42,7 +42,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_16, SP_20
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_success
+from desktop.views.button_helper import create_btn_success, UIButton
 
 
 def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 150):
@@ -140,7 +140,7 @@ class PaymentDialog(StandardModal):
         methods = [("Tunai [F4]", "CASH"), ("QRIS [F8]", "QRIS"), ("Debit [F7]", "DEBIT"), ("Kredit [Alt+K]", "CREDIT")]
 
         for text, key in methods:
-            btn = tk.Button(
+            btn = UIButton(
                 method_frame, text=text, font=(FONT_NAME, 11, "bold"),
                 bg=POSNET_NAVY if key == "CASH" else BG_SURFACE_CARD,
                 fg=TEXT_ON_DARK if key == "CASH" else TEXT_MUTED,
@@ -175,7 +175,7 @@ class PaymentDialog(StandardModal):
 
         cash_presets = [("Uang Pas", self.grand_total), ("10.000", 10000), ("20.000", 20000), ("50.000", 50000), ("100.000", 100000), ("200.000", 200000)]
         for i, (label, val) in enumerate(cash_presets):
-            btn = tk.Button(
+            btn = UIButton(
                 presets_frame, text=label, font=(FONT_NAME, 11, "bold"),
                 bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
                 relief="solid", bd=1, cursor="hand2", pady=scale_dpi(10),
@@ -198,7 +198,7 @@ class PaymentDialog(StandardModal):
         # --- QRIS PANEL ---
         self.qris_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_16, relief="solid", bd=1)
         tk.Label(self.qris_panel, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_4, SP_4))
-        self.lbl_qris_image = tk.Label(self.qris_panel, bg="#ffffff", relief="solid", bd=1, padx=6, pady=6)
+        self.lbl_qris_image = tk.Label(self.qris_panel, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=6, pady=6)
         self.lbl_qris_image.pack(pady=(SP_4, SP_6))
         self._render_qris_barcode(self.grand_total)
         tk.Label(self.qris_panel, text=f"Total Scan QRIS: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack()

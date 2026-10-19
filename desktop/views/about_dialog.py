@@ -31,6 +31,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_LABEL, FONT_MICRO, FONT_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.views.modal_helper import StandardModal
+from desktop.views.button_helper import create_btn_dark, create_btn_secondary, create_btn_primary
 from desktop.config import client_config
 from desktop.views.activation_dialog import check_license_status, DEVELOPER_PHONE
 
@@ -57,24 +58,21 @@ class AboutDialog(StandardModal):
         self.btn_cancel.configure(text="Tutup [Esc]")
 
         # Tambahkan aksi bantuan cepat di bilah bawah sebelah kiri
-        btn_shortcuts = tk.Button(
-            self.bottom_bar, text="Tombol Pintas", font=FONT_LABEL,
-            bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_shortcuts_dialog
+        btn_shortcuts = create_btn_dark(
+            self.bottom_bar, text="Tombol Pintas", size="sm",
+            command=self._open_shortcuts_dialog
         )
         btn_shortcuts.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_view_logs = tk.Button(
-            self.bottom_bar, text="Lihat Log", font=FONT_LABEL,
-            bg=BG_STATUS_BAR, fg=TEXT_SECONDARY, activebackground=BORDER_DEFAULT, activeforeground=TEXT_PRIMARY,
-            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_viewer
+        btn_view_logs = create_btn_secondary(
+            self.bottom_bar, text="Lihat Log", size="sm",
+            command=self._open_log_viewer
         )
         btn_view_logs.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_folder_logs = tk.Button(
-            self.bottom_bar, text="Folder Log", font=FONT_LABEL,
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", padx=SP_10, pady=SP_4, cursor="hand2", command=self._open_log_folder
+        btn_folder_logs = create_btn_primary(
+            self.bottom_bar, text="Folder Log", size="sm",
+            command=self._open_log_folder
         )
         btn_folder_logs.pack(side="left", padx=(SP_0, SP_6))
 
@@ -133,7 +131,7 @@ class AboutDialog(StandardModal):
 
         # 2. STATUS LISENSI & STATION AKTIF
         lic = check_license_status()
-        station_id = client_config.get("station_id", "POS-01")
+        station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         store_id = client_config.get("store_id", 1)
         store_name = client_config.get("store_name", "ES SOFT")
         server_url = client_config.get("server_url", "http://localhost:8000")

@@ -33,13 +33,14 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
     center_window,
 )
-from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO, auto_wrap_label
-from desktop.spacing import SP_0, SP_10, SP_16, SP_2, SP_4, SP_6, SP_8
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, auto_wrap_label
+from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary, create_btn_save
+from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary, create_btn_save, create_btn_dark
 
 FONT_NAME = "Segoe UI"
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
@@ -211,9 +212,12 @@ class DatabaseConfigDialog(StandardModal):
         super().__init__(
             parent,
             title="Pengaturan Database & Sinkronisasi Offline",
-            width=740,
-            height=610,
+            width=760,
+            height=670,
             icon_symbol="",
+            scrollable=True,
+            min_width=720,
+            min_height=520,
             resizable=True
         )
 
@@ -236,18 +240,18 @@ class DatabaseConfigDialog(StandardModal):
         )
         self.btn_test.pack(side="right", padx=(SP_0, SP_6))
 
-        # 2. MAIN CARD CONTAINER (FIT TANPA SCROLLBAR)
+        # 2. MAIN CARD CONTAINER
         card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10)
-        card_container.pack(fill="both", expand=True)
+        card_container.pack(fill="x", expand=True)
 
         # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
         mode_head = tk.Label(
             card_container, text="MODE KONEKSI DATABASE",
-            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_MODAL_CARD
         )
         mode_head.pack(anchor="w", pady=(SP_0, SP_2))
 
-        mode_bar = tk.Frame(card_container, bg=BG_SURFACE_CARD)
+        mode_bar = tk.Frame(card_container, bg=BG_MODAL_CARD)
         mode_bar.pack(fill="x", pady=(SP_0, SP_8))
 
         self.mode_var = tk.StringVar(value="offline" if self.start_offline else "online")
@@ -257,16 +261,16 @@ class DatabaseConfigDialog(StandardModal):
 
         rb_online = tk.Radiobutton(
             mode_bar, text="Online — MySQL Terpusat (fail-fast)", value="online",
-            variable=self.mode_var, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD, anchor="w", padx=SP_4,
+            variable=self.mode_var, font=FONT_LABEL, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, selectcolor=BG_MODAL_CARD, anchor="w", padx=SP_4,
             command=_on_mode_change
         )
         rb_online.grid(row=0, column=0, sticky="w", pady=SP_2)
 
         rb_offline = tk.Radiobutton(
             mode_bar, text="Offline — SQLite Lokal (tak ter-sync ke pusat)", value="offline",
-            variable=self.mode_var, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD, anchor="w", padx=SP_4,
+            variable=self.mode_var, font=FONT_LABEL, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, selectcolor=BG_MODAL_CARD, anchor="w", padx=SP_4,
             command=_on_mode_change
         )
         rb_offline.grid(row=1, column=0, sticky="w", pady=SP_2)
@@ -277,7 +281,7 @@ class DatabaseConfigDialog(StandardModal):
             card_container,
             text="",
             font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
-            anchor="w"
+            anchor="w", padx=SP_10, pady=SP_8
         )
         self.lbl_mode_warning.pack(fill="x", pady=(SP_0, SP_10))
         auto_wrap_label(self.lbl_mode_warning)
@@ -285,55 +289,55 @@ class DatabaseConfigDialog(StandardModal):
         # --- SECTION A: MYSQL SERVER CONFIGURATION ---
         tk.Label(
             card_container, text="KONEKSI DATABASE UTAMA (MYSQL SERVER)",
-            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
-        grid_mysql = tk.Frame(card_container, bg=BG_SURFACE_CARD)
+        grid_mysql = tk.Frame(card_container, bg=BG_MODAL_CARD)
         grid_mysql.pack(fill="x", pady=(SP_0, SP_10))
-        grid_mysql.columnconfigure(0, weight=0, minsize=140)
+        grid_mysql.columnconfigure(0, weight=0, minsize=160)
         grid_mysql.columnconfigure(1, weight=1)
         self.grid_mysql = grid_mysql
 
         # Row 0: IP Address Server
-        tk.Label(grid_mysql, text="IP Server / Host", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
-        self.ent_host = tk.Entry(grid_mysql, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_host.grid(row=0, column=1, sticky="ew", pady=SP_4, ipady=3)
+        tk.Label(grid_mysql, text="IP Server / Host", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
+        self.ent_host = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_host.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
         self.ent_host.insert(0, self.current_cfg.get("host", "localhost"))
 
         # Row 1: Database
-        tk.Label(grid_mysql, text="Nama Database", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
-        self.ent_database = tk.Entry(grid_mysql, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_database.grid(row=1, column=1, sticky="ew", pady=SP_4, ipady=3)
+        tk.Label(grid_mysql, text="Nama Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
+        self.ent_database = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_database.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
         self.ent_database.insert(0, self.current_cfg.get("database", "pos_inventory_db"))
 
         # Row 2: User
-        tk.Label(grid_mysql, text="User Database", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_4)
-        self.ent_user = tk.Entry(grid_mysql, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_user.grid(row=2, column=1, sticky="ew", pady=SP_4, ipady=3)
+        tk.Label(grid_mysql, text="User Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
+        self.ent_user = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_user.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
         self.ent_user.insert(0, self.current_cfg.get("user", "root"))
 
         # Row 3: Password (with Show/Hide Toggle)
-        tk.Label(grid_mysql, text="Password Database", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=SP_4)
-        pwd_box = tk.Frame(grid_mysql, bg=BG_SURFACE_CARD)
-        pwd_box.grid(row=3, column=1, sticky="ew", pady=SP_4)
+        tk.Label(grid_mysql, text="Password Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
+        pwd_box = tk.Frame(grid_mysql, bg=BG_MODAL_CARD)
+        pwd_box.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4)
         pwd_box.columnconfigure(0, weight=1)
 
-        self.ent_password = tk.Entry(pwd_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_password.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=3)
+        self.ent_password = tk.Entry(pwd_box, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_password.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=4)
         self.ent_password.insert(0, self.current_cfg.get("password", ""))
 
         self.show_pwd_var = tk.BooleanVar(value=False)
         btn_eye = tk.Checkbutton(
-            pwd_box, text="Lihat", variable=self.show_pwd_var, font=(FONT_NAME, 8, "bold"),
-            bg=BG_SURFACE_CARD, fg=TEXT_MUTED, selectcolor=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            pwd_box, text="Lihat", variable=self.show_pwd_var, font=FONT_LABEL,
+            bg=BG_MODAL_CARD, fg=TEXT_MUTED, selectcolor=BG_MODAL_CARD, activebackground=BG_MODAL_CARD,
             activeforeground=TEXT_PRIMARY, command=self._toggle_pwd_visibility
         )
         btn_eye.grid(row=0, column=1, sticky="e")
 
         # Row 4: Port
-        tk.Label(grid_mysql, text="Port MySQL", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=SP_4)
-        self.ent_port = tk.Entry(grid_mysql, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_port.grid(row=4, column=1, sticky="ew", pady=SP_4, ipady=3)
+        tk.Label(grid_mysql, text="Port MySQL", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
+        self.ent_port = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_port.grid(row=4, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
         self.ent_port.insert(0, self.current_cfg.get("port", "3306"))
 
         # Divider
@@ -342,49 +346,47 @@ class DatabaseConfigDialog(StandardModal):
         # --- SECTION B: SQLITE OFFLINE MIRROR & SYNC CONTROLS ---
         tk.Label(
             card_container, text="BASIS DATA REPLIKA OFFLINE LOKAL (SQLITE MIRROR)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
-        sync_card = tk.Frame(card_container, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_10, pady=SP_8)
-        sync_card.pack(fill="x", pady=(SP_0, SP_4))
+        sync_card = tk.Frame(card_container, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_10)
+        sync_card.pack(fill="x", pady=(SP_0, SP_8))
 
         self.lbl_sync_engine = tk.Label(
             sync_card, text="Status Engine: Memeriksa koneksi...",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         )
         self.lbl_sync_engine.pack(anchor="w")
 
         self.lbl_sync_details = tk.Label(
             sync_card, text="Replika Lokal: tokoku.db | Terakhir Disinkronkan: -",
-            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_TEAL_TINT
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_TEAL_TINT
         )
         self.lbl_sync_details.pack(anchor="w", pady=(SP_2, SP_2))
 
         self.lbl_offline_trxs = tk.Label(
             sync_card, text="Antrian Transaksi Offline: 0 data",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_TEAL_TINT
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_TEAL_TINT
         )
-        self.lbl_offline_trxs.pack(anchor="w")
+        self.lbl_offline_trxs.pack(anchor="w", pady=(SP_0, SP_2))
 
         # Sync Action Buttons Grid (Rata 2 Kolom Simetris, Tidak Terputus)
-        sync_btn_bar = tk.Frame(card_container, bg=BG_SURFACE_CARD)
-        sync_btn_bar.pack(fill="x", pady=(SP_6, SP_0))
+        sync_btn_bar = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        sync_btn_bar.pack(fill="x", pady=(SP_2, SP_12))
         sync_btn_bar.columnconfigure(0, weight=1, uniform="sync_action")
         sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 
-        self.btn_mirror_sync = tk.Button(
-            sync_btn_bar, text="Sinkron Master Data (MySQL SQLite)", font=(FONT_NAME, 8, "bold"),
-            bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", pady=SP_4, command=self._do_mirror_sync
+        self.btn_mirror_sync = create_btn_dark(
+            sync_btn_bar, text="Sinkron Master Data (MySQL ➔ SQLite)", size="sm",
+            command=self._do_mirror_sync
         )
-        self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4))
+        self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=2)
 
-        self.btn_upload_trxs = tk.Button(
-            sync_btn_bar, text="⬆ Unggah Transaksi (SQLite MySQL)", font=(FONT_NAME, 8, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", pady=SP_4, command=self._do_upload_offline_trxs
+        self.btn_upload_trxs = create_btn_primary(
+            sync_btn_bar, text="Unggah Transaksi (SQLite ➔ MySQL)", size="sm",
+            command=self._do_upload_offline_trxs
         )
-        self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
+        self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0), ipady=2)
 
         self._apply_mode_ui()
 
@@ -419,7 +421,7 @@ class DatabaseConfigDialog(StandardModal):
 
         if is_offline:
             self.lbl_mode_warning.configure(
-                text=("PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db)."
+                text=("PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db). "
                       "Data transaksi yang dibuat TIDAK otomatis tersinkron ke database pusat MySQL. "
                       "Mode ini hanya untuk situasi darurat / station terisolasi. "
                       "Untuk kembali ke mode online, pilih \"Online — MySQL Terpusat\" lalu "
@@ -433,7 +435,7 @@ class DatabaseConfigDialog(StandardModal):
                     pass
         else:
             self.lbl_mode_warning.configure(
-                text=("Mode ONLINE memakai MySQL terpusat (fail-fast)."
+                text=("Mode ONLINE memakai MySQL terpusat (fail-fast). "
                       "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
                       "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
                       "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."),

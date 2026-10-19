@@ -478,6 +478,16 @@ def close_the_day(
             exc_info=True
         )
 
+    # ⚡ GEMINI.md Bab 6.2 Item 1: Arsip Jurnal Fisik Harian XLSX (best-effort pasca commit)
+    try:
+        from app.services.journal_service import export_eod_journal_archive
+        je_id = getattr(je, "id", None)
+        arch_path = export_eod_journal_archive(db=db, store_id=payload.store_id, closing_date=target_date, journal_entry_id=je_id)
+        if arch_path:
+            logger.info(f"[EOD] Arsip fisik jurnal harian XLSX tersimpan: {arch_path}")
+    except Exception as arch_err:
+        logger.error(f"[EOD] Gagal membuat arsip fisik jurnal XLSX untuk {closing_no}: {arch_err}", exc_info=True)
+
     fin_metrics = _get_eod_financial_metrics(
         db=db,
         store_id=payload.store_id,

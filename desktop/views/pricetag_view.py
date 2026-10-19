@@ -16,6 +16,7 @@ from desktop.styles import (
     PRINT_LABEL_OUTLINE,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
+    setup_treeview_zebra_striping, get_zebra_tag,
     BG_MODAL_CANVAS, BG_MODAL_CARD
 )
 from desktop.design_system import (
@@ -116,12 +117,12 @@ class PriceTagView(tk.Frame):
         self._load_ppn_config()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=10)
         container.pack(fill="both", expand=True)
 
         # 1. HEADER TITLE BAR
-        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, 10))
+        header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header.pack(fill="x", pady=(0, 8))
 
         title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
         title_box.pack(side="left", padx=16, pady=10)
@@ -158,11 +159,11 @@ class PriceTagView(tk.Frame):
         body_split = tk.Frame(container, bg=BG_MAIN)
         body_split.pack(fill="both", expand=True)
         body_split.rowconfigure(0, weight=1)
-        body_split.columnconfigure(0, weight=1, minsize=350)
+        body_split.columnconfigure(0, weight=1, minsize=480)
         body_split.columnconfigure(1, weight=1, minsize=420)
 
-        # === LEFT PANEL: TABLE & FILTER (±45% WIDTH) ===
-        left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        # === LEFT PANEL: TABLE & FILTER ===
+        left_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         # Filter Bar
@@ -173,7 +174,7 @@ class PriceTagView(tk.Frame):
         self.ent_search = ctk.CTkEntry(
             filter_bar, placeholder_text="Filter barcode / nama produk...", font=FONT_BODY,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=160
         )
         self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<KeyRelease>", self._on_search_key)
@@ -239,10 +240,11 @@ class PriceTagView(tk.Frame):
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
+        setup_treeview_zebra_striping(self.tree)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
-        # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO (±60% WIDTH — lebih lebar) ===
-        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        # === RIGHT PANEL: LIVE SHELF TAG PREVIEW & PRINT STUDIO ===
+        right_card = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         right_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         right_content = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=10, pady=8)
@@ -524,7 +526,7 @@ class PriceTagView(tk.Frame):
                 format_rupiah(item.get("old_price", 0)),
                 format_rupiah(item.get("new_price", 0)),
                 status_badge
-            ))
+            ), tags=(get_zebra_tag(idx),))
         self.paginator.update_pagination(getattr(self, "total_count", len(self.queues)))
         self._update_selection_buttons()
 

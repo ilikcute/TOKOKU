@@ -170,8 +170,8 @@ class InventoryView(tk.Frame):
         self.cb_rack.pack(side="left", padx=(0, SP_8), ipady=2)
         self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        self.btn_reset_filter = create_btn_outline(
-            filt_inner, text="Reset" if self.compact else "Reset Filter", size="sm",
+        self.btn_reset_filter = create_btn_secondary(
+            filt_inner, text="↺ Reset" if self.compact else "↺ Reset Filter", size="sm",
             command=self._reset_filters
         )
         self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
@@ -3625,7 +3625,10 @@ class StockMovementSummaryDialog(tk.Toplevel):
         if not filepath:
             return
 
-        try:
+        filtered_data = list(self.filtered_data)
+        now_export_str = datetime.now().strftime('%d-%m-%Y %H:%M:%S')
+
+        def _bg_task():
             if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active
@@ -3644,7 +3647,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
 
                 ws.merge_cells("A3:Q3")
                 mode_desc = f"Bulanan ({period_str})" if mode == "MONTHLY" else f"Harian ({period_str})"
-                ws["A3"] = f"Periode: {mode_desc}   |   Waktu Export: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')} WIB"
+                ws["A3"] = f"Periode: {mode_desc}   |   Waktu Export: {now_export_str} WIB"
                 ws["A3"].font = Font(name="Arial", size=9, italic=True, color="475569")
                 ws["A3"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -3698,7 +3701,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
                 tot_cl = 0
                 tot_val = 0.0
 
-                for idx, r in enumerate(self.filtered_data, 1):
+                for idx, r in enumerate(filtered_data, 1):
                     op = int(r.get("opening_qty", 0) or 0)
                     p_q = int(r.get("purchase_qty", 0) or 0)
                     s_ret = int(r.get("sales_return_qty", 0) or 0)
@@ -3832,7 +3835,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
                         "Penjualan (-)", "Retur Beli (-)", "Rusak (-)", "Opname Defisit (-)", "Total Keluar (-)",
                         "Saldo Akhir", "Nilai Aset Persediaan (Rp)"
                     ])
-                    for idx, r in enumerate(self.filtered_data, 1):
+                    for idx, r in enumerate(filtered_data, 1):
                         op = r.get("opening_qty", 0)
                         p_q = r.get("purchase_qty", 0)
                         s_ret = r.get("sales_return_qty", 0)
@@ -3859,19 +3862,25 @@ class StockMovementSummaryDialog(tk.Toplevel):
                             cl, c_val
                         ])
 
-            # Prompt to open
+            return filepath
+
+        def _on_done(res):
+            if not res:
+                return
             if messagebox.askyesno(
                 "Export Berhasil",
-                f"Laporan Rekapitulasi Mutasi Persediaan berhasil diexport ke:\n\n{filepath}\n\nApakah Anda ingin langsung membuka file tersebut?",
+                f"Laporan Rekapitulasi Mutasi Persediaan berhasil diexport ke:\n\n{res}\n\nApakah Anda ingin langsung membuka file tersebut?",
                 parent=self
             ):
                 try:
-                    os.startfile(filepath)
+                    os.startfile(res)
                 except Exception as ex:
                     messagebox.showwarning("Buka File", f"Tidak dapat membuka file secara otomatis: {ex}", parent=self)
 
-        except Exception as e:
-            messagebox.showerror("Gagal Export Excel", f"Terjadi kesalahan saat mengeksport data:\n\n{str(e)}", parent=self)
+        def _on_error(err):
+            messagebox.showerror("Gagal Export Excel", f"Terjadi kesalahan saat mengeksport data:\n\n{str(err)}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 

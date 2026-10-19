@@ -58,7 +58,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
-from desktop.config import client_config
+from desktop.config import client_config, save_client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, format_cash_voucher_text
 from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag
 from desktop.views.button_helper import (
@@ -203,7 +203,7 @@ class ShiftView(tk.Frame):
         )
         btn_apply.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_reset = create_btn_outline(
+        btn_reset = create_btn_secondary(
             filter_bar, text="↺ Reset", size="sm", command=self._reset_history_filter
         )
         btn_reset.pack(side="left")
@@ -506,7 +506,7 @@ class ShiftView(tk.Frame):
 
         # Row 1: Station / Register No
         tk.Label(card, text="Station Register *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_8)
-        reg_val = client_config.get("station_id") or client_config.get("register_no", "POS-01")
+        reg_val = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         ent_reg = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_reg.insert(0, reg_val)
         ent_reg.grid(row=1, column=1, sticky="ew", pady=SP_8, ipady=4)
@@ -531,12 +531,13 @@ class ShiftView(tk.Frame):
                 return
 
             shift_num = cb_shift.get().split()[0] + " " + cb_shift.get().split()[1]
-            reg_no = ent_reg.get().strip() or client_config.get("station_id", "POS-01")
+            reg_no = ent_reg.get().strip() or client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             store_id = client_config.get("store_id", 1)
 
-            # Sinkronkan station_id & register_no lokal agar konsisten di semua view & query API
+            # Sinkronkan station_id & register_no lokal dan simpan ke file konfigurasi (gemini.md Bab 5.3)
             client_config["register_no"] = reg_no
             client_config["station_id"] = reg_no
+            save_client_config(client_config)
 
             btn_start.configure(state="disabled", text="Membuka Shift...")
             cb_shift.configure(state="disabled")

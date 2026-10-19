@@ -143,7 +143,7 @@ class ProcurementReturnView(tk.Frame):
         self.ent_search_ret.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_ret)
 
-        btn_reset_ret = create_btn_outline(tb_filters, text="↺ Reset", command=self._reset_ret_filters)
+        btn_reset_ret = create_btn_secondary(tb_filters, text="↺ Reset", size="sm", command=self._reset_ret_filters)
         btn_reset_ret.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination (Dipasang lebih dulu ke sisi bawah agar tidak terpotong di layar 1366x768)

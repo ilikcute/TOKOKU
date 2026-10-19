@@ -524,12 +524,19 @@ class ReportSalesReturnView(tk.Frame):
         if not filename:
             return
 
-        full = self._fetch_full_snapshot()
-        if not full:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
-            return
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
-        try:
+        def _bg_task():
+            full = api_client.get_all_sales_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d, q=q
+            )
+            if not full:
+                return {"empty": True}
+
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Retur Penjualan"
@@ -546,7 +553,7 @@ class ReportSalesReturnView(tk.Frame):
             # Title Block
             ws["A1"] = "LAPORAN RETUR PENJUALAN KONSUMEN"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} WIB | Total Transaksi: {len(full)}"
+            ws["A2"] = f"Dicetak pada: {print_time_str} WIB | Total Transaksi: {len(full)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -592,9 +599,20 @@ class ReportSalesReturnView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
 
             wb.save(filename)
-            messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {e}", parent=self)
+            return {"empty": False, "filename": filename}
+
+        def _on_done(res):
+            if not res:
+                return
+            if res.get("empty"):
+                messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            else:
+                messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _export_csv(self):
         if not self.filtered_data:

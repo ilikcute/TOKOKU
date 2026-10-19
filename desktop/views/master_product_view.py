@@ -142,7 +142,7 @@ class MasterProductView(tk.Frame):
         self.cb_filter_unit.set("Semua Satuan")
         self.cb_filter_unit.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter = create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 6))
 
         self.lbl_sort_info = tk.Label(
@@ -2071,17 +2071,13 @@ class MasterProductView(tk.Frame):
         ctrl_frame = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=12, pady=10, relief="solid", bd=1)
         ctrl_frame.pack(fill="x", pady=(0, 10))
 
-        btn_pick = tk.Button(
-            ctrl_frame, text="Pilih File Excel / CSV...", font=(FONT_NAME, 9, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", padx=12, pady=4
+        btn_pick = create_btn_primary(
+            ctrl_frame, text="Pilih File Excel / CSV...", size="sm"
         )
         btn_pick.pack(side="left", padx=(0, 10))
 
-        btn_dl = tk.Button(
-            ctrl_frame, text="Unduh Template Contoh", font=(FONT_NAME, 9, "bold"),
-            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, activebackground=BG_SIDEBAR_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", padx=12, pady=4,
+        btn_dl = create_btn_success(
+            ctrl_frame, text="Unduh Template Contoh", size="sm",
             command=lambda: self.download_template(dlg)
         )
         btn_dl.pack(side="left", padx=(0, 10))

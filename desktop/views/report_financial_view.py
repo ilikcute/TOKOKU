@@ -1156,8 +1156,9 @@ class ReportFinancialView(ctk.CTkFrame):
         )
         if not filepath:
             return
+        report_data = dict(self.report_data or {})
 
-        try:
+        def _bg_task():
             wb = openpyxl.Workbook()
             # 1. Sheet Neraca
             ws_bs = wb.active
@@ -1165,7 +1166,7 @@ class ReportFinancialView(ctk.CTkFrame):
             ws_bs.append(["LAPORAN POSISI KEUANGAN (NERACA)"])
             ws_bs.append(["Aset (Aktiva)", "Jumlah (Rp)", "", "Kewajiban & Ekuitas (Pasiva)", "Jumlah (Rp)"])
 
-            bs = self.report_data.get("balance_sheet") or {}
+            bs = report_data.get("balance_sheet") or {}
             assets = bs.get("assets", {})
             liabs = bs.get("liabilities", {})
             eq = bs.get("equity", {})
@@ -1188,7 +1189,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
             # 2. Sheet Laba Rugi
             ws_is = wb.create_sheet("Laba Rugi")
-            pnl = self.report_data.get("income_statement") or {}
+            pnl = report_data.get("income_statement") or {}
             ws_is.append(["LAPORAN LABA RUGI KOMPREHENSIF"])
             ws_is.append(["Komponen", "Nilai (Rp)"])
             ws_is.append(["Penjualan Bruto", float(pnl.get("gross_sales", 0.0))])
@@ -1209,7 +1210,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
             # 3. Sheet Arus Kas
             ws_cf = wb.create_sheet("Arus Kas")
-            cf = self.report_data.get("cash_flow") or {}
+            cf = report_data.get("cash_flow") or {}
             ws_cf.append(["LAPORAN ARUS KAS (METODE LANGSUNG)"])
             ws_cf.append(["Aktivitas", "Nilai (Rp)"])
             ws_cf.append(["Saldo Kas Awal", float(cf.get("beginning_cash", 0.0))])
@@ -1220,10 +1221,17 @@ class ReportFinancialView(ctk.CTkFrame):
             ws_cf.append(["Saldo Kas Akhir", float(cf.get("ending_cash", 0.0))])
 
             wb.save(filepath)
-            messagebox.showinfo("Berhasil", f"Laporan keuangan berhasil diekspor ke:\n{filepath}", parent=self)
-        except Exception as e:
-            logger.error(f"Gagal ekspor XLSX laporan keuangan: {e}", exc_info=True)
-            messagebox.showerror("Gagal", f"Terjadi kesalahan saat ekspor XLSX: {e}", parent=self)
+            return filepath
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Berhasil", f"Laporan keuangan berhasil diekspor ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            logger.error(f"Gagal ekspor XLSX laporan keuangan: {err}", exc_info=True)
+            messagebox.showerror("Gagal", f"Terjadi kesalahan saat ekspor XLSX: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _print_html(self):
         """Mencetak dokumen resmi laporan keuangan via HTML printer browser."""

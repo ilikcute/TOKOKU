@@ -191,10 +191,10 @@ class TelegramConfigDialog(StandardModal):
         self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_bot_name.grid(row=0, column=0, sticky="w")
 
-        btn_test_bot = tk.Button(
-            bot_sub_f, text="Tes Koneksi Bot", font=(FONT_NAME, 8, "bold"),
-            bg=COLOR_BLUE, fg=TEXT_ON_DARK, activebackground=COLOR_BLUE_HOVER, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", padx=SP_10, pady=SP_2, command=self._test_bot_connection
+        btn_test_bot = create_btn_secondary(
+            bot_sub_f, text="Tes Koneksi Bot",
+            command=self._test_bot_connection,
+            padx=SP_10, pady=SP_2
         )
         btn_test_bot.grid(row=0, column=1, sticky="e")
 

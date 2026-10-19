@@ -129,7 +129,7 @@ class ProcurementPOView(tk.Frame):
         self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_po)
 
-        btn_reset_po = create_btn_outline(tb_r2, text="↺ Reset", command=self._reset_po_filters, size="sm")
+        btn_reset_po = create_btn_secondary(tb_r2, text="↺ Reset", command=self._reset_po_filters, size="sm")
         btn_reset_po.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Bar (Dipack pertama di bottom card)

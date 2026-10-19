@@ -674,21 +674,24 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["accounting_ap"],
         "category": "Laporan-laporan",
-        "tab": "accounting_ap"
+        "tab": "report_accounting_ap",
+        "action": "_open_report_accounting_ap"
     },
     "report_accounting_ar": {
         "title": "Laporan Piutang Dagang Konsumen (AR)",
         "icon": "",
         "perm": ["accounting_ar"],
         "category": "Laporan-laporan",
-        "tab": "accounting_ar"
+        "tab": "report_accounting_ar",
+        "action": "_open_report_accounting_ar"
     },
     "report_tax": {
         "title": "Laporan Rekapitulasi PPN & e-Faktur Pajak",
         "icon": "",
         "perm": ["report_tax_recap"],
         "category": "Laporan-laporan",
-        "tab": "report_tax_recap"
+        "tab": "report_tax",
+        "action": "_open_report_tax_recap"
     },
     "report_stock_inventory": {
         "title": "Laporan Saldo & Posisi Stok Barang",
@@ -1035,6 +1038,23 @@ def get_tab_title(tab_name: str) -> str:
         title = TAB_DEFINITIONS[canonical].get("title", "TOKOKU SYSTEM")
 
     return title if EMOJI_SUPPORTED else strip_emoji(title)
+
+
+def get_tab_breadcrumb(tab_name: str) -> str:
+    """
+    Mengembalikan teks breadcrumb rapi (misal: '📍 Keuangan  ›  Bagan Akun (Chart of Accounts)')
+    untuk bilah navigasi topbar tanpa menduplikasi judul banner kartu di bawahnya (GEMINI.md Bab 8.8).
+    """
+    canonical = get_canonical_tab_key(tab_name)
+    if canonical in FEATURE_REGISTRY:
+        feat = FEATURE_REGISTRY[canonical]
+        category = feat.get("category", "")
+        title = feat.get("title", canonical.replace("_", " ").title())
+        if category and category.lower() not in title.lower():
+            return f"📍 {category}  ›  {title}"
+        return f"📍 {title}"
+    return f"📍 {canonical.replace('_', ' ').title()}"
+
 
 
 def get_sidebar_item_info(key: str) -> tuple:

@@ -8,7 +8,8 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY, COLOR_RED,
     TEXT_ON_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, set_window_icon
+    center_window, set_window_icon,
+    BORDER_TEAL_ACCENT, BG_ERROR, TEXT_ERROR, BORDER_ERROR
 )
 from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
 from desktop.api_client import api_client, run_in_background
@@ -62,7 +63,7 @@ class SupervisorOverrideDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Persetujuan Asisten Toko / Supervisor Diperlukan",
-            font=(FONT_NAME, 8), fg="#99f6e4", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 8), fg=BORDER_TEAL_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Main Form Card
@@ -70,13 +71,13 @@ class SupervisorOverrideDialog(tk.Toplevel):
         card.pack(fill="both", expand=True, padx=16, pady=12)
 
         # Action description notice
-        notice_box = tk.Frame(card, bg="#fef2f2", padx=10, pady=8, highlightbackground="#fecaca", highlightthickness=1)
+        notice_box = tk.Frame(card, bg=BG_ERROR, padx=10, pady=8, highlightbackground=BORDER_ERROR, highlightthickness=1)
         notice_box.pack(fill="x", pady=(0, 12))
 
         tk.Label(
             notice_box,
             text=f"Aksi Memerlukan Izin:\n▶ {self.action_name}",
-            font=(FONT_NAME, 8, "bold"), fg="#991b1b", bg="#fef2f2", justify="left"
+            font=(FONT_NAME, 8, "bold"), fg=TEXT_ERROR, bg=BG_ERROR, justify="left"
         ).pack(anchor="w")
 
         # Form Inputs

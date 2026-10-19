@@ -281,7 +281,10 @@ padx=SP_16, pady=SP_8
         if not path:
             return
 
-        try:
+        gr_data = dict(self.gr_data)
+        items = list(gr_data.get("items", []))
+
+        def _bg_task():
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rincian BPB"
@@ -451,9 +454,16 @@ padx=SP_16, pady=SP_8
             ws.column_dimensions["I"].width = 22
 
             wb.save(path)
-            messagebox.showinfo("Sukses", f"Detail BPB berhasil diexport ke Excel:\n{path}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengexport ke Excel: {e}", parent=self)
+            return path
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Sukses", f"Detail BPB berhasil diexport ke Excel:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 class ReportPurchaseBPBView(tk.Frame):
@@ -920,7 +930,15 @@ class ReportPurchaseBPBView(tk.Frame):
         if not path:
             return
 
-        try:
+        kpi_amt_str = self.kpi_total_amt.cget('text')
+        kpi_qty_str = self.kpi_total_qty.cget('text')
+        kpi_docs_str = self.kpi_total_docs.cget('text')
+        kpi_supp_str = self.kpi_total_supp.cget('text')
+        kpi_text = f"Total Nilai Pembelian: {kpi_amt_str}   |   Total Qty Masuk: {kpi_qty_str}   |   Total Faktur: {kpi_docs_str}   |   Supplier: {kpi_supp_str}"
+        now_time_str = get_now_wib().strftime('%d-%m-%Y %H:%M:%S')
+        data_to_export = list(self.filtered_data)
+
+        def _bg_task():
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rekap BPB"
@@ -932,12 +950,11 @@ class ReportPurchaseBPBView(tk.Frame):
             ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
             ws.merge_cells("A2:L2")
-            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {get_now_wib().strftime('%d-%m-%Y %H:%M:%S')} WIB"
+            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {now_time_str} WIB"
             ws["A2"].font = Font(name="Arial", size=9, italic=True, color="475569")
             ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
             ws.merge_cells("A3:L3")
-            kpi_text = f"Total Nilai Pembelian: {self.kpi_total_amt.cget('text')}   |   Total Qty Masuk: {self.kpi_total_qty.cget('text')}   |   Total Faktur: {self.kpi_total_docs.cget('text')}   |   Supplier: {self.kpi_total_supp.cget('text')}"
             ws["A3"] = kpi_text
             ws["A3"].font = Font(name="Arial", size=10, bold=True, color="0F766E")
             ws["A3"].alignment = Alignment(horizontal="center", vertical="center")
@@ -980,7 +997,7 @@ class ReportPurchaseBPBView(tk.Frame):
             total_qty_sum = 0
             total_amount_sum = 0
 
-            for idx, r in enumerate(self.filtered_data, 1):
+            for idx, r in enumerate(data_to_export, 1):
                 fill_color = row_fill_alt if idx % 2 == 0 else row_fill_white
                 qty = float(r.get("total_qty") or 0)
                 amt = float(r.get("total_amount") or 0)
@@ -1051,6 +1068,13 @@ class ReportPurchaseBPBView(tk.Frame):
             ws.column_dimensions["L"].width = 20
 
             wb.save(path)
-            messagebox.showinfo("Sukses", f"Laporan Pembelian BPB berhasil diexport ke Excel:\n{path}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengexport ke Excel: {e}", parent=self)
+            return path
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Sukses", f"Laporan Pembelian BPB berhasil diexport ke Excel:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

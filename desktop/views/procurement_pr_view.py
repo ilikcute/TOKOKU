@@ -142,7 +142,7 @@ class ProcurementPRView(tk.Frame):
         self.ent_search_pr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_pr)
 
-        btn_reset_pr = create_btn_outline(tb_r2, text="↺ Reset", command=self._reset_pr_filters, size="sm")
+        btn_reset_pr = create_btn_secondary(tb_r2, text="↺ Reset", command=self._reset_pr_filters, size="sm")
         btn_reset_pr.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Bar (Dipack pertama di bottom card agar tidak terdorong keluar layar)

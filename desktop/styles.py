@@ -649,8 +649,28 @@ def apply_ttk_theme(root, theme_name="flatly"):
     # Scrollbars
     style.configure("Vertical.TScrollbar", background="#cbd5e1", troughcolor="#f1f5f9", borderwidth=0, arrowsize=max(14, scale_dpi(14)))
 
-    # Comboboxes
-    style.configure("TCombobox", padding=max(4, scale_dpi(4)), font=(FONT_NAME, 9))
+    # Comboboxes (Selaras dengan BORDER_DEFAULT input form & background card)
+    style.configure(
+        "TCombobox",
+        padding=[max(6, scale_dpi(6)), max(4, scale_dpi(4))],
+        font=(FONT_NAME, 9),
+        fieldbackground=BG_INPUT_FIELD,
+        background=BG_SURFACE_CARD,
+        foreground=TEXT_PRIMARY,
+        bordercolor=BORDER_DEFAULT,
+        lightcolor=BORDER_DEFAULT,
+        darkcolor=BORDER_DEFAULT,
+        arrowcolor=TEXT_PRIMARY,
+        relief="solid",
+        borderwidth=1
+    )
+    style.map(
+        "TCombobox",
+        bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        fieldbackground=[("readonly", BG_INPUT_FIELD), ("disabled", BG_INPUT_DISABLED)],
+        foreground=[("disabled", TEXT_MUTED)]
+    )
 
     return style
 

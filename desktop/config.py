@@ -19,6 +19,7 @@ SQLITE_DB_PATH = os.path.join(PROJECT_ROOT, "tokoku.db")
 DEFAULT_CONFIG = {
     "server_url": "http://localhost:8000",
     "station_id": "POS-01",
+    "register_no": "POS-01",
     "store_id": 1,
     "store_name": "TOKOKU - Cabang Utama Merdeka",
     "auto_print_receipt": True
@@ -40,15 +41,32 @@ def load_client_config():
         token = load_encrypted_token()
         if token:
             cfg["telegram_bot_token"] = token
+
+    # Penyelarasan identitas kasir station_id dan register_no (gemini.md Bab 5.3)
+    station = cfg.get("station_id") or cfg.get("register_no") or "POS-01"
+    cfg["station_id"] = station
+    cfg["register_no"] = station
     return cfg
 
 def save_client_config(config_dict):
     try:
+        # Sinkronkan kedua key station_id dan register_no saat konfigurasi station disimpan (gemini.md Bab 5.3)
+        station = config_dict.get("station_id") or config_dict.get("register_no") or "POS-01"
+        config_dict["station_id"] = station
+        config_dict["register_no"] = station
+
         data = {k: v for k, v in config_dict.items() if k != "telegram_bot_token"}
+        data["station_id"] = station
+        data["register_no"] = station
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
     except Exception as e:
         print(f"Error saving station config: {e}")
+
+def get_station_id(cfg=None) -> str:
+    """Mengambil identifier station/register POS secara konsisten (gemini.md Bab 5.3)."""
+    c = cfg if cfg is not None else client_config
+    return str(c.get("station_id") or c.get("register_no") or "POS-01")
 
 client_config = load_client_config()
 

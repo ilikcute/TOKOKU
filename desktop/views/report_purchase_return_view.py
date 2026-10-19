@@ -215,24 +215,27 @@ class PurchaseReturnDetailModal(tk.Toplevel):
         if not filename:
             return
 
-        try:
+        ret_data = dict(self.ret_data)
+        items_list = list(items)
+
+        def _bg_task():
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Detail Retur"
 
             ws["A1"] = f"DOKUMEN RETUR PEMBELIAN: {ret_no}"
             ws["A1"].font = Font(name="Segoe UI", size=13, bold=True, color="004D40")
-            tot_amount = float(self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items)) or 0.0)
-            tax_amount = float(self.ret_data.get("tax_amount", 0.0) or 0.0)
-            tax_pct = float(self.ret_data.get("tax_percent", 0.0) or 0.0)
-            grand_total = float(self.ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
-            ws["A2"] = f"Supplier: {self.ret_data.get('supplier_name', '-')} | Tgl: {self.ret_data.get('return_date', '-')} | DPP: Rp {tot_amount:,.2f} | PPN ({tax_pct:g}%): Rp {tax_amount:,.2f} | Grand Total: Rp {grand_total:,.2f}"
+            tot_amount = float(ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items_list)) or 0.0)
+            tax_amount = float(ret_data.get("tax_amount", 0.0) or 0.0)
+            tax_pct = float(ret_data.get("tax_percent", 0.0) or 0.0)
+            grand_total = float(ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
+            ws["A2"] = f"Supplier: {ret_data.get('supplier_name', '-')} | Tgl: {ret_data.get('return_date', '-')} | DPP: Rp {tot_amount:,.2f} | PPN ({tax_pct:g}%): Rp {tax_amount:,.2f} | Grand Total: Rp {grand_total:,.2f}"
 
             headers = ["No", "Deskripsi Produk", "Barcode", "Qty Retur", "Satuan", "Harga Beli (Rp)", "Subtotal Retur (Rp)", "Alasan"]
             ws.append([])
             ws.append(headers)
 
-            for idx, item in enumerate(items, start=1):
+            for idx, item in enumerate(items_list, start=1):
                 ws.append([
                     idx,
                     item.get("product_name", "-"),
@@ -245,9 +248,16 @@ class PurchaseReturnDetailModal(tk.Toplevel):
                 ])
 
             wb.save(filename)
-            messagebox.showinfo("Export Sukses", f"File berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {e}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Export Sukses", f"File berhasil disimpan ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 class ReportPurchaseReturnView(tk.Frame):
@@ -639,12 +649,21 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
-        full = self._fetch_full_snapshot()
-        if not full:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
-            return
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        supp_id = self.selected_supplier_id
+        q = self.ent_search.get().strip() or None
+        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
-        try:
+        def _bg_task():
+            full = api_client.get_all_purchase_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d,
+                supplier_id=supp_id, q=q
+            )
+            if not full:
+                return {"empty": True}
+
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Retur Pembelian"
@@ -661,7 +680,7 @@ class ReportPurchaseReturnView(tk.Frame):
             # Title Block
             ws["A1"] = "LAPORAN RETUR PEMBELIAN KE SUPPLIER"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} WIB | Total Dokumen: {len(full)}"
+            ws["A2"] = f"Dicetak pada: {print_time_str} WIB | Total Dokumen: {len(full)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -711,9 +730,20 @@ class ReportPurchaseReturnView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
 
             wb.save(filename)
-            messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {e}", parent=self)
+            return {"empty": False, "filename": filename}
+
+        def _on_done(res):
+            if not res:
+                return
+            if res.get("empty"):
+                messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+            else:
+                messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _export_csv(self):
         if not self.filtered_data:

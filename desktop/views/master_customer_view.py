@@ -133,7 +133,7 @@ class MasterCustomerView(tk.Frame):
         self.cb_filter_status.set("Hanya Aktif")
         self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter = create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
 
         self.lbl_sort_indicator = tk.Label(

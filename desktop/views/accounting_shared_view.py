@@ -28,6 +28,7 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    attach_focus_lifecycle,
     center_window,
     format_rupiah,
     get_zebra_tag,
@@ -189,9 +190,9 @@ class AccountingLedgerView(tk.Frame):
     """Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG."""
     CONFIG = {}
 
-    def __init__(self, parent, main_window=None):
+    def __init__(self, parent, main_window=None, main_app=None, **kwargs):
         super().__init__(parent, bg=BG_MAIN)
-        self.main_window = main_window
+        self.main_window = main_window or main_app
         cfg = self.CONFIG
         setattr(self, cfg["list_attr"], [])
         self.party_list = []
@@ -249,26 +250,39 @@ class AccountingLedgerView(tk.Frame):
         cb_party.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
         tk.Label(r1, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = tk.Entry(r1, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=18)
-        self.ent_search.pack(side="left", padx=(SP_4, SP_8), ipady=2)
+        self.ent_search = ctk.CTkEntry(
+            r1, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            placeholder_text="No. Bukti / Keterangan...", placeholder_text_color=TEXT_MUTED,
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=180
+        )
+        self.ent_search.pack(side="left", padx=(SP_4, SP_8))
         self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        attach_focus_lifecycle(self.ent_search)
 
         # Baris 2 Filter: Periode Tanggal, Terapkan, & Reset
         r2 = tk.Frame(flt_bar, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
         tk.Label(r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_start_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
-        self.ent_start_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
+        self.ent_start_date = ctk.CTkEntry(
+            r2, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=95, justify="center"
+        )
+        self.ent_start_date.pack(side="left", padx=(SP_2, SP_2))
+        attach_focus_lifecycle(self.ent_start_date)
         create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
 
         tk.Label(r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_end_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=10, justify="center")
-        self.ent_end_date.pack(side="left", padx=(SP_2, SP_2), ipady=2)
+        self.ent_end_date = ctk.CTkEntry(
+            r2, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
+            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=95, justify="center"
+        )
+        self.ent_end_date.pack(side="left", padx=(SP_2, SP_2))
+        attach_focus_lifecycle(self.ent_end_date)
         create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
 
         create_btn_primary(r2, text="Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
-        create_btn_secondary(r2, text="Reset", size="sm", command=self._reset_filters).pack(side="left")
+        create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters).pack(side="left")
 
         # Bottom Action Bar (Dipack pertama di bottom agar tidak terdorong)
         bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)

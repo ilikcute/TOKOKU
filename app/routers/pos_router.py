@@ -828,6 +828,16 @@ def pos_checkout(
     pay_amount_dec = to_decimal(payload.pay_amount)
     normalized_split_legs = []
 
+    # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
+    has_credit_component = (payload.payment_method == PaymentMethodEnum.CREDIT) or any(
+        sp.payment_method == PaymentMethodEnum.CREDIT for sp in (payload.split_payments or [])
+    )
+    if has_credit_component and not getattr(payload, "customer_id", None):
+        raise HTTPException(
+            status_code=400,
+            detail="Transaksi kredit (tempo) atau Split Bill dengan komponen piutang WAJIB memilih pelanggan terdaftar!"
+        )
+
     if payload.payment_method == PaymentMethodEnum.SPLIT or (payload.split_payments and len(payload.split_payments) > 0):
         raw_splits = payload.split_payments or []
         if not raw_splits:
@@ -955,6 +965,13 @@ def pos_checkout(
                     cust_obj = cust_lookup
                     cust_id = cust_lookup.id
                     canonical_customer_name = cust_lookup.name
+
+            if has_credit_component and not cust_obj:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail="Pelanggan terdaftar untuk transaksi kredit (tempo) tidak ditemukan atau tidak aktif!"
+                )
 
             transaction = Transaction(
                 transaction_no=trx_no,

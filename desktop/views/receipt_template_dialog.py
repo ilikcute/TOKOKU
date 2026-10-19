@@ -42,7 +42,7 @@ from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save
+from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_outline
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
 from desktop.utils.barcode_generator import Code128Generator
 from desktop.thermal_printer import get_installed_windows_printers, get_default_windows_printer, print_receipt_silent
@@ -217,24 +217,21 @@ class ReceiptTemplateDialog(StandardModal):
         lbl_spacing = tk.Label(margin_box, text="spasi", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD)
         lbl_spacing.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_center_3 = tk.Button(
-            margin_box, text="Rata Tengah (3)", font=(FONT_NAME, 8, "bold"),
-            bg=BG_MODAL_CANVAS, fg=COLOR_BLUE, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
-            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(3), self._update_preview()]
+        btn_center_3 = create_btn_outline(
+            margin_box, text="Rata Tengah (3)", size="sm",
+            command=lambda: [self.var_left_margin.set(3), self._update_preview()]
         )
         btn_center_3.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_center_5 = tk.Button(
-            margin_box, text="Roll 80mm (5)", font=FONT_MICRO,
-            bg=BG_MODAL_CANVAS, fg=COLOR_SKY_DARK, activebackground=BG_INFO_CONTAINER, relief="solid", bd=1,
-            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(5), self._update_preview()]
+        btn_center_5 = create_btn_outline(
+            margin_box, text="Roll 80mm (5)", size="sm",
+            command=lambda: [self.var_left_margin.set(5), self._update_preview()]
         )
         btn_center_5.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_zero = tk.Button(
-            margin_box, text="Rata Kiri (0)", font=FONT_MICRO,
-            bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, relief="solid", bd=1,
-            padx=SP_6, pady=SP_2, cursor="hand2", command=lambda: [self.var_left_margin.set(0), self._update_preview()]
+        btn_zero = create_btn_outline(
+            margin_box, text="Rata Kiri (0)", size="sm",
+            command=lambda: [self.var_left_margin.set(0), self._update_preview()]
         )
         btn_zero.pack(side="left")
 

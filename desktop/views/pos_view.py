@@ -967,19 +967,21 @@ class POSView(tk.Frame):
         self.promo_list_items.append(None)
 
     def update_shift_header(self):
-        """Memperbarui label info shift aktif pada header kasir secara dinamis."""
+        """Memperbarui label info shift aktif pada header kasir secara dinamis (gemini.md Bab 5.3)."""
         if not hasattr(self, "lbl_shift_info") or not self.lbl_shift_info.winfo_exists():
             return
         cashier_name = self.main_app.current_user.get("full_name", "Kasir") if getattr(self.main_app, "current_user", None) else "Kasir"
+        station_name = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         if hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
             sh = self.main_app.active_shift
-            reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Reg: {sh.get('register_no', 'REG-01')}"
+            shift_reg = sh.get("register_no") or station_name
+            reg_info = f"Kasir: {cashier_name} | Shift: #{sh.get('shift_number', 1)} | Station: {shift_reg}"
             info_color = TEXT_SLATE_200
             if sh.get("is_cross_day"):
                 reg_info += f" | [PERINGATAN] SHIFT LINTAS HARI ({sh.get('start_date', '')}) - SEGERA TUTUP!"
                 info_color = POSNET_YELLOW
         else:
-            reg_info = f"Kasir: {cashier_name} | Shift: Belum Buka"
+            reg_info = f"Kasir: {cashier_name} | Station: {station_name} | Shift: Belum Buka"
             info_color = POSNET_YELLOW
         self.lbl_shift_info.configure(text=reg_info, fg=info_color)
 
@@ -997,11 +999,9 @@ class POSView(tk.Frame):
         self.update_shift_header()
 
         # Tombol Tutup Kasir / Menu Utama di Header Kanan
-        self.btn_close_pos = ctk.CTkButton(
+        self.btn_close_pos = create_btn_danger(
             header_frame, text="Tutup Kasir / Menu Utama",
-            font=(FONT_NAME, 9, "bold"), fg_color=POSNET_RED, hover_color=POSNET_RED_HOVER,
-            text_color=TEXT_ON_DARK, height=scale_dpi(32), corner_radius=6,
-            command=self.close_pos
+            size="sm", command=self.close_pos
         )
         self.btn_close_pos.pack(side="right", padx=(6, 10), pady=4)
 
@@ -1037,17 +1037,14 @@ class POSView(tk.Frame):
         p_header.pack(fill="x")
         tk.Label(p_header, text="MEKANISME PROMO", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(side="left", padx=6, pady=4)
 
-        btn_refresh_p = tk.Button(
-            p_header, text="Refresh", font=(FONT_NAME, 8, "bold"),
-            fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, activebackground=BG_SURFACE,
-            relief="flat", bd=0, cursor="hand2", command=self.load_active_promotions
+        btn_refresh_p = create_btn_secondary(
+            p_header, text="Refresh", size="sm",
+            command=self.load_active_promotions
         )
         btn_refresh_p.pack(side="right", padx=4, pady=2)
 
-        btn_promo_detail = tk.Button(
-            self.frame_promo, text="Detail Promosi [Klik]",
-            font=(FONT_NAME, 8, "bold"), fg=POSNET_NAVY_HOVER, bg=BG_SURFACE,
-            activebackground=BG_INPUT_MUTED, relief="flat", bd=0, cursor="hand2",
+        btn_promo_detail = create_btn_outline(
+            self.frame_promo, text="Detail Promosi [Klik]", size="sm",
             command=lambda: self.open_promo_detail_modal()
         )
         btn_promo_detail.pack(side="bottom", fill="x", padx=2, pady=2)
@@ -1116,20 +1113,19 @@ class POSView(tk.Frame):
         self.scan_alert_banner = tk.Frame(scan_box, bg=BG_ERROR, padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_RED)
         self.lbl_scan_alert = tk.Label(self.scan_alert_banner, text="", font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR)
         self.lbl_scan_alert.pack(side="left", fill="x", expand=True)
-        self.btn_close_alert = tk.Button(self.scan_alert_banner, text="Batal", font=(FONT_NAME, 8, "bold"), bg=BG_ERROR, fg=COLOR_RED, relief="flat", bd=0, cursor="hand2", command=self._hide_scan_alert)
+        self.btn_close_alert = create_btn_danger(self.scan_alert_banner, text="Batal", size="sm", command=self._hide_scan_alert)
         self.btn_close_alert.pack(side="right")
 
         # Inline Undo Removal Banner (Kuning Amber + Tombol Batalkan)
         self.undo_banner = tk.Frame(scan_box, bg=BG_WARNING, padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_YELLOW_HOVER)
         self.lbl_undo_text = tk.Label(self.undo_banner, text="", font=FONT_LABEL, fg=COLOR_YELLOW_HOVER, bg=BG_WARNING)
         self.lbl_undo_text.pack(side="left")
-        self.btn_undo_action = tk.Button(
-            self.undo_banner, text="Batalkan [Ctrl+Z]", font=FONT_LABEL,
-            bg=BG_WARNING, fg=COLOR_YELLOW_HOVER, activebackground=BORDER_WARNING_LIGHT, relief="flat", bd=0, cursor="hand2",
+        self.btn_undo_action = create_btn_warning(
+            self.undo_banner, text="Batalkan [Ctrl+Z]", size="sm",
             command=self._undo_remove_cart
         )
         self.btn_undo_action.pack(side="left", padx=8)
-        self.btn_close_undo = tk.Button(self.undo_banner, text="Batal", font=(FONT_NAME, 8, "bold"), bg=BG_WARNING, fg=COLOR_YELLOW_HOVER, relief="flat", bd=0, cursor="hand2", command=self._hide_undo_banner)
+        self.btn_close_undo = create_btn_secondary(self.undo_banner, text="Batal", size="sm", command=self._hide_undo_banner)
         self.btn_close_undo.pack(side="right")
 
         self.last_removed_cart_item = None
@@ -1360,9 +1356,8 @@ class POSView(tk.Frame):
         quick_row = tk.Frame(self.frame_cash_input, bg=BG_INPUT_MUTED)
         quick_row.pack(fill="x", pady=(0, 3))
         for idx, (text_lbl, val_type) in enumerate([("Uang PAS", "EXACT"), ("50rb", 50000), ("100rb", 100000), ("200rb", 200000)]):
-            btn_q = ctk.CTkButton(
-                quick_row, text=text_lbl, font=(FONT_NAME, 8, "bold"), height=scale_dpi(26), width=0,
-                fg_color=BG_SURFACE, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=5,
+            btn_q = create_btn_outline(
+                quick_row, text=text_lbl, size="sm",
                 command=lambda v=val_type: self._apply_quick_cash(v)
             )
             btn_q.grid(row=0, column=idx, sticky="ew", padx=1)
@@ -1375,12 +1370,12 @@ class POSView(tk.Frame):
         self.lbl_noncash_info.pack(anchor="w", pady=(0, 2))
 
         # Box QR Code QRIS (muncul otomatis saat kasir memilih QRIS)
-        self.frame_qris_qr_box = tk.Frame(self.frame_noncash_input, bg="#ffffff", relief="solid", bd=1, padx=6, pady=4)
-        self.lbl_qris_qr_img = tk.Label(self.frame_qris_qr_box, bg="#ffffff", cursor="hand2")
+        self.frame_qris_qr_box = tk.Frame(self.frame_noncash_input, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=6, pady=4)
+        self.lbl_qris_qr_img = tk.Label(self.frame_qris_qr_box, bg=BG_SURFACE_CARD, cursor="hand2")
         self.lbl_qris_qr_img.pack(anchor="center")
         self.lbl_qris_qr_caption = tk.Label(
             self.frame_qris_qr_box, text="Scan QRIS di atas (Klik untuk perbesar)",
-            font=(FONT_NAME, 8, "bold"), fg=POSNET_NAVY, bg="#ffffff", cursor="hand2"
+            font=(FONT_NAME, 8, "bold"), fg=POSNET_NAVY, bg=BG_SURFACE_CARD, cursor="hand2"
         )
         self.lbl_qris_qr_caption.pack(anchor="center", pady=(2, 0))
         self.lbl_qris_qr_img.bind("<Button-1>", lambda e: self.open_qris_display_modal())
@@ -1415,16 +1410,14 @@ class POSView(tk.Frame):
             ent_s.bind("<KeyRelease>", lambda e, sc=s_code: self._on_split_entry_change(sc))
             attach_focus_lifecycle(ent_s)
             self.split_entries[s_code] = ent_s
-            btn_rem = ctk.CTkButton(
-                r_s, text="Sisa", width=38, height=23, font=(FONT_NAME, 8, "bold"),
-                fg_color=BG_SURFACE, text_color=COLOR_CYAN, border_width=1, border_color=BORDER_DEFAULT, corner_radius=4,
+            btn_rem = create_btn_outline(
+                r_s, text="Sisa", size="sm",
                 command=lambda sc=s_code: self._fill_split_remainder(sc)
             )
             btn_rem.pack(side="right")
 
-        self.btn_split_qris_preview = ctk.CTkButton(
-            self.frame_split_input, text="Tampilkan QR Code Porsi QRIS", height=26,
-            font=(FONT_NAME, 8, "bold"), fg_color=POSNET_NAVY, text_color=POSNET_YELLOW, corner_radius=5,
+        self.btn_split_qris_preview = create_btn_primary(
+            self.frame_split_input, text="Tampilkan QR Code Porsi QRIS", size="sm",
             command=lambda: self.open_qris_display_modal(amount_override=self._get_split_amount("QRIS"))
         )
         tk.Label(self.frame_split_input, text="Ref QRIS / EDC Split (Opsional):", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(2, 0))
@@ -2290,15 +2283,15 @@ class POSView(tk.Frame):
             return
         dlg = tk.Toplevel(self)
         dlg.title("Scan QR Code QRIS")
-        dlg.configure(bg="#ffffff")
+        dlg.configure(bg=BG_SURFACE_CARD)
         dlg.resizable(False, False)
         dlg.transient(self.winfo_toplevel())
         center_window(dlg, 380, 440, self.winfo_toplevel())
 
-        tk.Label(dlg, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=(FONT_NAME, 11, "bold"), fg=POSNET_NAVY, bg="#ffffff").pack(pady=(16, 4))
-        tk.Label(dlg, text=format_rupiah(amt), font=(FONT_NAME, 18, "bold"), fg=COLOR_GREEN, bg="#ffffff").pack(pady=(0, 8))
+        tk.Label(dlg, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=(FONT_NAME, 11, "bold"), fg=POSNET_NAVY, bg=BG_SURFACE_CARD).pack(pady=(16, 4))
+        tk.Label(dlg, text=format_rupiah(amt), font=(FONT_NAME, 18, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=(0, 8))
 
-        qr_lbl = tk.Label(dlg, bg="#ffffff", relief="solid", bd=1, padx=8, pady=8)
+        qr_lbl = tk.Label(dlg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=8, pady=8)
         qr_lbl.pack(pady=6)
         try:
             from PIL import ImageTk
@@ -2308,7 +2301,7 @@ class POSView(tk.Frame):
         except Exception:
             qr_lbl.configure(text=f"[ QRIS {format_rupiah(amt)} ]", font=(FONT_NAME, 14, "bold"))
 
-        tk.Label(dlg, text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll.", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg="#ffffff", wraplength=320).pack(pady=(6, 10))
+        tk.Label(dlg, text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll.", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=320).pack(pady=(6, 10))
         create_btn_primary(dlg, text="Tutup [Esc]", command=dlg.destroy, size="sm").pack(pady=(0, 12))
         dlg.bind("<Escape>", lambda e: dlg.destroy())
 
@@ -3154,6 +3147,26 @@ class POSView(tk.Frame):
                 return
         else:
             pay_amount = grand_total
+
+        # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
+        has_credit_split = False
+        if method == "SPLIT" and split_payments_payload:
+            has_credit_split = any(sp.get("payment_method") == "CREDIT" and sp.get("amount", 0) > 0 for sp in split_payments_payload)
+
+        if method == "CREDIT" or has_credit_split:
+            cust_id = None
+            if getattr(self, "selected_customer", None) and isinstance(self.selected_customer, dict):
+                cust_id = self.selected_customer.get("id")
+            if not cust_id:
+                messagebox.showerror(
+                    "Pelanggan Wajib Dipilih",
+                    "PEMBAYARAN DITOLAK!\n\n"
+                    "Transaksi kredit (tempo) atau Split Bill dengan porsi piutang WAJIB memilih pelanggan terdaftar!\n\n"
+                    "Silakan cari dan pilih pelanggan terlebih dahulu.",
+                    parent=self
+                )
+                self._show_customer_picker()
+                return
 
         self._process_checkout(method, pay_amount, split_payments=split_payments_payload)
 

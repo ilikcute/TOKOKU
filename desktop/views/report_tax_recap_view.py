@@ -221,10 +221,16 @@ class ReportTaxRecapView(tk.Frame):
     5. Pratinjau & Cetak Dokumen Faktur Pajak Standar.
     6. Ekspor Excel Lengkap Rekap SPT Masa PPN.
     """
-    def __init__(self, parent, current_user=None):
+    def __init__(self, parent, main_app=None, current_user=None, **kwargs):
         super().__init__(parent, bg=BG_MAIN)
         self.parent = parent
-        self.current_user = current_user or {}
+        self.main_app = main_app
+        if current_user:
+            self.current_user = current_user
+        elif hasattr(main_app, "current_user") and main_app.current_user:
+            self.current_user = main_app.current_user
+        else:
+            self.current_user = {}
 
         # Data Cache
         self.tax_summary = {}
@@ -1028,7 +1034,13 @@ class ReportTaxRecapView(tk.Frame):
         if not filename:
             return
 
-        try:
+        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
+        spt_rows = [self.tree_spt.item(child)["values"] for child in self.tree_spt.get_children()]
+        keluaran_rows = [self.tree_keluaran.item(child)["values"] for child in self.tree_keluaran.get_children()]
+        masukan_rows = [self.tree_masukan.item(child)["values"] for child in self.tree_masukan.get_children()]
+        retur_rows = [self.tree_retur.item(child)["values"] for child in self.tree_retur.get_children()]
+
+        def _bg_task():
             wb = openpyxl.Workbook()
             # Sheet 1: SPT Masa Induk
             ws1 = wb.active
@@ -1036,36 +1048,39 @@ class ReportTaxRecapView(tk.Frame):
 
             ws1.append(["REKAPITULASI PPN & REKONSILIASI FISKAL (SPT MASA 1111)"])
             ws1.append([f"Periode: {start_date} s/d {end_date}"])
-            ws1.append([f"Dicetak: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} WIB"])
+            ws1.append([f"Dicetak: {print_time_str} WIB"])
             ws1.append([])
 
             ws1.append(["Bagian", "Uraian Transaksi", "Dasar Pengenaan Pajak (DPP)", "PPN Terutang", "Keterangan"])
-            for child in self.tree_spt.get_children():
-                vals = self.tree_spt.item(child)["values"]
+            for vals in spt_rows:
                 ws1.append(vals)
 
             # Sheet 2: Pajak Keluaran
             ws2 = wb.create_sheet(title="Pajak Keluaran (Penjualan)")
             ws2.append(["No", "No. Transaksi", "Tanggal", "Pelanggan", "NIK/NPWP", "DPP", "PPN Keluaran", "Grand Total", "Metode", "Jml Item"])
-            for child in self.tree_keluaran.get_children():
-                vals = self.tree_keluaran.item(child)["values"]
+            for vals in keluaran_rows:
                 ws2.append(vals)
 
             # Sheet 3: Pajak Masukan
             ws3 = wb.create_sheet(title="Pajak Masukan (BPB)")
             ws3.append(["No", "No. BPB", "No. Faktur Supplier", "Tanggal", "Supplier", "NPWP", "Status PKP", "DPP", "Tarif %", "PPN Masukan", "Grand Total"])
-            for child in self.tree_masukan.get_children():
-                vals = self.tree_masukan.item(child)["values"]
+            for vals in masukan_rows:
                 ws3.append(vals)
 
             # Sheet 4: Nota Retur
             ws4 = wb.create_sheet(title="Nota Retur (Pembalik)")
             ws4.append(["No", "Jenis Retur", "No. Retur", "Tanggal", "Ref Nota/BPB", "Pihak Terkait", "DPP Retur", "PPN Retur", "Grand Total", "Alasan"])
-            for child in self.tree_retur.get_children():
-                vals = self.tree_retur.item(child)["values"]
+            for vals in retur_rows:
                 ws4.append(vals)
 
             wb.save(filename)
-            messagebox.showinfo("Berhasil", f"Laporan Rekapitulasi PPN berhasil diekspor ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor ke Excel:\n{str(e)}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Berhasil", f"Laporan Rekapitulasi PPN berhasil diekspor ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor ke Excel:\n{str(err)}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

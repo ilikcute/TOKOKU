@@ -508,7 +508,7 @@ class StationConfigDialog(StandardModal):
             self._render_terminals_table()
 
             # Check if this station matches local config
-            local_station_id = client_config.get("station_id", "POS-01")
+            local_station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             match = next((t for t in self.terminals_list if t["code"] == local_station_id), None)
             if match:
                 self._fill_form(match)
@@ -657,6 +657,7 @@ class StationConfigDialog(StandardModal):
             # Jika opsi apply local aktif, simpan ke station_config.json
             if self.var_apply_local.get():
                 client_config["station_id"] = code
+                client_config["register_no"] = code
                 client_config["station_name"] = name
                 client_config["store_id"] = store_id
                 client_config["store_name"] = store_name
@@ -695,6 +696,7 @@ class StationConfigDialog(StandardModal):
         store_name = self.stores_list[sel_store_idx]["name"] if 0 <= sel_store_idx < len(self.stores_list) else "TOKOKU"
 
         client_config["station_id"] = code
+        client_config["register_no"] = code
         client_config["station_name"] = name
         client_config["store_id"] = store_id
         client_config["store_name"] = store_name

@@ -80,28 +80,20 @@ class EODView(tk.Frame):
         nav_tab_bar = tk.Frame(container, bg=BG_MAIN)
         nav_tab_bar.pack(fill="x", pady=(SP_0, SP_8))
 
-        self.btn_tab_exec = tk.Button(
+        self.btn_tab_exec = UIButton(
             nav_tab_bar,
             text="EKSEKUSI TUTUP HARI (EOD)",
-            font=(FONT_NAME, 9, "bold"),
-            relief="flat",
-            bd=0,
-            padx=18,
-            pady=7,
-            cursor="hand2",
+            variant="dark",
+            size="md",
             command=lambda: self._switch_tab("exec")
         )
         self.btn_tab_exec.pack(side="left", padx=(SP_0, SP_6))
 
-        self.btn_tab_hist = tk.Button(
+        self.btn_tab_hist = UIButton(
             nav_tab_bar,
             text="RIWAYAT Z-REPORT TOKO",
-            font=(FONT_NAME, 9, "bold"),
-            relief="flat",
-            bd=0,
-            padx=18,
-            pady=7,
-            cursor="hand2",
+            variant="secondary",
+            size="md",
             command=lambda: self._switch_tab("hist")
         )
         self.btn_tab_hist.pack(side="left")

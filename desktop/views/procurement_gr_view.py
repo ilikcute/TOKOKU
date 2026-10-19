@@ -31,7 +31,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_cancel
+    create_btn_save, create_btn_cancel, UIButton
 )
 
 
@@ -106,32 +106,28 @@ class ProcurementGRView(tk.Frame):
         subtab_bar = tk.Frame(container, bg=BG_MAIN)
         subtab_bar.pack(fill="x", pady=(SP_0, SP_8))
 
-        self.btn_tab_po = ctk.CTkButton(
+        self.btn_tab_po = UIButton(
             subtab_bar,
             text="Status PO & Penerimaan Barang (BPB)",
             font=(FONT_NAME, 10, "bold"),
-            height=34,
-            corner_radius=8,
-            fg_color=BG_SURFACE_CARD,
-            text_color=COLOR_CYAN,
-            border_width=2,
-            border_color=COLOR_CYAN,
-            hover_color=BG_INFO_CONTAINER,
+            bg=BG_SURFACE_CARD,
+            fg=COLOR_CYAN,
+            relief="groove",
+            padx=SP_12,
+            pady=SP_6,
             command=lambda: self._switch_subtab("po")
         )
         self.btn_tab_po.pack(side="left", padx=(SP_0, SP_6))
 
-        self.btn_tab_gr = ctk.CTkButton(
+        self.btn_tab_gr = UIButton(
             subtab_bar,
             text="Riwayat Dokumen BPB Terbit",
             font=(FONT_NAME, 10),
-            height=34,
-            corner_radius=8,
-            fg_color=BG_INPUT_MUTED,
-            text_color=TEXT_MUTED,
-            border_width=1,
-            border_color=BORDER_DEFAULT,
-            hover_color=BG_SURFACE_CARD,
+            bg=BG_INPUT_MUTED,
+            fg=TEXT_MUTED,
+            relief="flat",
+            padx=SP_12,
+            pady=SP_6,
             command=lambda: self._switch_subtab("gr")
         )
         self.btn_tab_gr.pack(side="left")
@@ -224,7 +220,7 @@ class ProcurementGRView(tk.Frame):
         self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_po_status_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_po)
 
-        btn_reset_po = create_btn_outline(tb_po_filters, text="↺ Reset", command=self._reset_po_filters)
+        btn_reset_po = create_btn_secondary(tb_po_filters, text="↺ Reset", size="sm", command=self._reset_po_filters)
         btn_reset_po.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Tab PO
@@ -351,7 +347,7 @@ class ProcurementGRView(tk.Frame):
         self.ent_search_gr.bind("<KeyRelease>", lambda e: self.load_gr_data(reset_page=True))
         attach_focus_lifecycle(self.ent_search_gr)
 
-        btn_reset_gr = create_btn_outline(tb_gr_filters, text="↺ Reset", command=self._reset_gr_filters)
+        btn_reset_gr = create_btn_secondary(tb_gr_filters, text="↺ Reset", size="sm", command=self._reset_gr_filters)
         btn_reset_gr.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Tab GR
@@ -398,12 +394,10 @@ class ProcurementGRView(tk.Frame):
         self.active_subtab = tab_key
         if tab_key == "po":
             self.btn_tab_po.configure(
-                fg_color=BG_SURFACE_CARD, text_color=COLOR_CYAN,
-                border_color=COLOR_CYAN, border_width=2
+                bg=BG_SURFACE_CARD, fg=COLOR_CYAN, relief="groove"
             )
             self.btn_tab_gr.configure(
-                fg_color=BG_INPUT_MUTED, text_color=TEXT_MUTED,
-                border_color=BORDER_DEFAULT, border_width=1
+                bg=BG_INPUT_MUTED, fg=TEXT_MUTED, relief="flat"
             )
             self.card_gr.pack_forget()
             self.card_po.pack(fill="both", expand=True)
@@ -411,12 +405,10 @@ class ProcurementGRView(tk.Frame):
                 self.load_po_status_data()
         else:
             self.btn_tab_gr.configure(
-                fg_color=BG_SURFACE_CARD, text_color=COLOR_CYAN,
-                border_color=COLOR_CYAN, border_width=2
+                bg=BG_SURFACE_CARD, fg=COLOR_CYAN, relief="groove"
             )
             self.btn_tab_po.configure(
-                fg_color=BG_INPUT_MUTED, text_color=TEXT_MUTED,
-                border_color=BORDER_DEFAULT, border_width=1
+                bg=BG_INPUT_MUTED, fg=TEXT_MUTED, relief="flat"
             )
             self.card_po.pack_forget()
             self.card_gr.pack(fill="both", expand=True)

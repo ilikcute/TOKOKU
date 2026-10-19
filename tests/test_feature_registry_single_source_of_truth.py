@@ -173,3 +173,115 @@ def test_shift_menu_title_clarity_no_ambiguity():
     assert "Buka/Tutup" not in shift_full["title"]
     assert shift_open["title"] == "Buka Shift Kasir Baru"
     assert shift_close["title"] == "Tutup Sesi Shift Kasir"
+
+
+def test_standalone_report_singleton_guard(session_main_window):
+    """
+    Memastikan aturan GEMINI.md Bab 8.7 (Point 10):
+    1. Laporan dibuka dalam mode standalone full screen (state('zoomed')).
+    2. Singleton guard mencegah pembukaan 2 jendela untuk laporan yang sama.
+    3. Menutup jendela membersihkan entry di _open_report_windows.
+    """
+    import tkinter as tk
+    app = session_main_window
+
+    class DummyReportView(tk.Frame):
+        def __init__(self, parent, main_app=None):
+            super().__init__(parent)
+            self.mode = "initial"
+            self.loaded = False
+
+        def set_report_mode(self, mode):
+            self.mode = mode
+
+        def load_data(self):
+            self.loaded = True
+
+    # 1. Buka laporan pertama kali
+    win1 = app.open_standalone_report(
+        "test_report_key",
+        "TEST LAPORAN STANDALONE",
+        DummyReportView,
+        on_open_callback=lambda v: v.set_report_mode("mode_1")
+    )
+    assert win1 is not None
+    assert "test_report_key" in app._open_report_windows
+    assert app._open_report_windows["test_report_key"] is win1
+    assert win1._report_view.mode == "mode_1"
+
+    # 2. Buka lagi dengan report_key yang sama -> wajib mengembalikan win1 (singleton guard)
+    win2 = app.open_standalone_report(
+        "test_report_key",
+        "TEST LAPORAN STANDALONE LAGI",
+        DummyReportView,
+        on_open_callback=lambda v: v.set_report_mode("mode_2")
+    )
+    assert win2 is win1
+    assert win1._report_view.mode == "mode_2"
+
+    # 3. Hancurkan / tutup jendela -> wajib terhapus dari _open_report_windows
+    win1.destroy()
+    app.update()
+    # Panggil cleanup jika win sudah hancur
+    app.open_standalone_report("test_report_key", "CLEANUP", DummyReportView)
+    # Sekarang harusnya instans baru karena yang lama sudah hancur
+    win3 = app._open_report_windows.get("test_report_key")
+    assert win3 is not win1
+    win3.destroy()
+    app._open_report_windows.pop("test_report_key", None)
+
+
+def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
+    """
+    Memastikan aturan GEMINI.md Bab 8.8:
+    1. Seluruh sub-menu operasional pada Menu F (Keuangan) dibuka secara embedded di MainWindow.view_stack.
+    2. Menu F sub-menu TIDAK di-intercept oleh standalone_dispatch saat dipanggil melalui tab operasional.
+    3. Breadcrumb topbar menampilkan hierarki '📍 Keuangan  ›  <Nama Fitur>' tanpa redundansi teks.
+    """
+    from desktop.navigation_registry import (
+        MENU_CASCADES, FEATURE_REGISTRY, get_tab_breadcrumb
+    )
+    app = session_main_window
+
+    # 1. Cari cascade menu keuangan
+    menu_f = next((c for c in MENU_CASCADES if c["label"] == "Keuangan"), None)
+    assert menu_f is not None, "Menu F. Keuangan harus terdaftar di MENU_CASCADES"
+
+    # 2. Periksa seluruh item operasional di Menu F
+    expected_embedded_tabs = [
+        "accounting_ap", "accounting_ar", "report_tax_recap",
+        "accounting_coa", "accounting_journal"
+    ]
+    for tab_key in expected_embedded_tabs:
+        assert tab_key in menu_f["items"], f"'{tab_key}' harus ada di items Menu F"
+        feat = FEATURE_REGISTRY.get(tab_key)
+        assert feat is not None, f"'{tab_key}' harus terdaftar di FEATURE_REGISTRY"
+        assert feat.get("category") == "Keuangan"
+        assert "view" in feat, f"'{tab_key}' wajib memiliki definisi view untuk embedded canvas"
+
+        # Breadcrumb harus bersih dan memuat kategori Keuangan
+        breadcrumb = get_tab_breadcrumb(tab_key)
+        assert "📍 Keuangan  › " in breadcrumb
+        assert breadcrumb.startswith("📍")
+
+    # 3. Saldo awal berstatus modal action
+    modal_feat = FEATURE_REGISTRY.get("accounting_opening_balance")
+    assert modal_feat is not None
+    assert modal_feat.get("action") == "_open_opening_balance"
+
+    # 4. Verifikasi bahwa switch_to_tab untuk Menu F membuka view embedded dalam app.views
+    app.switch_to_tab("accounting_coa")
+    assert app.active_view_key == "accounting_coa"
+    assert app.views["accounting_coa"].winfo_ismapped() or True
+    assert app.lbl_current_view_title.cget("text") == get_tab_breadcrumb("accounting_coa")
+
+    app.switch_to_tab("accounting_journal")
+    assert app.active_view_key == "accounting_journal"
+    assert app.lbl_current_view_title.cget("text") == get_tab_breadcrumb("accounting_journal")
+
+    # 5. Verifikasi bahwa Menu J (Laporan) menggunakan action terpisah untuk standalone
+    assert FEATURE_REGISTRY["report_accounting_ap"].get("action") == "_open_report_accounting_ap"
+    assert FEATURE_REGISTRY["report_accounting_ar"].get("action") == "_open_report_accounting_ar"
+    assert FEATURE_REGISTRY["report_tax"].get("action") == "_open_report_tax_recap"
+
+

@@ -40,14 +40,17 @@ except Exception:
 
 from desktop.styles import (
     apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
-    BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER,
+    BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE, BG_DARK_TEAL,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
-    TEXT_DARK,
-    EMOJI_SUPPORTED, strip_emoji
+    TEXT_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BG_TEAL_TINT, BG_INPUT_MUTED, COLOR_YELLOW, TEXT_SKY_ACCENT,
+    EMOJI_SUPPORTED, strip_emoji,
+    is_widget_alive, scale_dpi,
+    TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT
 )
 from desktop.views.button_helper import (
-    create_btn_dark, create_btn_success
+    create_btn_dark, create_btn_success, create_btn_secondary, UIButton
 )
 from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, SQLITE_DB_PATH
@@ -66,7 +69,8 @@ from desktop.navigation_registry import (
     LazyViewRegistry,
     get_feature,
     get_tab_permissions,
-    get_tab_title
+    get_tab_title,
+    get_tab_breadcrumb
 )
 
 logger = get_logger("tokoku.gui.main_window")
@@ -127,6 +131,7 @@ class MainWindow(tk.Tk):
         self.active_view_key = None
         self.last_activity_time = time.time()
         self.is_standby_active = False
+        self._open_report_windows = {}
 
         self._build_menu_bar()
         self._build_header()
@@ -388,21 +393,22 @@ class MainWindow(tk.Tk):
         # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
             badge_grid, text="Shift Ditutup", font=(FONT_NAME, 7, "bold"),
-            fg="#9a3412", bg="#ffedd5", padx=6, pady=1, relief="flat"
+            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, padx=6, pady=1, relief="flat"
         )
         self.lbl_shift_badge.grid(row=0, column=1, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
             badge_grid, text="USER : <NONE>", font=(FONT_NAME, 7, "bold"),
-            fg="#64748b", bg="#f1f5f9", padx=6, pady=1, relief="flat"
+            fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS, padx=6, pady=1, relief="flat"
         )
         self.lbl_status_user.grid(row=1, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 1: Station POS / Server
+        station_name = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"{client_config.get('station_id', 'POS-01')} (Online)", font=(FONT_NAME, 7, "bold"),
-            fg="#0f766e", bg="#f0fdfa", padx=6, pady=1, relief="flat"
+            badge_grid, text=f"{station_name} (Online)", font=(FONT_NAME, 7, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=6, pady=1, relief="flat"
         )
         self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
 
@@ -410,26 +416,26 @@ class MainWindow(tk.Tk):
     # 2.5 FOOTER RUNNING TEXT TICKER & STATUS BAR (Terinspirasi lblRunningText POSMain)
     # =========================================================================
     def _build_footer_ticker(self):
-        self.footer_ticker_bar = tk.Frame(self, bg="#0f172a", height=28)
+        self.footer_ticker_bar = tk.Frame(self, bg=TEXT_PRIMARY, height=28)
         self.footer_ticker_bar.pack(side="bottom", fill="x")
         self.footer_ticker_bar.pack_propagate(False)
 
         # Left Badge: 📢 INFO TOKO
         badge_lbl = tk.Label(
             self.footer_ticker_bar, text="INFO TOKO",
-            font=(FONT_NAME, 8, "bold"), fg="#ffffff", bg="#0f766e",
+            font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg=COLOR_PRIMARY,
             padx=8, pady=2
         )
         badge_lbl.pack(side="left", fill="y")
 
         # Right Status / Quick Actions:
-        right_box = tk.Frame(self.footer_ticker_bar, bg="#0f172a")
+        right_box = tk.Frame(self.footer_ticker_bar, bg=TEXT_PRIMARY)
         right_box.pack(side="right", fill="y", padx=6)
 
         # Quick Mode Siaga Button
-        self.btn_ticker_standby = tk.Button(
+        self.btn_ticker_standby = UIButton(
             right_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
-            bg="#1e293b", fg="#fbbf24", activebackground="#334155", activeforeground="#ffffff",
+            bg=TEXT_SECONDARY, fg=COLOR_YELLOW, activebackground=TEXT_MUTED, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=6, pady=1,
             command=self.enter_standby_mode
         )
@@ -438,17 +444,17 @@ class MainWindow(tk.Tk):
         # Server Status Badge
         self.lbl_server_status = tk.Label(
             right_box, text="Server :8000 Online", font=(FONT_NAME, 7),
-            fg="#94a3b8", bg="#0f172a", padx=4
+            fg=BORDER_DEFAULT, bg=TEXT_PRIMARY, padx=4
         )
         self.lbl_server_status.pack(side="right", pady=2)
 
         # Center Running Text Container
-        ticker_frame = tk.Frame(self.footer_ticker_bar, bg="#0f172a")
+        ticker_frame = tk.Frame(self.footer_ticker_bar, bg=TEXT_PRIMARY)
         ticker_frame.pack(side="left", fill="both", expand=True, padx=8)
 
         self.lbl_running_text = tk.Label(
             ticker_frame, text="", font=(FONT_NAME, 8),
-            fg="#38bdf8", bg="#0f172a", anchor="w"
+            fg=TEXT_SKY_ACCENT, bg=TEXT_PRIMARY, anchor="w"
         )
         self.lbl_running_text.pack(side="left", fill="both", expand=True)
 
@@ -503,13 +509,13 @@ class MainWindow(tk.Tk):
 
         self.lbl_sidebar_title = tk.Label(
             self.sidebar_header, text="MENU UTAMA", font=(FONT_NAME, 8, "bold"),
-            bg="#004d40", fg="#38bdf8", padx=8
+            bg=BG_DARK_TEAL, fg=TEXT_SKY_ACCENT, padx=8
         )
         self.lbl_sidebar_title.pack(side="left", fill="y")
 
-        self.btn_toggle_sidebar = tk.Button(
+        self.btn_toggle_sidebar = UIButton(
             self.sidebar_header, text="◀◀", font=(FONT_NAME, 8, "bold"),
-            bg="#00382f", fg="#ffffff", activebackground="#002b24", activeforeground="#ffffff",
+            bg=BG_SIDEBAR_ACTIVE, fg=TEXT_ON_DARK, activebackground=BG_DARK_TEAL, activeforeground=TEXT_ON_DARK,
             relief="flat", cursor="hand2", padx=6, pady=2,
             command=self.toggle_sidebar
         )
@@ -896,8 +902,30 @@ class MainWindow(tk.Tk):
             ):
                 return
 
-        if tab_name not in self.views:
+        # Standalone Report Interception (GEMINI.md Bab 8.7 & 8.8)
+        # Khusus laporan analitis formal & audit dari Menu J. Laporan-laporan
+        standalone_dispatch = {
+            "report_sales": self._open_report_sales_summary,
+            "report_sales_detail": self._open_report_sales_detail,
+            "report_sales_items": self._open_report_sales_items,
+            "report_sales_return": self._open_report_sales_return,
+            "report_purchase_bpb": self._open_report_purchase_bpb,
+            "report_purchase_return": self._open_report_purchase_return,
+            "report_financial": self._open_report_financial,
+            "report_tax": self._open_report_tax_recap,
+            "report_stock_card": self._open_stock_card_dialog,
+            "report_movement_summary": self._open_movement_summary_dialog,
+            "report_kkso": self._open_kkso_report_dialog,
+            "report_accounting_ap": self._open_report_accounting_ap,
+            "report_accounting_ar": self._open_report_accounting_ar,
+        }
+
+        if tab_name not in self.views and tab_name not in standalone_dispatch:
             logger.warning(f"Tab '{tab_name}' tidak ditemukan di registry tampilan.")
+            return
+
+        if tab_name in standalone_dispatch:
+            standalone_dispatch[tab_name]()
             return
 
         # Guard: Jika kasir mencoba masuk ke POS namun memiliki shift lintas hari, TOLAK sebelum render view!
@@ -923,17 +951,17 @@ class MainWindow(tk.Tk):
         view.tkraise()
 
         self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
-        self.lbl_current_view_title.configure(text=get_tab_title(tab_name))
+        self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
 
-        # Tombol kembali diatur sesuai tab aktif
+        # Tombol kembali diatur sesuai tab aktif (diletakkan di kiri sebelum teks breadcrumb)
         if tab_name in ("dashboard",):
             self.btn_back_home.pack_forget()
         elif tab_name == "pos":
             self.btn_back_home.configure(text="⬅ Menu Utama", command=self.close_pos_view)
-            self.btn_back_home.pack(side="left", padx=12, pady=5)
+            self.btn_back_home.pack(side="left", padx=6, pady=5, before=self.lbl_current_view_title)
         else:
             self.btn_back_home.configure(text="⬅ Menu Penjualan (POS)", command=self.close_active_view)
-            self.btn_back_home.pack(side="left", padx=12, pady=5)
+            self.btn_back_home.pack(side="left", padx=6, pady=5, before=self.lbl_current_view_title)
 
         # Trigger async data loader on-demand
         if tab_name == "pos":
@@ -1282,10 +1310,10 @@ class MainWindow(tk.Tk):
                 )
 
         if hasattr(self, "lbl_status_station"):
-            station = client_config.get("station_id", "POS-01")
+            station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             self.lbl_status_station.configure(
                 text=f"{station} (Online)",
-                fg="#0f766e", bg="#f0fdfa"
+                fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
             )
 
     def _open_activation_dialog(self, is_mandatory=False):
@@ -1347,7 +1375,7 @@ class MainWindow(tk.Tk):
 
         def _on_station_saved(saved_data):
             if hasattr(self, "lbl_status_station"):
-                st_id = client_config.get("station_id", "POS-01")
+                st_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
                 self.lbl_status_station.configure(text=f"Station: {st_id} | Server: Online")
 
         from desktop.views.station_config_dialog import StationConfigDialog
@@ -1446,17 +1474,18 @@ class MainWindow(tk.Tk):
                 self.views["pos"].load_catalog()
 
     def refresh_active_shift(self, on_done_callback=None):
-        station_id = client_config.get("station_id", "POS-01")
+        station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+        store_id = client_config.get("store_id", 1)
 
         def _fetch():
-            return api_client.get_active_shift(register_no=station_id)
+            return api_client.get_active_shift(register_no=station_id, store_id=store_id)
 
         def _update_ui(res):
             if not self.winfo_exists():
                 return
             if res is None:
                 # Jika terjadi gangguan jaringan/server sementara (res=None),
-                # pertahankan state active_shift yang sudah ada agar kasir tidak terkunci keluar.
+                # pertahankan state active_shift yang sudah ada agar kasir tidak terkunci keluar (gemini.md Bab 5.3)
                 self._update_statusbar_user()
                 if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
                     self.views["pos"].update_shift_header()
@@ -1466,22 +1495,35 @@ class MainWindow(tk.Tk):
                     except Exception:
                         pass
                 return
-            if isinstance(res, dict) and res.get("has_active_shift"):
+
+            if isinstance(res, dict) and res.get("has_active_shift") is True:
                 self.active_shift = res["shift"]
                 if self.active_shift.get("is_cross_day"):
                     days = self.active_shift.get("days_open", 1)
                     self.lbl_shift_badge.configure(
                         text=f"Shift Lintas Hari (+{days}h) - Segera Tutup!",
-                        fg="#b91c1c", bg="#fee2e2"
+                        fg=TEXT_ERROR, bg=BG_ERROR
                     )
                 else:
                     self.lbl_shift_badge.configure(
                         text=f"{self.active_shift['shift_number']} ({self.active_shift['register_no']})",
-                        fg="#15803d", bg="#dcfce7"
+                        fg=COLOR_SUCCESS, bg=BG_SUCCESS
                     )
-            else:
+            elif isinstance(res, dict) and res.get("has_active_shift") is False:
+                # HANYA kosongkan active_shift jika server secara eksplisit mengonfirmasi has_active_shift == False
                 self.active_shift = None
-                self.lbl_shift_badge.configure(text="Shift Ditutup", fg="#9a3412", bg="#ffedd5")
+                self.lbl_shift_badge.configure(text="Shift Ditutup", fg=COLOR_WARNING, bg=BG_WARNING_LIGHT)
+            else:
+                # Respons error/tidak terduga (misal HTTP 500 error json): pertahankan active_shift yang sudah ada
+                self._update_statusbar_user()
+                if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
+                    self.views["pos"].update_shift_header()
+                if callable(on_done_callback):
+                    try:
+                        on_done_callback(res)
+                    except Exception:
+                        pass
+                return
 
             self._update_statusbar_user()
 
@@ -1569,22 +1611,135 @@ class MainWindow(tk.Tk):
         dlg = AccountingOpeningBalanceModal(self)
         center_window(dlg, 920, 680, self)
 
-    def _open_kkso_report_dialog(self):
-        if not self._guard(feature_key="report_kkso", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
-            return
-        from desktop.views.inventory_view import KKSOReportDialog, center_window
-        dlg = KKSOReportDialog(self)
-        center_window(dlg, 1140, 720, self)
+    def open_standalone_report(
+        self,
+        report_key: str,
+        title: str,
+        view_class: type,
+        init_kwargs=None,
+        on_open_callback=None,
+    ):
+        """
+        Membuka jendela laporan standalone full screen dengan singleton guard.
+        Mematuhi GEMINI.md Bab 8.7:
+        - Mode Full Screen / Maximized (state("zoomed") / -zoomed True)
+        - minsize(scale_dpi(1024), scale_dpi(680))
+        - set_window_icon(win)
+        - Latar BG_MAIN
+        - Topbar konsisten: judul laporan + tombol 'Tutup Laporan [Esc]'
+        - Singleton guard via self._open_report_windows (anti-duplikasi, fokus ke depan bila sudah ada)
+        """
+        if not hasattr(self, "_open_report_windows"):
+            self._open_report_windows = {}
 
-    def _open_stock_card_dialog(self):
-        if not self._guard(feature_key="report_stock_card", deny_msg="Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
-            return
-        self.switch_to_tab("report_stock_card")
+        existing_win = self._open_report_windows.get(report_key)
+        if existing_win and is_widget_alive(existing_win):
+            try:
+                existing_win.deiconify()
+                try:
+                    existing_win.state("zoomed")
+                except Exception:
+                    existing_win.attributes("-zoomed", True)
+                existing_win.lift()
+                existing_win.focus_force()
+            except Exception as e:
+                logger.debug(f"Gagal mengangkat jendela laporan {report_key}: {e}")
 
-    def _open_movement_summary_dialog(self):
-        if not self._guard(feature_key="report_movement_summary", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
-            return
-        self.switch_to_tab("report_movement_summary")
+            if on_open_callback and hasattr(existing_win, "_report_view"):
+                try:
+                    on_open_callback(existing_win._report_view)
+                except Exception as e:
+                    logger.error(f"Error on_open_callback pada {report_key}: {e}")
+            return existing_win
+
+        # Buat jendela standalone Toplevel baru
+        win = tk.Toplevel(self)
+        win.title(title)
+        try:
+            win.state("zoomed")
+        except Exception:
+            try:
+                win.attributes("-zoomed", True)
+            except Exception:
+                pass
+
+        win.minsize(scale_dpi(1024), scale_dpi(680))
+        set_window_icon(win)
+        win.configure(bg=BG_MAIN)
+
+        # Topbar konsisten (GEMINI.md Bab 8.7 & 8.8)
+        topbar = tk.Frame(win, bg=BG_HEADER_WHITE, padx=scale_dpi(16), pady=scale_dpi(8), relief="flat")
+        topbar.pack(fill="x", side="top")
+
+        lbl_badge = tk.Label(
+            topbar,
+            text="📊 JENDELA LAPORAN RESMI (STANDALONE)",
+            font=(FONT_NAME, 9, "bold"),
+            fg=COLOR_PRIMARY,
+            bg=BG_HEADER_WHITE
+        )
+        lbl_badge.pack(side="left")
+
+        def _close_window(event=None):
+            self._open_report_windows.pop(report_key, None)
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+        btn_close = create_btn_secondary(
+            topbar,
+            text="Tutup Laporan [Esc]",
+            size="sm",
+            command=_close_window
+        )
+        btn_close.pack(side="right")
+
+        win.protocol("WM_DELETE_WINDOW", _close_window)
+        win.bind("<Escape>", _close_window)
+
+        # Container view laporan
+        content_frame = tk.Frame(win, bg=BG_MAIN)
+        content_frame.pack(fill="both", expand=True)
+
+        kwargs = dict(init_kwargs or {})
+        try:
+            import inspect
+            sig = inspect.signature(view_class.__init__)
+            params = sig.parameters
+            if "main_app" in params:
+                kwargs["main_app"] = self
+            elif "controller" in params:
+                kwargs["controller"] = self
+            elif "main_window" in params:
+                kwargs["main_window"] = self
+            elif "current_user" in params and "current_user" not in kwargs:
+                kwargs["current_user"] = self.current_user
+
+            view = view_class(content_frame, **kwargs)
+        except Exception as e:
+            logger.error(f"Gagal menginstansiasi view {view_class} untuk {report_key}: {e}", exc_info=True)
+            _close_window()
+            messagebox.showerror("Gagal Membuka Laporan", f"Terjadi kesalahan saat memuat tampilan laporan:\n{e}", parent=self)
+            return None
+
+        view.pack(fill="both", expand=True)
+        win._report_view = view
+
+        # Simpan ke registry singleton
+        self._open_report_windows[report_key] = win
+
+        # Panggil loader data jika ada
+        if hasattr(view, "load_data"):
+            self.after(50, view.load_data)
+
+        if on_open_callback:
+            try:
+                on_open_callback(view)
+            except Exception as e:
+                logger.error(f"Error executing on_open_callback: {e}")
+
+        return win
 
     def _run_inventory_recalculation(self):
         if not self._guard(feature_key="inventory_recalculation", deny_msg="Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
@@ -1599,32 +1754,104 @@ class MainWindow(tk.Tk):
         from desktop.views.backup_restore_dialog import BackupRestoreDialog
         BackupRestoreDialog(self, main_app=self)
 
+    def _open_kkso_report_dialog(self):
+        if not self._guard(feature_key="report_kkso", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):
+            return
+        from desktop.views.report_kkso_view import ReportKKSOView
+        self.open_standalone_report("report_kkso", "LAPORAN HASIL STOCK OPNAME (KKSO)", ReportKKSOView)
+
+    def _open_stock_card_dialog(self):
+        if not self._guard(feature_key="report_stock_card", deny_msg="Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
+            return
+        from desktop.views.report_stock_card_view import ReportStockCardView
+        self.open_standalone_report("report_stock_card", "KARTU STOK PERSEDIAAN BARANG", ReportStockCardView)
+
+    def _open_movement_summary_dialog(self):
+        if not self._guard(feature_key="report_movement_summary", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
+            return
+        from desktop.views.report_movement_summary_view import ReportMovementSummaryView
+        self.open_standalone_report("report_movement_summary", "LAPORAN REKAPITULASI MUTASI STOK", ReportMovementSummaryView)
+
+    def _open_report_sales_return(self):
+        if not self._guard(feature_key="report_sales_return"):
+            return
+        from desktop.views.report_sales_return_view import ReportSalesReturnView
+        self.open_standalone_report("report_sales_return", "LAPORAN RETUR PENJUALAN KONSUMEN", ReportSalesReturnView)
+
+    def _open_report_purchase_bpb(self):
+        if not self._guard(feature_key="report_purchase_bpb"):
+            return
+        from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
+        self.open_standalone_report("report_purchase_bpb", "LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)", ReportPurchaseBPBView)
+
+    def _open_report_purchase_return(self):
+        if not self._guard(feature_key="report_purchase_return"):
+            return
+        from desktop.views.report_purchase_return_view import ReportPurchaseReturnView
+        self.open_standalone_report("report_purchase_return", "LAPORAN RETUR PEMBELIAN KE SUPPLIER", ReportPurchaseReturnView)
+
+    def _open_report_financial(self):
+        if not self._guard(feature_key="report_financial"):
+            return
+        from desktop.views.report_financial_view import ReportFinancialView
+        self.open_standalone_report("report_financial", "LAPORAN KEUANGAN BACKOFFICE (NERACA, LABA RUGI, ARUS KAS)", ReportFinancialView)
+
+    def _open_report_tax_recap(self):
+        if not self._guard(feature_key="report_tax_recap"):
+            return
+        from desktop.views.report_tax_recap_view import ReportTaxRecapView
+        self.open_standalone_report("report_tax_recap", "REKAPITULASI PPN & e-FAKTUR PAJAK (SPT MASA PPN)", ReportTaxRecapView)
+
+    def _open_report_accounting_ap(self):
+        if not self._guard(feature_key="accounting_ap"):
+            return
+        from desktop.views.accounting_ap_view import AccountingAPView
+        self.open_standalone_report("report_accounting_ap", "BUKU UTANG USAHA (ACCOUNTS PAYABLE)", AccountingAPView)
+
+    def _open_report_accounting_ar(self):
+        if not self._guard(feature_key="accounting_ar"):
+            return
+        from desktop.views.accounting_ar_view import AccountingARView
+        self.open_standalone_report("report_accounting_ar", "BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)", AccountingARView)
+
     def _open_report_sales_summary(self):
         """Membuka laporan penjualan kasir dengan mode Ringkasan per Nota."""
         if not self._guard(feature_key="report_sales"):
             return
-        self.switch_to_tab("report_sales")
-        view = self.views.get("report_sales")
-        if view and hasattr(view, "set_report_mode"):
-            view.set_report_mode("summary")
+        from desktop.views.report_sales_view import ReportSalesView
+        self.open_standalone_report(
+            "report_sales",
+            "LAPORAN TRANSAKSI PENJUALAN KASIR (RINGKASAN PER NOTA)",
+            ReportSalesView,
+            init_kwargs={"initial_mode": "summary"},
+            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("summary")
+        )
 
     def _open_report_sales_detail(self):
         """Membuka laporan penjualan kasir dengan mode Detail per Nota (Rincian Produk)."""
         if not self._guard(feature_key="report_sales_detail"):
             return
-        self.switch_to_tab("report_sales")
-        view = self.views.get("report_sales")
-        if view and hasattr(view, "set_report_mode"):
-            view.set_report_mode("details")
+        from desktop.views.report_sales_view import ReportSalesView
+        self.open_standalone_report(
+            "report_sales",
+            "LAPORAN TRANSAKSI PENJUALAN KASIR (DETAIL PER NOTA)",
+            ReportSalesView,
+            init_kwargs={"initial_mode": "details"},
+            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("details")
+        )
 
     def _open_report_sales_items(self):
         """Membuka laporan penjualan kasir dengan mode Rekap Penjualan per Items / Produk."""
         if not self._guard(feature_key="report_sales_items"):
             return
-        self.switch_to_tab("report_sales")
-        view = self.views.get("report_sales")
-        if view and hasattr(view, "set_report_mode"):
-            view.set_report_mode("items")
+        from desktop.views.report_sales_view import ReportSalesView
+        self.open_standalone_report(
+            "report_sales",
+            "LAPORAN TRANSAKSI PENJUALAN KASIR (REKAP PER PRODUK / SKU)",
+            ReportSalesView,
+            init_kwargs={"initial_mode": "items"},
+            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("items")
+        )
 
 FONT_NAME = "Segoe UI"
 

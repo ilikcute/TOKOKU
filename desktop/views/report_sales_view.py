@@ -37,7 +37,7 @@ logger = get_logger("tokoku.gui.report_sales")
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton
 )
 
 
@@ -628,7 +628,7 @@ class ReportSalesView(ctk.CTkFrame):
 
         self.btn_modes = {}
         for m_key, m_info in REPORT_MODES.items():
-            btn = tk.Button(
+            btn = UIButton(
                 mode_header, text=m_info["title"], font=(FONT_NAME, 9, "bold"),
                 relief="flat", cursor="hand2", padx=SP_10, pady=4,
                 command=lambda k=m_key: self.set_report_mode(k)
@@ -1328,51 +1328,81 @@ class ReportSalesView(ctk.CTkFrame):
         if not filepath:
             return
 
-        # Ambil dataset lengkap untuk filter aktif
-        if getattr(self, "_is_server_paginated", False):
-            sd = self.ent_start_date.get().strip()
-            ed = self.ent_end_date.get().strip()
-            store_id = client_config.get("store_id", 1)
-            sel_cust = self.cb_customer.get() if hasattr(self, "cb_customer") else "Semua Pelanggan"
-            sel_shift = self.cb_shift.get() if hasattr(self, "cb_shift") else "Semua Shift"
-            sel_cat = self.cb_category.get() if hasattr(self, "cb_category") else "Semua Kategori"
-            q = self.ent_search.get().strip() if hasattr(self, "ent_search") else ""
+        top_parent = self.winfo_toplevel()
+        is_server_paginated = getattr(self, "_is_server_paginated", False)
+        sd = self.ent_start_date.get().strip()
+        ed = self.ent_end_date.get().strip()
+        store_id = client_config.get("store_id", 1)
+        sel_cust = self.cb_customer.get() if hasattr(self, "cb_customer") else "Semua Pelanggan"
+        sel_shift = self.cb_shift.get() if hasattr(self, "cb_shift") else "Semua Shift"
+        sel_cat = self.cb_category.get() if hasattr(self, "cb_category") else "Semua Kategori"
+        q = self.ent_search.get().strip() if hasattr(self, "ent_search") else ""
+        cached_filtered_data = list(getattr(self, "filtered_data", []))
+        sort_col = getattr(self, "sort_column", "qty")
+        sort_rev = getattr(self, "sort_reverse", True)
+        now_dt_str = get_now_wib().strftime('%Y-%m-%d %H:%M:%S')
 
-            cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
-            shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
-            cat_name_param = sel_cat if sel_cat != "Semua Kategori" else None
+        def _bg_export_task():
+            if is_server_paginated:
+                cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
+                shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
+                cat_name_param = sel_cat if sel_cat != "Semua Kategori" else None
 
-            if cur_mode == "details":
-                all_data = api_client.get_all_pos_transactions_details(
-                    store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
-                    category_name=cat_name_param,
-                    q=q or None
-                )
-            elif cur_mode == "items":
-                all_data = api_client.get_all_pos_sales_by_items(
-                    store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
-                    category_name=cat_name_param,
-                    sort_by=getattr(self, "sort_column", "qty"),
-                    sort_dir="desc" if getattr(self, "sort_reverse", True) else "asc",
-                    q=q or None
-                )
+                if cur_mode == "details":
+                    all_data = api_client.get_all_pos_transactions_details(
+                        store_id=store_id, start_date=sd or None, end_date=ed or None,
+                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        category_name=cat_name_param,
+                        q=q or None
+                    )
+                elif cur_mode == "items":
+                    all_data = api_client.get_all_pos_sales_by_items(
+                        store_id=store_id, start_date=sd or None, end_date=ed or None,
+                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        category_name=cat_name_param,
+                        sort_by=sort_col,
+                        sort_dir="desc" if sort_rev else "asc",
+                        q=q or None
+                    )
+                else:
+                    all_data = api_client.get_all_pos_transactions(
+                        store_id=store_id, start_date=sd or None, end_date=ed or None,
+                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        q=q or None
+                    )
+                export_data = all_data if isinstance(all_data, list) else []
             else:
-                all_data = api_client.get_all_pos_transactions(
-                    store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
-                    q=q or None
-                )
+                export_data = cached_filtered_data
 
-            export_data = all_data if isinstance(all_data, list) else []
-        else:
-            export_data = getattr(self, "filtered_data", [])
+            if not export_data:
+                return {"empty": True}
 
-        if not export_data:
-            messagebox.showinfo("Export Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=self.winfo_toplevel())
-            return
+            self._build_and_save_sales_excel(
+                export_data=export_data,
+                filepath=filepath,
+                cur_mode=cur_mode,
+                sheet_title=sheet_title,
+                sd=sd,
+                ed=ed,
+                sel_cat=sel_cat,
+                now_dt_str=now_dt_str
+            )
+            return {"empty": False, "filepath": filepath}
 
+        def _on_export_done(res):
+            if not res:
+                return
+            if res.get("empty"):
+                messagebox.showinfo("Export Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=top_parent)
+            else:
+                messagebox.showinfo("Export Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{res.get('filepath')}", parent=top_parent)
+
+        def _on_export_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{str(err)}", parent=top_parent)
+
+        run_in_background(_bg_export_task, on_done=_on_export_done, on_error=_on_export_error, root=self)
+
+    def _build_and_save_sales_excel(self, export_data, filepath, cur_mode, sheet_title, sd, ed, sel_cat, now_dt_str):
         try:
             wb = openpyxl.Workbook()
             ws = wb.active
@@ -1403,7 +1433,7 @@ class ReportSalesView(ctk.CTkFrame):
                 ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
+                ws["A2"] = f"Periode: {sd} s.d {ed}  |  Tanggal Cetak: {now_dt_str} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -1503,8 +1533,8 @@ class ReportSalesView(ctk.CTkFrame):
                 ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
-                cat_info = f"  |  Kategori: {self.cb_category.get()}" if hasattr(self, "cb_category") and self.cb_category.get() != "Semua Kategori" else ""
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}{cat_info}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
+                cat_info = f"  |  Kategori: {sel_cat}" if sel_cat != "Semua Kategori" else ""
+                ws["A2"] = f"Periode: {sd} s.d {ed}{cat_info}  |  Tanggal Cetak: {now_dt_str} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -1646,7 +1676,7 @@ class ReportSalesView(ctk.CTkFrame):
                 ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
                 ws.merge_cells(f"A2:{last_col_letter}2")
-                ws["A2"] = f"Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}  |  Tanggal Cetak: {get_now_wib().strftime('%Y-%m-%d %H:%M:%S')} WIB"
+                ws["A2"] = f"Periode: {sd} s.d {ed}  |  Tanggal Cetak: {now_dt_str} WIB"
                 ws["A2"].font = Font(name="Arial", size=10, italic=True, color="475569")
                 ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
@@ -1731,7 +1761,6 @@ class ReportSalesView(ctk.CTkFrame):
                 ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
             wb.save(filepath)
-            messagebox.showinfo("Export Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{filepath}", parent=self.winfo_toplevel())
-
         except Exception as ex:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{str(ex)}", parent=self.winfo_toplevel())
+            logger.error(f"Gagal generate Excel laporan penjualan: {ex}", exc_info=True)
+            raise ex

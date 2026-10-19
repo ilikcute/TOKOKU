@@ -206,7 +206,7 @@ def print_receipt_silent(
         now_dt = datetime.now()
         month_folder = os.path.join("receipts", now_dt.strftime("%Y-%m"))
         os.makedirs(month_folder, exist_ok=True)
-        station_id = re.sub(r'[^A-Za-z0-9_-]', '', str(client_config.get("station_id") or "POS")).strip() or "POS"
+        station_id = re.sub(r'[^A-Za-z0-9_-]', '', str(client_config.get("station_id") or client_config.get("register_no") or "POS")).strip() or "POS"
         clean_trx = ""
         if transaction_no:
             clean_trx = re.sub(r'[^A-Za-z0-9_-]', '', str(transaction_no)).strip()

@@ -440,3 +440,30 @@ def test_split_bill_eod_journal_batch_balance(setup_split_test_data):
     )
     assert je is not None
     assert je.total_debit == je.total_credit
+
+
+def test_credit_checkout_requires_customer(setup_split_test_data):
+    """Pastikan transaksi kasir dengan metode CREDIT atau Split Bill porsi kredit WAJIB menyertakan customer_id terdaftar."""
+    import uuid
+    headers = {"Authorization": f"Bearer {setup_split_test_data['token']}"}
+    payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": setup_split_test_data["shift_id"],
+        "store_id": setup_split_test_data["store_id"],
+        "customer_id": None,
+        "payment_method": "CREDIT",
+        "pay_amount": 95000.0,
+        "items": [
+            {
+                "product_id": setup_split_test_data["product_id"],
+                "qty": 1,
+                "sell_price": 100000.0,
+                "discount_amount": 5000.0
+            }
+        ]
+    }
+    resp = client.post("/api/pos/checkout", json=payload, headers=headers)
+    assert resp.status_code == 400
+    assert "WAJIB memilih pelanggan terdaftar" in resp.text
+
+

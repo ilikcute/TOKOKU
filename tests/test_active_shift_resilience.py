@@ -108,3 +108,133 @@ def test_active_shift_register_mismatch_fallback(auth_headers):
     # Cleanup
     shift.status = ShiftStatusEnum.CLOSED
     db.commit()
+
+
+def test_active_shift_store_id_fallback(auth_headers):
+    """
+    Test bahwa GET /api/shifts/active dengan parameter store_id dan register_no yang tidak cocok
+    tetap melakukan fallback mencari shift OPEN kasir pada toko target (gemini.md Bab 5.3).
+    """
+    headers = auth_headers["headers"]
+    user_id = auth_headers["user_id"]
+    store_id = auth_headers["store_id"]
+    db = next(get_db())
+
+    # Tutup shift lama
+    db.query(ShiftLog).filter(
+        ShiftLog.user_id == user_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).update({"status": ShiftStatusEnum.CLOSED})
+    db.commit()
+
+    # Buka shift baru di store_id target dengan register_no POS-03
+    shift = ShiftLog(
+        user_id=user_id,
+        store_id=store_id,
+        register_no="POS-03",
+        shift_number=2,
+        initial_cash_float=150000.0,
+        start_time=datetime.now(),
+        status=ShiftStatusEnum.OPEN
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
+
+    # Query dengan register_no salah (POS-WRONG) tapi menyertakan store_id yang benar
+    res = client.get(f"/api/shifts/active?register_no=POS-WRONG&store_id={store_id}", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["has_active_shift"] is True
+    assert data["shift"]["id"] == shift.id
+    assert data["shift"]["register_no"] == "POS-03"
+
+    # Cleanup
+    shift.status = ShiftStatusEnum.CLOSED
+    db.commit()
+
+
+def test_client_config_station_id_register_no_synchronization(tmp_path, monkeypatch):
+    """
+    Test bahwa desktop.config menyinkronkan station_id dan register_no
+    baik saat membaca disk maupun saat menyimpan konfigurasi (gemini.md Bab 5.3).
+    """
+    import json
+    from desktop import config
+
+    test_cfg_file = str(tmp_path / "test_station_config.json")
+    monkeypatch.setattr(config, "CONFIG_FILE", test_cfg_file)
+
+    # 1. Kasus disk hanya memiliki station_id
+    with open(test_cfg_file, "w", encoding="utf-8") as f:
+        json.dump({"station_id": "POS-KASIR-09"}, f)
+
+    cfg = config.load_client_config()
+    assert cfg["station_id"] == "POS-KASIR-09"
+    assert cfg["register_no"] == "POS-KASIR-09"
+    assert config.get_station_id(cfg) == "POS-KASIR-09"
+
+    # 2. Kasus simpan perubahan via save_client_config
+    cfg["station_id"] = "POS-KASIR-10"
+    del cfg["register_no"]
+    config.save_client_config(cfg)
+
+    # Baca file mentah dari disk
+    with open(test_cfg_file, "r", encoding="utf-8") as f:
+        disk_data = json.load(f)
+    assert disk_data["station_id"] == "POS-KASIR-10"
+    assert disk_data["register_no"] == "POS-KASIR-10"
+
+
+def test_main_window_refresh_active_shift_network_glitch_protection():
+    """
+    Test proteksi state active_shift saat gangguan jaringan atau error dictionary (gemini.md Bab 5.3):
+    - Jika server timeout/glitch (res is None), active_shift dipertahankan.
+    - Jika server mengembalikan dictionary error (res = {'detail': ...}), active_shift dipertahankan.
+    - Hanya jika server eksplisit mengembalikan {'has_active_shift': False}, active_shift dikosongkan.
+    """
+    from unittest.mock import MagicMock
+    from desktop.main_window import MainWindow
+
+    app = MainWindow.__new__(MainWindow)
+    app.views = {}
+    app.active_view_key = "pos"
+    app.lbl_shift_badge = MagicMock()
+    app._update_statusbar_user = MagicMock()
+    app.winfo_exists = MagicMock(return_value=True)
+
+    mock_pos_view = MagicMock()
+    app.views["pos"] = mock_pos_view
+
+    # Inisialisasi awal: Kasir punya active shift
+    initial_shift = {"id": 88, "shift_number": "1", "register_no": "POS-01", "is_cross_day": False}
+    app.active_shift = dict(initial_shift)
+
+    # Simulasikan closure internal _update_ui di refresh_active_shift
+    # 1. Gangguan jaringan sementara (res = None) -> Jangan timpa active_shift
+    from unittest.mock import patch
+    with patch("desktop.main_window.run_in_background") as mock_bg:
+        app.refresh_active_shift()
+        assert mock_bg.called
+        # Panggil callback on_done langsung dengan None (glitch)
+        on_done = mock_bg.call_args[1]["on_done"]
+        on_done(None)
+        assert app.active_shift == initial_shift
+        assert mock_pos_view.update_shift_header.called
+
+    # 2. Respons error tak terduga (misal HTTP 500 dict {"detail": "Database connection lost"}) -> Jangan timpa!
+    mock_pos_view.update_shift_header.reset_mock()
+    with patch("desktop.main_window.run_in_background") as mock_bg:
+        app.refresh_active_shift()
+        on_done = mock_bg.call_args[1]["on_done"]
+        on_done({"detail": "Database connection lost", "status": 500})
+        assert app.active_shift == initial_shift
+        assert mock_pos_view.update_shift_header.called
+
+    # 3. Server eksplisit mengembalikan {"has_active_shift": False} -> Barulah active_shift menjadi None
+    with patch("desktop.main_window.run_in_background") as mock_bg:
+        app.refresh_active_shift()
+        on_done = mock_bg.call_args[1]["on_done"]
+        on_done({"has_active_shift": False, "shift": None})
+        assert app.active_shift is None
+

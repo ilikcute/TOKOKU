@@ -534,7 +534,10 @@ class ReportMovementSummaryView(tk.Frame):
         if not filename:
             return
 
-        try:
+        filtered_data = list(self.filtered_data)
+        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
+
+        def _bg_task():
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rekap Mutasi Stok"
@@ -549,7 +552,7 @@ class ReportMovementSummaryView(tk.Frame):
 
             ws["A1"] = "LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} | Total Item: {len(self.filtered_data)}"
+            ws["A2"] = f"Dicetak pada: {print_time_str} | Total Item: {len(filtered_data)}"
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
             headers = [
@@ -565,7 +568,7 @@ class ReportMovementSummaryView(tk.Frame):
                 cell.fill = header_fill
                 cell.alignment = Alignment(horizontal="center", vertical="center")
 
-            for idx, r in enumerate(self.filtered_data, start=1):
+            for idx, r in enumerate(filtered_data, start=1):
                 op = r.get("opening_qty", 0)
                 p_q = r.get("purchase_qty", 0)
                 s_ret = r.get("sales_return_qty", 0)
@@ -601,9 +604,16 @@ class ReportMovementSummaryView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
 
             wb.save(filename)
-            messagebox.showinfo("Export Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {e}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if res:
+                messagebox.showinfo("Export Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _export_csv(self):
         if not self.filtered_data:

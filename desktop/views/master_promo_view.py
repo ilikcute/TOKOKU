@@ -163,7 +163,7 @@ class MasterPromoView(tk.Frame):
         self.cb_filter_status.set("Semua Status")
         self.cb_filter_status.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        btn_reset_filter = create_btn_outline(r2, text="↺ Reset", command=self._reset_filters)
+        btn_reset_filter = create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 8))
 
         self.lbl_count_info = tk.Label(
@@ -497,7 +497,7 @@ class MasterPromoView(tk.Frame):
         ent_search_prod.insert(0, PROD_SEARCH_HINT)
         ent_search_prod.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
 
-        btn_clear_prod = tk.Button(f_search_prod, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_prod = UIButton(f_search_prod, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_prod.pack(side="right", padx=(2, 6))
 
         has_prods = bool(self.products)
@@ -545,7 +545,7 @@ class MasterPromoView(tk.Frame):
         ent_search_rew.insert(0, REW_SEARCH_HINT)
         ent_search_rew.pack(side="left", fill="x", expand=True, padx=(4, 2), ipady=3)
 
-        btn_clear_rew = tk.Button(f_search_rew, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_rew = UIButton(f_search_rew, text="Batal", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_rew.pack(side="right", padx=(2, 4))
 
         cb_reward_prod = ttk.Combobox(f_rew_box, values=prod_items, state="readonly", font=(FONT_NAME, 8))
