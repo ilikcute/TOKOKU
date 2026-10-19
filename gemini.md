@@ -525,6 +525,13 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
      * Input pencarian filter antrean menggunakan `ctk.CTkEntry` dengan `corner_radius=4, border_width=1, border_color=BORDER_DEFAULT` (Bab 8.5).
      * Seluruh Treeview tabel antrean wajib memanggil `setup_treeview_zebra_striping(self.tree)` dengan pewarnaan selang-seling `tags=(get_zebra_tag(idx),)`.
 
+6. **Standar Jendela Utama Close-Only & Anti-Minimize / Anti-Restore (`MainWindow`)**:
+   * **Tujuan Operasional Stasiun POS**: Terminal kasir TOKOKU POS beroperasi sebagai stasiun point-of-sale khusus toko di mana jendela aplikasi harus selalu memenuhi layar (`zoomed` / layar penuh bermenu) agar kasir tidak terdistraksi oleh desktop OS atau aplikasi latar belakang lainnya, serta mencegah jendela kasir terminimize secara tidak sengaja saat melayani pelanggan.
+   * **Pencabutan Tombol Minimize & Maximize**: Pada `MainWindow`, tombol minimize (`_`) dan maximize (`[]`) di pojok kanan atas titlebar Windows dicabut secara permanen menggunakan Win32 API (`GetWindowLongW` / `SetWindowLongW` dengan meniadakan bit style `WS_MINIMIZEBOX (0x00020000)` dan `WS_MAXIMIZEBOX (0x00010000)`). Hanya tombol Close (`X`) yang tersisa di pojok kanan atas.
+   * **Pencegahan Double-Click Titlebar & Menu Sistem (Alt+Space)**: Menghapus perintah `SC_MINIMIZE`, `SC_MAXIMIZE`, dan `SC_RESTORE` dari menu sistem Windows via `DeleteMenu`. Pencabutan bit `WS_MAXIMIZEBOX` secara otomatis membuat Windows mengabaikan aksi double-click pada titlebar (`WM_NCLBUTTONDBLCLK`), sehingga double-click titlebar tidak dapat mengecilkan atau me-restore ukuran jendela.
+   * **State Guard Zoomed Otomatis**: Binding event `<Configure>` (`_guard_window_state`) secara aktif mengawasi status jendela; jika sistem mendeteksi jendela berpindah ke status `normal` di luar mode kiosk, jendela akan seketika dikembalikan secara otomatis ke status `zoomed`.
+   * **Protokol Penutupan Aplikasi**: Tombol Close (`X`) tetap aktif dan terikat ke protokol `WM_DELETE_WINDOW` yang memicu dialog konfirmasi keluar terverifikasi (`_do_exit_app`), memastikan kasir tidak keluar tanpa sengaja atau meninggalkan sesi aktif tanpa logout/tutup shift.
+
 ## 9. Standar Backup, Restore, Pemulihan Bencana, & Audit Integritas (`BACKUP_RESTORE_RUNBOOK.md`)
 
 1. **Arsitektur Backup Zero-Data-Loss (`tools/backup_db.py`)**:

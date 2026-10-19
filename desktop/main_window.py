@@ -140,6 +140,10 @@ class MainWindow(tk.Tk):
         self._bind_global_shortcuts()
         self._setup_idle_activity_listeners()
 
+        # Tutup jendela utama via tombol Close OS (X) dengan konfirmasi keluar
+        self.protocol("WM_DELETE_WINDOW", self._do_exit_app)
+        self.bind("<Configure>", self._guard_window_state)
+
         # Update initial auth UI state (menus disabled when logged out)
         self._update_auth_ui_state()
 
@@ -164,6 +168,7 @@ class MainWindow(tk.Tk):
         except Exception:
             pass
         self.after(50, self._ensure_maximized)
+        self.after(150, self._apply_close_only_window_decorations)
 
         # Cek Lisensi & Modal Login on Launch
         self.after(200, self._check_auth)
@@ -220,6 +225,57 @@ class MainWindow(tk.Tk):
                 self.attributes("-zoomed", True)
             except Exception:
                 pass
+        self._apply_close_only_window_decorations()
+
+    def _apply_close_only_window_decorations(self):
+        """
+        Menghilangkan tombol Minimize & Maximize pada titlebar OS sehingga hanya tombol Close (X)
+        yang tersedia di pojok kanan atas, serta menonaktifkan aksi double-click pada titlebar.
+        """
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
+                if hwnd:
+                    GWL_STYLE = -16
+                    WS_MINIMIZEBOX = 0x00020000
+                    WS_MAXIMIZEBOX = 0x00010000
+                    SWP_FRAMECHANGED = 0x0020
+                    SWP_NOMOVE = 0x0002
+                    SWP_NOSIZE = 0x0001
+                    SWP_NOZORDER = 0x0004
+                    SC_RESTORE = 0xF120
+                    SC_MINIMIZE = 0xF020
+                    SC_MAXIMIZE = 0xF030
+                    MF_BYCOMMAND = 0x0000
+
+                    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+                    if style:
+                        new_style = style & ~WS_MINIMIZEBOX & ~WS_MAXIMIZEBOX
+                        user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+                        user32.SetWindowPos(
+                            hwnd, 0, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED
+                        )
+
+                    hmenu = user32.GetSystemMenu(hwnd, False)
+                    if hmenu:
+                        user32.DeleteMenu(hmenu, SC_MINIMIZE, MF_BYCOMMAND)
+                        user32.DeleteMenu(hmenu, SC_MAXIMIZE, MF_BYCOMMAND)
+                        user32.DeleteMenu(hmenu, SC_RESTORE, MF_BYCOMMAND)
+            except Exception as e:
+                logger.debug(f"Gagal mengatur close-only window decorations: {e}")
+
+    def _guard_window_state(self, event=None):
+        """Mencegah jendela utama di-unmaximize atau di-minimize secara tidak sengaja oleh kasir."""
+        if event is not None and getattr(event, "widget", None) == self:
+            if not getattr(self, "is_kiosk_mode", False):
+                try:
+                    if self.state() == "normal":
+                        self.after_idle(self._ensure_maximized)
+                except Exception:
+                    pass
 
     def enter_kiosk_mode(self):
         """Aktifkan mode Kiosk Fullscreen (layar penuh tanpa titlebar/taskbar OS khusus kasir)."""
@@ -250,6 +306,7 @@ class MainWindow(tk.Tk):
             self.header.pack(fill="x", side="top", before=self.body_frame)
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="Kiosk [F11]")
+        self.after(50, self._apply_close_only_window_decorations)
 
     def toggle_kiosk_fullscreen(self, event=None):
         """Beralih (toggle) antara mode Kiosk Fullscreen dan mode Jendela Biasa."""

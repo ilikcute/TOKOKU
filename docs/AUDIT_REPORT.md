@@ -2042,9 +2042,31 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
   - Verifikasi pengukuran lebar kolom `body_split` pada berbagai resolusi (1024, 1280, 1366, 1600): pembagian kolom antara `barcode_print_view` dan `pricetag_view` kini identik dan statis (Left=760/764, Right=558/554 pada 1366x768).
   - Eksekusi unit test `test_pricetag_grid_and_border.py` (4 passed), `test_ppn_fase3_pricetag.py` (16 passed), dan `test_feature_registry_single_source_of_truth.py` (9 passed) -> **100% Hijau**.
 
+##### 12. Standarisasi Jendela Utama Close-Only (Pencabutan Tombol Minimize & Maximize, Pencegahan Double-Click Titlebar Un-Maximize, dan State Guard Zoomed)
+- **Temuan Pengguna**:
+  - Pada jendela utama `MainWindow`, kasir dapat mengecilkan aplikasi baik lewat klik tombol minimize (`_`) di pojok kanan atas maupun lewat double-click pada toolbar/titlebar atas Windows. Hal ini berisiko mengganggu operasional kasir (jendela terminimize tanpa sengaja saat transaksi sibuk). Pengguna meminta agar tombol minimize dan maximize dihilangkan sama sekali, sehingga di pojok kanan atas hanya tersisa tombol Close (`X`), dan jendela tidak dapat di-minimize atau di-unmaximize lewat cara apa pun.
+- **Akar Masalah (Root Cause)**:
+  1. Default style window OS Windows untuk jendela Tkinter `tk.Tk` menyertakan bit style `WS_MINIMIZEBOX (0x00020000)` dan `WS_MAXIMIZEBOX (0x00010000)`.
+  2. Saat pengguna melakukan double-click pada caption bar (`WM_NCLBUTTONDBLCLK`), prosedur bawaan Windows (`DefWindowProc`) memeriksa apakah style `WS_MAXIMIZEBOX` aktif. Jika aktif, Windows otomatis mengeksekusi toggle antara mode maximized/zoomed dan normal/restore.
+  3. Menu sistem Windows (Alt+Space) juga menyediakan shortcut `SC_MINIMIZE`, `SC_MAXIMIZE`, dan `SC_RESTORE`.
+- **Implementasi Perbaikan**:
+  1. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md): Menambahkan Bab 8.8 Point 6 yang menetapkan standar jendela utama Close-Only dan anti-minimize/anti-restore untuk stasiun POS.
+  2. [`desktop/main_window.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/main_window.py):
+     - Menambahkan fungsi `_apply_close_only_window_decorations(self)` yang mengambil handle toplevel OS window (`user32.GetParent(self.winfo_id()) or self.winfo_id()`), mencabut bit `WS_MINIMIZEBOX` dan `WS_MAXIMIZEBOX` via `SetWindowLongW`, serta memanggil `SetWindowPos(..., SWP_FRAMECHANGED)` untuk merender ulang frame titlebar OS.
+     - Menghapus item menu `SC_MINIMIZE`, `SC_MAXIMIZE`, dan `SC_RESTORE` dari menu sistem Windows via `user32.DeleteMenu`.
+     - Menghapus bit `WS_MAXIMIZEBOX` secara otomatis menonaktifkan respon Windows terhadap double-click titlebar (`WM_NCLBUTTONDBLCLK`), sehingga double-click pada toolbar/titlebar atas tidak lagi memicu un-maximize/restore.
+     - Menambahkan binding `self.bind("<Configure>", self._guard_window_state)` yang mengawasi transisi state jendela; jika terdeteksi berada dalam kondisi `normal`, sistem seketika mengembalikannya ke `zoomed`.
+     - Mengaitkan protokol `self.protocol("WM_DELETE_WINDOW", self._do_exit_app)` agar penutupan lewat tombol Close (`X`) tetap menuntut konfirmasi pengguna secara aman.
+  3. [`tests/test_feature_registry_single_source_of_truth.py`](file:///d:/KANTOR/Python/TOKOKU/tests/test_feature_registry_single_source_of_truth.py):
+     - Menambahkan unit test `test_main_window_close_only_window_decorations` yang memvalidasi bahwa `WS_MINIMIZEBOX` dan `WS_MAXIMIZEBOX` bernilai `False` pada HWND toplevel, state guard aktif, dan jendela terkunci pada `zoomed`.
+- **Uji Regresi & Verifikasi Otomatis**:
+  - `python -m py_compile desktop/main_window.py tests/test_feature_registry_single_source_of_truth.py` -> **Exit Code 0**.
+  - Eksekusi unit test `test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
+  - Verifikasi live runtime probe membuktikan: `MainWindow hwnd: 1186138, Style: 0x17cc0008, WS_MINIMIZEBOX: False, WS_MAXIMIZEBOX: False, State: zoomed`.
+
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh
 - **Kompilasi Seluruh GUI View, Router & Helper**:
   `python -m py_compile desktop/config.py app/routers/shift_router.py desktop/main_window.py desktop/styles.py desktop/views/pos_view.py desktop/views/shift_view.py desktop/views/standby_dialog.py desktop/views/station_config_dialog.py desktop/views/database_config_dialog.py desktop/views/dashboard_view.py desktop/views/about_dialog.py desktop/thermal_printer.py desktop/views/accounting_shared_view.py desktop/views/report_tax_recap_view.py desktop/views/accounting_coa_view.py desktop/views/accounting_journal_view.py desktop/navigation_registry.py tests/test_active_shift_resilience.py tests/test_ui_phase4_master_and_auxiliary_dialogs.py tests/test_feature_registry_single_source_of_truth.py` -> **Exit Code 0 (Bebas Syntax Error)**
 - **Eksekusi Test Suite (Resilience + Feature Registry Single Source of Truth + Split Bill & QRIS & Credit Guard + Station Config Dialog + UI Phase 4 Auxiliary Dialogs + POS Retail Features)**:
-  `python -m pytest tests/test_active_shift_resilience.py tests/test_feature_registry_single_source_of_truth.py tests/test_split_bill_and_qris.py tests/test_station_config_dialog.py tests/test_pos_modern_retail_features.py tests/test_ui_phase4_master_and_auxiliary_dialogs.py -v` -> **41 passed (100% Hijau)**
+  `python -m pytest tests/test_active_shift_resilience.py tests/test_feature_registry_single_source_of_truth.py tests/test_split_bill_and_qris.py tests/test_station_config_dialog.py tests/test_pos_modern_retail_features.py tests/test_ui_phase4_master_and_auxiliary_dialogs.py -v` -> **42 passed (100% Hijau)**
 - **Status Akhir 12 Pilar Kepatuhan GEMINI.md**: **12 dari 12 Pilar (100%) Patuh Penuh**.

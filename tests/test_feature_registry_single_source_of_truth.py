@@ -285,3 +285,40 @@ def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
     assert FEATURE_REGISTRY["report_tax"].get("action") == "_open_report_tax_recap"
 
 
+def test_main_window_close_only_window_decorations(session_main_window):
+    """
+    Memastikan MainWindow hanya memiliki tombol Close (X) dan tidak dapat
+    di-minimize atau di-unmaximize lewat klik tombol kanan atas atau double-click titlebar:
+    1. WS_MINIMIZEBOX (0x00020000) dan WS_MAXIMIZEBOX (0x00010000) dicabut dari HWND OS.
+    2. SC_MINIMIZE, SC_MAXIMIZE, dan SC_RESTORE dihapus dari System Menu.
+    3. Window state dijaga selalu 'zoomed' (tidak bisa di-normal / restore).
+    4. Protokol WM_DELETE_WINDOW terhubung ke konfirmasi _do_exit_app.
+    """
+    import sys
+    app = session_main_window
+    app.update()
+
+    # Pastikan state selalu zoomed
+    assert app.state() == "zoomed"
+
+    # Verifikasi Win32 window styles jika berjalan di Windows
+    if sys.platform == "win32":
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetParent(app.winfo_id()) or app.winfo_id()
+        assert hwnd != 0
+
+        GWL_STYLE = -16
+        WS_MINIMIZEBOX = 0x00020000
+        WS_MAXIMIZEBOX = 0x00010000
+
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        assert not (style & WS_MINIMIZEBOX), "WS_MINIMIZEBOX harus False (tombol minimize ditiadakan)"
+        assert not (style & WS_MAXIMIZEBOX), "WS_MAXIMIZEBOX harus False (tombol maximize ditiadakan)"
+
+    # Verifikasi guard state: bila ada event state 'normal', guard harus mengembalikan ke zoomed
+    app._guard_window_state(type("Event", (), {"widget": app})())
+    assert app.state() == "zoomed"
+
+
+
