@@ -38,7 +38,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
-|  Halaman Utama / Dashboard <br>`dashboard` | `dashboard_analytics`, `pos` | `views/dashboard_view.py:29` **DashboardView** | — | 1 |  |
+|  Halaman Utama / Dashboard <br>`dashboard` | `dashboard_analytics`, `pos` | `views/dashboard_view.py:31` **DashboardView** | — | 1 |  |
 |  Ganti Kasir / Logout Sesi <br>`logout` | _bebas_ | — (aksi langsung, tanpa form) | — | — |  |
 |  Aktivasi Aplikasi <br>`activation` | _bebas_ | `views/activation_dialog.py:95` **ActivationDialog** | — | 1 |  |
 |  Keluar Aplikasi <br>`exit` | _bebas_ | — (aksi langsung, tanpa form) | — | — |  |
@@ -364,7 +364,7 @@ _Halaman Khusus Arsip Laporan & Riwayat Penutupan Periode_
 
 ### `desktop/views/dashboard_view.py`
 
-**DashboardView** — View (halaman) · baris 29 · turunan dari `tk.Frame`
+**DashboardView** — View (halaman) · baris 31 · turunan dari `tk.Frame`
 _Halaman Dashboard Utama - Executive Analytics & Live Operational Reporting_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
@@ -1333,7 +1333,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 - ✅ **Permission key di menu vs permissions_registry** — Semua permission key yang dipakai menu sudah terdaftar di app/permissions_registry.py.
 - ℹ️ **Permission tidak dipakai menu, tapi dicek langsung di kode** — inventory_opname_cancel, inventory_opname_count, inventory_opname_finalize, inventory_opname_start, pos_history, pos_void, purchase_request_approval — bukan lewat FEATURE_REGISTRY (mis. dicek di dalam view).
-- ❌ **Aksi menu tanpa handler di MainWindow** — Tidak ditemukan handler untuk: pembelian→_open_procurement_po, retur_buy→_open_procurement_return
+- ✅ **Aksi menu tanpa handler di MainWindow** — Semua 'action' di FEATURE_REGISTRY punya handler (method atau cabang if/elif di MainWindow).
 - ⚠️ **Field 'loader' di FEATURE_REGISTRY tidak dipakai** — Field ini hanya disalin ke TAB_DEFINITIONS dan tidak pernah dipanggil. Yang menentukan adalah if/elif di MainWindow.switch_to_tab (pos→load_catalog, shift→refresh_shift_ui, procurement→load_all_data, lainnya→load_data bila ada).
     - `pos`: registry menulis loader `load_pos`, padahal yang dipanggil `switch_to_tab` = `load_catalog` (POSView.load_catalog)
     - `report_stock_card`: ReportStockCardView tidak punya method `load_data()`, jadi tidak ada auto-refresh saat tab dibuka ulang (data hanya dimuat dari __init__ / tombol Refresh)

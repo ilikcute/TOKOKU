@@ -211,6 +211,10 @@ class ReportKKSOView(tk.Frame):
         lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
         return lbl_val
 
+    def load_data(self):
+        """Standardized lifecycle contract (gemini.md Bab 7.1)."""
+        self.load_sessions()
+
     def load_sessions(self):
         if self.is_loading:
             return

@@ -903,6 +903,14 @@ class MainWindow(tk.Tk):
                 except Exception as e:
                     logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
 
+    def _open_procurement_po(self):
+        """⚡ Navigasi ke Purchase Order (PO Supplier Resmi)."""
+        self.switch_to_tab("procurement_po")
+
+    def _open_procurement_return(self):
+        """⚡ Navigasi ke Retur Pembelian ke Supplier."""
+        self.switch_to_tab("procurement_return")
+
     def switch_to_tab(self, tab_name):
         if tab_name != "home":
             req_perms = get_tab_permissions(tab_name)

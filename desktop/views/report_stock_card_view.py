@@ -339,6 +339,10 @@ class ReportStockCardView(tk.Frame):
         self.is_loading = False
         self.ent_search_prod.focus_set()
 
+    def load_data(self):
+        """Standardized lifecycle contract (gemini.md Bab 7.1)."""
+        self.load_products_and_card()
+
     def _get_selected_product_id(self):
         if self._selected_product:
             return self._selected_product.get("id")

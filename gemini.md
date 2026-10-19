@@ -112,7 +112,7 @@ TOKOKU/
 │     ├─ money.py               # Kalkulasi moneter Decimal presisi tinggi (quantize_money 2 desimal)
 │     └─ timezone.py            # Helper standar Waktu Indonesia Barat (now_wib, today_wib)
 ├─ desktop/                     # LAYER FRONTEND (Desktop GUI Tkinter + CustomTkinter + ttkbootstrap)
-│  ├─ main_window.py            # MainWindow(tk.Tk): menubar 11 cascade, sidebar 12 tombol, LazyViewRegistry, singleton report
+│  ├─ main_window.py            # MainWindow(tk.Tk): menubar 11 cascade, full-width kanvas (zero-sidebar), LazyViewRegistry, singleton report
 │  ├─ navigation_registry.py    # FEATURE_REGISTRY (68+ fitur), MENU_CASCADES (11), SIDEBAR_ORDER/RULES (12), TAB_PERMISSION_MAP
 │  ├─ api_client.py             # APIClient (161+ metode HTTP), Retry session, run_in_background(), _UI_QUEUE & _pump()
 │  ├─ styles.py                 # Semantic color tokens WCAG, typography tokens, focus lifecycle, zebra striping
@@ -320,8 +320,8 @@ Seluruh laporan keuangan dihitung secara *read-only* dari `journal_entries` (`st
 ### 7.1 Invarian Navigasi & Registri Fitur (`desktop/navigation_registry.py` & `desktop/main_window.py`)
 > **PERINGATAN KERAS TEST INVARIAN (`tests/test_feature_registry_single_source_of_truth.py`)**:
 > * Jumlah cascade menubar atas **WAJIB tetap 11** (`len(MENU_CASCADES) == 11`).
-> * Jumlah tombol navigasi sidebar kiri **WAJIB tetap 12** (`len(SIDEBAR_ORDER) == len(SIDEBAR_RULES) == 12`).
-> * Saat menambah fitur/halaman baru, daftarkan ke `FEATURE_REGISTRY` dan sisipkan sebagai sub-item di salah satu dari 11 cascade yang sudah ada (misal `menu_accounting` atau `menu_reports`). **Jangan pernah menambah cascade ke-12 atau tombol sidebar ke-13!**
+> * Jumlah entri aturan navigasi/hak akses cepat **WAJIB tetap 12** (`len(SIDEBAR_ORDER) == len(SIDEBAR_RULES) == 12`) untuk menjaga integritas pemetaan izin RBAC.
+> * Saat menambah fitur/halaman baru, daftarkan ke `FEATURE_REGISTRY` dan sisipkan sebagai sub-item di salah satu dari 11 cascade yang sudah ada (misal `menu_accounting` atau `menu_reports`). **Jangan pernah menambah cascade ke-12 atau entri ke-13 pada aturan navigasi!**
 
 * **Kontrak View Standar**: Setiap halaman adalah subclass `tk.Frame` (atau `ctk.CTkFrame`) dengan signature `__init__(self, parent, main_app)`, metode `_build_ui()`, dan metode `load_data()` yang dipanggil otomatis oleh `switch_to_tab()` melalui `LazyViewRegistry`.
 * **Granular Menu Lockout**: `AutoNumberedMenuBar` dan `AutoNumberedMenu` mengevaluasi `self.has_permission(perm_keys)`. Item menu yang tidak diizinkan untuk role aktif otomatis diset `state="disabled"` (abu-abu). Jika seluruh sub-item dalam sebuah cascade tidak diizinkan, cascade utama tersebut otomatis dinonaktifkan.
@@ -338,7 +338,7 @@ Seluruh laporan keuangan dihitung secara *read-only* dari `journal_entries` (`st
 
 ### 7.3 Pintasan Keyboard (Shortcuts), Percetakan, Ekspor, & Keamanan Kredensial Lokal
 * **Pintasan Keyboard Global & POS**:
-  * Global (`MainWindow`): `F1` (Buka POS), `F2` (Fokus Scanner Barcode), `F4` (Bayar Tunai), `F8` (Bayar QRIS), `F11` (Toggle Kiosk Fullscreen), `Ctrl+B` (Lipat/Buka Sidebar), `Ctrl+L` (Kunci Layar / Logout Cepat), `Escape` (Tutup View/Modal Aktif).
+  * Global (`MainWindow`): `F1` (Buka POS), `F2` (Fokus Scanner Barcode), `F4` (Bayar Tunai), `F5` (Segarkan Dashboard), `F8` (Bayar QRIS), `F11` (Toggle Kiosk Fullscreen), `Ctrl+L` (Kunci Layar / Logout Cepat), `Escape` (Tutup View/Modal Aktif).
   * POS & Dialog Pembayaran (`pos_view.py` & `payment_dialog.py`): `F4` (Tunai), `F7` / `F9` (Debit/EDC), `F8` (QRIS), `Alt+K` (Kredit/Tempo AR), `F12` / `Enter` (Selesaikan Pembayaran), `Delete` (Hapus baris keranjang).
 * **Percetakan Struk & Label (`thermal_printer.py` & `receipt_formatter.py`)**:
   * Pencetakan ke spooler Windows (`print_receipt_silent`) wajib dijalankan di thread background.
@@ -359,8 +359,8 @@ Seluruh halaman (*view*), jendela laporan *standalone*, dan dialog *modal* di `d
 |---|---|---|---|
 | **Latar Belakang Halaman / Window** | `BG_MAIN` / `BG_APP_CANVAS` / `BG_MODAL_CANVAS` | `#f1f5f9` | Latar kanvas utama di belakang kartu pada seluruh halaman dan modal (Slate-100). |
 | **Kartu Kontainer / Form / Tabel** | `BG_SURFACE_CARD` / `BG_CARD` / `BG_MODAL_CARD` | `#ffffff` | Latar kartu header halaman, kartu filter, kartu tabel, dan kartu form (Pure White). |
-| **Header Utama Sidebar & Modal** | `BG_SIDEBAR_TEAL` / `BG_MODAL_HEADER` / `COLOR_PRIMARY` | `#0f766e` | Latar header modal, navigasi sidebar utama, dan warna aksen judul halaman (Deep Emerald Teal). |
-| **Hover & Active Sidebar** | `BG_SIDEBAR_HOVER` / `BG_SIDEBAR_ACTIVE` | `#115e59` / `#134e4a` | Efek sorot tombol navigasi sidebar dan badge pada header gelap. |
+| **Header Utama, Modal, & Aksen Brand** | `BG_SIDEBAR_TEAL` / `BG_MODAL_HEADER` / `COLOR_PRIMARY` | `#0f766e` | Latar header modal, seleksi baris aktif Treeview, dan warna aksen judul halaman (Deep Emerald Teal). |
+| **Hover & Active State** | `BG_SIDEBAR_HOVER` / `BG_SIDEBAR_ACTIVE` | `#115e59` / `#134e4a` | Efek sorot tombol aksi navigasi dan badge pada header gelap. |
 | **Latar Input Field Aktif** | `BG_INPUT_FIELD` | `#ffffff` | Latar dalam `CTkEntry`, `tk.Entry`, dan `ttk.Combobox` aktif. |
 | **Latar Grup / Baris Genap Tabel** | `BG_INPUT_MUTED` / `BG_ROW_EVEN` | `#f8fafc` | Latar kontainer ringkasan sekunder dan baris genap tabel (Slate-50). |
 | **Latar Input Disabled / Header Tabel** | `BG_INPUT_DISABLED` / `BG_STATUS_BAR` | `#e2e8f0` | Latar field `disabled` dan header kolom `Treeview.Heading` (Slate-200). |
@@ -476,7 +476,7 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
      * **Menu F. Keuangan**: Seluruh modul pembukuan operasional harian (`accounting_ap` / Buku Utang Usaha, `accounting_ar` / Buku Piutang Dagang, `report_tax_recap` / Rekapitulasi PPN & e-Faktur, `accounting_coa` / Bagan Akun Standar, dan `accounting_journal` / Buku Besar & Jurnal Umum).
      * **Menu G. Penjualan**: `pos` (Terminal Kasir [F1]) dan `sales_return` (Retur Penjualan Konsumen [F6]).
      * **Menu H. Tutup Periode**: `shift` (Riwayat Sesi Shift / X-Report), `eod` (Tutup Hari Z-Report), `eom` (Tutup Bulan EOM), dan `closing_archive` (Arsip Penutupan Periode).
-   * **Perilaku Wajib**: Seluruh modul di atas adalah **ruang kerja harian berkelanjutan** yang **WAJIB DIBUKA SECARA EMBEDDED DI DALAM KANVAS UTAMA (`MainWindow.view_stack`)**. Dilarang keras membuka modul-modul ini sebagai jendela popup/standalone yang berceceran (*anti-window sprawl*), karena pengguna membutuhkan navigasi sidebar terpadu, status bar kasir, live clock, dan perpindahan tab instan tanpa kehilangan sesi kerja.
+   * **Perilaku Wajib**: Seluruh modul di atas adalah **ruang kerja harian berkelanjutan** yang **WAJIB DIBUKA SECARA EMBEDDED DI DALAM KANVAS UTAMA (`MainWindow.view_stack`)**. Dilarang keras membuka modul-modul ini sebagai jendela popup/standalone yang berceceran (*anti-window sprawl*), karena pengguna membutuhkan navigasi menubar & launcher terpadu, status bar kasir, live clock, dan perpindahan tab instan tanpa kehilangan sesi kerja.
 
 2. **Kategori 2: Dialog Konfigurasi, Form Input Data, & Utilitas Administratif (Wajib Modal Dialog `StandardModal`)**:
    * **Cakupan Modul**:
@@ -579,7 +579,7 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
 * ❌ **Jangan** menghitung HPP penjualan dari `Product.buy_price` saat ini; selalu gunakan `TransactionDetail.line_cost` / `product_avg_costs.avg_cost`.
 * ❌ **Jangan** menggunakan akun `1502` (Akumulasi Penyusutan) untuk PPN; gunakan `1401` untuk PPN Masukan dan `2103` untuk Utang Pajak (PPN Keluaran).
 * ❌ **Jangan** memasukkan `product_avg_costs` ke dalam `master_models` full-replace di `app/sync_service.py`.
-* ❌ **Jangan** mengubah jumlah `MENU_CASCADES` (wajib 11) atau `SIDEBAR_ORDER`/`SIDEBAR_RULES` (wajib 12) di `desktop/navigation_registry.py`.
+* ❌ **Jangan** mengubah jumlah `MENU_CASCADES` (wajib 11) atau entri `SIDEBAR_ORDER`/`SIDEBAR_RULES` (wajib 12) di `desktop/navigation_registry.py`.
 * ❌ **Jangan** mendeklarasikan route dinamis `/{id}` di atas subroute statis pada router FastAPI.
 
 ### 10.2 Checklist Verifikasi Sebelum Menyelesaikan Tugas
