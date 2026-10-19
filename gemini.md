@@ -535,6 +535,14 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
    * **State Guard Zoomed Otomatis**: Binding event `<Configure>` (`_guard_window_state`) dan jadwal berlapis (100ms, 250ms, 500ms) secara aktif mengawasi status jendela; jika sistem mendeteksi jendela berpindah ke status `normal` di luar mode kiosk, jendela akan seketika dikembalikan secara otomatis ke status `zoomed`.
    * **Protokol Penutupan Aplikasi**: Tombol Close (`X`) tetap aktif dan terikat ke protokol `WM_DELETE_WINDOW` yang memicu dialog konfirmasi keluar terverifikasi (`_do_exit_app`), memastikan kasir tidak keluar tanpa sengaja atau meninggalkan sesi aktif tanpa logout/tutup shift. Saat jendela ditutup, `destroy()` merestorasi window procedure asli secara bersih.
 
+7. **Standar Responsivitas Sidebar & Debouncing Resize Layar Utama (`MainWindow` & `DashboardView`)**:
+   * **Struktur Collapse/Expand Sidebar**: Sidebar navigasi kiri (`MainWindow.sidebar`) mendukung dua mode tampilan: mode penuh 225px (ikon + teks label) dan mode kompak 54px (ikon terpusat). Transisi antar-mode dipicu via `toggle_sidebar()` (atau pintasan keyboard `[Ctrl+B]`).
+   * **Penyimpanan State Konfigurasi Asinkron**: Penyimpanan konfigurasi status `client_config["sidebar_collapsed"]` via `save_client_config(client_config)` **DILARANG KERAS** dieksekusi secara sinkron di tengah event handler UI. Penyimpanan harus selalu dialihkan ke `self.after_idle(lambda: save_client_config(client_config))` agar latensi penulisan disk I/O JSON tidak menginterupsi siklus render antarmuka.
+   * **Debouncing Event Resize Canvas Kompleks (`DashboardView._on_canvas_resize`)**:
+     * Pada layar berkanvas scrollable dengan puluhan widget analitis (seperti `DashboardView` dengan kartu KPI, grafik linear tren, dan tabel Treeview), pemanggilan `canvas_bg.itemconfig(canvas_win, width=w)` wajib di-debounce (jeda 25ms via `after()`) untuk menyerap lonjakan event konfigurasi saat lebar sidebar berganti antara 54px dan 225px.
+     * **Pencegahan Overhead `bbox("all")`**: Perhitungan area gulung (`scrollregion`) dilarang memindai seluruh pohon koordinat turunan via `canvas_bg.bbox("all")` secara berulang. Gunakan perhitungan langsung berbobot ringan `(0, 0, w, max(scroll_content.winfo_reqheight(), canvas_bg.winfo_height()))` dan jadwalkan pembaruannya via `after_idle` (`_on_scroll_content_configure`).
+     * **Dukungan MouseWheel Responsif**: Kanvas analitis dashboard wajib mendukung pengguliran roda mouse (`<MouseWheel>`) dengan deteksi pembatas koordinat kursor pointer `winfo_pointerxy()` dan `winfo_containing()`, memastikan pengguliran lancar tanpa konflik event.
+
 ## 9. Standar Backup, Restore, Pemulihan Bencana, & Audit Integritas (`BACKUP_RESTORE_RUNBOOK.md`)
 
 1. **Arsitektur Backup Zero-Data-Loss (`tools/backup_db.py`)**:

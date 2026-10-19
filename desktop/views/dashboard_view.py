@@ -38,27 +38,29 @@ class DashboardView(tk.Frame):
         self.hourly_data = []
         self.chart_points = []
 
+        self._resize_job = None
+        self._last_canvas_width = None
+        self._scroll_job = None
+
         self._build_ui()
 
     def _build_ui(self):
-        # Outer Scrollable Canvas Container
-        canvas_bg = tk.Canvas(self, bg=BG_MAIN_CANVAS, highlightthickness=0)
-        v_scrollbar = ttk.Scrollbar(self, orient="vertical", command=canvas_bg.yview)
-        self.scroll_content = tk.Frame(canvas_bg, bg=BG_MAIN_CANVAS, padx=SP_16, pady=SP_10)
+        # Outer Scrollable Canvas Container (Debounced & Zero-Freeze Resizing)
+        self.canvas_bg = tk.Canvas(self, bg=BG_MAIN_CANVAS, highlightthickness=0)
+        self.v_scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas_bg.yview)
+        self.scroll_content = tk.Frame(self.canvas_bg, bg=BG_MAIN_CANVAS, padx=SP_16, pady=SP_10)
 
-        self.scroll_content.bind(
-            "<Configure>",
-            lambda e: canvas_bg.configure(scrollregion=canvas_bg.bbox("all"))
-        )
-        canvas_win = canvas_bg.create_window((0, 0), window=self.scroll_content, anchor="nw")
+        self.canvas_win = self.canvas_bg.create_window((0, 0), window=self.scroll_content, anchor="nw")
 
-        def _on_canvas_resize(event):
-            canvas_bg.itemconfig(canvas_win, width=event.width)
-        canvas_bg.bind("<Configure>", _on_canvas_resize)
-        canvas_bg.configure(yscrollcommand=v_scrollbar.set)
+        self.canvas_bg.bind("<Configure>", self._on_canvas_resize)
+        self.scroll_content.bind("<Configure>", self._on_scroll_content_configure)
+        self.canvas_bg.configure(yscrollcommand=self.v_scrollbar.set)
 
-        canvas_bg.pack(side="left", fill="both", expand=True)
-        v_scrollbar.pack(side="right", fill="y")
+        self.canvas_bg.pack(side="left", fill="both", expand=True)
+        self.v_scrollbar.pack(side="right", fill="y")
+
+        # Smooth MouseWheel scrolling
+        self.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
 
         # --- 1. EXECUTIVE HEADER BANNER ---
         self._build_header_banner(self.scroll_content)
@@ -71,6 +73,60 @@ class DashboardView(tk.Frame):
 
         # --- 4. DEEP OPERATIONAL REPORTING TABLES ---
         self._build_reporting_tables(self.scroll_content)
+
+    def _on_canvas_resize(self, event):
+        """Debounce resize kanvas agar perpindahan sidebar instan tanpa stutter/freeze."""
+        if getattr(self, "_last_canvas_width", None) == event.width:
+            return
+        self._last_canvas_width = event.width
+        if getattr(self, "_resize_job", None) is not None:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(25, lambda w=event.width: self._apply_canvas_width(w))
+
+    def _apply_canvas_width(self, w):
+        self._resize_job = None
+        if self.winfo_exists() and hasattr(self, "canvas_bg") and self.canvas_bg.winfo_exists():
+            self.canvas_bg.itemconfig(self.canvas_win, width=w)
+            h = max(self.scroll_content.winfo_reqheight(), self.canvas_bg.winfo_height())
+            self.canvas_bg.configure(scrollregion=(0, 0, w, h))
+
+    def _on_scroll_content_configure(self, event):
+        """Hitung scrollregion berbasis reqheight langsung tanpa query bbox(all) yang berat."""
+        if getattr(self, "_scroll_job", None) is not None:
+            self.after_cancel(self._scroll_job)
+
+        def _do_update_sr():
+            self._scroll_job = None
+            if self.winfo_exists() and hasattr(self, "canvas_bg") and self.canvas_bg.winfo_exists():
+                w = self.canvas_bg.winfo_width()
+                h = max(self.scroll_content.winfo_reqheight(), self.canvas_bg.winfo_height())
+                self.canvas_bg.configure(scrollregion=(0, 0, w, h))
+
+        self._scroll_job = self.after_idle(_do_update_sr)
+
+    def _on_mousewheel(self, event):
+        if self.winfo_exists() and hasattr(self, "canvas_bg") and self.canvas_bg.winfo_exists():
+            # Scroll hanya jika kursor mouse berada di dalam area Dashboard
+            try:
+                x, y = self.winfo_pointerxy()
+                widget = self.winfo_containing(x, y)
+                if widget and (widget == self or str(widget).startswith(str(self))):
+                    self.canvas_bg.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            except Exception:
+                pass
+
+    def destroy(self):
+        if getattr(self, "_resize_job", None) is not None:
+            try:
+                self.after_cancel(self._resize_job)
+            except Exception:
+                pass
+        if getattr(self, "_scroll_job", None) is not None:
+            try:
+                self.after_cancel(self._scroll_job)
+            except Exception:
+                pass
+        super().destroy()
 
     def _build_header_banner(self, parent):
         header_card = tk.Frame(

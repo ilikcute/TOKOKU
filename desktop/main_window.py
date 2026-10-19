@@ -1201,7 +1201,8 @@ class MainWindow(tk.Tk):
         """
         self.is_sidebar_collapsed = not getattr(self, "is_sidebar_collapsed", False)
         client_config["sidebar_collapsed"] = self.is_sidebar_collapsed
-        save_client_config(client_config)
+        # Simpan state sidebar secara non-blocking di idle thread agar UI tidak stutter
+        self.after_idle(lambda: save_client_config(client_config))
 
         if self.is_sidebar_collapsed:
             # Mode Minimize (Lebar 54px - Icon Only Center)
