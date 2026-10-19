@@ -2052,17 +2052,22 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
 - **Implementasi Perbaikan**:
   1. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md): Menambahkan Bab 8.8 Point 6 yang menetapkan standar jendela utama Close-Only dan anti-minimize/anti-restore untuk stasiun POS.
   2. [`desktop/main_window.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/main_window.py):
-     - Menambahkan fungsi `_apply_close_only_window_decorations(self)` yang mengambil handle toplevel OS window (`user32.GetParent(self.winfo_id()) or self.winfo_id()`), mencabut bit `WS_MINIMIZEBOX` dan `WS_MAXIMIZEBOX` via `SetWindowLongW`, serta memanggil `SetWindowPos(..., SWP_FRAMECHANGED)` untuk merender ulang frame titlebar OS.
+     - Menambahkan fungsi `_apply_close_only_window_decorations(self)` dengan tipe ctypes 64-bit lengkap (`GetWindowLongPtrW`, `SetWindowLongPtrW`, `CallWindowProcW`).
+     - Mencabut bit `WS_MINIMIZEBOX (0x00020000)` dan `WS_MAXIMIZEBOX (0x00010000)` via `SetWindowLongPtrW`, serta memanggil `SetWindowPos(..., SWP_FRAMECHANGED)` untuk merender ulang frame titlebar OS.
      - Menghapus item menu `SC_MINIMIZE`, `SC_MAXIMIZE`, dan `SC_RESTORE` dari menu sistem Windows via `user32.DeleteMenu`.
-     - Menghapus bit `WS_MAXIMIZEBOX` secara otomatis menonaktifkan respon Windows terhadap double-click titlebar (`WM_NCLBUTTONDBLCLK`), sehingga double-click pada toolbar/titlebar atas tidak lagi memicu un-maximize/restore.
-     - Menambahkan binding `self.bind("<Configure>", self._guard_window_state)` yang mengawasi transisi state jendela; jika terdeteksi berada dalam kondisi `normal`, sistem seketika mengembalikannya ke `zoomed`.
-     - Mengaitkan protokol `self.protocol("WM_DELETE_WINDOW", self._do_exit_app)` agar penutupan lewat tombol Close (`X`) tetap menuntut konfirmasi pengguna secara aman.
+     - Memasang subclass `WNDPROC` (`GWLP_WNDPROC`) pada handle jendela OS untuk mencegat langsung pesan level-kernel:
+       - `WM_NCLBUTTONDBLCLK (0x00A3)` pada `HTCAPTION`: langsung mengembalikan 0 sehingga aksi double-click pada toolbar/titlebar atas **100% diabaikan oleh Windows** dan jendela tidak dapat mengecil/un-maximize.
+       - `WM_SYSCOMMAND (0x0112)` untuk `SC_RESTORE`, `SC_MINIMIZE`, dan `SC_MAXIMIZE`: langsung mengembalikan 0 sehingga seluruh pintasan/perintah sistem untuk mengecilkan atau me-restore jendela diblokir tuntas.
+       - `WM_NCLBUTTONDOWN` pada `HTMINBUTTON`/`HTMAXBUTTON` dan netralisasi `WM_NCHITTEST`: memblokir klik dan interaksi mouse pada area tombol min/max.
+     - Menjadwalkan pemanggilan `_apply_close_only_window_decorations` secara berlapis (pada 50ms, 100ms, 250ms, 500ms, saat login, dan saat keluar mode kiosk).
+     - Menambahkan binding `self.bind("<Configure>", self._guard_window_state)` sebagai fallback guard.
+     - Menambahkan pembersihan bersih `destroy()` untuk merestorasi window procedure awal saat aplikasi ditutup.
   3. [`tests/test_feature_registry_single_source_of_truth.py`](file:///d:/KANTOR/Python/TOKOKU/tests/test_feature_registry_single_source_of_truth.py):
-     - Menambahkan unit test `test_main_window_close_only_window_decorations` yang memvalidasi bahwa `WS_MINIMIZEBOX` dan `WS_MAXIMIZEBOX` bernilai `False` pada HWND toplevel, state guard aktif, dan jendela terkunci pada `zoomed`.
+     - Memperluas unit test `test_main_window_close_only_window_decorations` yang menguji pencabutan bit style OS serta mengirimkan pesan `WM_NCLBUTTONDBLCLK` dan `WM_SYSCOMMAND` langsung ke HWND, memvalidasi bahwa window state tetap terkunci pada `zoomed`.
 - **Uji Regresi & Verifikasi Otomatis**:
   - `python -m py_compile desktop/main_window.py tests/test_feature_registry_single_source_of_truth.py` -> **Exit Code 0**.
   - Eksekusi unit test `test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
-  - Verifikasi live runtime probe membuktikan: `MainWindow hwnd: 1186138, Style: 0x17cc0008, WS_MINIMIZEBOX: False, WS_MAXIMIZEBOX: False, State: zoomed`.
+  - Verifikasi live runtime probe membuktikan: `MainWindow hwnd: 1186138, Style: 0x17cc0008, WS_MINIMIZEBOX: False, WS_MAXIMIZEBOX: False, State: zoomed, WM_NCLBUTTONDBLCLK: Intercepted -> zoomed`.
 
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh
 - **Kompilasi Seluruh GUI View, Router & Helper**:

@@ -292,7 +292,9 @@ def test_main_window_close_only_window_decorations(session_main_window):
     1. WS_MINIMIZEBOX (0x00020000) dan WS_MAXIMIZEBOX (0x00010000) dicabut dari HWND OS.
     2. SC_MINIMIZE, SC_MAXIMIZE, dan SC_RESTORE dihapus dari System Menu.
     3. Window state dijaga selalu 'zoomed' (tidak bisa di-normal / restore).
-    4. Protokol WM_DELETE_WINDOW terhubung ke konfirmasi _do_exit_app.
+    4. Pesan double-click titlebar (WM_NCLBUTTONDBLCLK) dan restore/minimize (WM_SYSCOMMAND)
+       dicegat tuntas oleh subclass WNDPROC sehingga jendela tetap zoomed 100%.
+    5. Protokol WM_DELETE_WINDOW terhubung ke konfirmasi _do_exit_app.
     """
     import sys
     app = session_main_window
@@ -301,11 +303,11 @@ def test_main_window_close_only_window_decorations(session_main_window):
     # Pastikan state selalu zoomed
     assert app.state() == "zoomed"
 
-    # Verifikasi Win32 window styles jika berjalan di Windows
+    # Verifikasi Win32 window styles dan WNDPROC subclass jika berjalan di Windows
     if sys.platform == "win32":
         import ctypes
         user32 = ctypes.windll.user32
-        hwnd = user32.GetParent(app.winfo_id()) or app.winfo_id()
+        hwnd = getattr(app, "_hwnd", None) or user32.GetParent(app.winfo_id()) or app.winfo_id()
         assert hwnd != 0
 
         GWL_STYLE = -16
@@ -316,7 +318,26 @@ def test_main_window_close_only_window_decorations(session_main_window):
         assert not (style & WS_MINIMIZEBOX), "WS_MINIMIZEBOX harus False (tombol minimize ditiadakan)"
         assert not (style & WS_MAXIMIZEBOX), "WS_MAXIMIZEBOX harus False (tombol maximize ditiadakan)"
 
-    # Verifikasi guard state: bila ada event state 'normal', guard harus mengembalikan ke zoomed
+        # Kirim simulasi pesan double-click titlebar (WM_NCLBUTTONDBLCLK pada HTCAPTION)
+        WM_NCLBUTTONDBLCLK = 0x00A3
+        HTCAPTION = 2
+        user32.SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, 0)
+        app.update()
+        assert app.state() == "zoomed", "Double click pada titlebar harus diabaikan dan state tetap zoomed"
+
+        # Kirim simulasi pesan SC_RESTORE dan SC_MINIMIZE
+        WM_SYSCOMMAND = 0x0112
+        SC_RESTORE = 0xF120
+        SC_MINIMIZE = 0xF020
+        user32.SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0)
+        app.update()
+        assert app.state() == "zoomed", "Perintah SC_RESTORE harus diabaikan"
+
+        user32.SendMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0)
+        app.update()
+        assert app.state() == "zoomed", "Perintah SC_MINIMIZE harus diabaikan"
+
+    # Verifikasi guard state fallback: bila ada event state 'normal', guard harus mengembalikan ke zoomed
     app._guard_window_state(type("Event", (), {"widget": app})())
     assert app.state() == "zoomed"
 

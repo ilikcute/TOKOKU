@@ -168,7 +168,9 @@ class MainWindow(tk.Tk):
         except Exception:
             pass
         self.after(50, self._ensure_maximized)
-        self.after(150, self._apply_close_only_window_decorations)
+        self.after(100, self._apply_close_only_window_decorations)
+        self.after(250, self._apply_close_only_window_decorations)
+        self.after(500, self._apply_close_only_window_decorations)
 
         # Cek Lisensi & Modal Login on Launch
         self.after(200, self._check_auth)
@@ -230,15 +232,25 @@ class MainWindow(tk.Tk):
     def _apply_close_only_window_decorations(self):
         """
         Menghilangkan tombol Minimize & Maximize pada titlebar OS sehingga hanya tombol Close (X)
-        yang tersedia di pojok kanan atas, serta menonaktifkan aksi double-click pada titlebar.
+        yang tersedia di pojok kanan atas, serta memblokir aksi double-click dan restore/minimize pada titlebar.
         """
         if sys.platform == "win32":
             try:
                 import ctypes
+                from ctypes import wintypes
                 user32 = ctypes.windll.user32
+                user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+                user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+                user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+                user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+                user32.CallWindowProcW.argtypes = [ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                user32.CallWindowProcW.restype = ctypes.c_ssize_t
+
                 hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
                 if hwnd:
+                    self._hwnd = hwnd
                     GWL_STYLE = -16
+                    GWLP_WNDPROC = -4
                     WS_MINIMIZEBOX = 0x00020000
                     WS_MAXIMIZEBOX = 0x00010000
                     SWP_FRAMECHANGED = 0x0020
@@ -250,20 +262,63 @@ class MainWindow(tk.Tk):
                     SC_MAXIMIZE = 0xF030
                     MF_BYCOMMAND = 0x0000
 
-                    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+                    # 1. Cabut bit WS_MINIMIZEBOX dan WS_MAXIMIZEBOX dari Window Style OS
+                    style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE)
                     if style:
-                        new_style = style & ~WS_MINIMIZEBOX & ~WS_MAXIMIZEBOX
-                        user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+                        new_style = (style & ~WS_MINIMIZEBOX & ~WS_MAXIMIZEBOX) & 0xFFFFFFFF
+                        user32.SetWindowLongPtrW(hwnd, GWL_STYLE, new_style)
                         user32.SetWindowPos(
                             hwnd, 0, 0, 0, 0, 0,
                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED
                         )
 
+                    # 2. Hapus perintah Minimize, Maximize, dan Restore dari System Menu
                     hmenu = user32.GetSystemMenu(hwnd, False)
                     if hmenu:
                         user32.DeleteMenu(hmenu, SC_MINIMIZE, MF_BYCOMMAND)
                         user32.DeleteMenu(hmenu, SC_MAXIMIZE, MF_BYCOMMAND)
                         user32.DeleteMenu(hmenu, SC_RESTORE, MF_BYCOMMAND)
+
+                    # 3. Pasang Subclass WNDPROC untuk menghentikan pesan OS secara tuntas
+                    if not hasattr(self, "_old_wndproc_ptr"):
+                        self._old_wndproc_ptr = user32.GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+                        WM_NCLBUTTONDBLCLK = 0x00A3
+                        WM_SYSCOMMAND = 0x0112
+                        WM_NCHITTEST = 0x0084
+                        WM_NCLBUTTONDOWN = 0x00A1
+                        HTCAPTION = 2
+                        HTMINBUTTON = 8
+                        HTMAXBUTTON = 9
+
+                        WNDPROC_TYPE = ctypes.WINFUNCTYPE(
+                            ctypes.c_ssize_t,
+                            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+                        )
+
+                        def _custom_wndproc(h, msg, wp, lp):
+                            # Blokir double click pada titlebar/toolbar agar tidak bisa mengecil/un-maximize
+                            if msg == WM_NCLBUTTONDBLCLK and wp == HTCAPTION:
+                                return 0
+                            # Blokir perintah restore, minimize, maximize
+                            if msg == WM_SYSCOMMAND and (wp & 0xFFF0) in (SC_RESTORE, SC_MINIMIZE, SC_MAXIMIZE):
+                                return 0
+                            # Blokir klik pada tombol min/max
+                            if msg == WM_NCLBUTTONDOWN and wp in (HTMINBUTTON, HTMAXBUTTON):
+                                return 0
+                            # Netralkan hit test pada area tombol min/max agar dianggap titlebar biasa
+                            if msg == WM_NCHITTEST:
+                                hit = user32.CallWindowProcW(self._old_wndproc_ptr, h, msg, wp, lp)
+                                if hit in (HTMINBUTTON, HTMAXBUTTON):
+                                    return HTCAPTION
+                                return hit
+                            return user32.CallWindowProcW(self._old_wndproc_ptr, h, msg, wp, lp)
+
+                        # Simpan referensi callback agar tidak di-garbage-collect oleh Python
+                        self._wndproc_cb = WNDPROC_TYPE(_custom_wndproc)
+                        user32.SetWindowLongPtrW(
+                            hwnd, GWLP_WNDPROC,
+                            ctypes.cast(self._wndproc_cb, ctypes.c_void_p).value
+                        )
             except Exception as e:
                 logger.debug(f"Gagal mengatur close-only window decorations: {e}")
 
@@ -1110,6 +1165,16 @@ class MainWindow(tk.Tk):
     def _do_exit_app(self):
         if messagebox.askyesno("Keluar", "Anda yakin ingin menutup aplikasi POS?", parent=self):
             self.destroy()
+
+    def destroy(self):
+        if sys.platform == "win32" and hasattr(self, "_old_wndproc_ptr") and hasattr(self, "_hwnd"):
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                user32.SetWindowLongPtrW(self._hwnd, -4, self._old_wndproc_ptr)
+            except Exception:
+                pass
+        super().destroy()
 
     def _show_about_dialog(self):
         from desktop.views.about_dialog import AboutDialog
