@@ -362,17 +362,19 @@ class ReportMovementSummaryView(tk.Frame):
             if mode == "MONTHLY":
                 return api_client.get_monthly_stock_balances(store_id=store_id, year=yr, month=mo)
             else:
-                return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=500)
+                return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=None)
 
         def _on_done(res):
             self.is_loading = False
             if not self.winfo_exists():
                 return
             raw = res or []
-            # Daily mode: aggregate per-day rows into per-product summary
-            if raw and "balance_date" in raw[0]:
+            # Jika respon berupa baris per-hari unaggregated (memiliki "id" dan "balance_date"):
+            # Agregasi urut tanggal ascending agar opening_qty adalah hari pertama & closing_qty hari terakhir
+            if raw and "balance_date" in raw[0] and "id" in raw[0]:
+                raw_sorted = sorted(raw, key=lambda x: str(x.get("balance_date", "")))
                 agg = {}
-                for r in raw:
+                for r in raw_sorted:
                     pid = r["product_id"]
                     if pid not in agg:
                         agg[pid] = {
@@ -382,18 +384,19 @@ class ReportMovementSummaryView(tk.Frame):
                             "unit": r.get("unit", "PCS"),
                             "opening_qty": r.get("opening_qty") or 0,
                             "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
-                            "total_in_qty": 0,
+                            "transfer_in_qty": 0, "other_in_qty": 0, "total_in_qty": 0,
                             "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
-                            "opname_deficit_qty": 0, "total_out_qty": 0,
+                            "opname_deficit_qty": 0, "transfer_out_qty": 0, "other_out_qty": 0, "total_out_qty": 0,
                             "closing_qty": 0, "total_cost_value": 0.0, "buy_price": 0.0,
                         }
                     a = agg[pid]
                     for fld in ["purchase_qty", "sales_return_qty", "opname_surplus_qty",
-                                "total_in_qty", "sales_qty", "purchase_return_qty",
-                                "damage_loss_qty", "opname_deficit_qty", "total_out_qty"]:
+                                "transfer_in_qty", "other_in_qty", "total_in_qty",
+                                "sales_qty", "purchase_return_qty", "damage_loss_qty",
+                                "opname_deficit_qty", "transfer_out_qty", "other_out_qty", "total_out_qty"]:
                         a[fld] += r.get(fld) or 0
                     a["closing_qty"] = r.get("closing_qty") if r.get("closing_qty") is not None else a["closing_qty"]
-                    a["total_cost_value"] += float(r.get("total_cost_value") or 0)
+                    a["total_cost_value"] = float(r.get("total_cost_value") or 0)
                     a["buy_price"] = float(r.get("buy_price") or 0)
                 self.raw_data = list(agg.values())
             else:

@@ -1418,18 +1418,167 @@ def get_daily_stock_balances_api(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     product_id: Optional[int] = None,
-    limit: int = 200,
+    limit: Optional[int] = None,
+    summary: bool = True,
     current_user: User = Depends(require_permission(["report_stock_card", "report_movement_summary", "inventory_recalculation"])),
     db: Session = Depends(get_db)
 ):
     """
-    Mengambil daftar snapshot saldo harian (Minor Checkpoint).
+    Mengambil daftar snapshot saldo harian / rekapitulasi mutasi persediaan barang.
+    Secara default (summary=True), mengagregasi pergerakan barang dalam rentang tanggal
+    menjadi matriks per produk lengkap dengan Saldo Awal, Rincian Mutasi Masuk/Keluar, dan Saldo Akhir.
+    Menyelaraskan mutasi hari berjalan (live today) secara otomatis.
     """
-    from app.models import DailyStockBalance
+    from app.models import DailyStockBalance, Product
+    from app.services.inventory_ledger_service import sync_today_daily_stock_balances
+    from sqlalchemy import func
+
     today = date.today()
     d_from = datetime.strptime(date_from, "%Y-%m-%d").date() if date_from else (today - timedelta(days=7))
     d_to = datetime.strptime(date_to, "%Y-%m-%d").date() if date_to else today
+    if d_from > d_to:
+        d_from, d_to = d_to, d_from
 
+    # ⚡ Real-time synchronization: jika rentang memuat hari ini, selaraskan snapshot today
+    if d_to >= today:
+        try:
+            sync_today_daily_stock_balances(db, store_id)
+            db.commit()
+        except Exception as e:
+            logger.warning(f"[DAILY BALANCES] Gagal auto-sync live balance hari ini: {e}")
+            db.rollback()
+
+    if summary:
+        if d_from == d_to:
+            query = db.query(DailyStockBalance).options(
+                joinedload(DailyStockBalance.product)
+            ).filter(
+                DailyStockBalance.store_id == store_id,
+                DailyStockBalance.balance_date == d_to
+            )
+            if product_id:
+                query = query.filter(DailyStockBalance.product_id == product_id)
+
+            records = query.all()
+            results = []
+            for r in records:
+                results.append({
+                    "product_id": r.product_id,
+                    "product_name": r.product.name if r.product else "-",
+                    "product_barcode": r.product.barcode if r.product else "-",
+                    "unit": r.product.unit if r.product and r.product.unit else "PCS",
+                    "balance_date": str(r.balance_date),
+                    "opening_qty": r.opening_qty,
+                    "purchase_qty": r.purchase_qty,
+                    "sales_return_qty": r.sales_return_qty,
+                    "opname_surplus_qty": r.opname_surplus_qty,
+                    "transfer_in_qty": r.transfer_in_qty,
+                    "other_in_qty": r.other_in_qty,
+                    "total_in_qty": r.total_in_qty,
+                    "sales_qty": r.sales_qty,
+                    "purchase_return_qty": r.purchase_return_qty,
+                    "damage_loss_qty": r.damage_loss_qty,
+                    "opname_deficit_qty": r.opname_deficit_qty,
+                    "transfer_out_qty": r.transfer_out_qty,
+                    "other_out_qty": r.other_out_qty,
+                    "total_out_qty": r.total_out_qty,
+                    "closing_qty": r.closing_qty,
+                    "buy_price": float(r.buy_price or 0.0),
+                    "total_cost_value": float(r.total_cost_value or 0.0),
+                })
+        else:
+            # Rentang multi-hari: Agregasi per produk
+            agg_query = db.query(
+                DailyStockBalance.product_id,
+                func.sum(DailyStockBalance.purchase_qty).label("purchase_qty"),
+                func.sum(DailyStockBalance.sales_return_qty).label("sales_return_qty"),
+                func.sum(DailyStockBalance.opname_surplus_qty).label("opname_surplus_qty"),
+                func.sum(DailyStockBalance.transfer_in_qty).label("transfer_in_qty"),
+                func.sum(DailyStockBalance.other_in_qty).label("other_in_qty"),
+                func.sum(DailyStockBalance.total_in_qty).label("total_in_qty"),
+                func.sum(DailyStockBalance.sales_qty).label("sales_qty"),
+                func.sum(DailyStockBalance.purchase_return_qty).label("purchase_return_qty"),
+                func.sum(DailyStockBalance.damage_loss_qty).label("damage_loss_qty"),
+                func.sum(DailyStockBalance.opname_deficit_qty).label("opname_deficit_qty"),
+                func.sum(DailyStockBalance.transfer_out_qty).label("transfer_out_qty"),
+                func.sum(DailyStockBalance.other_out_qty).label("other_out_qty"),
+                func.sum(DailyStockBalance.total_out_qty).label("total_out_qty"),
+            ).filter(
+                DailyStockBalance.store_id == store_id,
+                DailyStockBalance.balance_date >= d_from,
+                DailyStockBalance.balance_date <= d_to
+            )
+            if product_id:
+                agg_query = agg_query.filter(DailyStockBalance.product_id == product_id)
+            agg_rows = agg_query.group_by(DailyStockBalance.product_id).all()
+
+            # Closing stock pada tanggal d_to
+            closing_rows = db.query(
+                DailyStockBalance.product_id,
+                DailyStockBalance.closing_qty,
+                DailyStockBalance.buy_price,
+                DailyStockBalance.total_cost_value
+            ).filter(
+                DailyStockBalance.store_id == store_id,
+                DailyStockBalance.balance_date == d_to
+            )
+            if product_id:
+                closing_rows = closing_rows.filter(DailyStockBalance.product_id == product_id)
+            closing_map = {r.product_id: r for r in closing_rows.all()}
+
+            # Batch load metadata product
+            pids = [r.product_id for r in agg_rows]
+            product_map = {}
+            if pids:
+                CHUNK = 2000
+                for i in range(0, len(pids), CHUNK):
+                    chunk_prods = db.query(Product).filter(Product.id.in_(pids[i:i + CHUNK])).all()
+                    product_map.update({p.id: p for p in chunk_prods})
+
+            results = []
+            for a in agg_rows:
+                pid = a.product_id
+                prod = product_map.get(pid)
+                cl = closing_map.get(pid)
+                tot_in = int(a.total_in_qty or 0)
+                tot_out = int(a.total_out_qty or 0)
+                closing_qty = int(cl.closing_qty) if cl and cl.closing_qty is not None else 0
+                opening_qty = closing_qty - tot_in + tot_out
+                buy_price = float((cl.buy_price if cl and cl.buy_price is not None else (prod.buy_price if prod else 0.0)) or 0.0)
+                cost_val = float(closing_qty) * buy_price
+
+                results.append({
+                    "product_id": pid,
+                    "product_name": prod.name if prod else f"Produk #{pid}",
+                    "product_barcode": prod.barcode if prod else "-",
+                    "unit": prod.unit if prod and prod.unit else "PCS",
+                    "balance_date": str(d_to),
+                    "opening_qty": opening_qty,
+                    "purchase_qty": int(a.purchase_qty or 0),
+                    "sales_return_qty": int(a.sales_return_qty or 0),
+                    "opname_surplus_qty": int(a.opname_surplus_qty or 0),
+                    "transfer_in_qty": int(a.transfer_in_qty or 0),
+                    "other_in_qty": int(a.other_in_qty or 0),
+                    "total_in_qty": tot_in,
+                    "sales_qty": int(a.sales_qty or 0),
+                    "purchase_return_qty": int(a.purchase_return_qty or 0),
+                    "damage_loss_qty": int(a.damage_loss_qty or 0),
+                    "opname_deficit_qty": int(a.opname_deficit_qty or 0),
+                    "transfer_out_qty": int(a.transfer_out_qty or 0),
+                    "other_out_qty": int(a.other_out_qty or 0),
+                    "total_out_qty": tot_out,
+                    "closing_qty": closing_qty,
+                    "buy_price": buy_price,
+                    "total_cost_value": cost_val
+                })
+
+        # Urutkan: Produk yang bergerak (sales/purchase/return/opname) berada paling atas!
+        results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
+        if limit:
+            results = results[:limit]
+        return results
+
+    # Unaggregated detailed daily rows mode
     query = db.query(DailyStockBalance).options(
         joinedload(DailyStockBalance.product),
     ).filter(
@@ -1440,7 +1589,14 @@ def get_daily_stock_balances_api(
     if product_id:
         query = query.filter(DailyStockBalance.product_id == product_id)
 
-    records = query.order_by(DailyStockBalance.balance_date.desc(), DailyStockBalance.id.desc()).limit(limit).all()
+    query = query.order_by(
+        (DailyStockBalance.total_in_qty + DailyStockBalance.total_out_qty > 0).desc(),
+        DailyStockBalance.balance_date.desc(),
+        DailyStockBalance.id.desc()
+    )
+    if limit:
+        query = query.limit(limit)
+    records = query.all()
     results = []
     for r in records:
         results.append({
@@ -1452,14 +1608,12 @@ def get_daily_stock_balances_api(
             "unit": r.product.unit if r.product and r.product.unit else "PCS",
             "balance_date": str(r.balance_date),
             "opening_qty": r.opening_qty,
-            # Mutasi Masuk (+)
             "purchase_qty": r.purchase_qty,
             "sales_return_qty": r.sales_return_qty,
             "opname_surplus_qty": r.opname_surplus_qty,
             "transfer_in_qty": r.transfer_in_qty,
             "other_in_qty": r.other_in_qty,
             "total_in_qty": r.total_in_qty,
-            # Mutasi Keluar (-)
             "sales_qty": r.sales_qty,
             "purchase_return_qty": r.purchase_return_qty,
             "damage_loss_qty": r.damage_loss_qty,
@@ -1467,7 +1621,6 @@ def get_daily_stock_balances_api(
             "transfer_out_qty": r.transfer_out_qty,
             "other_out_qty": r.other_out_qty,
             "total_out_qty": r.total_out_qty,
-            # Saldo Akhir
             "closing_qty": r.closing_qty,
             "buy_price": float(r.buy_price),
             "total_cost_value": float(r.total_cost_value),
@@ -1486,12 +1639,23 @@ def get_monthly_stock_balances_api(
 ):
     """
     Mengambil daftar snapshot saldo bulanan (Major Checkpoint) dengan rincian breakdown lengkap.
-    Jika monthly_stock_balances kosong untuk bulan tsb, hitung on-the-fly dari daily_stock_balances.
+    Jika bulan berjalan atau monthly_stock_balances belum dikunci, hitung on-the-fly dari daily_stock_balances.
     """
     from app.models import MonthlyStockBalance, DailyStockBalance, Product
+    from app.services.inventory_ledger_service import sync_today_daily_stock_balances
     today = date.today()
     target_year = year or today.year
     target_month = month or today.month
+
+    # ⚡ Real-time synchronization: jika periode adalah bulan berjalan, selaraskan snapshot today
+    is_current_month = (target_year == today.year and target_month == today.month)
+    if is_current_month:
+        try:
+            sync_today_daily_stock_balances(db, store_id)
+            db.commit()
+        except Exception as e:
+            logger.warning(f"[MONTHLY BALANCES] Gagal auto-sync live balance hari ini: {e}")
+            db.rollback()
 
     records = db.query(MonthlyStockBalance).options(
         joinedload(MonthlyStockBalance.product),
@@ -1501,8 +1665,10 @@ def get_monthly_stock_balances_api(
         MonthlyStockBalance.period_month == target_month
     ).all()
 
-    # === FALLBACK: hitung dari daily_stock_balances jika monthly kosong ===
-    if not records:
+    # Jika record kosong atau belum dikunci (is_locked=False) pada bulan berjalan, hitung on-the-fly dari daily_stock_balances
+    should_recalculate = not records or is_current_month or any(not r.is_locked for r in records)
+
+    if should_recalculate:
         import calendar
         last_day = calendar.monthrange(target_year, target_month)[1]
         d_from = date(target_year, target_month, 1)
@@ -1556,7 +1722,18 @@ def get_monthly_stock_balances_api(
                 a["total_cost_value"] += float(r.total_cost_value or 0)
                 a["buy_price"] = float(r.buy_price or 0)
 
-            product_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(agg.keys())).all()}
+            # Hitung saldo awal yang konsisten: opening_qty = closing_qty - total_in + total_out
+            for pid, a in agg.items():
+                a["opening_qty"] = a["closing_qty"] - a["total_in_qty"] + a["total_out_qty"]
+
+            pids = list(agg.keys())
+            product_map = {}
+            if pids:
+                CHUNK = 2000
+                for i in range(0, len(pids), CHUNK):
+                    chunk_prods = db.query(Product).filter(Product.id.in_(pids[i:i + CHUNK])).all()
+                    product_map.update({p.id: p for p in chunk_prods})
+
             results = []
             for pid, a in agg.items():
                 prod = product_map.get(pid)
@@ -1587,6 +1764,7 @@ def get_monthly_stock_balances_api(
                     "is_locked": False,
                     "closed_at": None
                 })
+            results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
             return results
 
     results = []
@@ -1623,6 +1801,7 @@ def get_monthly_stock_balances_api(
             "is_locked": r.is_locked,
             "closed_at": r.closed_at
         })
+    results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
     return results
 
 

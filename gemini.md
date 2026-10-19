@@ -237,6 +237,16 @@ TOKOKU/
   * Akumulasi `ShiftLog` dan `DailyClosing` wajib memisahkan porsi `CASH` (dikurangi `change_amount`), `QRIS`, `DEBIT`, dan `CREDIT` dari baris `TransactionPayment`.
   * Jika ada komponen `CREDIT` pada Split Bill, sistem wajib membuat record `AccountsReceivable` sebesar porsi `CREDIT` tersebut dan mewajibkan pemilihan `customer_id`.
 
+### 5.4 Invarian Rekapitulasi Saldo Stok Harian/Bulanan (Live Daily Balance & Anti-Truncation)
+1. **Sinkronisasi Real-Time Hari Berjalan (`sync_today_daily_stock_balances`)**:
+   * Tabel `daily_stock_balances` (`DailyStockBalance`) mencatat histori saldo harian per produk. Pada jam operasional aktif sebelum penutupan harian (EOD), baris saldo hari berjalan (`balance_date = today_wib()`) otomatis disinkronkan secara inkremental real-time saat transaksi penjualan POS (`create_transaction`), retur penjualan (`process_sales_return`), serta auto-synced saat API `get_daily_stock_balances_api` dan `get_monthly_stock_balances_api` diakses.
+   * Mutasi penjualan (`sales_qty`), penerimaan pembelian (`purchase_qty`), retur beli, retur jual, dan penyesuaian opname wajib langsung tercermin *live* pada Laporan Rekapitulasi Mutasi Stok tanpa menunggu proses Tutup Harian (EOD).
+2. **Invarian Keseimbangan Kuantitas Stok**:
+   * Rumus invarian matematis: `opening_qty + total_in_qty - total_out_qty == closing_qty` wajib selalu bernilai benar secara matematis dan konsisten antara laporan harian, multi-hari, dan bulanan.
+3. **Anti-Truncation & Prioritas Produk Bergerak**:
+   * **DILARANG KERAS** membatasi query rekapitulasi mutasi stok dengan limit kecil statis (seperti `limit=200` atau `limit=500`) yang berisiko menenggelamkan/memotong SKU yang memiliki penjualan di katalog retail dengan puluhan ribu item. Gunakan `limit: Optional[int] = None` untuk menyajikan seluruh data relevan.
+   * Seluruh query rekapitulasi stok wajib mengurutkan produk yang bergerak (`(total_in_qty + total_out_qty) > 0`) di urutan teratas (*descending*), sehingga produk yang terjual hari ini selalu muncul di baris terdepan pada tabel antarmuka maupun hasil ekspor CSV/Excel.
+
 ## 6. Standar Akuntansi Berpasangan (Double-Entry GL), PPN, & 5 Laporan Keuangan
 
 Bagian ini menyatukan kaidah akuntansi baku (`ISTILAHAKUNTANSI.md`), spesifikasi mesin jurnal (`PLAN_LAPORAN_KEUANGAN_BACKOFFICE.md`), dan implementasi aktual di `app/services/account_seed.py`, `app/services/journal_service.py`, serta `app/services/financial_report_service.py`.

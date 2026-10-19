@@ -51,21 +51,21 @@ class SalesDetailModal(tk.Toplevel):
         self.trx_data = trx_data
         self.title(f"Rincian Struk Transaksi: {trx_data.get('transaction_no', '-')}")
 
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(980)
-        h = scale_dpi(620)
+        # Terapkan High-DPI scaling & batas aman layar (ukuran lega agar tabel muat nyaman tanpa scroll)
+        w = scale_dpi(1180)
+        h = scale_dpi(720)
         try:
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+            max_safe_w = max(scale_dpi(600), sw - scale_dpi(40))
+            max_safe_h = max(scale_dpi(450), sh - scale_dpi(60))
             w = min(w, max_safe_w)
             h = min(h, max_safe_h)
         except Exception:
             pass
 
         self.geometry(f"{w}x{h}")
-        self.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
+        self.minsize(min(w, scale_dpi(950)), min(h, scale_dpi(550)))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
         self.transient(parent)
@@ -76,6 +76,14 @@ class SalesDetailModal(tk.Toplevel):
 
         self._build_ui()
         center_window(self, w, h, parent)
+
+        # Cek jika data item belum memuat rincian pajak (misal modal dibuka dari dataset ringkas)
+        trx_no = self.trx_data.get("transaction_no")
+        items = self.trx_data.get("items", [])
+        tax_val = float(self.trx_data.get("tax") or self.trx_data.get("tax_amount") or self.trx_data.get("total_tax") or 0.0)
+        need_fetch = (not items) or (tax_val > 0 and all(float(it.get("tax_amount", 0.0) or 0.0) == 0.0 for it in items))
+        if trx_no and need_fetch:
+            self._fetch_full_details_async(trx_no)
 
     def _build_ui(self):
         # 1. Header Bar
@@ -127,11 +135,34 @@ class SalesDetailModal(tk.Toplevel):
         col3.grid(row=0, column=2, sticky="nw", padx=(SP_10, SP_0))
         pm = self.trx_data.get("payment_method", "CASH")
         self._add_meta_row(col3, "Metode Pembayaran", pm, is_bold=True)
-        dpp_val = float(self.trx_data.get("dpp", 0.0) or 0.0)
-        tax_val = float(self.trx_data.get("tax", 0.0) or 0.0)
-        if dpp_val > 0 or tax_val > 0:
-            self._add_meta_row(col3, "DPP Penjualan", format_rupiah(dpp_val))
-            self._add_meta_row(col3, "PPN Keluaran", format_rupiah(tax_val), is_bold=True)
+        tax_val = float(
+            self.trx_data.get("tax")
+            or self.trx_data.get("tax_amount")
+            or self.trx_data.get("total_tax")
+            or 0.0
+        )
+        dpp_val = float(
+            self.trx_data.get("dpp")
+            or self.trx_data.get("total_dpp")
+            or self.trx_data.get("tax_base")
+            or 0.0
+        )
+        items_list = self.trx_data.get("items", [])
+        if tax_val <= 0 and items_list:
+            tax_val = round(sum(float(it.get("tax_amount") or it.get("tax") or 0.0) for it in items_list), 2)
+        if dpp_val <= 0 and items_list:
+            dpp_val = round(sum(float(it.get("tax_base") or 0.0) for it in items_list), 2)
+        if dpp_val <= 0 and tax_val > 0:
+            gt_val = float(self.trx_data.get("grand_total", 0.0) or 0.0)
+            dpp_val = max(0.0, round(gt_val - tax_val, 2))
+
+        if tax_val > 0 or dpp_val > 0:
+            self.lbl_meta_dpp = self._add_meta_row(col3, "DPP Penjualan", format_rupiah(dpp_val))
+            self.lbl_meta_tax = self._add_meta_row(col3, "PPN Keluaran", format_rupiah(tax_val), is_bold=True)
+        else:
+            gt_val = float(self.trx_data.get("grand_total", 0.0) or 0.0)
+            self.lbl_meta_dpp = self._add_meta_row(col3, "DPP Penjualan", format_rupiah(gt_val))
+            self.lbl_meta_tax = self._add_meta_row(col3, "PPN Keluaran", "Rp 0 (Non-BKP / Bebas PPN)")
         self._add_meta_row(col3, "Total Pembayaran", format_rupiah(self.trx_data.get("grand_total", 0)), is_green=True)
         if self.trx_data.get("pay_amount"):
             self._add_meta_row(col3, "Nominal Bayar / Kembali", f"{format_rupiah(self.trx_data.get('pay_amount', 0))} / {format_rupiah(self.trx_data.get('change_amount', 0))}")
@@ -148,7 +179,7 @@ class SalesDetailModal(tk.Toplevel):
             font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
-        cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "tax_amount", "subtotal")
+        cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "tax_base", "tax_amount", "subtotal")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="#")
@@ -158,18 +189,20 @@ class SalesDetailModal(tk.Toplevel):
         self.tree.heading("unit", text="Satuan")
         self.tree.heading("sell_price", text="Harga Jual (Rp)")
         self.tree.heading("discount", text="Diskon (Rp)")
+        self.tree.heading("tax_base", text="DPP (Rp)")
         self.tree.heading("tax_amount", text="PPN (Rp)")
         self.tree.heading("subtotal", text="Subtotal (Rp)")
 
         self.tree.column("no", width=36, anchor="center")
-        self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=300, anchor="w")
+        self.tree.column("barcode", width=125, anchor="w")
+        self.tree.column("name", width=280, anchor="w")
         self.tree.column("qty", width=55, anchor="center")
         self.tree.column("unit", width=55, anchor="center")
-        self.tree.column("sell_price", width=105, anchor="e")
-        self.tree.column("discount", width=85, anchor="e")
-        self.tree.column("tax_amount", width=85, anchor="e")
-        self.tree.column("subtotal", width=115, anchor="e")
+        self.tree.column("sell_price", width=110, anchor="e")
+        self.tree.column("discount", width=90, anchor="e")
+        self.tree.column("tax_base", width=105, anchor="e")
+        self.tree.column("tax_amount", width=95, anchor="e")
+        self.tree.column("subtotal", width=120, anchor="e")
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
@@ -189,15 +222,15 @@ class SalesDetailModal(tk.Toplevel):
         tot_sku = len(self.trx_data.get("items", []))
         tot_qty = sum(it.get("qty", 0) for it in self.trx_data.get("items", []))
         tot_val = self.trx_data.get("grand_total", 0)
-        tot_tax = self.trx_data.get("tax", 0)
-        sum_extra = f"  |  PPN: {format_rupiah(tot_tax)}" if float(tot_tax or 0) > 0 else ""
+        tot_tax = tax_val
+        tot_dpp = dpp_val
 
-        lbl_summary = tk.Label(
+        self.lbl_summary = tk.Label(
             bot_bar,
-            text=f"Total Item: {tot_sku} SKU  |  Total Unit: {tot_qty} Pcs{sum_extra}  |  Grand Total: {format_rupiah(tot_val)}",
+            text=f"Total: {tot_sku} SKU ({tot_qty} Pcs)  |  DPP: {format_rupiah(tot_dpp)}  |  PPN: {format_rupiah(tot_tax)}  |  Grand Total: {format_rupiah(tot_val)}",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN
         )
-        lbl_summary.pack(side="left")
+        self.lbl_summary.pack(side="left")
 
         btn_close = create_btn_secondary(
             bot_bar, text="Tutup Rincian", size="md",
@@ -307,24 +340,92 @@ class SalesDetailModal(tk.Toplevel):
         else:
             fg_color = COLOR_GREEN if is_green else (TEXT_PRIMARY if not is_bold else COLOR_PRIMARY)
             fn_weight = "bold" if (is_bold or is_green) else "normal"
-            tk.Label(
+            lbl = tk.Label(
                 row, text=str(val), font=(FONT_NAME, 9, fn_weight),
                 fg=fg_color, bg=BG_SURFACE_CARD, anchor="w"
-            ).pack(side="left")
+            )
+            lbl.pack(side="left")
+        return lbl
+
+    def _fetch_full_details_async(self, trx_no):
+        """Mengambil data struk lengkap dari server di background jika data lokal ringkas belum lengkap."""
+        def _bg_fetch():
+            return api_client.get_pos_transaction(trx_no)
+
+        def _on_done(res):
+            if res and self.winfo_exists():
+                self._apply_full_transaction_data(res)
+
+        run_in_background(_bg_fetch, on_done=_on_done, root=self)
+
+    def _apply_full_transaction_data(self, full_data):
+        """Memperbarui UI modal rincian secara seamless dengan data detail struk terbaru dari server."""
+        if not full_data or not isinstance(full_data, dict):
+            return
+        for k, v in full_data.items():
+            if v is not None:
+                self.trx_data[k] = v
+
+        tax_val = float(
+            self.trx_data.get("tax")
+            or self.trx_data.get("tax_amount")
+            or self.trx_data.get("total_tax")
+            or 0.0
+        )
+        dpp_val = float(
+            self.trx_data.get("dpp")
+            or self.trx_data.get("total_dpp")
+            or self.trx_data.get("tax_base")
+            or 0.0
+        )
+        items_list = self.trx_data.get("items", [])
+        if tax_val <= 0 and items_list:
+            tax_val = round(sum(float(it.get("tax_amount") or it.get("tax") or 0.0) for it in items_list), 2)
+        if dpp_val <= 0 and items_list:
+            dpp_val = round(sum(float(it.get("tax_base") or 0.0) for it in items_list), 2)
+        if dpp_val <= 0 and tax_val > 0:
+            gt_val = float(self.trx_data.get("grand_total", 0.0) or 0.0)
+            dpp_val = max(0.0, round(gt_val - tax_val, 2))
+
+        if hasattr(self, "lbl_meta_dpp") and self.lbl_meta_dpp:
+            self.lbl_meta_dpp.configure(text=format_rupiah(dpp_val))
+        if hasattr(self, "lbl_meta_tax") and self.lbl_meta_tax:
+            tax_text = format_rupiah(tax_val) if tax_val > 0 else "Rp 0 (Non-BKP / Bebas PPN)"
+            self.lbl_meta_tax.configure(text=tax_text)
+
+        self._populate_items()
+
+        if hasattr(self, "lbl_summary") and self.lbl_summary:
+            tot_sku = len(items_list)
+            tot_qty = sum(it.get("qty", 0) for it in items_list)
+            tot_val = self.trx_data.get("grand_total", 0)
+            self.lbl_summary.configure(
+                text=f"Total: {tot_sku} SKU ({tot_qty} Pcs)  |  DPP: {format_rupiah(dpp_val)}  |  PPN: {format_rupiah(tax_val)}  |  Grand Total: {format_rupiah(tot_val)}"
+            )
 
     def _populate_items(self):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
         items = self.trx_data.get("items", [])
         for idx, item in enumerate(items, 1):
             tag = get_zebra_tag(idx - 1)
+            it_tax = float(item.get("tax_amount") or item.get("tax") or 0.0)
+            it_base = float(item.get("tax_base") or 0.0)
+            if it_base <= 0.0:
+                if it_tax > 0.0:
+                    it_base = max(0.0, float(item.get("subtotal", 0.0)) - it_tax)
+                elif not bool(item.get("is_taxable", False)):
+                    it_base = float(item.get("subtotal", 0.0))
             self.tree.insert("", "end", values=(
                 idx,
                 item.get("barcode", "-"),
-                item.get("name", "-"),
+                item.get("name") or item.get("product_name", "-"),
                 item.get("qty", 0),
                 item.get("unit", "PCS"),
                 format_rupiah(item.get("sell_price", 0)),
-                format_rupiah(item.get("discount", 0)),
-                format_rupiah(item.get("tax_amount", 0)),
+                format_rupiah(item.get("discount") or item.get("discount_amount") or 0),
+                format_rupiah(it_base),
+                format_rupiah(it_tax),
                 format_rupiah(item.get("subtotal", 0))
             ), tags=(tag,))
 
@@ -1312,14 +1413,34 @@ class ReportSalesView(ctk.CTkFrame):
 
         if self.report_mode == "summary":
             found = next((t for t in getattr(self, "filtered_data", []) if str(t.get("id")) == str(row_id)), None)
+            if not found:
+                vals = self.tree.item(row_id, "values")
+                if vals and len(vals) > 1:
+                    t_no = vals[1]
+                    found = next((t for t in getattr(self, "filtered_data", []) if t.get("transaction_no") == t_no), None)
             if found:
                 SalesDetailModal(self.winfo_toplevel(), found)
+            else:
+                vals = self.tree.item(row_id, "values")
+                if vals and len(vals) > 1:
+                    trx_no = vals[1]
+                    def _fetch():
+                        return api_client.get_pos_transaction(trx_no)
+                    def _on_done(res):
+                        if res and self.winfo_exists():
+                            SalesDetailModal(self.winfo_toplevel(), res)
+                    def _on_error(err):
+                        if self.winfo_exists():
+                            messagebox.showerror("Gagal Memuat Detail", f"Gagal mengambil detail transaksi {trx_no}:\n{err}", parent=self.winfo_toplevel())
+                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel())
+
         elif self.report_mode == "details":
             vals = self.tree.item(row_id, "values")
             if vals and len(vals) > 1:
                 trx_no = vals[1]
                 found = next((t for t in getattr(self, "transactions_data", []) if t.get("transaction_no") == trx_no), None)
-                if found:
+                has_item_taxes = found and found.get("items") and any(float(it.get("tax_amount", 0.0) or 0.0) > 0 for it in found.get("items", []))
+                if found and has_item_taxes:
                     SalesDetailModal(self.winfo_toplevel(), found)
                 else:
                     def _fetch():

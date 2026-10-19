@@ -3414,7 +3414,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
             if mode == "MONTHLY":
                 return api_client.get_monthly_stock_balances(store_id=store_id, year=yr, month=mo)
             else:
-                return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=500)
+                return api_client.get_daily_stock_balances(store_id=store_id, date_from=d_from, date_to=d_to, limit=None)
 
         def _on_done(res):
             if not self.winfo_exists():

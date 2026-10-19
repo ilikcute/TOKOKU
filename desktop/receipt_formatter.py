@@ -229,7 +229,9 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
 
     subtotal_val = Decimal(str(data.get("subtotal") or 0))
     tot_disc = Decimal(str(data.get("discount_promo") or data.get("total_discount") or 0))
-    tax_val = Decimal(str(data.get("tax") or 0))
+    tax_val = Decimal(str(data.get("tax") or data.get("tax_amount") or data.get("total_tax") or 0))
+    if tax_val <= 0 and data.get("items"):
+        tax_val = Decimal(str(round(sum(float(it.get("tax_amount") or it.get("tax") or 0.0) for it in data.get("items", [])), 2)))
     grand_total = Decimal(str(data.get("grand_total") or data.get("final_amount") or 0))
     pay_amount = Decimal(str(data.get("pay_amount") or grand_total))
     change_amount = Decimal(str(data.get("change_amount") or 0))

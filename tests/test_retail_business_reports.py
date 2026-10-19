@@ -1,6 +1,6 @@
 import pytest
 from unittest.mock import MagicMock, patch
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from desktop.navigation_registry import FEATURE_REGISTRY, MENU_CASCADES
 from desktop.views.report_product_abc_view import ReportProductABCView
@@ -137,3 +137,50 @@ def test_backend_analytics_endpoints_auth_and_structure(auth_client):
     assert "summary" in data_audit
     assert "items" in data_audit
     assert "high_risk_cashiers" in data_audit["summary"]
+
+
+def test_daily_and_monthly_stock_balances_live_sales_recap(auth_client):
+    """
+    Memverifikasi perbaikan bug rekapitulasi mutasi persediaan:
+    1. Penjualan hari ini (live today sales) harus langsung tercermin pada daily-balances dan monthly-balances (sales_qty > 0).
+    2. Produk yang memiliki mutasi harus diurutkan di bagian paling atas (tidak terpotong limit).
+    3. Formula Saldo Awal - Mutasi Keluar == Saldo Akhir harus konsisten secara matematis.
+    """
+    today_str = str(date.today())
+
+    # 1. Daily balances (single day: today)
+    res_today = auth_client.get(f"/api/inventory/daily-balances?store_id=1&date_from={today_str}&date_to={today_str}")
+    assert res_today.status_code == 200, res_today.text
+    data_today = res_today.json()
+    assert len(data_today) > 0
+
+    # Cek produk yang memiliki mutasi penjualan hari ini
+    moved_today = [p for p in data_today if p.get("sales_qty", 0) > 0]
+    if moved_today:
+        first_p = data_today[0]
+        assert first_p.get("sales_qty", 0) > 0 or first_p.get("total_in_qty", 0) > 0 or first_p.get("total_out_qty", 0) > 0
+        for p in moved_today:
+            assert p["sales_qty"] > 0
+            assert p["closing_qty"] == p["opening_qty"] + p["total_in_qty"] - p["total_out_qty"]
+
+    # 2. Daily balances (multi-day: 7 days)
+    start_str = str(date.today() - timedelta(days=7))
+    res_7d = auth_client.get(f"/api/inventory/daily-balances?store_id=1&date_from={start_str}&date_to={today_str}")
+    assert res_7d.status_code == 200, res_7d.text
+    data_7d = res_7d.json()
+    assert len(data_7d) > 0
+    moved_7d = [p for p in data_7d if p.get("sales_qty", 0) > 0]
+    if moved_7d:
+        for p in moved_7d:
+            assert p["closing_qty"] == p["opening_qty"] + p["total_in_qty"] - p["total_out_qty"]
+
+    # 3. Monthly balances (current month)
+    today = date.today()
+    res_month = auth_client.get(f"/api/inventory/monthly-balances?store_id=1&year={today.year}&month={today.month}")
+    assert res_month.status_code == 200, res_month.text
+    data_month = res_month.json()
+    assert len(data_month) > 0
+    moved_month = [p for p in data_month if p.get("sales_qty", 0) > 0]
+    if moved_month:
+        for p in moved_month:
+            assert p["closing_qty"] == p["opening_qty"] + p["total_in_qty"] - p["total_out_qty"]

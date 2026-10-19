@@ -1050,7 +1050,7 @@ class APIClient:
             params["end_date"] = str(end_date)
         return self.request("GET", "/api/inventory/stock-card", params=params)
 
-    def get_daily_stock_balances(self, store_id=1, date_from=None, date_to=None, product_id=None, limit=2000):
+    def get_daily_stock_balances(self, store_id=1, date_from=None, date_to=None, product_id=None, limit=None):
         params = {"store_id": store_id}
         if date_from:
             params["date_from"] = str(date_from)
@@ -1058,7 +1058,8 @@ class APIClient:
             params["date_to"] = str(date_to)
         if product_id:
             params["product_id"] = product_id
-        params["limit"] = limit
+        if limit is not None:
+            params["limit"] = limit
         return self.request("GET", "/api/inventory/daily-balances", params=params)
 
     def get_monthly_stock_balances(self, store_id=1, year=None, month=None):

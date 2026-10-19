@@ -12,7 +12,7 @@ from app.models import (
     Product, ProductStock, ShiftLog, Transaction, TransactionDetail, TransactionPayment,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
     Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
-    Category
+    Category, DailyStockBalance
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema
@@ -751,9 +751,16 @@ def pos_checkout(
             for d in existing_trx.details:
                 detail_records.append({
                     "name": d.product.name if d.product else "-",
+                    "barcode": d.product.barcode if (d.product and d.product.barcode) else "-",
+                    "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
                     "qty": d.qty,
                     "sell_price": float(d.sell_price),
                     "discount": float(d.discount_amount),
+                    "discount_amount": float(d.discount_amount),
+                    "tax_amount": float(d.tax_amount or 0.0),
+                    "tax_base": float(d.tax_base or 0.0),
+                    "tax_rate": float(d.tax_rate or 0.0),
+                    "is_taxable": bool(d.is_taxable),
                     "subtotal": float(d.subtotal)
                 })
 
@@ -1151,14 +1158,35 @@ def pos_checkout(
                 )
                 db.add(detail)
 
+                # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan
+                try:
+                    db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.product_id == prod.id,
+                        DailyStockBalance.balance_date == date.today()
+                    ).update({
+                        DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item["qty"],
+                        DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item["qty"],
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - item["qty"],
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - item["qty"]) * DailyStockBalance.buy_price,
+                        DailyStockBalance.updated_at: datetime.now()
+                    }, synchronize_session=False)
+                except Exception as sync_err:
+                    logger.debug(f"[POS SYNC] Incremental snapshot skipped: {sync_err}")
+
                 item_name = f"🎁 [HADIAH] {prod.name}" if item.get("is_reward") else prod.name
                 detail_records.append({
                     "name": item_name,
                     "barcode": prod.barcode,
+                    "unit": prod.unit if (prod and prod.unit) else "PCS",
                     "qty": item["qty"],
                     "sell_price": float(item["sell_price"]),
                     "discount": float(item["discount_amount"]),
                     "discount_amount": float(item["discount_amount"]),
+                    "tax_amount": float(item.get("tax_amount", 0.0) or 0.0),
+                    "tax_base": float(item.get("tax_base", 0.0) or 0.0),
+                    "tax_rate": float(item.get("tax_rate", 0.0) or 0.0),
+                    "is_taxable": bool(item.get("is_taxable", False)),
                     "subtotal": float(item["subtotal"])
                 })
 
@@ -1339,9 +1367,16 @@ def pos_checkout(
 
                     detail_records = [{
                         "name": d.product.name if d.product else "-",
+                        "barcode": d.product.barcode if (d.product and d.product.barcode) else "-",
+                        "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
                         "qty": d.qty,
                         "sell_price": float(d.sell_price),
                         "discount": float(d.discount_amount),
+                        "discount_amount": float(d.discount_amount),
+                        "tax_amount": float(d.tax_amount or 0.0),
+                        "tax_base": float(d.tax_base or 0.0),
+                        "tax_rate": float(d.tax_rate or 0.0),
+                        "is_taxable": bool(d.is_taxable),
                         "subtotal": float(d.subtotal)
                     } for d in winning_trx.details]
 
@@ -1466,19 +1501,38 @@ def list_transactions(
     for t in trxs:
         items = []
         tot_qty = 0
+        calc_item_tax = 0.0
+        calc_item_dpp = 0.0
         for d in t.details:
             q_val = int(d.qty or 0)
             tot_qty += q_val
+            d_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
+            d_base = float(getattr(d, "tax_base", 0.0) or 0.0)
+            d_rate = float(getattr(d, "tax_rate", 0.0) or 0.0)
+            d_taxable = bool(getattr(d, "is_taxable", False))
+            calc_item_tax += d_tax
+            calc_item_dpp += d_base
             items.append({
                 "product_id": d.product_id,
                 "name": d.product.name if d.product else "Produk",
+                "product_name": d.product.name if d.product else "Produk",
                 "barcode": d.product.barcode if (d.product and d.product.barcode) else "-",
                 "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
                 "qty": q_val,
                 "sell_price": float(d.sell_price or 0.0),
                 "discount": float(d.discount_amount or 0.0),
+                "discount_amount": float(d.discount_amount or 0.0),
+                "tax_amount": d_tax,
+                "tax_base": d_base,
+                "tax_rate": d_rate,
+                "is_taxable": d_taxable,
                 "subtotal": float(d.subtotal or 0.0)
             })
+
+        t_tax_val = float(t.tax or 0.0)
+        final_tax = t_tax_val if t_tax_val > 0 else round(calc_item_tax, 2)
+        t_dpp_val = float(t.dpp or 0.0)
+        final_dpp = t_dpp_val if t_dpp_val > 0 else round(calc_item_dpp, 2)
 
         results.append({
             "id": t.id,
@@ -1493,8 +1547,9 @@ def list_transactions(
             "total_qty": tot_qty,
             "subtotal": float(t.subtotal or 0.0),
             "discount_promo": float(t.discount_promo or 0.0),
-            "tax": float(t.tax or 0.0),
-            "dpp": float(t.dpp or 0.0),
+            "tax": final_tax,
+            "tax_amount": final_tax,
+            "dpp": final_dpp,
             "grand_total": float(t.grand_total or 0.0),
             "payment_method": t.payment_method.value if hasattr(t.payment_method, "value") else str(t.payment_method),
             "pay_amount": float(t.pay_amount or 0.0),
@@ -2253,10 +2308,18 @@ def get_transaction_receipt(
     }.get(cust_obj.tier if cust_obj else None, 1.0)
     pts_earned = int((float(t.grand_total or 0) // 10000) * tier_mult) if cust_obj else 0
 
+    calc_item_tax = round(sum(float(it.get("tax_amount", 0.0) or 0.0) for it in items), 2)
+    calc_item_dpp = round(sum(float(it.get("tax_base", 0.0) or 0.0) for it in items), 2)
+    final_tax = float(t.tax or 0.0) if float(t.tax or 0.0) > 0 else calc_item_tax
+    final_dpp = float(t.dpp or 0.0) if float(t.dpp or 0.0) > 0 else calc_item_dpp
+
     return {
+        "id": t.id,
         "transaction_no": t.transaction_no,
         "created_at": t.created_at.strftime("%Y-%m-%d %H:%M:%S"),
         "cashier_name": t.user.full_name if t.user else "-",
+        "shift_id": t.shift_id,
+        "shift_number": t.shift.shift_number if t.shift else "-",
         "store_name": t.store.name if t.store else "TOKOKU",
         "customer_name": t.customer_name,
         "customer_id": t.customer_id,
@@ -2265,8 +2328,9 @@ def get_transaction_receipt(
         "items": items,
         "subtotal": float(t.subtotal),
         "discount_promo": float(t.discount_promo),
-        "dpp": float(t.dpp or 0.0),
-        "tax": float(t.tax or 0.0),
+        "dpp": final_dpp,
+        "tax": final_tax,
+        "tax_amount": final_tax,
         "tax_on_rewards": float(_tax_on_rewards_from_details(t.details)),
         "grand_total": float(t.grand_total),
         "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
@@ -2554,6 +2618,22 @@ def pos_sales_return(
                     created_by=current_user.id
                 )
                 db.add(movement)
+
+                # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+)
+                try:
+                    db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.product_id == itm.product_id,
+                        DailyStockBalance.balance_date == date.today()
+                    ).update({
+                        DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm.qty,
+                        DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm.qty,
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm.qty,
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + itm.qty) * DailyStockBalance.buy_price,
+                        DailyStockBalance.updated_at: datetime.now()
+                    }, synchronize_session=False)
+                except Exception as sync_err:
+                    logger.debug(f"[POS SYNC] Incremental return snapshot skipped: {sync_err}")
 
                 returned_records.append({
                     "product_id": itm.product_id,

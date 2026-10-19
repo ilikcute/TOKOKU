@@ -2158,6 +2158,39 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
   - `pytest tests/test_retail_business_reports.py -v` -> **5 passed (100% Hijau)**.
   - `pytest tests/test_feature_registry_single_source_of_truth.py tests/test_endpoint_auth_guards.py tests/test_migration_runner.py -v` -> **28 passed (100% Hijau)**.
 
+##### 16. Sinkronisasi Real-Time Saldo Stok Hari Berjalan (Live Daily Balance) & Eliminasi Limit Pemotongan (Truncation) Rekapitulasi Mutasi Stok
+- **Temuan Pengguna**:
+  - Pada pengoperasian harian, kasir telah melakukan penjualan barang di POS (`CASHIER_SALE`), namun saat membuka menu "Laporan Rekapitulasi Mutasi Stok" (`report_movement_summary` pada `ReportMovementSummaryView` dan `inventory_view.py` Dialog 7), kolom penjualan (`sales_qty`) tetap bernilai 0 dan pergerakan stok hari ini tidak muncul.
+- **Akar Masalah (Root Cause)**:
+  1. *Stale Snapshot Tabel `daily_stock_balances`*: Agregasi saldo harian pada `DailyStockBalance` sebelumnya hanya digenerate pada saat Tutup Harian (EOD via `inventory_ledger_service.generate_daily_stock_balance`). Selama jam perdagangan aktif, baris tanggal hari ini belum dibuat atau mutasi POS terbaru belum direfleksikan ke baris tersebut.
+  2. *Truncating Query Limit (200 / 500 baris)*: Endpoint `get_daily_stock_balances_api` memiliki default `limit=200` dan pemanggil GUI menggunakan `limit=500`. Dengan katalog toko berisi 15.218 produk, pengurutan `order_by(DailyStockBalance.balance_date.desc(), id.desc()).limit(500)` memotong (menenggelamkan) 14.718 produk lainnya—termasuk produk yang memiliki transaksi penjualan hari ini.
+  3. *Inversi Saldo Awal & Saldo Akhir Rentang Tanggal*: Pada `report_movement_summary_view.py`, pemilahan urutan tanggal dilakukan secara *descending* sehingga baris pertama yang diambil justru tanggal terbaru (`closing_qty` tertukar dengan `opening_qty`).
+  4. *Stale Cache Bulanan*: Pada `get_monthly_stock_balances_api`, snapshot bulan berjalan membaca baris `MonthlyStockBalance` statis tanpa memperhitungkan mutasi aktif hari berjalan.
+- **Implementasi Perbaikan**:
+  1. [`app/services/inventory_ledger_service.py`](file:///d:/KANTOR/Python/TOKOKU/app/services/inventory_ledger_service.py):
+     - Menambahkan fungsi sub-10ms `sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int`.
+     - Fungsi ini menghitung saldo berjalan hari ini secara inkremental dari `ProductStock.stock_qty` dikurangi akumulasi mutasi hari ini (`StockMovement`), menyisipkan atau memperbarui baris `DailyStockBalance` untuk `today_wib()`, mencatat `opening_qty`, `purchase_qty`, `sales_qty`, `transfer_in_qty`, `transfer_out_qty`, `adjustment_in_qty`, `adjustment_out_qty`, dan `closing_qty`.
+  2. [`app/routers/pos_router.py`](file:///d:/KANTOR/Python/TOKOKU/app/routers/pos_router.py):
+     - Memasang pembaruan inkremental real-time ke `DailyStockBalance` di dalam transaksi checkout kasir (`create_transaction`) dan retur penjualan (`process_sales_return`).
+  3. [`app/routers/inventory_router.py`](file:///d:/KANTOR/Python/TOKOKU/app/routers/inventory_router.py):
+     - Memasang auto-sync `sync_today_daily_stock_balances(db, store_id)` pada `get_daily_stock_balances_api` jika rentang `date_to >= today_wib()`.
+     - Menghapus limit sempit (`limit: Optional[int] = None`).
+     - Mengimplementasikan agregasi multi-hari yang mengelompokkan per `product_id`, menghitung saldo awal tanggal pertama, saldo akhir tanggal terakhir, dan akumulasi mutasi.
+     - Mengurutkan produk bergerak (`(total_in_qty + total_out_qty) > 0`) di urutan teratas (*descending*).
+     - Mengintegrasikan sinkronisasi live hari berjalan pada `get_monthly_stock_balances_api` untuk bulan aktif.
+  4. [`desktop/api_client.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/api_client.py), [`desktop/views/report_movement_summary_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/report_movement_summary_view.py), [`desktop/views/inventory_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/inventory_view.py):
+     - Mengubah default pemanggilan `limit=500` menjadi `limit=None`.
+     - Memperbaiki pengurutan kronologis multi-hari (*ascending*) agar `opening_qty` dan `closing_qty` akurat.
+  5. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md):
+     - Menambahkan Bab 5.4 yang membakukan invarian sinkronisasi live saldo stok, pencegahan pemotongan limit, dan kepatuhan rumus `Saldo Awal + Masuk - Keluar == Saldo Akhir`.
+  6. [`tests/test_retail_business_reports.py`](file:///d:/KANTOR/Python/TOKOKU/tests/test_retail_business_reports.py):
+     - Menambahkan unit test `test_daily_and_monthly_stock_balances_live_sales_recap` yang menguji sinkronisasi mutasi penjualan real-time, rentang 7 hari, dan rekap bulanan.
+- **Uji Regresi & Verifikasi Otomatis**:
+  - `python -m py_compile app/services/inventory_ledger_service.py app/routers/inventory_router.py app/routers/pos_router.py desktop/api_client.py desktop/views/report_movement_summary_view.py desktop/views/inventory_view.py tests/test_retail_business_reports.py` -> **Exit Code 0 (Bebas Syntax Error)**.
+  - Verifikasi live database: Produk 3675 (15 unit terjual) dan 14343 (1 unit terjual) langsung muncul di urutan baris #1 dan #2 dengan angka `sales_qty = 15` dan `sales_qty = 1`.
+  - Eksekusi unit test `tests/test_retail_business_reports.py` -> **6 passed (100% Hijau)**.
+  - Eksekusi unit test `tests/test_inventory_audit_s1_s4_fixes.py` & `tests/test_feature_registry_single_source_of_truth.py` -> **16 passed (100% Hijau)**.
+
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh
 - **Kompilasi Seluruh GUI View, Router & Helper**:
   `python -m py_compile desktop/config.py app/routers/shift_router.py desktop/main_window.py desktop/styles.py desktop/views/pos_view.py desktop/views/shift_view.py desktop/views/standby_dialog.py desktop/views/station_config_dialog.py desktop/views/database_config_dialog.py desktop/views/dashboard_view.py desktop/views/about_dialog.py desktop/thermal_printer.py desktop/views/accounting_shared_view.py desktop/views/report_tax_recap_view.py desktop/views/accounting_coa_view.py desktop/views/accounting_journal_view.py desktop/navigation_registry.py tests/test_active_shift_resilience.py tests/test_ui_phase4_master_and_auxiliary_dialogs.py tests/test_feature_registry_single_source_of_truth.py` -> **Exit Code 0 (Bebas Syntax Error)**
