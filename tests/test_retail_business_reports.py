@@ -71,7 +71,7 @@ def test_report_views_instantiation_and_structure(session_main_window):
         assert hasattr(v_abc, "tree")
         assert hasattr(v_abc, "paginator")
         assert hasattr(v_abc, "_export_csv")
-        assert len(v_abc.tree["columns"]) == 12
+        assert len(v_abc.tree["columns"]) == 13
 
     # 2. Report Dead Stock View
     with patch.object(ReportDeadStockView, "load_data"):
@@ -87,7 +87,7 @@ def test_report_views_instantiation_and_structure(session_main_window):
         assert hasattr(v_cashier, "tree")
         assert hasattr(v_cashier, "paginator")
         assert hasattr(v_cashier, "_export_csv")
-        assert len(v_cashier.tree["columns"]) == 13
+        assert len(v_cashier.tree["columns"]) == 14
 
 
 def test_main_window_standalone_dispatch_registration(session_main_window):

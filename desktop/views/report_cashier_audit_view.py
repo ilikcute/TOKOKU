@@ -137,13 +137,14 @@ class ReportCashierAuditView(tk.Frame):
 
         kpi_inner = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         kpi_inner.pack(fill="x")
-        kpi_inner.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+        kpi_inner.grid_columnconfigure((0, 1, 2, 3, 4, 5), weight=1)
 
         self.lbl_kpi_cashiers = self._build_kpi_cell(kpi_inner, 0, "KASIR DIAUDIT", "0 Kasir (0 Shift)", COLOR_BLUE)
         self.lbl_kpi_shortage = self._build_kpi_cell(kpi_inner, 1, "TOTAL SELISIH KURANG", "Rp 0", COLOR_DANGER)
         self.lbl_kpi_overage = self._build_kpi_cell(kpi_inner, 2, "TOTAL SELISIH LEBIH", "Rp 0", COLOR_WARNING)
         self.lbl_kpi_void = self._build_kpi_cell(kpi_inner, 3, "TOTAL TRANSAKSI VOID", "0 Trx (Rp 0)", COLOR_PRIMARY)
-        self.lbl_kpi_risk = self._build_kpi_cell(kpi_inner, 4, "KASIR RISIKO TINGGI", "0 Kasir", COLOR_DANGER)
+        self.lbl_kpi_tax = self._build_kpi_cell(kpi_inner, 4, "TOTAL PPN DIPUNGUT", "Rp 0", COLOR_BLUE)
+        self.lbl_kpi_risk = self._build_kpi_cell(kpi_inner, 5, "KASIR RISIKO TINGGI", "0 Kasir", COLOR_DANGER)
 
         # 4. Table Card
         tbl_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
@@ -153,7 +154,7 @@ class ReportCashierAuditView(tk.Frame):
         tbl_inner.pack(fill="both", expand=True)
 
         cols = (
-            "no", "username", "full_name", "shifts", "trxs", "sales",
+            "no", "username", "full_name", "shifts", "trxs", "sales", "tax",
             "shortage", "overage", "net_diff", "void_qty", "void_amt", "void_pct", "risk"
         )
         self.tree = ttk.Treeview(tbl_inner, columns=cols, show="headings", height=15, selectmode="browse")
@@ -165,6 +166,7 @@ class ReportCashierAuditView(tk.Frame):
             ("shifts", "Shift", 55, "center"),
             ("trxs", "Total Trx", 65, "e"),
             ("sales", "Total Omset", 110, "e"),
+            ("tax", "PPN Dipungut", 95, "e"),
             ("shortage", "Selisih Kurang", 100, "e"),
             ("overage", "Selisih Lebih", 100, "e"),
             ("net_diff", "Net Selisih", 100, "e"),
@@ -239,7 +241,7 @@ class ReportCashierAuditView(tk.Frame):
 
         start_date = self.ent_start_date.get().strip() or None
         end_date = self.ent_end_date.get().strip() or None
-        store_id = client_config.get_store_id()
+        store_id = client_config.get("store_id", 1)
 
         def do_fetch():
             return api_client.get_cashier_audit(
@@ -278,12 +280,14 @@ class ReportCashierAuditView(tk.Frame):
         total_overage = summary.get("total_overage", 0.0)
         total_void_amt = summary.get("total_void_amount", 0.0)
         total_void_cnt = summary.get("total_void_count", 0)
+        total_tax = summary.get("total_tax_collected", 0.0)
         high_risk = summary.get("high_risk_cashiers", 0)
 
         self.lbl_kpi_cashiers.configure(text=f"{total_cashiers} Kasir ({total_shifts} Shift)")
         self.lbl_kpi_shortage.configure(text=format_rupiah(total_shortage))
         self.lbl_kpi_overage.configure(text=format_rupiah(total_overage))
         self.lbl_kpi_void.configure(text=f"{total_void_cnt} Trx ({format_rupiah(total_void_amt)})")
+        self.lbl_kpi_tax.configure(text=format_rupiah(total_tax))
         self.lbl_kpi_risk.configure(text=f"{high_risk} Kasir Perlu Investigasi" if high_risk > 0 else "0 Kasir (Aman)")
 
     def _apply_client_filter(self):
@@ -325,6 +329,7 @@ class ReportCashierAuditView(tk.Frame):
                 row.get("shifts_count", 0),
                 f"{row.get('total_transactions', 0):,}",
                 format_rupiah(row.get("total_sales", 0.0)),
+                format_rupiah(row.get("total_tax", 0.0)),
                 format_rupiah(shortage) if shortage > 0 else "-",
                 format_rupiah(overage) if overage > 0 else "-",
                 format_rupiah(net_diff),
@@ -356,7 +361,7 @@ class ReportCashierAuditView(tk.Frame):
                 writer = csv.writer(f, delimiter=";")
                 writer.writerow([
                     "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
-                    "Total Omset Penjualan", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
+                    "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
                     "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
                 ])
                 for idx, r in enumerate(self.filtered_items, start=1):
@@ -367,6 +372,7 @@ class ReportCashierAuditView(tk.Frame):
                         r.get("shifts_count", 0),
                         r.get("total_transactions", 0),
                         r.get("total_sales", 0.0),
+                        r.get("total_tax", 0.0),
                         r.get("shortage", 0.0),
                         r.get("overage", 0.0),
                         r.get("net_difference", 0.0),

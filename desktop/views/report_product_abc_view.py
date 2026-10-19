@@ -150,15 +150,16 @@ class ReportProductABCView(tk.Frame):
 
         kpi_grid = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         kpi_grid.pack(fill="x")
-        for i in range(4):
+        for i in range(5):
             kpi_grid.columnconfigure(i, weight=1)
 
         self.kpi_labels = {}
         cards_def = [
             (0, "TOTAL OMSET PENJUALAN", "sales", "Rp 0", COLOR_PRIMARY),
-            (1, "LABA KOTOR & MARGIN", "profit", "Rp 0 (0.0%)", COLOR_SUCCESS),
-            (2, "PRODUK KELAS A (PILAR)", "class_a", "0 SKU (0%)", COLOR_BLUE),
-            (3, "PRODUK KELAS B & C", "class_bc", "0 SKU (0%)", COLOR_WARNING),
+            (1, "PPN TERPUNGUT (KELUARAN)", "tax", "Rp 0", COLOR_BLUE),
+            (2, "LABA KOTOR & MARGIN", "profit", "Rp 0 (0.0%)", COLOR_SUCCESS),
+            (3, "PRODUK KELAS A (PILAR)", "class_a", "0 SKU (0%)", COLOR_BLUE),
+            (4, "PRODUK KELAS B & C", "class_bc", "0 SKU (0%)", COLOR_WARNING),
         ]
         for col, title, key, default_val, color in cards_def:
             box = tk.Frame(kpi_grid, bg="#f8fafc", highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
@@ -176,7 +177,7 @@ class ReportProductABCView(tk.Frame):
         tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_10)
         tree_box.pack(fill="both", expand=True)
 
-        cols = ("no", "abc", "barcode", "name", "category", "unit", "qty", "sales", "cogs", "profit", "margin", "cum_pct")
+        cols = ("no", "abc", "barcode", "name", "category", "unit", "qty", "sales", "tax", "cogs", "profit", "margin", "cum_pct")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="#")
@@ -187,6 +188,7 @@ class ReportProductABCView(tk.Frame):
         self.tree.heading("unit", text="Satuan")
         self.tree.heading("qty", text="Qty Jual")
         self.tree.heading("sales", text="Omset Penjualan")
+        self.tree.heading("tax", text="PPN (Rp)")
         self.tree.heading("cogs", text="Total HPP")
         self.tree.heading("profit", text="Laba Kotor")
         self.tree.heading("margin", text="Margin %")
@@ -195,15 +197,16 @@ class ReportProductABCView(tk.Frame):
         self.tree.column("no", width=36, anchor="center")
         self.tree.column("abc", width=55, anchor="center")
         self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=250, anchor="w")
-        self.tree.column("category", width=110, anchor="w")
-        self.tree.column("unit", width=60, anchor="center")
+        self.tree.column("name", width=230, anchor="w")
+        self.tree.column("category", width=100, anchor="w")
+        self.tree.column("unit", width=55, anchor="center")
         self.tree.column("qty", width=65, anchor="center")
-        self.tree.column("sales", width=120, anchor="e")
+        self.tree.column("sales", width=115, anchor="e")
+        self.tree.column("tax", width=100, anchor="e")
         self.tree.column("cogs", width=110, anchor="e")
         self.tree.column("profit", width=110, anchor="e")
         self.tree.column("margin", width=70, anchor="center")
-        self.tree.column("cum_pct", width=85, anchor="center")
+        self.tree.column("cum_pct", width=80, anchor="center")
 
         setup_treeview_zebra_striping(self.tree)
 
@@ -270,6 +273,7 @@ class ReportProductABCView(tk.Frame):
     def _update_kpi_cards(self):
         s = self.summary_data
         tot_sales = s.get("total_sales", 0.0)
+        tot_tax = s.get("total_tax", 0.0)
         tot_profit = s.get("total_profit", 0.0)
         margin_pct = s.get("overall_margin_pct", 0.0)
         ca_count = s.get("class_a_count", 0)
@@ -279,6 +283,7 @@ class ReportProductABCView(tk.Frame):
         cbc_pct = round(100.0 - ca_pct, 1)
 
         self.kpi_labels["sales"].configure(text=format_rupiah(tot_sales))
+        self.kpi_labels["tax"].configure(text=format_rupiah(tot_tax))
         self.kpi_labels["profit"].configure(text=f"{format_rupiah(tot_profit)} ({margin_pct:.1f}%)")
         self.kpi_labels["class_a"].configure(text=f"{ca_count} SKU ({ca_pct:.1f}% Omset)")
         self.kpi_labels["class_bc"].configure(text=f"{cb_count + cc_count} SKU ({cbc_pct:.1f}% Omset)")
@@ -333,6 +338,7 @@ class ReportProductABCView(tk.Frame):
                     it.get("unit", "-"),
                     it.get("qty_sold", 0),
                     format_rupiah(it.get("gross_sales", 0.0)),
+                    format_rupiah(it.get("total_tax", 0.0)),
                     format_rupiah(it.get("total_cogs", 0.0)),
                     format_rupiah(it.get("gross_profit", 0.0)),
                     f"{it.get('margin_pct', 0.0):.1f}%",
@@ -362,7 +368,7 @@ class ReportProductABCView(tk.Frame):
                 writer = csv.writer(f, delimiter=";")
                 writer.writerow([
                     "No", "Kelas ABC", "Barcode", "Nama Produk", "Kategori", "Satuan",
-                    "Qty Terjual", "Omset Penjualan", "Total HPP", "Laba Kotor", "Margin %", "Kumulatif %"
+                    "Qty Terjual", "Omset Penjualan", "PPN (Rp)", "Total HPP", "Laba Kotor", "Margin %", "Kumulatif %"
                 ])
                 for idx, it in enumerate(self.filtered_items, start=1):
                     writer.writerow([
@@ -374,6 +380,7 @@ class ReportProductABCView(tk.Frame):
                         it.get("unit", ""),
                         it.get("qty_sold", 0),
                         it.get("gross_sales", 0.0),
+                        it.get("total_tax", 0.0),
                         it.get("total_cogs", 0.0),
                         it.get("gross_profit", 0.0),
                         it.get("margin_pct", 0.0),

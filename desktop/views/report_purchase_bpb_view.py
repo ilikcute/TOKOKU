@@ -631,25 +631,29 @@ class ReportPurchaseBPBView(tk.Frame):
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
         kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
 
-        # 4 KPI Cards in a Grid
-        for i in range(4):
+        # 5 KPI Cards in a Grid
+        for i in range(5):
             kpi_frame.columnconfigure(i, weight=1)
 
         # KPI 1: Total Nilai Pembelian
         self.kpi_total_amt = self._create_kpi_card(
             kpi_frame, 0, "TOTAL PEMBELIAN (BPB)", "Rp 0", COLOR_GREEN, BG_SUCCESS_LIGHT
         )
-        # KPI 2: Total Qty Masuk
+        # KPI 2: Total PPN Masukan
+        self.kpi_total_tax = self._create_kpi_card(
+            kpi_frame, 1, "PPN MASUKAN (PAJAK)", "Rp 0", COLOR_CYAN, BG_INFO_CONTAINER
+        )
+        # KPI 3: Total Qty Masuk
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 1, "TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, BG_INFO_CONTAINER
+            kpi_frame, 2, "TOTAL QTY MASUK", "0 Pcs", COLOR_BLUE, BG_INFO_CONTAINER
         )
-        # KPI 3: Total Faktur BPB
+        # KPI 4: Total Faktur BPB
         self.kpi_total_docs = self._create_kpi_card(
-            kpi_frame, 2, "TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
+            kpi_frame, 3, "TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
         )
-        # KPI 4: Total Supplier
+        # KPI 5: Total Supplier
         self.kpi_total_supp = self._create_kpi_card(
-            kpi_frame, 3, "SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, BG_WARNING_CONTAINER
+            kpi_frame, 4, "SUPPLIER TERLIBAT", "0 Supplier", COLOR_YELLOW, BG_WARNING_CONTAINER
         )
 
         # ---------------------------------------------------------------------
@@ -665,7 +669,7 @@ class ReportPurchaseBPBView(tk.Frame):
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         tbl_box.pack(fill="both", expand=True)
 
-        cols = ("no", "receipt_no", "receipt_date", "po_no", "delivery_note_no", "supplier_name", "store_name", "item_count", "total_qty", "total_amount", "received_by")
+        cols = ("no", "receipt_no", "receipt_date", "po_no", "delivery_note_no", "supplier_name", "store_name", "item_count", "total_qty", "dpp", "tax_amount", "total_amount", "received_by")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="#")
@@ -677,20 +681,24 @@ class ReportPurchaseBPBView(tk.Frame):
         self.tree.heading("store_name", text="Toko / Cabang", command=lambda: self._sort_by("store_name"))
         self.tree.heading("item_count", text="SKU", command=lambda: self._sort_by("item_count"))
         self.tree.heading("total_qty", text="Total Qty", command=lambda: self._sort_by("total_qty"))
-        self.tree.heading("total_amount", text="Total Pembelian (Rp)", command=lambda: self._sort_by("total_amount"))
+        self.tree.heading("dpp", text="DPP (Rp)", command=lambda: self._sort_by("dpp"))
+        self.tree.heading("tax_amount", text="PPN Masukan (Rp)", command=lambda: self._sort_by("tax_amount"))
+        self.tree.heading("total_amount", text="Total Tagihan (Rp)", command=lambda: self._sort_by("total_amount"))
         self.tree.heading("received_by", text="Penerima", command=lambda: self._sort_by("received_by"))
 
         self.tree.column("no", width=36, anchor="center")
-        self.tree.column("receipt_no", width=140, anchor="w")
-        self.tree.column("receipt_date", width=100, anchor="center")
-        self.tree.column("po_no", width=130, anchor="w")
-        self.tree.column("delivery_note_no", width=140, anchor="w")
-        self.tree.column("supplier_name", width=180, anchor="w")
-        self.tree.column("store_name", width=120, anchor="w")
-        self.tree.column("item_count", width=50, anchor="center")
-        self.tree.column("total_qty", width=75, anchor="center")
-        self.tree.column("total_amount", width=130, anchor="e")
-        self.tree.column("received_by", width=120, anchor="w")
+        self.tree.column("receipt_no", width=130, anchor="w")
+        self.tree.column("receipt_date", width=95, anchor="center")
+        self.tree.column("po_no", width=120, anchor="w")
+        self.tree.column("delivery_note_no", width=130, anchor="w")
+        self.tree.column("supplier_name", width=160, anchor="w")
+        self.tree.column("store_name", width=110, anchor="w")
+        self.tree.column("item_count", width=45, anchor="center")
+        self.tree.column("total_qty", width=70, anchor="center")
+        self.tree.column("dpp", width=110, anchor="e")
+        self.tree.column("tax_amount", width=110, anchor="e")
+        self.tree.column("total_amount", width=120, anchor="e")
+        self.tree.column("received_by", width=100, anchor="w")
 
         scroll_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
@@ -780,10 +788,12 @@ class ReportPurchaseBPBView(tk.Frame):
 
             # Update KPI Summary Cards
             tot_amount = sum(r.get("total_amount", 0) for r in items)
+            tot_tax = sum(float(r.get("tax_amount", 0) or 0) for r in items)
             tot_qty = sum(r.get("total_qty", 0) for r in items)
             unique_supps = len(set(r.get("supplier_id") for r in items if r.get("supplier_id")))
 
             self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
+            self.kpi_total_tax.configure(text=format_rupiah(tot_tax))
             self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
             self.paginator.update_pagination(total_count)
             self.apply_filters()
@@ -832,10 +842,12 @@ class ReportPurchaseBPBView(tk.Frame):
 
         # Update KPI Summary Cards
         tot_amount = sum(r.get("total_amount", 0) for r in res)
+        tot_tax = sum(float(r.get("tax_amount", 0) or 0) for r in res)
         tot_qty = sum(r.get("total_qty", 0) for r in res)
         unique_supps = len(set(r.get("supplier_id") for r in res if r.get("supplier_id")))
 
         self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
+        self.kpi_total_tax.configure(text=format_rupiah(tot_tax))
         self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
         self.kpi_total_docs.configure(text=f"{len(res):,} Faktur")
         self.kpi_total_supp.configure(text=f"{unique_supps:,} Supplier")
@@ -861,6 +873,8 @@ class ReportPurchaseBPBView(tk.Frame):
                 r.get("store_name", "-"),
                 r.get("item_count", len(r.get("items", []))),
                 f"{r.get('total_qty', 0):,}",
+                format_rupiah(r.get("dpp", 0)),
+                format_rupiah(r.get("tax_amount", 0)),
                 format_rupiah(r.get("total_amount", 0)),
                 r.get("received_by", "-")
             ), tags=(get_zebra_tag(idx),))
@@ -931,10 +945,11 @@ class ReportPurchaseBPBView(tk.Frame):
             return
 
         kpi_amt_str = self.kpi_total_amt.cget('text')
+        kpi_tax_str = self.kpi_total_tax.cget('text')
         kpi_qty_str = self.kpi_total_qty.cget('text')
         kpi_docs_str = self.kpi_total_docs.cget('text')
         kpi_supp_str = self.kpi_total_supp.cget('text')
-        kpi_text = f"Total Nilai Pembelian: {kpi_amt_str}   |   Total Qty Masuk: {kpi_qty_str}   |   Total Faktur: {kpi_docs_str}   |   Supplier: {kpi_supp_str}"
+        kpi_text = f"Total Tagihan: {kpi_amt_str}   |   PPN Masukan: {kpi_tax_str}   |   Total Qty Masuk: {kpi_qty_str}   |   Total Faktur: {kpi_docs_str}   |   Supplier: {kpi_supp_str}"
         now_time_str = get_now_wib().strftime('%d-%m-%Y %H:%M:%S')
         data_to_export = list(self.filtered_data)
 
@@ -944,17 +959,17 @@ class ReportPurchaseBPBView(tk.Frame):
             ws.title = "Rekap BPB"
 
             # 1. Header Information
-            ws.merge_cells("A1:L1")
+            ws.merge_cells("A1:N1")
             ws["A1"] = "LAPORAN REKAPITULASI PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)"
             ws["A1"].font = Font(name="Arial", size=14, bold=True, color="004D40")
             ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
-            ws.merge_cells("A2:L2")
+            ws.merge_cells("A2:N2")
             ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {now_time_str} WIB"
             ws["A2"].font = Font(name="Arial", size=9, italic=True, color="475569")
             ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 
-            ws.merge_cells("A3:L3")
+            ws.merge_cells("A3:N3")
             ws["A3"] = kpi_text
             ws["A3"].font = Font(name="Arial", size=10, bold=True, color="0F766E")
             ws["A3"].alignment = Alignment(horizontal="center", vertical="center")
@@ -962,7 +977,7 @@ class ReportPurchaseBPBView(tk.Frame):
             # 2. Table Column Headers (Row 5)
             headers = [
                 "No", "No. BPB / LPB", "Tanggal Terima", "No. PO Ref", "No. Surat Jalan / Faktur",
-                "Supplier", "Toko / Cabang", "SKU", "Total Qty", "Total Pembelian (Rp)", "Penerima", "Catatan"
+                "Supplier", "Toko / Cabang", "SKU", "Total Qty", "DPP (Rp)", "PPN Masukan (Rp)", "Total Tagihan (Rp)", "Penerima", "Catatan"
             ]
 
             header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
@@ -995,15 +1010,21 @@ class ReportPurchaseBPBView(tk.Frame):
 
             curr_row = start_table_row + 1
             total_qty_sum = 0
+            total_dpp_sum = 0
+            total_tax_sum = 0
             total_amount_sum = 0
 
             for idx, r in enumerate(data_to_export, 1):
                 fill_color = row_fill_alt if idx % 2 == 0 else row_fill_white
                 qty = float(r.get("total_qty") or 0)
+                dpp = float(r.get("dpp") or 0)
+                tax_amt = float(r.get("tax_amount") or 0)
                 amt = float(r.get("total_amount") or 0)
                 item_cnt = int(r.get("item_count") or len(r.get("items", [])))
 
                 total_qty_sum += qty
+                total_dpp_sum += dpp
+                total_tax_sum += tax_amt
                 total_amount_sum += amt
 
                 row_vals = [
@@ -1016,6 +1037,8 @@ class ReportPurchaseBPBView(tk.Frame):
                     (r.get("store_name", "-"), "left", None),
                     (item_cnt, "center", "#,##0"),
                     (qty, "center", "#,##0"),
+                    (dpp, "right", "#,##0"),
+                    (tax_amt, "right", "#,##0"),
                     (amt, "right", "#,##0"),
                     (r.get("received_by", "-"), "left", None),
                     (r.get("notes", "-"), "left", None)
@@ -1035,7 +1058,7 @@ class ReportPurchaseBPBView(tk.Frame):
 
             # 4. Total Summary Row
             ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=7)
-            for c_idx in range(1, 13):
+            for c_idx in range(1, 15):
                 c = ws.cell(row=curr_row, column=c_idx)
                 c.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
                 c.font = Font(name="Arial", size=10, bold=True, color="0F172A")
@@ -1048,7 +1071,15 @@ class ReportPurchaseBPBView(tk.Frame):
             c_qty.alignment = Alignment(horizontal="center", vertical="center")
             c_qty.number_format = "#,##0"
 
-            c_amt = ws.cell(row=curr_row, column=10, value=total_amount_sum)
+            c_dpp = ws.cell(row=curr_row, column=10, value=total_dpp_sum)
+            c_dpp.alignment = Alignment(horizontal="right", vertical="center")
+            c_dpp.number_format = "#,##0"
+
+            c_tax = ws.cell(row=curr_row, column=11, value=total_tax_sum)
+            c_tax.alignment = Alignment(horizontal="right", vertical="center")
+            c_tax.number_format = "#,##0"
+
+            c_amt = ws.cell(row=curr_row, column=12, value=total_amount_sum)
             c_amt.alignment = Alignment(horizontal="right", vertical="center")
             c_amt.number_format = "#,##0"
             ws.row_dimensions[curr_row].height = 24
@@ -1063,9 +1094,11 @@ class ReportPurchaseBPBView(tk.Frame):
             ws.column_dimensions["G"].width = 16
             ws.column_dimensions["H"].width = 8
             ws.column_dimensions["I"].width = 14
-            ws.column_dimensions["J"].width = 22
-            ws.column_dimensions["K"].width = 16
-            ws.column_dimensions["L"].width = 20
+            ws.column_dimensions["J"].width = 18
+            ws.column_dimensions["K"].width = 18
+            ws.column_dimensions["L"].width = 22
+            ws.column_dimensions["M"].width = 16
+            ws.column_dimensions["N"].width = 20
 
             wb.save(path)
             return path

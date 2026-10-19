@@ -1798,6 +1798,10 @@ def list_transaction_details(
             "qty": int(d.qty or 0),
             "sell_price": float(d.sell_price or 0.0),
             "discount": float(d.discount_amount or 0.0),
+            "is_taxable": bool(d.is_taxable),
+            "tax_rate": float(d.tax_rate or 0.0),
+            "tax_base": float(d.tax_base or 0.0),
+            "tax_amount": float(d.tax_amount or 0.0),
             "subtotal": float(d.subtotal or 0.0)
         })
 
@@ -1847,6 +1851,8 @@ def get_sales_by_items_summary(
         func.count(func.distinct(Transaction.id)).label("total_trxs"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0.0).label("total_discount"),
         func.coalesce(func.sum(TransactionDetail.subtotal), 0.0).label("total_sales"),
+        func.coalesce(func.sum(TransactionDetail.tax_amount), 0.0).label("total_tax"),
+        func.coalesce(func.sum(TransactionDetail.tax_base), 0.0).label("total_dpp"),
         func.coalesce(func.sum(TransactionDetail.line_cost), 0.0).label("raw_line_cost")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
@@ -1917,6 +1923,8 @@ def get_sales_by_items_summary(
         item_sales.c.total_trxs,
         item_sales.c.total_discount,
         item_sales.c.total_sales,
+        item_sales.c.total_tax,
+        item_sales.c.total_dpp,
         c_cogs.label("total_cogs")
     ).join(
         Product, item_sales.c.product_id == Product.id
@@ -1988,6 +1996,8 @@ def get_sales_by_items_summary(
     page_query = query.add_columns(
         func.count().over().label("w_rows"),
         func.sum(item_sales.c.total_sales).over().label("w_sales"),
+        func.sum(item_sales.c.total_tax).over().label("w_tax"),
+        func.sum(item_sales.c.total_dpp).over().label("w_dpp"),
         func.sum(item_sales.c.total_discount).over().label("w_discount"),
         func.sum(item_sales.c.total_qty).over().label("w_qty"),
         func.sum(c_cogs).over().label("w_cogs"),
@@ -2005,6 +2015,8 @@ def get_sales_by_items_summary(
         _w = page_rows[0]
         total_count = int(_w.w_rows or 0)
         grand_sales_float = float(_w.w_sales or 0.0)
+        grand_tax_float = float(_w.w_tax or 0.0)
+        grand_dpp_float = float(_w.w_dpp or 0.0)
         grand_discount_float = float(_w.w_discount or 0.0)
         grand_cogs_float = float(_w.w_cogs or 0.0)
         grand_qty_int = int(_w.w_qty or 0)
@@ -2012,6 +2024,8 @@ def get_sales_by_items_summary(
         totals_row = query.with_entities(
             func.count().label("t_rows"),
             func.coalesce(func.sum(item_sales.c.total_sales), 0.0).label("t_sales"),
+            func.coalesce(func.sum(item_sales.c.total_tax), 0.0).label("t_tax"),
+            func.coalesce(func.sum(item_sales.c.total_dpp), 0.0).label("t_dpp"),
             func.coalesce(func.sum(item_sales.c.total_discount), 0.0).label("t_discount"),
             func.coalesce(func.sum(item_sales.c.total_qty), 0).label("t_qty"),
             func.coalesce(
@@ -2020,6 +2034,8 @@ def get_sales_by_items_summary(
         ).one()
         total_count = int(totals_row.t_rows or 0)
         grand_sales_float = float(totals_row.t_sales or 0.0)
+        grand_tax_float = float(totals_row.t_tax or 0.0)
+        grand_dpp_float = float(totals_row.t_dpp or 0.0)
         grand_discount_float = float(totals_row.t_discount or 0.0)
         grand_cogs_float = float(totals_row.t_cogs or 0.0)
         grand_qty_int = int(totals_row.t_qty or 0)
@@ -2056,6 +2072,8 @@ def get_sales_by_items_summary(
             "gross_sales": t_gross,
             "total_sales": t_sales,
             "total_revenue": t_sales,
+            "total_tax": float(r.total_tax or 0.0),
+            "total_dpp": float(r.total_dpp or 0.0),
             "total_cogs": t_cogs,
             "margin_amount": margin_amt,
             "margin_percent": margin_pct,
@@ -2163,6 +2181,11 @@ def get_sales_by_items_summary(
             "period_days": period_days,
             "period_spd": period_spd,
             "period_std": period_std,
+            "total_tax": grand_tax_float,
+            "grand_total_tax": grand_tax_float,
+            "total_dpp": grand_dpp_float,
+            "total_with_tax": round(grand_sales_float + grand_tax_float, 2),
+            "grand_total_with_tax": round(grand_sales_float + grand_tax_float, 2),
             "items": results_all
         }
     return results_all

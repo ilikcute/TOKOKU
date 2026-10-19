@@ -337,6 +337,8 @@ def get_product_abc_analysis(
         Unit.name.label("unit_name"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("qty_sold"),
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("gross_sales"),
+        func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("total_tax"),
+        func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("total_dpp"),
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("total_cogs")
     ).select_from(TransactionDetail)\
      .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
@@ -358,6 +360,8 @@ def get_product_abc_analysis(
                    .order_by(desc("gross_sales")).all()
 
     total_sales = sum(float(r.gross_sales or 0) for r in results)
+    total_tax = sum(float(r.total_tax or 0) for r in results)
+    total_dpp = sum(float(r.total_dpp or 0) for r in results)
     total_qty = sum(int(r.qty_sold or 0) for r in results)
     total_cogs = sum(float(r.total_cogs or 0) for r in results)
     total_profit = total_sales - total_cogs
@@ -402,6 +406,8 @@ def get_product_abc_analysis(
             "unit": r.unit_name or "PCS",
             "qty_sold": int(r.qty_sold or 0),
             "gross_sales": sales,
+            "total_tax": round(float(r.total_tax or 0), 2),
+            "total_dpp": round(float(r.total_dpp or 0), 2),
             "total_cogs": cogs,
             "gross_profit": profit,
             "margin_pct": margin_pct,
@@ -417,6 +423,9 @@ def get_product_abc_analysis(
             "total_skus": len(items),
             "total_qty": total_qty,
             "total_sales": round(total_sales, 2),
+            "total_tax": round(total_tax, 2),
+            "total_dpp": round(total_dpp, 2),
+            "total_with_tax": round(total_sales + total_tax, 2),
             "total_cogs": round(total_cogs, 2),
             "total_profit": round(total_profit, 2),
             "overall_margin_pct": overall_margin,
@@ -619,6 +628,8 @@ def get_cashier_audit_analysis(
         Transaction.user_id.label("cashier_id"),
         func.count(Transaction.id).label("total_trxs"),
         func.coalesce(func.sum(case((Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]), Transaction.grand_total), else_=0)), 0).label("normal_sales"),
+        func.coalesce(func.sum(case((Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]), Transaction.tax), else_=0)), 0).label("total_tax"),
+        func.coalesce(func.sum(case((Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]), Transaction.dpp), else_=0)), 0).label("total_dpp"),
         func.coalesce(func.sum(case((Transaction.status == "VOID", 1), else_=0)), 0).label("void_count"),
         func.coalesce(func.sum(case((Transaction.status == "VOID", Transaction.grand_total), else_=0)), 0).label("void_amount")
     ).filter(
@@ -638,6 +649,8 @@ def get_cashier_audit_analysis(
     total_overage = 0.0
     total_void_amount = 0.0
     total_void_count = 0
+    total_tax_collected = 0.0
+    total_dpp_collected = 0.0
     high_risk_count = 0
 
     for uid in all_user_ids:
@@ -655,6 +668,8 @@ def get_cashier_audit_analysis(
 
         total_trxs = int(tr.total_trxs or 0) if tr else 0
         normal_sales = float(tr.normal_sales or 0) if tr else 0.0
+        tax_amt = float(tr.total_tax or 0) if tr else 0.0
+        dpp_amt = float(tr.total_dpp or 0) if tr else 0.0
         void_count = int(tr.void_count or 0) if tr else 0
         void_amt = float(tr.void_amount or 0) if tr else 0.0
 
@@ -664,6 +679,8 @@ def get_cashier_audit_analysis(
         total_overage += overage
         total_void_amount += void_amt
         total_void_count += void_count
+        total_tax_collected += tax_amt
+        total_dpp_collected += dpp_amt
 
         if void_rate >= 5.0 or shortage >= 100000:
             risk_level = "TINGGI"
@@ -680,6 +697,8 @@ def get_cashier_audit_analysis(
             "shifts_count": shift_count,
             "total_transactions": total_trxs,
             "total_sales": normal_sales,
+            "total_tax": tax_amt,
+            "total_dpp": dpp_amt,
             "shortage": shortage,
             "overage": overage,
             "net_difference": net_diff,
@@ -698,6 +717,8 @@ def get_cashier_audit_analysis(
         "summary": {
             "total_cashiers_audited": len(items),
             "total_shifts": sum(i["shifts_count"] for i in items),
+            "total_tax_collected": round(total_tax_collected, 2),
+            "total_dpp_collected": round(total_dpp_collected, 2),
             "total_shortage": round(total_shortage, 2),
             "total_overage": round(total_overage, 2),
             "total_void_amount": round(total_void_amount, 2),

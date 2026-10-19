@@ -127,6 +127,11 @@ class SalesDetailModal(tk.Toplevel):
         col3.grid(row=0, column=2, sticky="nw", padx=(SP_10, SP_0))
         pm = self.trx_data.get("payment_method", "CASH")
         self._add_meta_row(col3, "Metode Pembayaran", pm, is_bold=True)
+        dpp_val = float(self.trx_data.get("dpp", 0.0) or 0.0)
+        tax_val = float(self.trx_data.get("tax", 0.0) or 0.0)
+        if dpp_val > 0 or tax_val > 0:
+            self._add_meta_row(col3, "DPP Penjualan", format_rupiah(dpp_val))
+            self._add_meta_row(col3, "PPN Keluaran", format_rupiah(tax_val), is_bold=True)
         self._add_meta_row(col3, "Total Pembayaran", format_rupiah(self.trx_data.get("grand_total", 0)), is_green=True)
         if self.trx_data.get("pay_amount"):
             self._add_meta_row(col3, "Nominal Bayar / Kembali", f"{format_rupiah(self.trx_data.get('pay_amount', 0))} / {format_rupiah(self.trx_data.get('change_amount', 0))}")
@@ -143,7 +148,7 @@ class SalesDetailModal(tk.Toplevel):
             font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
-        cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "subtotal")
+        cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "tax_amount", "subtotal")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="#")
@@ -153,16 +158,18 @@ class SalesDetailModal(tk.Toplevel):
         self.tree.heading("unit", text="Satuan")
         self.tree.heading("sell_price", text="Harga Jual (Rp)")
         self.tree.heading("discount", text="Diskon (Rp)")
+        self.tree.heading("tax_amount", text="PPN (Rp)")
         self.tree.heading("subtotal", text="Subtotal (Rp)")
 
         self.tree.column("no", width=36, anchor="center")
         self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=360, anchor="w")
-        self.tree.column("qty", width=60, anchor="center")
-        self.tree.column("unit", width=65, anchor="center")
-        self.tree.column("sell_price", width=110, anchor="e")
-        self.tree.column("discount", width=95, anchor="e")
-        self.tree.column("subtotal", width=130, anchor="e")
+        self.tree.column("name", width=300, anchor="w")
+        self.tree.column("qty", width=55, anchor="center")
+        self.tree.column("unit", width=55, anchor="center")
+        self.tree.column("sell_price", width=105, anchor="e")
+        self.tree.column("discount", width=85, anchor="e")
+        self.tree.column("tax_amount", width=85, anchor="e")
+        self.tree.column("subtotal", width=115, anchor="e")
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
@@ -182,10 +189,12 @@ class SalesDetailModal(tk.Toplevel):
         tot_sku = len(self.trx_data.get("items", []))
         tot_qty = sum(it.get("qty", 0) for it in self.trx_data.get("items", []))
         tot_val = self.trx_data.get("grand_total", 0)
+        tot_tax = self.trx_data.get("tax", 0)
+        sum_extra = f"  |  PPN: {format_rupiah(tot_tax)}" if float(tot_tax or 0) > 0 else ""
 
         lbl_summary = tk.Label(
             bot_bar,
-            text=f"Total Item: {tot_sku} SKU  |  Total Unit: {tot_qty} Pcs  |  Grand Total: {format_rupiah(tot_val)}",
+            text=f"Total Item: {tot_sku} SKU  |  Total Unit: {tot_qty} Pcs{sum_extra}  |  Grand Total: {format_rupiah(tot_val)}",
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN
         )
         lbl_summary.pack(side="left")
@@ -315,6 +324,7 @@ class SalesDetailModal(tk.Toplevel):
                 item.get("unit", "PCS"),
                 format_rupiah(item.get("sell_price", 0)),
                 format_rupiah(item.get("discount", 0)),
+                format_rupiah(item.get("tax_amount", 0)),
                 format_rupiah(item.get("subtotal", 0))
             ), tags=(tag,))
 
@@ -324,17 +334,19 @@ REPORT_MODES = {
         "title": "1. Ringkasan per Nota",
         "sheet_title": "Ringkasan per Nota",
         "description": "Laporan Rekapitulasi Struk Penjualan Kasir (1 Baris per Nota)",
-        "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "grand_total", "payment_method", "status"),
+        "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "dpp", "tax", "grand_total", "payment_method", "status"),
         "headers": {
             "no": ("#", 30, "center"),
             "transaction_no": ("No. Struk Transaksi", 125, "w"),
             "created_at": ("Tanggal & Jam", 115, "center"),
-            "cashier_name": ("Kasir", 100, "w"),
-            "shift_number": ("Shift", 65, "center"),
-            "customer_name": ("Pelanggan", 100, "w"),
-            "item_count": ("Total SKU", 65, "center"),
-            "total_qty": ("Total Qty", 65, "center"),
-            "grand_total": ("Total Rupiah (Rp)", 115, "e"),
+            "cashier_name": ("Kasir", 95, "w"),
+            "shift_number": ("Shift", 60, "center"),
+            "customer_name": ("Pelanggan", 95, "w"),
+            "item_count": ("Total SKU", 60, "center"),
+            "total_qty": ("Total Qty", 60, "center"),
+            "dpp": ("DPP (Rp)", 105, "e"),
+            "tax": ("PPN (Rp)", 95, "e"),
+            "grand_total": ("Total Bayar (Rp)", 115, "e"),
             "payment_method": ("Metode Bayar", 85, "center"),
             "status": ("Status", 75, "center"),
         }
@@ -343,48 +355,50 @@ REPORT_MODES = {
         "title": "2. Detail per Nota",
         "sheet_title": "Detail per Nota",
         "description": "Laporan Rincian Produk / Barang yang Terjual per Struk Transaksi",
-        "cols": ("no", "transaction_no", "created_at", "cashier_name", "customer_name", "barcode", "name", "category", "qty", "unit", "sell_price", "discount", "subtotal", "payment_method"),
+        "cols": ("no", "transaction_no", "created_at", "cashier_name", "customer_name", "barcode", "name", "category", "qty", "unit", "sell_price", "discount", "tax_amount", "subtotal", "payment_method"),
         "headers": {
             "no": ("#", 36, "center"),
             "transaction_no": ("No. Struk", 125, "w"),
             "created_at": ("Tanggal & Jam", 125, "center"),
-            "cashier_name": ("Kasir", 100, "w"),
-            "customer_name": ("Pelanggan", 105, "w"),
-            "barcode": ("Barcode SKU", 115, "w"),
-            "name": ("Nama Produk / Barang", 220, "w"),
-            "category": ("Kategori", 95, "w"),
-            "qty": ("Qty", 55, "center"),
-            "unit": ("Satuan", 55, "center"),
-            "sell_price": ("Harga Jual (Rp)", 105, "e"),
-            "discount": ("Diskon (Rp)", 85, "e"),
-            "subtotal": ("Subtotal (Rp)", 115, "e"),
-            "payment_method": ("Metode Bayar", 90, "center"),
+            "cashier_name": ("Kasir", 95, "w"),
+            "customer_name": ("Pelanggan", 100, "w"),
+            "barcode": ("Barcode SKU", 110, "w"),
+            "name": ("Nama Produk / Barang", 200, "w"),
+            "category": ("Kategori", 90, "w"),
+            "qty": ("Qty", 50, "center"),
+            "unit": ("Satuan", 50, "center"),
+            "sell_price": ("Harga Jual (Rp)", 100, "e"),
+            "discount": ("Diskon (Rp)", 80, "e"),
+            "tax_amount": ("PPN (Rp)", 90, "e"),
+            "subtotal": ("Subtotal (Rp)", 110, "e"),
+            "payment_method": ("Metode Bayar", 85, "center"),
         }
     },
     "items": {
         "title": "3. Fast-Moving & Margin",
         "sheet_title": "Fast Moving & Margin",
-        "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Net Sales, HPP, Margin Sales, Margin %, STD, dan SPD",
+        "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Net Sales, PPN, HPP, Margin Sales, Margin %, STD, dan SPD",
         "cols": (
             "no", "barcode", "name", "category", "unit",
-            "total_trxs", "total_qty", "total_sales", "total_cogs",
+            "total_trxs", "total_qty", "total_sales", "total_tax", "total_cogs",
             "margin_amount", "margin_percent", "std", "spd", "contribution_pct"
         ),
         "headers": {
             "no": ("#", 36, "center"),
             "barcode": ("Barcode SKU", 115, "w"),
-            "name": ("Nama Produk / Barang", 220, "w"),
-            "category": ("Kategori", 110, "w"),
+            "name": ("Nama Produk / Barang", 210, "w"),
+            "category": ("Kategori", 100, "w"),
             "unit": ("Satuan", 55, "center"),
-            "total_trxs": ("Jml Struk", 75, "center"),
-            "total_qty": ("Qty Terjual", 80, "center"),
-            "total_sales": ("Net Sales (Rp)", 125, "e"),
-            "total_cogs": ("HPP Modal (Rp)", 115, "e"),
-            "margin_amount": ("Margin Sales (Rp)", 125, "e"),
-            "margin_percent": ("Margin (%)", 85, "center"),
-            "std": ("STD (Struk/Hr)", 95, "center"),
-            "spd": ("SPD (Rp/Hr)", 110, "e"),
-            "contribution_pct": ("Kontribusi (%)", 90, "center"),
+            "total_trxs": ("Jml Struk", 70, "center"),
+            "total_qty": ("Qty Terjual", 75, "center"),
+            "total_sales": ("Net Sales (Rp)", 115, "e"),
+            "total_tax": ("PPN (Rp)", 95, "e"),
+            "total_cogs": ("HPP Modal (Rp)", 110, "e"),
+            "margin_amount": ("Margin Sales (Rp)", 115, "e"),
+            "margin_percent": ("Margin (%)", 80, "center"),
+            "std": ("STD (Struk/Hr)", 90, "center"),
+            "spd": ("SPD (Rp/Hr)", 105, "e"),
+            "contribution_pct": ("Kontribusi (%)", 85, "center"),
         }
     }
 }
@@ -948,26 +962,31 @@ class ReportSalesView(ctk.CTkFrame):
         if hasattr(self, "kpi_speed") and self.kpi_speed:
             self.kpi_speed.configure(text=f"SPD: {format_rupiah(spd)} | STD: {std:.1f}")
 
-        # ⚡ PPN-001 (FASE 5): strip pemisahan pajak. Tampil hanya bila ada pajak,
-        # sehingga laporan periode tanpa PPN tidak berubah tampilannya.
+        # ⚡ PPN-001 (FASE 5): Banner Rekapitulasi Pajak (PPN Keluaran dari Penjualan Kasir)
         tax_val = float(summary.get("total_tax", 0.0) or 0.0)
+        dpp_val = float(summary.get("total_dpp", 0.0) or 0.0)
+        with_tax = float(summary.get("total_with_tax", sales + tax_val) or (sales + tax_val))
         if hasattr(self, "frame_ppn") and self.frame_ppn:
-            if tax_val > 0:
-                dpp_val = float(summary.get("total_dpp", 0.0) or 0.0)
-                net_kena = float(summary.get("total_net_taxable", 0.0) or 0.0)
+            if tax_val > 0 or dpp_val > 0:
+                net_kena = float(summary.get("total_net_taxable", dpp_val) or dpp_val)
                 net_bebas = float(summary.get("total_net_non_taxable", 0.0) or 0.0)
-                with_tax = float(summary.get("total_with_tax", sales + tax_val) or 0.0)
-                self.lbl_ppn_strip.configure(text=(
-                    f"PPN Keluaran: {format_rupiah(tax_val)} |"
-                    f"DPP: {format_rupiah(dpp_val)}   |   "
-                    f"Kena PPN: {format_rupiah(net_kena)}   |   "
-                    f"Bebas PPN: {format_rupiah(net_bebas)}   |   "
-                    f"Total termasuk PPN: {format_rupiah(with_tax)}"
-                ))
-                if not self.frame_ppn.winfo_ismapped():
-                    self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
+                self.lbl_ppn_strip.configure(
+                    text=(
+                        f"🏛️ PPN KELUARAN (DIPUNGUT DARI KONSUMEN): {format_rupiah(tax_val)}   |   "
+                        f"DPP: {format_rupiah(dpp_val)}   |   "
+                        f"Kena PPN: {format_rupiah(net_kena)}   |   "
+                        f"Bebas PPN: {format_rupiah(net_bebas)}   |   "
+                        f"Total Omset Termasuk PPN: {format_rupiah(with_tax)}"
+                    ),
+                    fg=COLOR_PRIMARY
+                )
             else:
-                self.frame_ppn.pack_forget()
+                self.lbl_ppn_strip.configure(
+                    text=f"🏛️ STATUS PPN KELUARAN: Rp 0 (Non-BKP / Tidak Ada PPN Periode Ini)   |   DPP Net: {format_rupiah(sales)}",
+                    fg=TEXT_MUTED
+                )
+            if not self.frame_ppn.winfo_ismapped():
+                self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
 
     def apply_filters(self):
         """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""
@@ -1000,6 +1019,8 @@ class ReportSalesView(ctk.CTkFrame):
         # 2. Update KPI dari dataset lokal
         tot_sales = sum(t.get("grand_total", 0) for t in base_filtered)
         tot_qty = sum(t.get("total_qty", 0) for t in base_filtered)
+        tot_tax = sum(float(t.get("tax", 0) or 0) for t in base_filtered)
+        tot_dpp = sum(float(t.get("dpp", 0) or 0) for t in base_filtered)
         tot_discount = sum(float(d.get("discount", 0.0)) for t in base_filtered for d in t.get("items", []))
         tot_gross_sales = tot_sales + tot_discount
         tot_cogs = sum(d.get("qty", 0) * d.get("buy_price", 0.0) for t in base_filtered for d in t.get("items", []))
@@ -1025,6 +1046,8 @@ class ReportSalesView(ctk.CTkFrame):
             "total_discount": tot_discount,
             "total_sales": tot_sales,
             "grand_total_sales": tot_sales,
+            "total_tax": tot_tax,
+            "total_dpp": tot_dpp,
             "total_cogs": tot_cogs,
             "total_margin": tot_margin,
             "margin_percent": margin_pct,
@@ -1071,6 +1094,7 @@ class ReportSalesView(ctk.CTkFrame):
                         "unit": it.get("unit", "PCS"),
                         "sell_price": it.get("sell_price", 0.0),
                         "discount": it.get("discount", 0.0),
+                        "tax_amount": it.get("tax_amount", 0.0),
                         "subtotal": it.get("subtotal", 0.0),
                         "payment_method": t.get("payment_method", "CASH")
                     })
@@ -1116,6 +1140,7 @@ class ReportSalesView(ctk.CTkFrame):
                             "total_discount": 0.0,
                             "total_sales": 0.0,
                             "total_cogs": 0.0,
+                            "total_tax": 0.0,
                             "seen_trxs": set()
                         }
                     rec = prod_agg[key]
@@ -1124,6 +1149,7 @@ class ReportSalesView(ctk.CTkFrame):
                     rec["total_discount"] += float(it.get("discount", 0.0))
                     rec["total_sales"] += float(it.get("subtotal", 0.0))
                     rec["total_cogs"] += it_qty * float(it.get("buy_price") or buy_price)
+                    rec["total_tax"] += float(it.get("tax_amount", 0.0))
                     rec["seen_trxs"].add(t.get("id"))
 
             agg_list = []
@@ -1155,10 +1181,14 @@ class ReportSalesView(ctk.CTkFrame):
         tot_sales = sum(t.get("grand_total", 0) for t in self.filtered_data)
         tot_trxs = total_count if total_count is not None else len(self.filtered_data)
         tot_qty = sum(t.get("total_qty", 0) for t in self.filtered_data)
+        tot_tax = sum(float(t.get("tax", 0) or 0) for t in self.filtered_data)
+        tot_dpp = sum(float(t.get("dpp", 0) or 0) for t in self.filtered_data)
         unique_custs = len(set(t.get("customer_name", "Umum") for t in self.filtered_data if t.get("customer_name")))
 
         self._update_kpi_cards_from_summary({
             "total_sales": tot_sales,
+            "total_tax": tot_tax,
+            "total_dpp": tot_dpp,
             "total_trxs": tot_trxs,
             "total_qty": tot_qty,
             "unique_customers": unique_custs
@@ -1176,7 +1206,7 @@ class ReportSalesView(ctk.CTkFrame):
     def _sort_data(self):
         col = self.sort_column
         numeric_cols = (
-            "grand_total", "total_qty", "item_count", "qty", "sell_price",
+            "grand_total", "dpp", "tax", "total_tax", "tax_amount", "total_qty", "item_count", "qty", "sell_price",
             "discount", "subtotal", "total_sales", "total_discount",
             "avg_price", "total_trxs", "contribution_pct",
             "total_cogs", "buy_price", "margin_amount", "margin_percent",
@@ -1226,6 +1256,7 @@ class ReportSalesView(ctk.CTkFrame):
                     row_data.get("unit", "PCS"),
                     format_rupiah(row_data.get("sell_price", 0)),
                     format_rupiah(row_data.get("discount", 0)),
+                    format_rupiah(row_data.get("tax_amount", 0)),
                     format_rupiah(row_data.get("subtotal", 0)),
                     row_data.get("payment_method", "CASH")
                 ), tags=(tag,))
@@ -1240,6 +1271,7 @@ class ReportSalesView(ctk.CTkFrame):
                     f"{int(row_data.get('total_trxs', 0)):,}".replace(",", "."),
                     f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
                     format_rupiah(row_data.get("total_sales", 0)),
+                    format_rupiah(row_data.get("total_tax", 0)),
                     format_rupiah(row_data.get("total_cogs", 0)),
                     format_rupiah(row_data.get("margin_amount", 0)),
                     f"{float(row_data.get('margin_percent', 0)):.1f}%",
@@ -1258,6 +1290,8 @@ class ReportSalesView(ctk.CTkFrame):
                     row_data.get("customer_name", "Umum"),
                     row_data.get("item_count", 0),
                     f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
+                    format_rupiah(row_data.get("dpp", 0)),
+                    format_rupiah(row_data.get("tax", 0)),
                     format_rupiah(row_data.get("grand_total", 0)),
                     row_data.get("payment_method", "CASH"),
                     row_data.get("status", "COMPLETED")
@@ -1422,7 +1456,7 @@ class ReportSalesView(ctk.CTkFrame):
                 headers = [
                     "No", "No. Struk Transaksi", "Tanggal & Jam", "Kasir", "Pelanggan",
                     "Barcode SKU", "Nama Produk / Barang", "Kategori", "Qty", "Satuan",
-                    "Harga Jual (Rp)", "Diskon (Rp)", "Subtotal (Rp)", "Metode Bayar"
+                    "Harga Jual (Rp)", "Diskon (Rp)", "PPN (Rp)", "Subtotal (Rp)", "Metode Bayar"
                 ]
                 last_col_letter = get_column_letter(len(headers))
 
@@ -1450,14 +1484,17 @@ class ReportSalesView(ctk.CTkFrame):
                 tot_qty_sum = 0
                 tot_subtotal_sum = 0
                 tot_disc_sum = 0
+                tot_tax_sum = 0
 
                 for idx, d in enumerate(export_data, 1):
                     q = int(d.get("qty", 0))
                     sp = float(d.get("sell_price", 0))
                     disc = float(d.get("discount", 0))
+                    tax_val = float(d.get("tax_amount", 0))
                     sub = float(d.get("subtotal", 0))
                     tot_qty_sum += q
                     tot_disc_sum += disc
+                    tot_tax_sum += tax_val
                     tot_subtotal_sum += sub
 
                     row_vals = [
@@ -1473,6 +1510,7 @@ class ReportSalesView(ctk.CTkFrame):
                         d.get("unit", "PCS"),
                         sp,
                         disc,
+                        tax_val,
                         sub,
                         d.get("payment_method", "CASH")
                     ]
@@ -1484,9 +1522,9 @@ class ReportSalesView(ctk.CTkFrame):
                         cell.border = thin_border
                         if idx % 2 == 0:
                             cell.fill = alt_fill
-                        if col_idx in (1, 3, 9, 10, 14):
+                        if col_idx in (1, 3, 9, 10, 15):
                             cell.alignment = Alignment(horizontal="center")
-                        elif col_idx in (11, 12, 13):
+                        elif col_idx in (11, 12, 13, 14):
                             cell.alignment = Alignment(horizontal="right")
                             cell.number_format = '#,##0'
 
@@ -1507,7 +1545,12 @@ class ReportSalesView(ctk.CTkFrame):
                 c_disc.alignment = Alignment(horizontal="right")
                 c_disc.number_format = '#,##0'
 
-                c_sub = ws.cell(row=sum_row_num, column=13, value=tot_subtotal_sum)
+                c_tax = ws.cell(row=sum_row_num, column=13, value=tot_tax_sum)
+                c_tax.font = Font(name="Arial", size=10, bold=True)
+                c_tax.alignment = Alignment(horizontal="right")
+                c_tax.number_format = '#,##0'
+
+                c_sub = ws.cell(row=sum_row_num, column=14, value=tot_subtotal_sum)
                 c_sub.font = Font(name="Arial", size=10, bold=True, color="15803D")
                 c_sub.alignment = Alignment(horizontal="right")
                 c_sub.number_format = '#,##0'
@@ -1520,7 +1563,7 @@ class ReportSalesView(ctk.CTkFrame):
             elif cur_mode == "items":
                 headers = [
                     "No", "Barcode SKU", "Nama Produk / Barang", "Kategori", "Satuan",
-                    "Jml Struk", "Total Qty Terjual", "Net Sales (Rp)", "HPP Modal (Rp)",
+                    "Jml Struk", "Total Qty Terjual", "Net Sales (Rp)", "PPN (Rp)", "HPP Modal (Rp)",
                     "Margin Sales (Rp)", "Margin (%)", "STD (Struk/Hari)", "SPD (Rp/Hari)",
                     "Kontribusi (%)"
                 ]
@@ -1551,6 +1594,7 @@ class ReportSalesView(ctk.CTkFrame):
                 tot_trxs_sum = 0
                 tot_qty_sum = 0
                 tot_sales_sum = 0
+                tot_tax_sum = 0
                 tot_cogs_sum = 0
                 tot_margin_sum = 0
                 tot_std_sum = 0
@@ -1560,6 +1604,7 @@ class ReportSalesView(ctk.CTkFrame):
                     trxs = int(it.get("total_trxs", 0))
                     q = int(it.get("total_qty", 0))
                     sales = float(it.get("total_sales", 0))
+                    tax_val = float(it.get("total_tax", 0))
                     cogs = float(it.get("total_cogs", 0))
                     margin_rp = float(it.get("margin_amount", sales - cogs))
                     margin_pct = float(it.get("margin_percent", 0))
@@ -1570,6 +1615,7 @@ class ReportSalesView(ctk.CTkFrame):
                     tot_trxs_sum += trxs
                     tot_qty_sum += q
                     tot_sales_sum += sales
+                    tot_tax_sum += tax_val
                     tot_cogs_sum += cogs
                     tot_margin_sum += margin_rp
                     tot_std_sum += std
@@ -1584,6 +1630,7 @@ class ReportSalesView(ctk.CTkFrame):
                         trxs,
                         q,
                         sales,
+                        tax_val,
                         cogs,
                         margin_rp,
                         f"{margin_pct:.1f}%",
@@ -1599,9 +1646,9 @@ class ReportSalesView(ctk.CTkFrame):
                         cell.border = thin_border
                         if idx % 2 == 0:
                             cell.fill = alt_fill
-                        if col_idx in (1, 4, 5, 6, 7, 11, 12, 14):
+                        if col_idx in (1, 4, 5, 6, 7, 12, 13, 15):
                             cell.alignment = Alignment(horizontal="center")
-                        elif col_idx in (8, 9, 10, 13):
+                        elif col_idx in (8, 9, 10, 11, 14):
                             cell.alignment = Alignment(horizontal="right")
                             cell.number_format = '#,##0'
 
@@ -1627,32 +1674,37 @@ class ReportSalesView(ctk.CTkFrame):
                 c_sales.alignment = Alignment(horizontal="right")
                 c_sales.number_format = '#,##0'
 
-                c_cogs = ws.cell(row=sum_row_num, column=9, value=tot_cogs_sum)
+                c_tax = ws.cell(row=sum_row_num, column=9, value=tot_tax_sum)
+                c_tax.font = Font(name="Arial", size=10, bold=True)
+                c_tax.alignment = Alignment(horizontal="right")
+                c_tax.number_format = '#,##0'
+
+                c_cogs = ws.cell(row=sum_row_num, column=10, value=tot_cogs_sum)
                 c_cogs.font = Font(name="Arial", size=10, bold=True)
                 c_cogs.alignment = Alignment(horizontal="right")
                 c_cogs.number_format = '#,##0'
 
-                c_margin = ws.cell(row=sum_row_num, column=10, value=tot_margin_sum)
+                c_margin = ws.cell(row=sum_row_num, column=11, value=tot_margin_sum)
                 c_margin.font = Font(name="Arial", size=10, bold=True, color="1E3A8A")
                 c_margin.alignment = Alignment(horizontal="right")
                 c_margin.number_format = '#,##0'
 
                 avg_margin_pct = (tot_margin_sum / tot_sales_sum * 100.0) if tot_sales_sum > 0 else 0.0
-                c_margin_pct = ws.cell(row=sum_row_num, column=11, value=f"{avg_margin_pct:.1f}%")
+                c_margin_pct = ws.cell(row=sum_row_num, column=12, value=f"{avg_margin_pct:.1f}%")
                 c_margin_pct.font = Font(name="Arial", size=10, bold=True)
                 c_margin_pct.alignment = Alignment(horizontal="center")
 
-                c_std = ws.cell(row=sum_row_num, column=12, value=round(tot_std_sum, 2))
+                c_std = ws.cell(row=sum_row_num, column=13, value=round(tot_std_sum, 2))
                 c_std.font = Font(name="Arial", size=10, bold=True)
                 c_std.alignment = Alignment(horizontal="center")
                 c_std.number_format = '#,##0.00'
 
-                c_spd = ws.cell(row=sum_row_num, column=13, value=tot_spd_sum)
+                c_spd = ws.cell(row=sum_row_num, column=14, value=tot_spd_sum)
                 c_spd.font = Font(name="Arial", size=10, bold=True)
                 c_spd.alignment = Alignment(horizontal="right")
                 c_spd.number_format = '#,##0'
 
-                c_pct = ws.cell(row=sum_row_num, column=14, value="100.00%")
+                c_pct = ws.cell(row=sum_row_num, column=15, value="100.00%")
                 c_pct.font = Font(name="Arial", size=10, bold=True)
                 c_pct.alignment = Alignment(horizontal="center")
 
@@ -1665,7 +1717,7 @@ class ReportSalesView(ctk.CTkFrame):
                 # Summary (per Nota)
                 headers = [
                     "No", "No. Struk Transaksi", "Tanggal & Jam", "Kasir", "Shift",
-                    "Pelanggan", "Total SKU", "Total Qty", "Grand Total (Rp)", "Metode Bayar", "Status"
+                    "Pelanggan", "Total SKU", "Total Qty", "DPP (Rp)", "PPN (Rp)", "Grand Total (Rp)", "Metode Bayar", "Status"
                 ]
                 last_col_letter = get_column_letter(len(headers))
 
@@ -1692,12 +1744,18 @@ class ReportSalesView(ctk.CTkFrame):
 
                 tot_sales_sum = 0
                 tot_qty_sum = 0
+                tot_dpp_sum = 0
+                tot_tax_sum = 0
 
                 for idx, t in enumerate(export_data, 1):
                     gt = float(t.get("grand_total", 0))
                     q = int(t.get("total_qty", 0))
+                    dpp_val = float(t.get("dpp", 0) or 0)
+                    tax_val = float(t.get("tax", 0) or 0)
                     tot_sales_sum += gt
                     tot_qty_sum += q
+                    tot_dpp_sum += dpp_val
+                    tot_tax_sum += tax_val
 
                     row_vals = [
                         idx,
@@ -1708,6 +1766,8 @@ class ReportSalesView(ctk.CTkFrame):
                         t.get("customer_name", "Umum"),
                         t.get("item_count", 0),
                         q,
+                        dpp_val,
+                        tax_val,
                         gt,
                         t.get("payment_method", "CASH"),
                         t.get("status", "COMPLETED")
@@ -1720,9 +1780,9 @@ class ReportSalesView(ctk.CTkFrame):
                         cell.border = thin_border
                         if idx % 2 == 0:
                             cell.fill = alt_fill
-                        if col_idx in (1, 3, 5, 7, 8, 10, 11):
+                        if col_idx in (1, 3, 5, 7, 8, 12, 13):
                             cell.alignment = Alignment(horizontal="center")
-                        elif col_idx == 9:
+                        elif col_idx in (9, 10, 11):
                             cell.alignment = Alignment(horizontal="right")
                             cell.number_format = '#,##0'
 
@@ -1739,7 +1799,17 @@ class ReportSalesView(ctk.CTkFrame):
                 cell_qty.alignment = Alignment(horizontal="center")
                 cell_qty.number_format = '#,##0'
 
-                cell_sales = ws.cell(row=sum_row_num, column=9, value=tot_sales_sum)
+                cell_dpp = ws.cell(row=sum_row_num, column=9, value=tot_dpp_sum)
+                cell_dpp.font = Font(name="Arial", size=10, bold=True)
+                cell_dpp.alignment = Alignment(horizontal="right")
+                cell_dpp.number_format = '#,##0'
+
+                cell_tax = ws.cell(row=sum_row_num, column=10, value=tot_tax_sum)
+                cell_tax.font = Font(name="Arial", size=10, bold=True)
+                cell_tax.alignment = Alignment(horizontal="right")
+                cell_tax.number_format = '#,##0'
+
+                cell_sales = ws.cell(row=sum_row_num, column=11, value=tot_sales_sum)
                 cell_sales.font = Font(name="Arial", size=10, bold=True, color="15803D")
                 cell_sales.alignment = Alignment(horizontal="right")
                 cell_sales.number_format = '#,##0'
