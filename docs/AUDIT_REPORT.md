@@ -2095,6 +2095,41 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
   - Profiling empiris runtime: waktu perpindahan kembali ke Dashboard terpangkas drastis dari **>300 ms** menjadi hanya **~40 ms** (~87% lebih cepat, transisi terasa instan).
   - Eksekusi unit test `tests/test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
 
+##### 14. Optimalisasi Real Estate Vertikal Dashboard: Eliminasi Header Toko Duplikat & Rampingkan Quick Action 8 Modul Esensial
+- **Temuan Pengguna**:
+  - Banner header toko di dalam kanvas dashboard (`_build_header_banner`) redundan karena identitas toko, nomor station POS, nama kasir, dan jam aktif sudah tersaji permanen di Top Bar utama aplikasi (`MainWindow.header_bar`).
+  - Tombol-tombol kartu Quick Action sebelumnya berukuran terlalu tinggi (~115 px untuk 2 baris bertumpuk judul + subtitle) sehingga mendesak area grafik tren penjualan per jam dan memotong tabel 10 produk terlaris serta 10 transaksi terakhir (hanya menampilkan 2 baris pada monitor kasir 1366x768).
+  - Pengguna meminta agar header toko dihilangkan, kartu diperkecil menjadi format kompak, dan difokuskan pada 8 menu yang paling sering digunakan: Buka/Tutup Shift, Tutup Harian (EOD), Penjualan (POS [F1]), Retur Penjualan, Master Produk, Pembelian & PO, Stok Opname (KKSO), dan Pembuatan Promosi.
+- **Akar Masalah (Root Cause)**:
+  1. Komponen `_build_header_banner` memakan ruang vertikal ~70 px untuk informasi yang sudah ada di Top Bar.
+  2. Kartu quick action dengan subtitle 2 baris memakan tinggi ~55–60 px per item (total 2 baris = ~115 px).
+  3. Total ruang vertikal terbuang sebelum mencapai grafik analitis dan tabel operasional mencapai ~185 px, menyebabkan tabel terpotong dan memaksa operator melakukan scroll ke bawah.
+- **Implementasi Perbaikan**:
+  1. [`desktop/views/dashboard_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/dashboard_view.py):
+     - Menghilangkan `_build_header_banner` seutuhnya dari alur render kanvas dashboard (menghemat ruang vertikal **~70 px**).
+     - Merampingkan `_create_quick_action_card` menjadi format kartu horizontal kompak (*single-line pill*, tinggi **~26 px**, padding `SP_8, SP_4`, font 8 bold + emoji 10) tanpa teks subjudul yang bertumpuk (menghemat ruang vertikal **~55 px**).
+     - Menetapkan 8 menu operasional esensial yang sering digunakan:
+       1. 🛒 `pos` (**Kasir Penjualan [F1]**)
+       2. 🔄 `sales_return` (**Retur Penjualan**)
+       3. ⏱️ `shift` (**Buka / Tutup Shift**)
+       4. 📊 `eod` (**Tutup Harian (EOD)**)
+       5. 📦 `master_products` (**Master Produk & Barcode**)
+       6. 📥 `procurement` (**Pembelian & PO**)
+       7. 📋 `inventory` (**Stok Opname (KKSO)**)
+       8. 🏷️ `master_promos` (**Pembuatan Promosi**)
+     - Mengintegrasikan status waktu sinkronisasi (`lbl_last_sync`) dan tombol `"Segarkan [F5]"` (`btn_refresh`) langsung ke sisi kanan baris header Quick Launcher (0 baris vertikal tambahan).
+     - Menghilangkan konfigurasi `lbl_title` dan `lbl_subinfo` pada metode `load_data()` agar bersih dari panggilan atribut widget yang telah ditiadakan.
+     - **Total Penghematan Ruang Vertikal: >125 px**, memastikan grafik tren penjualan linear dan tabel 8 baris produk terlaris / transaksi kasir tampil utuh tanpa terpotong pada monitor standar.
+  2. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md): Memperbarui Bab 8.8 Point 7 dengan standar eliminasi header toko duplikat, Quick Action Launcher kompak 8 menu esensial, dan penghematan ruang vertikal >125 px.
+- **Uji Regresi & Verifikasi Otomatis**:
+  - `python -m py_compile desktop/views/dashboard_view.py` -> **Exit Code 0 (Bebas Syntax Error)**.
+  - Eksekusi unit test `tests/test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
+  - Rebuild seluruh paket distribusi resmi via `tools/build_all_distributions.py`:
+    - `dist/TOKOKU_POS_Server_Setup.exe` (54.83 MB)
+    - `dist/TOKOKU_POS_Client_Setup.exe` (40.43 MB)
+    - `dist/TOKOKU_POS_Update_Setup.exe` (40.43 MB)
+    - `dist/TOKOKU_POS_Update.zip` (55.15 MB)
+
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh
 - **Kompilasi Seluruh GUI View, Router & Helper**:
   `python -m py_compile desktop/config.py app/routers/shift_router.py desktop/main_window.py desktop/styles.py desktop/views/pos_view.py desktop/views/shift_view.py desktop/views/standby_dialog.py desktop/views/station_config_dialog.py desktop/views/database_config_dialog.py desktop/views/dashboard_view.py desktop/views/about_dialog.py desktop/thermal_printer.py desktop/views/accounting_shared_view.py desktop/views/report_tax_recap_view.py desktop/views/accounting_coa_view.py desktop/views/accounting_journal_view.py desktop/navigation_registry.py tests/test_active_shift_resilience.py tests/test_ui_phase4_master_and_auxiliary_dialogs.py tests/test_feature_registry_single_source_of_truth.py` -> **Exit Code 0 (Bebas Syntax Error)**

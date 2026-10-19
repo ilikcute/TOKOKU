@@ -535,9 +535,21 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
    * **State Guard Zoomed Otomatis**: Binding event `<Configure>` (`_guard_window_state`) dan jadwal berlapis (100ms, 250ms, 500ms) secara aktif mengawasi status jendela; jika sistem mendeteksi jendela berpindah ke status `normal` di luar mode kiosk, jendela akan seketika dikembalikan secara otomatis ke status `zoomed`.
    * **Protokol Penutupan Aplikasi**: Tombol Close (`X`) tetap aktif dan terikat ke protokol `WM_DELETE_WINDOW` yang memicu dialog konfirmasi keluar terverifikasi (`_do_exit_app`), memastikan kasir tidak keluar tanpa sengaja atau meninggalkan sesi aktif tanpa logout/tutup shift. Saat jendela ditutup, `destroy()` merestorasi window procedure asli secara bersih.
 
-7. **Standar Tata Letak Layar Penuh (Full-Width), Quick Action Launcher Dashboard, & TTL Cache 30 Detik (`MainWindow` & `DashboardView`)**:
+7. **Standar Tata Letak Layar Penuh (Full-Width), Quick Action Launcher Kompak, & TTL Cache 30 Detik (`MainWindow` & `DashboardView`)**:
    * **Arsitektur Tanpa Sidebar Fisik (Zero-Sidebar Reflow)**: Sidebar kiri permanen ditiadakan untuk memberikan ruang pandang 100% penuh (Full-Width) bagi monitor kasir (1366x768). Seluruh navigasi hierarkis lengkap dipusatkan di **Top Menu Bar** (11 kategori menu berkode angka), sedangkan tombol `[⬅ Menu Utama (Dashboard)]` di content topbar memfasilitasi alur kerja kembali yang seragam.
-   * **Dashboard Quick Action Launcher**: Pada layar utama Dashboard, baris atas disajikan kartu pintasan cepat (*Quick Action Cards*) 8 modul operasional utama (Kasir POS [F1], Master Produk, Pembelian & PO, Retur Penjualan, Shift Kasir, Stok Opname, Laporan, Pengaturan Toko) dengan aksen warna ramah visual dan dukungan touchscreen.
+   * **Eliminasi Banner Header Toko Duplikat**: Banner judul toko di dalam kanvas dashboard ditiadakan karena nama toko, station POS, operator kasir, dan jam aktif telah tersaji permanen di bilah atas aplikasi (`MainWindow.header_bar`), menghemat ruang vertikal sebesar **~70 px**.
+   * **Quick Action Launcher Kompak (Hemat Ruang Vertikal)**:
+     * Menyajikan 8 menu operasional paling sering digunakan dalam format kartu horizontal ramping (*single-line pill*, tinggi **~26 px**, menghemat **~55 px**):
+       1. 🛒 `pos` (**Kasir Penjualan [F1]**)
+       2. 🔄 `sales_return` (**Retur Penjualan**)
+       3. ⏱️ `shift` (**Buka / Tutup Shift**)
+       4. 📊 `eod` (**Tutup Harian / EOD**)
+       5. 📦 `master_products` (**Master Produk**)
+       6. 📥 `procurement` (**Pembelian & PO**)
+       7. 📋 `inventory` (**Stok Opname KKSO**)
+       8. 🏷️ `master_promos` (**Pembuatan Promosi**)
+     * Status sinkronisasi (*"Diperbarui: [Waktu] WIB"*) dan tombol `"Segarkan [F5]"` diintegrasikan langsung pada sisi kanan baris header Quick Launcher (0 baris vertikal tambahan).
+     * **Total Penghematan Ruang Vertikal: >125 px**, memastikan grafik tren penjualan linear dan tabel 8 baris produk terlaris / transaksi kasir tampil utuh tanpa terpotong pada monitor standar.
    * **TTL Cache 30 Detik & Pintasan Segarkan [F5]**:
      * Pemanggilan `DashboardView.load_data(force=False)` menerapkan TTL cache 30 detik: jika pengguna beralih bolak-balik antara POS dan Dashboard dalam rentang <30 detik, data analitik tidak di-fetch ulang ke database sehingga perpindahan terjadi instan dalam **<45 ms**.
      * Tombol `"Segarkan [F5]"` dan pintasan keyboard global `<F5>` disediakan untuk memicu pembaruan paksa (`load_data(force=True)`) kapan saja dibutuhkan.
