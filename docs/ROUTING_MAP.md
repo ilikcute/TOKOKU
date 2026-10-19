@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 68 fitur menu · 94 kelas form/view · 164 method `api_client` · 171 endpoint di 16 router · 44 model tabel.
+**Ringkasan:** 71 fitur menu · 97 kelas form/view · 167 method `api_client` · 174 endpoint di 16 router · 44 model tabel.
 
 ## 0. Alur satu klik
 
@@ -141,6 +141,9 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Laporan Rekapitulasi Mutasi Stok <br>`report_movement_summary` | `report_movement_summary` | `views/report_movement_summary_view.py:38` **ReportMovementSummaryView** | DatePickerModal | 2 |  |
 |  Laporan Hasil Stock Opname (KKSO) <br>`report_kkso` | `inventory_kkso_report` | `views/report_kkso_view.py:30` **ReportKKSOView** | KKSODocumentPreviewDialog, KKSOReconciliationDialog, KKSORevisionDialog, KKSORevisionHistoryDialog | 5 |  |
 |  Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan) <br>`report_financial` | `report_financial` | `views/report_financial_view.py:64` **ReportFinancialView** | DatePickerModal | 8 |  |
+|  Laporan Analisis Pareto ABC & Kontribusi Margin <br>`report_product_abc` | `report_sales`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
+|  Laporan Barang Mati & Slow-Moving (Modal Tertahan) <br>`report_dead_stock` | `report_stock_card`, `inventory_stock_view`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
+|  Laporan Audit Kinerja Kasir & Anomali Transaksi <br>`report_cashier_audit` | `shift_close`, `eod_z_report`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
 
 ### About
 
@@ -369,7 +372,7 @@ _Halaman Dashboard Utama - Executive Analytics & Live Operational Reporting_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:18` get_dashboard_summary() | dashboard_analytics | PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, categories, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transactions |
+| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:19` get_dashboard_summary() | dashboard_analytics | PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, categories, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transactions |
 
 ### `desktop/views/database_config_dialog.py`
 
@@ -397,7 +400,7 @@ _⚡ ADMIN-ONLY MODAL: Reset Database Toko & Restore Default Roles/Users._
 
 **DatePickerModal** — Dialog / Modal · baris 33 · turunan dari `tk.Toplevel`
 _Modern, lightweight Tkinter calendar date picker modal._
-- Dibuka dari: `AccountingAPView`, `AccountingARView`, `AccountingJournalView`, `ManualJournalModal`, `AccountingLedgerView`, `EODView`, `MasterCustomerView`, `MasterPromoView`, `ProcurementGRView`, `ProcurementPOView`, `ProcurementPRView`, `ReportFinancialView`, `ReportMovementSummaryView`, `ReportPurchaseBPBView`, `ReportPurchaseReturnView`, `ReportSalesReturnView`, `ReportSalesView`, `ReportStockCardView`, `ReportTaxRecapView`
+- Dibuka dari: `AccountingAPView`, `AccountingARView`, `AccountingJournalView`, `ManualJournalModal`, `AccountingLedgerView`, `EODView`, `MasterCustomerView`, `MasterPromoView`, `ProcurementGRView`, `ProcurementPOView`, `ProcurementPRView`, `ReportCashierAuditView`, `ReportFinancialView`, `ReportMovementSummaryView`, `ReportProductABCView`, `ReportPurchaseBPBView`, `ReportPurchaseReturnView`, `ReportSalesReturnView`, `ReportSalesView`, `ReportStockCardView`, `ReportTaxRecapView`
 
 ### `desktop/views/eod_view.py`
 
@@ -859,6 +862,25 @@ _⚡ Modern StandardModal: Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Per
 _⚡ Modern StandardModal: Dialog CRUD Template & Tampilan Nota Kasir Thermal (58mm & 80mm)_
 - Dibuka dari: `MainWindow`
 
+### `desktop/views/report_cashier_audit_view.py`
+
+**ReportCashierAuditView** — View (halaman) · baris 27 · turunan dari `tk.Frame`
+_🔍 View Laporan Audit Kinerja Kasir & Deteksi Anomali Transaksi (Loss Prevention)._
+- Membuka: `DatePickerModal`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `get_cashier_audit()` | `GET /api/dashboard/analytics/cashier-audit` | `dashboard_router.py:573` get_cashier_audit_analysis() | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users |
+
+### `desktop/views/report_dead_stock_view.py`
+
+**ReportDeadStockView** — View (halaman) · baris 26 · turunan dari `tk.Frame`
+_📦 View Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan)._
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `get_dead_stock()` | `GET /api/dashboard/analytics/dead-stock` | `dashboard_router.py:438` get_dead_stock_analysis() | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units |
+
 ### `desktop/views/report_financial_view.py`
 
 **ReportFinancialView** — View (halaman) · baris 64 · turunan dari `ctk.CTkFrame`
@@ -897,6 +919,16 @@ _📊 View Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary Repor
 |---|---|---|---|---|
 | `get_daily_stock_balances()` | `GET /api/inventory/daily-balances` | `inventory_router.py:1416` get_daily_stock_balances_api() | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances |
 | `get_monthly_stock_balances()` | `GET /api/inventory/monthly-balances` | `inventory_router.py:1480` get_monthly_stock_balances_api() | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products |
+
+### `desktop/views/report_product_abc_view.py`
+
+**ReportProductABCView** — View (halaman) · baris 27 · turunan dari `tk.Frame`
+_📊 View Laporan Analisis Pareto ABC & Kontribusi Margin Produk._
+- Membuka: `DatePickerModal`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `get_abc_analysis()` | `GET /api/dashboard/analytics/abc-analysis` | `dashboard_router.py:306` get_product_abc_analysis() | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units |
 
 ### `desktop/views/report_purchase_bpb_view.py`
 
@@ -1138,7 +1170,10 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/dashboard/summary` | `get_dashboard_summary()` :18 | dashboard_analytics | PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, categories, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transactions | DashboardView |
+| `GET /api/dashboard/summary` | `get_dashboard_summary()` :19 | dashboard_analytics | PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, categories, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transactions | DashboardView |
+| `GET /api/dashboard/analytics/abc-analysis` | `get_product_abc_analysis()` :306 | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units | ReportProductABCView |
+| `GET /api/dashboard/analytics/dead-stock` | `get_dead_stock_analysis()` :438 | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units | ReportDeadStockView |
+| `GET /api/dashboard/analytics/cashier-audit` | `get_cashier_audit_analysis()` :573 | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users | ReportCashierAuditView |
 
 ### `app/routers/eod_router.py`
 
@@ -1331,13 +1366,11 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 ## 4. Temuan pemeriksaan otomatis
 
-- ✅ **Permission key di menu vs permissions_registry** — Semua permission key yang dipakai menu sudah terdaftar di app/permissions_registry.py.
+- ⚠️ **Permission key di menu vs permissions_registry** — Permission key dipakai menu tapi TIDAK ada di permissions_registry: report_dead_stock→inventory_stock_view
 - ℹ️ **Permission tidak dipakai menu, tapi dicek langsung di kode** — inventory_opname_cancel, inventory_opname_count, inventory_opname_finalize, inventory_opname_start, pos_history, pos_void, purchase_request_approval — bukan lewat FEATURE_REGISTRY (mis. dicek di dalam view).
 - ✅ **Aksi menu tanpa handler di MainWindow** — Semua 'action' di FEATURE_REGISTRY punya handler (method atau cabang if/elif di MainWindow).
 - ⚠️ **Field 'loader' di FEATURE_REGISTRY tidak dipakai** — Field ini hanya disalin ke TAB_DEFINITIONS dan tidak pernah dipanggil. Yang menentukan adalah if/elif di MainWindow.switch_to_tab (pos→load_catalog, shift→refresh_shift_ui, procurement→load_all_data, lainnya→load_data bila ada).
     - `pos`: registry menulis loader `load_pos`, padahal yang dipanggil `switch_to_tab` = `load_catalog` (POSView.load_catalog)
-    - `report_stock_card`: ReportStockCardView tidak punya method `load_data()`, jadi tidak ada auto-refresh saat tab dibuka ulang (data hanya dimuat dari __init__ / tombol Refresh)
-    - `report_kkso`: ReportKKSOView tidak punya method `load_data()`, jadi tidak ada auto-refresh saat tab dibuka ulang (data hanya dimuat dari __init__ / tombol Refresh)
 - ℹ️ **15 endpoint backend tidak dipanggil oleh desktop/api_client.py** — Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.
     - GET /api/accounting/accounts → accounting_router.py:1197 list_accounts()
     - POST /api/accounting/accounts → accounting_router.py:1223 create_account()
@@ -1354,7 +1387,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:156 get_supplier()
     - GET /api/products/units/list → product_router.py:394 list_standard_units()
     - GET /api/products/{product_id} → product_router.py:1135 get_product()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 164 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 167 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 

@@ -756,6 +756,31 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["financial_reports", "financial_statement"]
         }
     },
+    "report_product_abc": {
+        "title": "Laporan Analisis Pareto ABC & Kontribusi Margin",
+        "icon": "",
+        "perm": ["report_sales", "dashboard_analytics"],
+        "category": "Laporan-laporan",
+        "tab": "report_product_abc",
+        "separator_before": True,
+        "action": "_open_report_product_abc"
+    },
+    "report_dead_stock": {
+        "title": "Laporan Barang Mati & Slow-Moving (Modal Tertahan)",
+        "icon": "",
+        "perm": ["report_stock_card", "inventory_stock_view", "dashboard_analytics"],
+        "category": "Laporan-laporan",
+        "tab": "report_dead_stock",
+        "action": "_open_report_dead_stock"
+    },
+    "report_cashier_audit": {
+        "title": "Laporan Audit Kinerja Kasir & Anomali Transaksi",
+        "icon": "",
+        "perm": ["shift_close", "eod_z_report", "dashboard_analytics"],
+        "category": "Laporan-laporan",
+        "tab": "report_cashier_audit",
+        "action": "_open_report_cashier_audit"
+    },
 
     # -------------------------------------------------------------------------
     # 11. About & Bantuan
@@ -927,7 +952,8 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": [
             "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
             "report_purchase_return", "report_accounting_ap", "report_accounting_ar", "report_tax",
-            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso", "report_financial"
+            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso", "report_financial",
+            "report_product_abc", "report_dead_stock", "report_cashier_audit"
         ]
     },
     {

@@ -941,6 +941,9 @@ class MainWindow(tk.Tk):
             "report_kkso": self._open_kkso_report_dialog,
             "report_accounting_ap": self._open_report_accounting_ap,
             "report_accounting_ar": self._open_report_accounting_ar,
+            "report_product_abc": self._open_report_product_abc,
+            "report_dead_stock": self._open_report_dead_stock,
+            "report_cashier_audit": self._open_report_cashier_audit,
         }
 
         if tab_name not in self.views and tab_name not in standalone_dispatch:
@@ -1864,6 +1867,39 @@ class MainWindow(tk.Tk):
             ReportSalesView,
             init_kwargs={"initial_mode": "items"},
             on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("items")
+        )
+
+    def _open_report_product_abc(self):
+        """Membuka laporan analisis Pareto ABC & kontribusi margin produk."""
+        if not self._guard(feature_key="report_product_abc"):
+            return
+        from desktop.views.report_product_abc_view import ReportProductABCView
+        self.open_standalone_report(
+            "report_product_abc",
+            "ANALISIS PARETO ABC & KONTRIBUSI MARGIN PRODUK",
+            ReportProductABCView
+        )
+
+    def _open_report_dead_stock(self):
+        """Membuka laporan barang mati & slow-moving inventory (modal tertahan)."""
+        if not self._guard(feature_key="report_dead_stock"):
+            return
+        from desktop.views.report_dead_stock_view import ReportDeadStockView
+        self.open_standalone_report(
+            "report_dead_stock",
+            "ANALISIS BARANG MATI & SLOW-MOVING INVENTORY",
+            ReportDeadStockView
+        )
+
+    def _open_report_cashier_audit(self):
+        """Membuka laporan audit kinerja kasir & anomali transaksi (loss prevention)."""
+        if not self._guard(feature_key="report_cashier_audit"):
+            return
+        from desktop.views.report_cashier_audit_view import ReportCashierAuditView
+        self.open_standalone_report(
+            "report_cashier_audit",
+            "AUDIT KINERJA KASIR & ANOMALI TRANSAKSI",
+            ReportCashierAuditView
         )
 
 FONT_NAME = "Segoe UI"

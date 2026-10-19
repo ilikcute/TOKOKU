@@ -458,7 +458,7 @@ Seluruh tombol wajib dibuat menggunakan `UIButton` atau factory helper `create_b
    * Dilengkapi topbar konsisten utilitas berisi tombol **Tutup Laporan [Esc]**, badge penanda modul `📊 JENDELA LAPORAN RESMI (STANDALONE)`, serta instance view laporan yang mengisi penuh area jendela (`fill="both", expand=True`).
 2. **Pengecekan Singleton (`_open_report_windows` — Tidak Bisa Dibuka 2 Kali)**:
    * `MainWindow` memelihara dictionary `self._open_report_windows: Dict[str, tk.Toplevel] = {}`.
-   * Saat pengguna mengklik menu laporan dengan kunci `report_key` (seperti `"report_sales"`, `"report_sales_return"`, `"report_purchase_bpb"`, `"report_purchase_return"`, `"report_accounting_ap"`, `"report_accounting_ar"`, `"report_tax_recap"`, `"report_stock_inventory"`, `"report_stock_card"`, `"report_movement_summary"`, `"report_kkso"`, `"report_financial"`):
+   * Saat pengguna mengklik menu laporan dengan kunci `report_key` (seperti `"report_sales"`, `"report_sales_return"`, `"report_purchase_bpb"`, `"report_purchase_return"`, `"report_accounting_ap"`, `"report_accounting_ar"`, `"report_tax_recap"`, `"report_stock_inventory"`, `"report_stock_card"`, `"report_movement_summary"`, `"report_kkso"`, `"report_financial"`, `"report_product_abc"`, `"report_dead_stock"`, `"report_cashier_audit"`):
      * **Jika `report_key` SUDAH TERBUKA** (`is_widget_alive(existing_win)` bernilai `True`): Sistem **dilarang membuat jendela baru**. Sistem memfokuskan jendela yang sudah ada ke paling depan (`existing_win.deiconify()`, `existing_win.state("zoomed")`, `existing_win.lift()`, `existing_win.focus_force()`) dan memperbarui mode laporan bila diperlukan.
      * **Jika `report_key` BELUM TERBUKA**: Sistem membuat `tk.Toplevel` baru dalam mode `state("zoomed")`, menyimpannya di `self._open_report_windows[report_key] = win`, dan mengikat `WM_DELETE_WINDOW` serta `<Escape>` untuk menghapus key tersebut saat jendela ditutup.
 
@@ -501,7 +501,14 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
      - Seluruh dialog ini mematuhi standar form grid 2 kolom Bab 8.2 & 8.3 (`FORM_ROW_PADY = 8, FORM_LABEL_WIDTH = 160, FIELD_GAP_X = 10`), serta divalidasi oleh test suite `test_auxiliary_dialogs_inherit_standard_modal`.
 
 3. **Kategori 3: Laporan Analitis Formal & Dokumen Audit Cetak (Wajib Standalone Full Screen via `_open_report_windows`)**:
-   * **Cakupan Modul**: Khusus **Menu J. Laporan-laporan** (`report_sales`, `report_sales_detail`, `report_sales_items`, `report_sales_return`, `report_purchase_bpb`, `report_purchase_return`, `report_stock_card`, `report_movement_summary`, `report_kkso`, `report_financial`, `report_accounting_ap`, `report_accounting_ar`, `report_tax`).
+   * **Cakupan Modul**: Khusus **Menu J. Laporan-laporan**:
+     - Laporan Transaksi & Pajak: `report_sales` (Summary/Details/Items), `report_sales_return`, `report_purchase_bpb`, `report_purchase_return`, `report_tax`.
+     - Laporan Buku Pembantu & Persediaan: `report_accounting_ap`, `report_accounting_ar`, `report_stock_card`, `report_movement_summary`, `report_kkso`.
+     - Laporan Keuangan SAK EMKM: `report_financial` (Neraca, Laba Rugi, Ekuitas, Arus Kas, CALK).
+     - **Laporan Analitis & Pengambilan Keputusan Bisnis Retail (Business Intelligence)**:
+       1. `report_product_abc` (`ReportProductABCView` — Analisis Pareto ABC Omset & Margin Laba Kotor).
+       2. `report_dead_stock` (`ReportDeadStockView` — Analisis Barang Mati & Slow-Moving Inventory / Modal Tertahan).
+       3. `report_cashier_audit` (`ReportCashierAuditView` — Audit Kinerja Kasir, Selisih Kas Laci, Void, & Loss Prevention).
    * **Perilaku Wajib**: Dibuka sebagai jendela mandiri `tk.Toplevel` berlayar penuh (`state("zoomed")`) dengan *Singleton Guard* (Bab 8.7), sehingga dokumen analitis dan tabel audit berkolom lebar dapat ditinjau secara mendalam atau ditempatkan di layar monitor kedua tanpa mengganggu operasi kasir pada layar utama.
 
 4. **Aturan Baku Pencegahan Redundansi Header Judul (Anti-Title Redundancy)**:

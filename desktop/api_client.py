@@ -1080,6 +1080,27 @@ class APIClient:
     def get_dashboard_summary(self, store_id=None):
         return self.request("GET", "/api/dashboard/summary", params={"store_id": store_id})
 
+    def get_abc_analysis(self, store_id=None, start_date=None, end_date=None, category_id=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        if category_id: params["category_id"] = category_id
+        return self.request("GET", "/api/dashboard/analytics/abc-analysis", params=params)
+
+    def get_dead_stock(self, store_id=None, days_threshold=60, category_id=None):
+        params = {"days_threshold": days_threshold}
+        if store_id: params["store_id"] = store_id
+        if category_id: params["category_id"] = category_id
+        return self.request("GET", "/api/dashboard/analytics/dead-stock", params=params)
+
+    def get_cashier_audit(self, store_id=None, start_date=None, end_date=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        return self.request("GET", "/api/dashboard/analytics/cashier-audit", params=params)
+
     # --- RBAC & USER MANAGEMENT ---
     def get_available_permissions(self):
         return self.request("GET", "/api/auth/permissions/list")

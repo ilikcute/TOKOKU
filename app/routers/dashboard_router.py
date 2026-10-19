@@ -8,9 +8,10 @@ from app.database import get_db
 from app.models import (
     Transaction, TransactionDetail, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
-    PaymentMethodEnum
+    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn
 )
 from app.auth import require_permission
+from app.timezone import get_today_wib
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 
@@ -295,3 +296,414 @@ def get_dashboard_summary(
         "top_selling_products": top_list,
         "recent_transactions": recent_list
     }
+
+
+# =============================================================================
+# RETAIL BUSINESS INTELLIGENCE & MANAGERIAL DECISION REPORTS
+# =============================================================================
+
+@router.get("/analytics/abc-analysis")
+def get_product_abc_analysis(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    category_id: Optional[int] = None,
+    current_user: User = Depends(require_permission(["dashboard_analytics", "report_sales"])),
+    db: Session = Depends(get_db)
+):
+    """
+    📊 Laporan Analisis Pareto ABC & Kontribusi Margin Produk.
+    Mengklasifikasikan produk berdasarkan kontribusi kumulatif pendapatan:
+    - Kelas A: Produk pilar utama (kumulatif s.d. 80% omset)
+    - Kelas B: Produk pendukung (kumulatif 80% - 95% omset)
+    - Kelas C: Produk ekor panjang / long-tail (kumulatif 95% - 100% omset)
+    """
+    today = get_today_wib()
+    if not start_date:
+        start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
+    else:
+        start_dt = datetime.combine(datetime.strptime(start_date, "%Y-%m-%d").date(), datetime.min.time())
+    
+    if not end_date:
+        end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
+    else:
+        end_dt = datetime.combine(datetime.strptime(end_date, "%Y-%m-%d").date() + timedelta(days=1), datetime.min.time())
+
+    query = db.query(
+        Product.id.label("product_id"),
+        Product.barcode.label("barcode"),
+        Product.name.label("name"),
+        Category.name.label("category_name"),
+        Unit.name.label("unit_name"),
+        func.coalesce(func.sum(TransactionDetail.qty), 0).label("qty_sold"),
+        func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("gross_sales"),
+        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("total_cogs")
+    ).select_from(TransactionDetail)\
+     .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
+     .join(Product, TransactionDetail.product_id == Product.id)\
+     .outerjoin(Category, Product.category_id == Category.id)\
+     .outerjoin(Unit, Product.unit_id == Unit.id)\
+     .filter(
+         Transaction.created_at >= start_dt,
+         Transaction.created_at < end_dt,
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"])
+     )
+    
+    if store_id:
+        query = query.filter(Transaction.store_id == store_id)
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+        
+    results = query.group_by(Product.id, Product.barcode, Product.name, Category.name, Unit.name)\
+                   .order_by(desc("gross_sales")).all()
+
+    total_sales = sum(float(r.gross_sales or 0) for r in results)
+    total_qty = sum(int(r.qty_sold or 0) for r in results)
+    total_cogs = sum(float(r.total_cogs or 0) for r in results)
+    total_profit = total_sales - total_cogs
+    overall_margin = round((total_profit / total_sales * 100), 2) if total_sales > 0 else 0.0
+
+    items = []
+    cum_sales = 0.0
+    class_a_count = 0
+    class_b_count = 0
+    class_c_count = 0
+    class_a_sales = 0.0
+    class_b_sales = 0.0
+    class_c_sales = 0.0
+
+    for idx, r in enumerate(results):
+        sales = float(r.gross_sales or 0)
+        cogs = float(r.total_cogs or 0)
+        profit = sales - cogs
+        margin_pct = round((profit / sales * 100), 2) if sales > 0 else 0.0
+        
+        cum_sales += sales
+        cum_pct = round((cum_sales / total_sales * 100), 2) if total_sales > 0 else 100.0
+
+        if cum_pct <= 80.0 or idx == 0:
+            abc_class = "A"
+            class_a_count += 1
+            class_a_sales += sales
+        elif cum_pct <= 95.0:
+            abc_class = "B"
+            class_b_count += 1
+            class_b_sales += sales
+        else:
+            abc_class = "C"
+            class_c_count += 1
+            class_c_sales += sales
+
+        items.append({
+            "product_id": r.product_id,
+            "barcode": r.barcode,
+            "name": r.name,
+            "category": r.category_name or "Umum",
+            "unit": r.unit_name or "PCS",
+            "qty_sold": int(r.qty_sold or 0),
+            "gross_sales": sales,
+            "total_cogs": cogs,
+            "gross_profit": profit,
+            "margin_pct": margin_pct,
+            "cum_sales": round(cum_sales, 2),
+            "cum_pct": cum_pct,
+            "abc_class": abc_class
+        })
+
+    return {
+        "start_date": start_dt.strftime("%Y-%m-%d"),
+        "end_date": (end_dt - timedelta(days=1)).strftime("%Y-%m-%d"),
+        "summary": {
+            "total_skus": len(items),
+            "total_qty": total_qty,
+            "total_sales": round(total_sales, 2),
+            "total_cogs": round(total_cogs, 2),
+            "total_profit": round(total_profit, 2),
+            "overall_margin_pct": overall_margin,
+            "class_a_count": class_a_count,
+            "class_a_sales": round(class_a_sales, 2),
+            "class_a_pct": round(class_a_sales / total_sales * 100, 1) if total_sales > 0 else 0.0,
+            "class_b_count": class_b_count,
+            "class_b_sales": round(class_b_sales, 2),
+            "class_b_pct": round(class_b_sales / total_sales * 100, 1) if total_sales > 0 else 0.0,
+            "class_c_count": class_c_count,
+            "class_c_sales": round(class_c_sales, 2),
+            "class_c_pct": round(class_c_sales / total_sales * 100, 1) if total_sales > 0 else 0.0,
+        },
+        "items": items
+    }
+
+
+@router.get("/analytics/dead-stock")
+def get_dead_stock_analysis(
+    store_id: Optional[int] = None,
+    days_threshold: int = Query(60, ge=7, le=365),
+    category_id: Optional[int] = None,
+    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_stock_view"])),
+    db: Session = Depends(get_db)
+):
+    """
+    📦 Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan).
+    Mengidentifikasi barang dengan stok fisik > 0 yang tidak bergerak selama N hari.
+    Memberikan rekomendasi aksi bisnis (Clearance, Bundle Promo, Retur Supplier, Delisting).
+    """
+    today = get_today_wib()
+    
+    last_sale_sub = db.query(
+        TransactionDetail.product_id,
+        func.max(Transaction.created_at).label("last_sold_at")
+    ).join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
+     .filter(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]))
+    
+    if store_id:
+        last_sale_sub = last_sale_sub.filter(Transaction.store_id == store_id)
+        
+    last_sale_sub = last_sale_sub.group_by(TransactionDetail.product_id).subquery()
+
+    query = db.query(
+        Product.id.label("product_id"),
+        Product.barcode.label("barcode"),
+        Product.name.label("name"),
+        Product.created_at.label("product_created_at"),
+        Category.name.label("category_name"),
+        Unit.name.label("unit_name"),
+        RackShelf.code.label("rack_code"),
+        func.coalesce(ProductStock.stock_qty, 0).label("stock_qty"),
+        func.coalesce(ProductAvgCost.avg_cost, Product.buy_price, 0.0).label("unit_cost"),
+        last_sale_sub.c.last_sold_at
+    ).select_from(Product)\
+     .join(ProductStock, Product.id == ProductStock.product_id)\
+     .outerjoin(Category, Product.category_id == Category.id)\
+     .outerjoin(Unit, Product.unit_id == Unit.id)\
+     .outerjoin(RackShelf, ProductStock.rack_shelf_id == RackShelf.id)\
+     .outerjoin(ProductAvgCost, and_(Product.id == ProductAvgCost.product_id, ProductStock.warehouse_store_id == ProductAvgCost.store_id))\
+     .outerjoin(last_sale_sub, Product.id == last_sale_sub.c.product_id)\
+     .filter(
+         ProductStock.stock_qty > 0,
+         Product.is_active == True
+     )
+
+    if store_id:
+        query = query.filter(ProductStock.warehouse_store_id == store_id)
+    if category_id:
+        query = query.filter(Product.category_id == category_id)
+
+    rows = query.all()
+
+    items = []
+    total_dead_capital = 0.0
+    total_dead_qty = 0
+    category_trapped = {}
+    tier_counts = {"30_days": 0, "60_days": 0, "90_days": 0, "never_sold": 0}
+
+    for r in rows:
+        last_dt = r.last_sold_at
+        if last_dt is not None:
+            last_date = last_dt.date() if isinstance(last_dt, datetime) else last_dt
+            days_inactive = (today - last_date).days
+            never_sold = False
+            last_sold_str = last_date.strftime("%Y-%m-%d")
+        else:
+            created_dt = r.product_created_at or datetime.combine(today - timedelta(days=days_threshold + 1), datetime.min.time())
+            created_date = created_dt.date() if isinstance(created_dt, datetime) else created_dt
+            days_inactive = max(1, (today - created_date).days)
+            never_sold = True
+            last_sold_str = "Belum Pernah"
+
+        if days_inactive < days_threshold:
+            continue
+
+        stock_qty = int(r.stock_qty or 0)
+        unit_cost = float(r.unit_cost or 0)
+        trapped_val = round(stock_qty * unit_cost, 2)
+
+        total_dead_capital += trapped_val
+        total_dead_qty += stock_qty
+
+        cat_name = r.category_name or "Umum"
+        category_trapped[cat_name] = category_trapped.get(cat_name, 0.0) + trapped_val
+
+        if never_sold:
+            recommendation = "Evaluasi Display / Delisting"
+            tier_counts["never_sold"] += 1
+        elif days_inactive >= 90:
+            recommendation = "Clearance Sale / Retur Supplier"
+            tier_counts["90_days"] += 1
+        elif days_inactive >= 60:
+            recommendation = "Bundle Promo / Diskon Khusus"
+            tier_counts["60_days"] += 1
+        else:
+            recommendation = "Reposisi Rak / Cek Visibilitas"
+            tier_counts["30_days"] += 1
+
+        items.append({
+            "product_id": r.product_id,
+            "barcode": r.barcode,
+            "name": r.name,
+            "category": cat_name,
+            "unit": r.unit_name or "PCS",
+            "rack_code": r.rack_code or "-",
+            "stock_qty": stock_qty,
+            "unit_cost": unit_cost,
+            "trapped_capital": trapped_val,
+            "last_sold_date": last_sold_str,
+            "days_inactive": days_inactive,
+            "never_sold": never_sold,
+            "recommendation": recommendation
+        })
+
+    items.sort(key=lambda x: x["trapped_capital"], reverse=True)
+    top_cat = max(category_trapped.items(), key=lambda x: x[1])[0] if category_trapped else "-"
+
+    return {
+        "days_threshold": days_threshold,
+        "as_of_date": today.strftime("%Y-%m-%d"),
+        "summary": {
+            "total_dead_skus": len(items),
+            "total_dead_qty": total_dead_qty,
+            "total_trapped_capital": round(total_dead_capital, 2),
+            "top_trapped_category": top_cat,
+            "tier_counts": tier_counts
+        },
+        "items": items
+    }
+
+
+@router.get("/analytics/cashier-audit")
+def get_cashier_audit_analysis(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(require_permission(["dashboard_analytics", "shift_close", "eod_z_report"])),
+    db: Session = Depends(get_db)
+):
+    """
+    🔍 Laporan Audit Anomali Kasir & Pencegahan Kebocoran (Loss Prevention).
+    Memantau variansi fisik kas laci (shortage/overage), frekuensi pembatalan transaksi (void),
+    dan retur penjualan per kasir untuk mitigasi risiko kecurangan.
+    """
+    today = get_today_wib()
+    if not start_date:
+        start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
+    else:
+        start_dt = datetime.combine(datetime.strptime(start_date, "%Y-%m-%d").date(), datetime.min.time())
+    
+    if not end_date:
+        end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
+    else:
+        end_dt = datetime.combine(datetime.strptime(end_date, "%Y-%m-%d").date() + timedelta(days=1), datetime.min.time())
+
+    shift_total_sales_expr = (
+        func.coalesce(ShiftLog.total_cash_sales, 0) +
+        func.coalesce(ShiftLog.total_qris_sales, 0) +
+        func.coalesce(ShiftLog.total_debit_sales, 0) +
+        func.coalesce(ShiftLog.total_credit_sales, 0)
+    )
+
+    shift_q = db.query(
+        ShiftLog.user_id,
+        func.count(ShiftLog.id).label("shift_count"),
+        func.coalesce(func.sum(shift_total_sales_expr), 0).label("shift_sales"),
+        func.coalesce(func.sum(case((ShiftLog.discrepancy_amount < 0, func.abs(ShiftLog.discrepancy_amount)), else_=0)), 0).label("shortage"),
+        func.coalesce(func.sum(case((ShiftLog.discrepancy_amount > 0, ShiftLog.discrepancy_amount), else_=0)), 0).label("overage"),
+        func.coalesce(func.sum(ShiftLog.discrepancy_amount), 0).label("net_diff")
+    ).filter(
+        ShiftLog.start_time >= start_dt,
+        ShiftLog.start_time < end_dt
+    )
+    if store_id:
+        shift_q = shift_q.filter(ShiftLog.store_id == store_id)
+    shift_results = {r.user_id: r for r in shift_q.group_by(ShiftLog.user_id).all()}
+
+    trx_q = db.query(
+        Transaction.user_id.label("cashier_id"),
+        func.count(Transaction.id).label("total_trxs"),
+        func.coalesce(func.sum(case((Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]), Transaction.grand_total), else_=0)), 0).label("normal_sales"),
+        func.coalesce(func.sum(case((Transaction.status == "VOID", 1), else_=0)), 0).label("void_count"),
+        func.coalesce(func.sum(case((Transaction.status == "VOID", Transaction.grand_total), else_=0)), 0).label("void_amount")
+    ).filter(
+        Transaction.created_at >= start_dt,
+        Transaction.created_at < end_dt
+    )
+    if store_id:
+        trx_q = trx_q.filter(Transaction.store_id == store_id)
+    trx_results = {r.cashier_id: r for r in trx_q.group_by(Transaction.user_id).all()}
+
+    all_user_ids = set(shift_results.keys()) | set(trx_results.keys())
+    users = db.query(User).filter(User.id.in_(all_user_ids)).all() if all_user_ids else []
+    user_map = {u.id: u for u in users}
+
+    items = []
+    total_shortage = 0.0
+    total_overage = 0.0
+    total_void_amount = 0.0
+    total_void_count = 0
+    high_risk_count = 0
+
+    for uid in all_user_ids:
+        u = user_map.get(uid)
+        username = u.username if u else f"User#{uid}"
+        full_name = u.full_name if u else username
+
+        sr = shift_results.get(uid)
+        tr = trx_results.get(uid)
+
+        shift_count = int(sr.shift_count or 0) if sr else 0
+        shortage = float(sr.shortage or 0) if sr else 0.0
+        overage = float(sr.overage or 0) if sr else 0.0
+        net_diff = float(sr.net_diff or 0) if sr else 0.0
+
+        total_trxs = int(tr.total_trxs or 0) if tr else 0
+        normal_sales = float(tr.normal_sales or 0) if tr else 0.0
+        void_count = int(tr.void_count or 0) if tr else 0
+        void_amt = float(tr.void_amount or 0) if tr else 0.0
+
+        void_rate = round((void_count / total_trxs * 100), 2) if total_trxs > 0 else 0.0
+
+        total_shortage += shortage
+        total_overage += overage
+        total_void_amount += void_amt
+        total_void_count += void_count
+
+        if void_rate >= 5.0 or shortage >= 100000:
+            risk_level = "TINGGI"
+            high_risk_count += 1
+        elif void_rate >= 2.0 or shortage >= 25000:
+            risk_level = "SEDANG"
+        else:
+            risk_level = "NORMAL"
+
+        items.append({
+            "user_id": uid,
+            "username": username,
+            "full_name": full_name,
+            "shifts_count": shift_count,
+            "total_transactions": total_trxs,
+            "total_sales": normal_sales,
+            "shortage": shortage,
+            "overage": overage,
+            "net_difference": net_diff,
+            "void_count": void_count,
+            "void_amount": void_amt,
+            "void_rate_pct": void_rate,
+            "risk_level": risk_level
+        })
+
+    risk_rank = {"TINGGI": 1, "SEDANG": 2, "NORMAL": 3}
+    items.sort(key=lambda x: (risk_rank.get(x["risk_level"], 9), -x["shortage"], -x["void_amount"]))
+
+    return {
+        "start_date": start_dt.strftime("%Y-%m-%d"),
+        "end_date": (end_dt - timedelta(days=1)).strftime("%Y-%m-%d"),
+        "summary": {
+            "total_cashiers_audited": len(items),
+            "total_shifts": sum(i["shifts_count"] for i in items),
+            "total_shortage": round(total_shortage, 2),
+            "total_overage": round(total_overage, 2),
+            "total_void_amount": round(total_void_amount, 2),
+            "total_void_count": total_void_count,
+            "high_risk_cashiers": high_risk_count
+        },
+        "items": items
+    }
+

@@ -281,11 +281,13 @@ FONT_MONO_NAME = "Consolas"
 
 # Font size definitions
 FONT_TITLE = (FONT_NAME, 16, "bold")
+FONT_SECTION = (FONT_NAME, 13, "bold")
 FONT_SUBTITLE = (FONT_NAME, 11, "bold")
 FONT_LARGE_TOTAL = (FONT_MONO_NAME, 22, "bold")
 FONT_BOLD = (FONT_NAME, 10, "bold")
 FONT_REGULAR = (FONT_NAME, 10)
 FONT_SMALL = (FONT_NAME, 10)
+FONT_CAPTION = (FONT_NAME, 9)
 FONT_MONO = (FONT_MONO_NAME, 10)
 
 # -----------------------------------------------------------------------------

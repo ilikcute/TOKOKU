@@ -2129,6 +2129,34 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
     - `dist/TOKOKU_POS_Client_Setup.exe` (40.43 MB)
     - `dist/TOKOKU_POS_Update_Setup.exe` (40.43 MB)
     - `dist/TOKOKU_POS_Update.zip` (55.15 MB)
+##### 15. Penambahan Laporan Manajerial & Business Intelligence Retail: Analisis Pareto ABC, Dead Stock (Modal Tertahan), & Audit Kinerja Kasir (Loss Prevention)
+- **Konteks & Kebutuhan Bisnis**:
+  - Untuk melengkapi laporan kepatuhan akuntansi resmi (Neraca, Laba Rugi, Arus Kas, GL, AP/AR, Rekap PPN), pemilik dan manajer bisnis ritel membutuhkan instrumen analitis operasional berbasis *business intelligence* untuk pengambilan keputusan strategis:
+    1. **Merchandising & Assortment**: Mengetahui SKU mana yang menyumbang 80% omset toko (Pareto ABC) dan kontribusi laba kotor riilnya.
+    2. **Manajemen Arus Kas & Modal Kerja**: Mengetahui berapa rupiah modal kerja yang membeku pada barang tidak bergerak (Dead Stock / Slow Moving) agar dapat segera dilakukan tindakan *clearance*, promosi *bundling*, atau retur ke supplier.
+    3. **Pencegahan Kebocoran Kasir (Loss Prevention & Internal Control)**: Memantau kepatuhan fisik kasir saat penutupan shift (selisih lebih/kurang kas laci), frekuensi pembatalan transaksi (*void*), dan klasifikasi profil risiko kecurangan (*high risk fraud*).
+- **Implementasi Komprehensif (Backend, Client, UI, & Registry)**:
+  1. **Backend Endpoints (`app/routers/dashboard_router.py`)**:
+     - `GET /api/dashboard/analytics/abc-analysis`: Menghitung omset bruto, HPP rata-rata berjalan, margin kotor, dan persentase kumulatif Pareto (Kelas A: omset kumulatif <= 80%, Kelas B: 80%–95%, Kelas C: > 95%).
+     - `GET /api/dashboard/analytics/dead-stock`: Mengidentifikasi produk dengan saldo fisik > 0 pada `ProductStock.stock_qty` yang tidak memiliki mutasi penjualan selama N hari (preset 30, 60, 90, 180 hari), menghitung nilai modal tertahan (`stock_qty * unit_cost`), dan menghasilkan rekomendasi tindakan bisnis otomatis.
+     - `GET /api/dashboard/analytics/cashier-audit`: Mengagregasikan seluruh sesi `ShiftLog` kasir untuk mendeteksi total variansi kas laci (`discrepancy_amount` negatif sebagai *shortage* dan positif sebagai *overage*), menghitung rasio *void* per kasir (`void_count / total_transactions * 100`), serta mengklasifikasikan tingkat risiko (*TINGGI*, *SEDANG*, *NORMAL*).
+  2. **APIClient Methods (`desktop/api_client.py`)**:
+     - `get_abc_analysis(store_id, start_date, end_date, category_id)`
+     - `get_dead_stock(store_id, days_threshold, category_id)`
+     - `get_cashier_audit(store_id, start_date, end_date)`
+  3. **Tampilan GUI Desktop Standalone (`desktop/views/`)**:
+     - [`desktop/views/report_product_abc_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/report_product_abc_view.py): `ReportProductABCView` dengan 4 kartu KPI omset & margin, filter periode `DatePickerModal`, filter kelas ABC, pencarian real-time, `Treeview` 12 kolom ber-tag warna kelas, paginasi `TablePaginator`, dan ekspor CSV berformat titik-koma.
+     - [`desktop/views/report_dead_stock_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/report_dead_stock_view.py): `ReportDeadStockView` dengan 4 kartu KPI modal tertahan & kategori tertinggi, preset dropdown umur diam, pencarian SKU/rak, `Treeview` 11 kolom dengan indikator urgensi (Merah/Kuning/Normal), paginasi `TablePaginator`, dan ekspor CSV.
+     - [`desktop/views/report_cashier_audit_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/report_cashier_audit_view.py): `ReportCashierAuditView` dengan 5 kartu KPI (Kasir Diaudit, Total Shortage, Total Overage, Total Void, Kasir Risiko Tinggi), filter rentang tanggal, `Treeview` 13 kolom dengan visual highlight kasir berisiko tinggi (*soft red*), paginasi `TablePaginator`, dan ekspor CSV.
+  4. **Registrasi Navigasi & Singleton Guard**:
+     - [`desktop/navigation_registry.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/navigation_registry.py): Mendaftarkan ketiga fitur di `FEATURE_REGISTRY` dan memasukkan key `report_product_abc`, `report_dead_stock`, `report_cashier_audit` ke dalam `menu_reports` pada `MENU_CASCADES` tanpa menambah jumlah cascade (tetap tepat 11 cascade) dan tanpa mengubah sidebar (tetap 12 aturan).
+     - [`desktop/main_window.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/main_window.py): Mendaftarkan ketiga fitur ke dalam `standalone_dispatch` pada `switch_to_tab`, serta menyediakan metode pembuka berpelindung singleton guard (`_open_report_product_abc`, `_open_report_dead_stock`, `_open_report_cashier_audit`).
+     - [`desktop/styles.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/styles.py): Menyinkronkan token tipografi `FONT_SECTION` dan `FONT_CAPTION` agar selaras sempurna dengan Design System.
+     - Regenerasi peta rute resmi melalui `tools/generate_routing_map.py` -> **71 fitur, 97 kelas, 167 api_client, 174 endpoint**.
+- **Hasil Verifikasi & Uji Otomatis**:
+  - `python -m py_compile main.py desktop/api_client.py desktop/main_window.py desktop/styles.py desktop/navigation_registry.py app/routers/dashboard_router.py desktop/views/report_product_abc_view.py desktop/views/report_dead_stock_view.py desktop/views/report_cashier_audit_view.py tests/test_retail_business_reports.py` -> **Exit Code 0 (Bebas Syntax Error)**.
+  - `pytest tests/test_retail_business_reports.py -v` -> **5 passed (100% Hijau)**.
+  - `pytest tests/test_feature_registry_single_source_of_truth.py tests/test_endpoint_auth_guards.py tests/test_migration_runner.py -v` -> **28 passed (100% Hijau)**.
 
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh
 - **Kompilasi Seluruh GUI View, Router & Helper**:
