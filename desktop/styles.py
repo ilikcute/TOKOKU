@@ -411,6 +411,15 @@ COLOR_TEAL_DEEPEST = "#00382e"   # Teal-950: Button dark teal hover
 COLOR_CYAN_ACCENT = "#00b4d8"    # Cyan accent button
 COLOR_SKY_DARK = "#0284c7"       # Sky-600: Button / link sky dark
 COLOR_ROSE = "#fda4af"           # Rose-300: Debug / log accent
+COLOR_ORANGE = "#ea580c"         # Orange-600: Retur penjualan / refund accent
+COLOR_GREEN_ACCENT = "#16a34a"   # Green-600: Shift kasir / operational accent
+COLOR_INDIGO_ACCENT = "#4f46e5"  # Indigo-600: Pembelian & PO supply chain accent
+COLOR_PURPLE_ACCENT = "#9333ea"  # Purple-600: Stok opname (KKSO) inventory accent
+COLOR_RED_DARK = "#b91c1c"       # Red-700: Tutup harian (EOD) / warning dark accent
+BG_CARD_PRIMARY = "#f0fdfa"      # Teal-50: Surface background kartu launcher utama
+BORDER_CARD_PRIMARY = "#0d9488"  # Teal-600: Border kartu launcher utama
+BG_HOVER_PRIMARY = "#ecfdf5"     # Emerald-50: Hover kartu launcher utama
+BG_HOVER_CARD = "#f1f5f9"        # Slate-100: Hover kartu launcher netral
 
 # -----------------------------------------------------------------------------
 # 2.05 POS.NET RETAIL DESIGN TOKENS (Indomaret / Enterprise POS Palette)

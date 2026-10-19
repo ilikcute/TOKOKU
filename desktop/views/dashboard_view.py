@@ -8,11 +8,13 @@ logger = get_logger("tokoku.gui.dashboard")
 
 from desktop.styles import (
     BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE, BG_HEADER_WHITE, BG_MAIN, BG_SURFACE_CARD,
-    BG_INPUT_MUTED, BG_SUCCESS,
+    BG_INPUT_MUTED, BG_SUCCESS, BG_CARD_PRIMARY, BORDER_CARD_PRIMARY, BG_HOVER_PRIMARY, BG_HOVER_CARD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_SUCCESS,
     COLOR_YELLOW, COLOR_RED, COLOR_DANGER, COLOR_WARNING, COLOR_PURPLE, COLOR_PRIMARY, COLOR_SKY,
+    COLOR_ORANGE, COLOR_GREEN_ACCENT, COLOR_INDIGO_ACCENT, COLOR_PURPLE_ACCENT, COLOR_RED_DARK,
+    COLOR_SKY_DARK, COLOR_AMBER,
     CHART_PALETTE,
     FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     format_rupiah
@@ -164,9 +166,9 @@ class DashboardView(tk.Frame):
                 "key": "pos",
                 "title": "KASIR PENJUALAN [F1]",
                 "icon": "🛒",
-                "color": "#0f766e",
-                "bg_card": "#f0fdfa",
-                "border_color": "#0d9488",
+                "color": COLOR_PRIMARY,
+                "bg_card": BG_CARD_PRIMARY,
+                "border_color": BORDER_CARD_PRIMARY,
                 "is_primary": True,
                 "cmd": lambda: self.main_app.switch_to_tab("pos")
             },
@@ -174,7 +176,7 @@ class DashboardView(tk.Frame):
                 "key": "sales_return",
                 "title": "RETUR PENJUALAN",
                 "icon": "🔄",
-                "color": "#ea580c",
+                "color": COLOR_ORANGE,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.open_pos_sales_return()
@@ -183,7 +185,7 @@ class DashboardView(tk.Frame):
                 "key": "shift",
                 "title": "BUKA / TUTUP SHIFT",
                 "icon": "⏱️",
-                "color": "#16a34a",
+                "color": COLOR_GREEN_ACCENT,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.switch_to_tab("shift")
@@ -192,7 +194,7 @@ class DashboardView(tk.Frame):
                 "key": "eod",
                 "title": "TUTUP HARIAN (EOD)",
                 "icon": "📊",
-                "color": "#b91c1c",
+                "color": COLOR_RED_DARK,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.switch_to_tab("eod")
@@ -201,7 +203,7 @@ class DashboardView(tk.Frame):
                 "key": "master_products",
                 "title": "MASTER PRODUK",
                 "icon": "📦",
-                "color": "#0284c7",
+                "color": COLOR_SKY_DARK,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.switch_to_tab("master_products")
@@ -210,7 +212,7 @@ class DashboardView(tk.Frame):
                 "key": "procurement",
                 "title": "PEMBELIAN & PO",
                 "icon": "📥",
-                "color": "#4f46e5",
+                "color": COLOR_INDIGO_ACCENT,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app._open_procurement_tab(1)
@@ -219,7 +221,7 @@ class DashboardView(tk.Frame):
                 "key": "inventory",
                 "title": "STOK OPNAME (KKSO)",
                 "icon": "📋",
-                "color": "#9333ea",
+                "color": COLOR_PURPLE_ACCENT,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.switch_to_tab("inventory")
@@ -228,7 +230,7 @@ class DashboardView(tk.Frame):
                 "key": "master_promos",
                 "title": "PEMBUATAN PROMOSI",
                 "icon": "🏷️",
-                "color": "#d97706",
+                "color": COLOR_AMBER,
                 "bg_card": BG_SURFACE_CARD,
                 "border_color": BORDER_DEFAULT,
                 "cmd": lambda: self.main_app.switch_to_tab("master_promos")
@@ -273,7 +275,7 @@ class DashboardView(tk.Frame):
         )
         title_lbl.pack(side="left", fill="x", expand=True)
 
-        hover_bg = "#ecfdf5" if item.get("is_primary") else "#f1f5f9"
+        hover_bg = BG_HOVER_PRIMARY if item.get("is_primary") else BG_HOVER_CARD
         def _on_enter(e):
             card.configure(bg=hover_bg, highlightbackground=accent_col)
             content.configure(bg=hover_bg)
