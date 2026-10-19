@@ -869,8 +869,6 @@ class POSView(tk.Frame):
         elif hasattr(self.main_app, "switch_to_tab"):
             if hasattr(self.main_app, "exit_kiosk_mode"):
                 self.main_app.exit_kiosk_mode()
-            if getattr(self.main_app, "is_sidebar_collapsed", False) and hasattr(self.main_app, "toggle_sidebar"):
-                self.main_app.toggle_sidebar()
             dest = "dashboard" if self.main_app.has_permission(["dashboard_analytics"]) else "shift"
             self.main_app.switch_to_tab(dest)
 

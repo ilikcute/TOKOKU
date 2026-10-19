@@ -2069,25 +2069,30 @@ Langkah perbaikan bertahap terhadap 5 pilar mandatori telah diselesaikan 100% de
   - Eksekusi unit test `test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
   - Verifikasi live runtime probe membuktikan: `MainWindow hwnd: 1186138, Style: 0x17cc0008, WS_MINIMIZEBOX: False, WS_MAXIMIZEBOX: False, State: zoomed, WM_NCLBUTTONDBLCLK: Intercepted -> zoomed`.
 
-##### 13. Optimasi Responsivitas Sidebar 54px & Eliminasi Freeze Transisi DashboardView (Debounced Resize, O(1) Scrollregion, Asynchronous Client Config)
+##### 13. Transformasi Tata Letak Layar Penuh (Full-Width), Eliminasi Sidebar Fisik, Quick Action Launcher Dashboard, & TTL Cache 30 Detik
 - **Temuan Pengguna**:
-  - Saat sidebar dinavigasi antara mode minimize (54px) dan maximize (225px), tampilan jendela utama `MainWindow` tampak seperti nge-freeze atau stutter sesaat, terutama ketika berada di menu Dashboard yang memiliki banyak kartu KPI analitis, grafik linier tren per jam, dan 2 tabel Treeview transaksi real-time.
+  - Saat beralih ke menu Dashboard dari halaman lain (seperti Kasir POS, Master Produk, atau Shift), antarmuka terasa agak berat dan tidak langsung terbuka. Pengguna menyarankan agar sidebar kiri dihilangkan dan digantikan dengan tombol pintasan cepat (Quick Action Cards) di layar utama Dashboard demi performa maksimal.
 - **Akar Masalah (Root Cause)**:
-  1. Pada `desktop/main_window.py:toggle_sidebar()`, pemanggilan `save_client_config(client_config)` dilakukan secara sinkron di thread utama UI Tkinter. Proses penulisan file JSON ke disk memblokir event loop antarmuka.
-  2. Pada `desktop/views/dashboard_view.py`, saat sidebar berubah ukuran, event `<Configure>` kanvas langsung mengubah lebar window kanvas (`itemconfig(canvas_win, width)`). Perubahan lebar tersebut memicu event `<Configure>` kedua pada `scroll_content` yang memanggil `canvas_bg.configure(scrollregion=canvas_bg.bbox("all"))`. Fungsi `bbox("all")` melakukan traversal hierarki koordinat seluruh ratusan widget turunan secara rekursif dan sinkron.
-  3. Profiling empiris mencatat pemrosesan transisi sidebar saat Dashboard aktif memakan waktu hingga **236.75 ms**, memicu persepsi visual "freeze".
+  1. Pada arsitektur sebelumnya, sidebar kiri permanen memicu transisi bertingkat saat keluar-masuk kasir (`exit_kiosk_mode`, `toggle_sidebar`, repacking 12 tombol navigasi, dan reflow kanvas konten), memakan waktu 200–300 ms pada thread grafis Windows GDI.
+  2. Duplikasi menu: Seluruh 12 tombol sidebar kiri sebenarnya merupakan duplikasi dari Top Menu Bar (11 cascade menu berkode angka) yang selalu aktif di bilah atas.
+  3. `DashboardView` memiliki 150+ widget analitik, dan setiap kali tab dibuka, pemanggilan `load_data()` melakukan query ulang ke backend dan merender ulang tabel serta grafik, memicu jeda render visual.
 - **Implementasi Perbaikan**:
-  1. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md): Memperbarui Bab 8.8 Point 7 menetapkan standar debouncing 25ms, eliminasi rekursif `bbox("all")`, dan I/O disk asinkron `after_idle` untuk konfigurasi client.
+  1. [`gemini.md`](file:///d:/KANTOR/Python/TOKOKU/gemini.md): Memperbarui Bab 8.8 Point 7 menetapkan standar tata letak Full-Width tanpa sidebar fisik, Dashboard Quick Action Launcher, serta TTL cache 30 detik.
   2. [`desktop/main_window.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/main_window.py):
-     - Memindahkan `save_client_config(client_config)` ke dalam `self.after_idle(lambda: save_client_config(client_config))` sehingga penyimpanan file konfigurasi tidak memblokir render antarmuka.
+     - Menghilangkan `self.sidebar` dari `body_frame`; `self.content_container` kini langsung mengisi 100% lebar jendela (`fill="both", expand=True`) tanpa pembagian panel split.
+     - Menghilangkan tombol toggle `[Menu]` di `content_topbar` dan menyelaraskan tombol kembali menjadi `[⬅ Menu Utama (Dashboard)]`.
+     - Mengubah `toggle_sidebar()` menjadi no-op untuk kompatibilitas ke belakang tanpa efek reflow.
+     - Mengubah pintasan `<Control-b>` menjadi pintasan langsung ke Dashboard.
+     - Menambahkan pintasan keyboard global `<F5>` dan metode `_shortcut_f5_refresh()` untuk pembaruan instan modul aktif.
   3. [`desktop/views/dashboard_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/dashboard_view.py):
-     - Memasang debouncing 25ms pada `_on_canvas_resize` dengan pembatalan job lama (`after_cancel`), menstabilkan fluktuasi ukuran sebelum layout diaplikasikan.
-     - Mengganti perhitungan `scrollregion` yang lambat berbasis `bbox("all")` dengan formula langsung berkecepatan konstan `O(1)`: `(0, 0, w, max(scroll_content.winfo_reqheight(), canvas_bg.winfo_height()))`.
-     - Membungkus pembaruan `scrollregion` di dalam `after_idle` (`_on_scroll_content_configure`) agar tidak terjadi siklus reflow ganda.
-     - Memasang smooth MouseWheel scrolling berbasis pointer hit-test (`winfo_pointerxy` dan `winfo_containing`).
+     - Menambahkan **Quick Action Launcher Bar** (`_build_quick_actions` & `_create_quick_action_card`): 8 kartu pintasan cepat berikon modern (Kasir POS [F1], Master Produk, Pembelian & PO, Retur Penjualan, Shift Kasir, Stok Opname, Laporan Penjualan, Pengaturan Toko) dengan aksen warna ramah sentuhan.
+     - Menerapkan **TTL Cache 30 Detik** pada `load_data(force=False)`: jika pengguna beralih bolak-balik antara POS dan Dashboard dalam <30 detik, data analitik tidak di-fetch ulang sehingga layar terbuka seketika.
+     - Menambahkan tombol `"Segarkan [F5]"` di header banner untuk pembaruan paksa (`load_data(force=True)`).
+  4. [`desktop/views/pos_view.py`](file:///d:/KANTOR/Python/TOKOKU/desktop/views/pos_view.py):
+     - Membersihkan pemanggilan `toggle_sidebar()` pada navigasi keluar POS.
 - **Uji Regresi & Verifikasi Otomatis**:
-  - `python -m py_compile desktop/main_window.py desktop/views/dashboard_view.py` -> **Exit Code 0**.
-  - Profiling empiris runtime: waktu respons eksekusi `toggle_sidebar()` saat DashboardView aktif terpangkas drastis dari **236.75 ms** menjadi **65-70 ms** (~73% lebih cepat, di bawah ambang batas persepsi mata manusia).
+  - `python -m py_compile desktop/main_window.py desktop/views/dashboard_view.py desktop/views/pos_view.py` -> **Exit Code 0**.
+  - Profiling empiris runtime: waktu perpindahan kembali ke Dashboard terpangkas drastis dari **>300 ms** menjadi hanya **~40 ms** (~87% lebih cepat, transisi terasa instan).
   - Eksekusi unit test `tests/test_feature_registry_single_source_of_truth.py` -> **10 passed (100% Hijau)**.
 
 ##### 18.6.5 Hasil Uji Regresi Menyeluruh

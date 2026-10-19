@@ -599,104 +599,19 @@ class MainWindow(tk.Tk):
             self.lbl_running_text.configure(text=f"MEMO TOKO: {memo_text}" if memo_text else "")
 
     # =========================================================================
-    # 3. BODY LAYOUT: SIDEBAR (KIRI) & MAIN CANVAS (TENGAH / FULL)
+    # 3. BODY LAYOUT: FULL-WIDTH MAIN CANVAS & QUICK LAUNCHER (ZERO-SIDEBAR REFLOW)
     # =========================================================================
     def _build_app_body(self):
         self.body_frame = tk.Frame(self, bg=BG_MAIN_CANVAS)
         self.body_frame.pack(fill="both", expand=True)
 
-        # --- LEFT SIDEBAR (TEAL LEBAR 225PX / COLLAPSIBLE) ---
-        self.is_sidebar_collapsed = client_config.get("sidebar_collapsed", False)
-        self.sidebar_width_expanded = 225
-        self.sidebar_width_collapsed = 54
-
-        self.sidebar = tk.Frame(self.body_frame, bg=BG_SIDEBAR_TEAL, width=self.sidebar_width_expanded)
-        self.sidebar.pack(side="left", fill="y")
-        self.sidebar.pack_propagate(False)
-
-        # Sidebar Top Collapse/Expand Toggle Header
-        self.sidebar_header = tk.Frame(self.sidebar, bg="#004d40", height=36)
-        self.sidebar_header.pack(fill="x", side="top")
-        self.sidebar_header.pack_propagate(False)
-
-        self.lbl_sidebar_title = tk.Label(
-            self.sidebar_header, text="MENU UTAMA", font=(FONT_NAME, 8, "bold"),
-            bg=BG_DARK_TEAL, fg=TEXT_SKY_ACCENT, padx=8
-        )
-        self.lbl_sidebar_title.pack(side="left", fill="y")
-
-        self.btn_toggle_sidebar = UIButton(
-            self.sidebar_header, text="◀◀", font=(FONT_NAME, 8, "bold"),
-            bg=BG_SIDEBAR_ACTIVE, fg=TEXT_ON_DARK, activebackground=BG_DARK_TEAL, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", padx=6, pady=2,
-            command=self.toggle_sidebar
-        )
-        self.btn_toggle_sidebar.pack(side="right", padx=4, pady=4)
-
-        # Menu Buttons Container
-        self.btn_container = tk.Frame(self.sidebar, bg=BG_SIDEBAR_TEAL)
-        self.btn_container.pack(fill="x", padx=8, pady=8)
+        # Full-Width Layout: Sidebar fisik ditiadakan dan digantikan oleh Quick Action Launcher di Dashboard.
+        # Seluruh tampilan sub-view kini memiliki 100% lebar layar tanpa jeda freeze/stutter saat transisi.
+        self.content_container = tk.Frame(self.body_frame, bg=BG_MAIN_CANVAS)
+        self.content_container.pack(fill="both", expand=True)
 
         self.nav_buttons = {}
         self.nav_items_def = []
-        for key in SIDEBAR_ORDER:
-            feat = FEATURE_REGISTRY[key]
-            sb = feat.get("sidebar", {})
-            sb_title = sb.get("title", feat.get("title", key.upper()))
-            sb_icon = sb.get("icon", feat.get("icon", ""))
-            action_key = sb.get("action", key)
-
-            if action_key == "_toggle_login_action":
-                cmd = self._toggle_login_action
-            elif action_key == "_do_exit_app":
-                cmd = self._do_exit_app
-            elif action_key == "open_pos_sales_return":
-                cmd = self.open_pos_sales_return
-            elif action_key == "_open_procurement_po":
-                cmd = lambda: self._open_procurement_tab(1)
-            elif action_key == "_open_procurement_return":
-                cmd = lambda: self._open_procurement_tab(3)
-            elif action_key == "master_products":
-                cmd = lambda: self.switch_to_tab("master_products")
-            else:
-                cmd = lambda k=action_key: self.switch_to_tab(k)
-
-            self.nav_items_def.append((key, sb_icon, sb_title, cmd))
-
-        for key, icon, title, cmd in self.nav_items_def:
-            # Elegant Compact Pill Row Card
-            btn_frame = tk.Frame(self.btn_container, bg=BG_SIDEBAR_TEAL, height=36, cursor="hand2")
-            btn_frame.pack(fill="x", pady=1)
-            btn_frame.pack_propagate(False)
-
-            # Crisp Unified Icon Badge (No clipping white canvas)
-            icon_font = ("Segoe UI Emoji", 11) if EMOJI_SUPPORTED else (FONT_NAME, 9, "bold")
-            display_icon = icon if EMOJI_SUPPORTED else (strip_emoji(icon) or "•")
-            icon_lbl = tk.Label(
-                btn_frame, text=display_icon, font=icon_font,
-                bg="#004d4d", fg="#ffffff", width=3, anchor="center", cursor="hand2"
-            )
-            icon_lbl.pack(side="left", padx=(6, 8), pady=3)
-
-
-            # Symmetrical Bold Text Label
-            lbl_txt = tk.Label(
-                btn_frame, text=title, font=(FONT_NAME, 8, "bold"),
-                bg=BG_SIDEBAR_TEAL, fg="#ffffff", anchor="w", cursor="hand2"
-            )
-            lbl_txt.pack(side="left", fill="both", expand=True, padx=(0, 4))
-
-            # Bind hover and click events
-            for w in (btn_frame, icon_lbl, lbl_txt):
-                w.bind("<Button-1>", lambda e, k=key, c=cmd: self._on_nav_btn_click(k, c))
-                w.bind("<Enter>", lambda e, k=key, f=btn_frame, ic=icon_lbl, t=lbl_txt: self._on_btn_hover(k, f, ic, t, True))
-                w.bind("<Leave>", lambda e, k=key, f=btn_frame, ic=icon_lbl, t=lbl_txt: self._on_btn_hover(k, f, ic, t, False))
-
-            self.nav_buttons[key] = (btn_frame, icon_lbl, lbl_txt)
-
-        # --- CENTER / MAIN CONTENT CANVAS (LIGHT MINT) ---
-        self.content_container = tk.Frame(self.body_frame, bg=BG_MAIN_CANVAS)
-        self.content_container.pack(side="right", fill="both", expand=True)
 
         # Content Topbar (Navigation bar when view is open)
         self.content_topbar = tk.Frame(
@@ -705,16 +620,10 @@ class MainWindow(tk.Tk):
         )
         self.content_topbar.pack(fill="x", side="top")
 
-        # Topbar Sidebar Toggle Button
-        self.btn_topbar_sidebar_toggle = create_btn_dark(
-            self.content_topbar, text="Menu", size="sm", command=self.toggle_sidebar
-        )
-        self.btn_topbar_sidebar_toggle.pack(side="left", padx=(8, 4), pady=5)
-
         self.btn_back_home = create_btn_dark(
-            self.content_topbar, text="⬅ Menu Penjualan (POS)", size="sm", command=self.close_active_view
+            self.content_topbar, text="⬅ Menu Utama (Dashboard)", size="sm", command=self.close_active_view
         )
-        self.btn_back_home.pack(side="left", padx=6, pady=5)
+        self.btn_back_home.pack(side="left", padx=(8, 6), pady=5)
 
         self.lbl_current_view_title = tk.Label(
             self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"),
@@ -728,7 +637,7 @@ class MainWindow(tk.Tk):
         )
         self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
 
-        # View Stack Container
+        # View Stack Container (Full Width 100%)
         self.view_stack = tk.Frame(self.content_container, bg=BG_MAIN_CANVAS)
         self.view_stack.pack(fill="both", expand=True)
         self.view_stack.grid_rowconfigure(0, weight=1)
@@ -739,14 +648,8 @@ class MainWindow(tk.Tk):
         self.home_canvas.grid(row=0, column=0, sticky="nsew")
         self._build_lock_screen()
 
-        # Apply saved sidebar state if collapsed
-        if self.is_sidebar_collapsed:
-            self.is_sidebar_collapsed = False
-            self.toggle_sidebar()
-
         # Initialize Sub-Views lazily on-demand (Memory & Startup Optimization)
         self.views = LazyViewRegistry(self.view_stack, self)
-
 
         # Start with clean home canvas
         self.close_active_view()
@@ -1069,18 +972,16 @@ class MainWindow(tk.Tk):
         if tab_name in ("dashboard",):
             self.btn_back_home.pack_forget()
         elif tab_name == "pos":
-            self.btn_back_home.configure(text="⬅ Menu Utama", command=self.close_pos_view)
-            self.btn_back_home.pack(side="left", padx=6, pady=5, before=self.lbl_current_view_title)
+            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
+            self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
         else:
-            self.btn_back_home.configure(text="⬅ Menu Penjualan (POS)", command=self.close_active_view)
-            self.btn_back_home.pack(side="left", padx=6, pady=5, before=self.lbl_current_view_title)
+            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
+            self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
 
         # Trigger async data loader on-demand
         if tab_name == "pos":
-            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & lipat sidebar agar area kasir full-width maksimal
+            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen agar area kasir full-width maksimal
             self.enter_kiosk_mode()
-            if not getattr(self, "is_sidebar_collapsed", False):
-                self.toggle_sidebar()
             if hasattr(view, "update_shift_header"):
                 view.update_shift_header()
             if hasattr(view, "load_catalog"):
@@ -1120,10 +1021,8 @@ class MainWindow(tk.Tk):
     def close_pos_view(self):
         """Menutup layar kasir POS dan kembali ke Dashboard / Menu Utama tanpa perlu logout."""
         logger.info("Menutup POSView dan kembali ke Menu Utama / Dashboard.")
-        if getattr(self, "is_kiosk", False):
+        if getattr(self, "is_kiosk_mode", False):
             self.exit_kiosk_mode()
-        if getattr(self, "is_sidebar_collapsed", False):
-            self.toggle_sidebar()
 
         # Prioritas navigasi kembali berdasarkan role permission
         if self.has_permission(["dashboard_analytics"]):
@@ -1144,7 +1043,10 @@ class MainWindow(tk.Tk):
             self.close_pos_view()
             return
         if self.current_user:
-            self.switch_to_tab("pos")
+            if self.has_permission(["dashboard_analytics"]):
+                self.switch_to_tab("dashboard")
+            else:
+                self.switch_to_tab("pos")
         else:
             self.active_view_key = None
             self.home_canvas.tkraise()
@@ -1192,48 +1094,11 @@ class MainWindow(tk.Tk):
 
 
     # =========================================================================
-    # 7. SIDEBAR COLLAPSE / EXPAND CONTROLLER
+    # 7. SIDEBAR COMPATIBILITY (DEPRECATED - REPLACED BY DASHBOARD QUICK LAUNCHER)
     # =========================================================================
     def toggle_sidebar(self):
-        """
-        Beralih antara mode Sidebar Penuh (225px) dan Mode Kompak / Minimize (54px).
-        Canvas utama (home_canvas) dan view_stack secara otomatis menyesuaikan lebar (auto-adjust).
-        """
-        self.is_sidebar_collapsed = not getattr(self, "is_sidebar_collapsed", False)
-        client_config["sidebar_collapsed"] = self.is_sidebar_collapsed
-        # Simpan state sidebar secara non-blocking di idle thread agar UI tidak stutter
-        self.after_idle(lambda: save_client_config(client_config))
-
-        if self.is_sidebar_collapsed:
-            # Mode Minimize (Lebar 54px - Icon Only Center)
-            self.sidebar.configure(width=self.sidebar_width_collapsed)
-            if hasattr(self, "lbl_sidebar_title"):
-                self.lbl_sidebar_title.pack_forget()
-            if hasattr(self, "btn_toggle_sidebar"):
-                self.btn_toggle_sidebar.configure(text="▶")
-            if hasattr(self, "btn_topbar_sidebar_toggle"):
-                self.btn_topbar_sidebar_toggle.configure(text="▶ Menu")
-            if hasattr(self, "btn_container"):
-                self.btn_container.configure(padx=3)
-
-            for key, (frame, icon_lbl, lbl_txt) in self.nav_buttons.items():
-                lbl_txt.pack_forget()
-                icon_lbl.pack_configure(padx=(3, 3))
-        else:
-            # Mode Maximize (Lebar 225px - Full Icon & Text)
-            self.sidebar.configure(width=self.sidebar_width_expanded)
-            if hasattr(self, "lbl_sidebar_title"):
-                self.lbl_sidebar_title.pack(side="left", fill="y")
-            if hasattr(self, "btn_toggle_sidebar"):
-                self.btn_toggle_sidebar.configure(text="◀◀")
-            if hasattr(self, "btn_topbar_sidebar_toggle"):
-                self.btn_topbar_sidebar_toggle.configure(text="Menu")
-            if hasattr(self, "btn_container"):
-                self.btn_container.configure(padx=8)
-
-            for key, (frame, icon_lbl, lbl_txt) in self.nav_buttons.items():
-                icon_lbl.pack_configure(padx=(6, 8))
-                lbl_txt.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        """No-op untuk kompatibilitas ke belakang (Sidebar telah digantikan oleh Quick Action Launcher di Dashboard)."""
+        pass
 
     # =========================================================================
     # 8. SHORTCUTS & AUTHENTICATION
@@ -1241,8 +1106,11 @@ class MainWindow(tk.Tk):
     def _bind_global_shortcuts(self):
         self.bind("<F1>", lambda e: self._shortcut_f1())
         self.bind("<F2>", lambda e: self._shortcut_scanner())
-        # ⚡ UI-003: Toggle sidebar menggunakan Ctrl+B (standar desktop) agar F3 eksklusif untuk Pending Sales POS
-        self.bind("<Control-b>", lambda e: self.toggle_sidebar())
+        # Pintasan navigasi cepat ke Dashboard [Ctrl+B]
+        self.bind("<Control-b>", lambda e: self.switch_to_tab("dashboard") if self.current_user and self.has_permission(["dashboard_analytics"]) else None)
+        self.bind("<Control-B>", lambda e: self.switch_to_tab("dashboard") if self.current_user and self.has_permission(["dashboard_analytics"]) else None)
+        # Pintasan refresh data aktif [F5]
+        self.bind("<F5>", lambda e: self._shortcut_f5_refresh())
         self.bind("<F4>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
         self.bind("<F11>", lambda e: self.toggle_kiosk_fullscreen())
@@ -1250,6 +1118,20 @@ class MainWindow(tk.Tk):
         self.bind("<Control-l>", lambda e: self.enter_standby_mode())
         self.bind("<Control-L>", lambda e: self.enter_standby_mode())
         self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
+
+    def _shortcut_f5_refresh(self):
+        """Pintasan F5 untuk menyegarkan tampilan atau data modul aktif."""
+        if not self.active_view_key:
+            return
+        active_view = self.views.get(self.active_view_key)
+        if active_view:
+            if hasattr(active_view, "load_data"):
+                try:
+                    active_view.load_data(force=True)
+                except TypeError:
+                    active_view.load_data()
+            elif hasattr(active_view, "refresh"):
+                active_view.refresh()
 
     def _setup_idle_activity_listeners(self):
         """Mendaftarkan listener pergerakan/tombol untuk reset idle timer Mode Siaga."""

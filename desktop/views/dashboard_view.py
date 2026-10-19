@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime
+import time
 from desktop.logger import get_logger
 
 logger = get_logger("tokoku.gui.dashboard")
@@ -65,13 +66,16 @@ class DashboardView(tk.Frame):
         # --- 1. EXECUTIVE HEADER BANNER ---
         self._build_header_banner(self.scroll_content)
 
-        # --- 2. 5 COMPACT KPI METRICS (INCLUDING RETUR PENJUALAN) ---
+        # --- 2. QUICK ACTION LAUNCHER CARDS ---
+        self._build_quick_actions(self.scroll_content)
+
+        # --- 3. 5 COMPACT KPI METRICS (INCLUDING RETUR PENJUALAN) ---
         self._build_kpi_metrics(self.scroll_content)
 
-        # --- 3. COMPACT LINEAR CHART & CATEGORY CONTRIBUTION ---
+        # --- 4. COMPACT LINEAR CHART & CATEGORY CONTRIBUTION ---
         self._build_charts_section(self.scroll_content)
 
-        # --- 4. DEEP OPERATIONAL REPORTING TABLES ---
+        # --- 5. DEEP OPERATIONAL REPORTING TABLES ---
         self._build_reporting_tables(self.scroll_content)
 
     def _on_canvas_resize(self, event):
@@ -166,9 +170,185 @@ class DashboardView(tk.Frame):
         self.lbl_last_sync.pack(side="left", padx=(SP_0, SP_10))
 
         self.btn_refresh = create_btn_secondary(
-            action_right, text="Segarkan", command=self.load_data
+            action_right, text="Segarkan [F5]", command=lambda: self.load_data(force=True)
         )
         self.btn_refresh.pack(side="left")
+
+    def _build_quick_actions(self, parent):
+        action_container = tk.Frame(parent, bg=BG_MAIN_CANVAS)
+        action_container.pack(fill="x", pady=(SP_0, SP_10))
+
+        header_row = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
+        header_row.pack(fill="x", pady=(SP_0, SP_4))
+
+        tk.Label(
+            header_row, text="PINTASAN MENU UTAMA (QUICK LAUNCHER)",
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN_CANVAS
+        ).pack(side="left")
+
+        tk.Label(
+            header_row, text="Akses kilat ke modul operasional utama toko & kasir",
+            font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
+        ).pack(side="left", padx=(SP_8, 0))
+
+        grid = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
+        grid.pack(fill="x")
+
+        # 8 Quick Action Items (2 baris x 4 kolom)
+        actions = [
+            {
+                "key": "pos",
+                "title": "KASIR PENJUALAN",
+                "sub": "Buka Terminal Transaksi [F1]",
+                "icon": "🛒",
+                "color": "#0f766e",
+                "bg_card": "#f0fdfa",
+                "border_color": "#0d9488",
+                "is_primary": True,
+                "cmd": lambda: self.main_app.switch_to_tab("pos")
+            },
+            {
+                "key": "master_products",
+                "title": "MASTER PRODUK",
+                "sub": "Katalog, Barcode & Stok Barang",
+                "icon": "📦",
+                "color": "#0284c7",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app.switch_to_tab("master_products")
+            },
+            {
+                "key": "procurement",
+                "title": "PEMBELIAN & PO",
+                "sub": "Pesanan & Penerimaan Barang BPB",
+                "icon": "📥",
+                "color": "#4f46e5",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app._open_procurement_tab(1)
+            },
+            {
+                "key": "sales_return",
+                "title": "RETUR PENJUALAN",
+                "sub": "Retur Struk & Refund Pelanggan",
+                "icon": "🔄",
+                "color": "#ea580c",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app.open_pos_sales_return()
+            },
+            {
+                "key": "shift",
+                "title": "SHIFT & KAS LACI",
+                "sub": "Buka / Tutup Shift & Kas Masuk/Keluar",
+                "icon": "💵",
+                "color": "#16a34a",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app.switch_to_tab("shift")
+            },
+            {
+                "key": "inventory",
+                "title": "STOK OPNAME (KKSO)",
+                "sub": "Cek Fisik & Penyesuaian Inventori",
+                "icon": "📋",
+                "color": "#9333ea",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app.switch_to_tab("inventory")
+            },
+            {
+                "key": "reports",
+                "title": "LAPORAN PENJUALAN",
+                "sub": "Analisis Omset, Laba & Rekap Harian",
+                "icon": "📊",
+                "color": "#0891b2",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app.switch_to_tab("report_sales")
+            },
+            {
+                "key": "settings",
+                "title": "PENGATURAN TOKO",
+                "sub": "Printer Struk, Station & Lisensi",
+                "icon": "⚙️",
+                "color": "#475569",
+                "bg_card": BG_SURFACE_CARD,
+                "border_color": BORDER_DEFAULT,
+                "cmd": lambda: self.main_app._open_station_config_modal()
+            },
+        ]
+
+        for i, item in enumerate(actions):
+            r = i // 4
+            c = i % 4
+            self._create_quick_action_card(grid, item, r, c)
+
+        for col in range(4):
+            grid.columnconfigure(col, weight=1)
+
+    def _create_quick_action_card(self, parent, item, r, c):
+        card_bg = item.get("bg_card", BG_SURFACE_CARD)
+        border_col = item.get("border_color", BORDER_DEFAULT)
+        accent_col = item.get("color", COLOR_PRIMARY)
+        cmd = item.get("cmd")
+
+        card = tk.Frame(
+            parent, bg=card_bg, cursor="hand2",
+            highlightbackground=border_col, highlightcolor=accent_col, highlightthickness=1,
+            padx=SP_12, pady=SP_8
+        )
+        card.grid(row=r, column=c, padx=SP_2, pady=SP_2, sticky="nsew")
+
+        # Top row: Icon badge + Title
+        top_row = tk.Frame(card, bg=card_bg, cursor="hand2")
+        top_row.pack(fill="x", anchor="w")
+
+        icon_lbl = tk.Label(
+            top_row, text=item["icon"], font=("Segoe UI Emoji", 13),
+            fg=accent_col, bg=card_bg, cursor="hand2"
+        )
+        icon_lbl.pack(side="left", padx=(0, SP_6))
+
+        txt_box = tk.Frame(top_row, bg=card_bg, cursor="hand2")
+        txt_box.pack(side="left", fill="both", expand=True)
+
+        title_font = (FONT_NAME, 9, "bold")
+        title_lbl = tk.Label(
+            txt_box, text=item["title"], font=title_font,
+            fg=accent_col if item.get("is_primary") else TEXT_PRIMARY,
+            bg=card_bg, anchor="w", cursor="hand2"
+        )
+        title_lbl.pack(anchor="w")
+
+        sub_lbl = tk.Label(
+            txt_box, text=item["sub"], font=(FONT_NAME, 7),
+            fg=TEXT_SECONDARY, bg=card_bg, anchor="w", cursor="hand2"
+        )
+        sub_lbl.pack(anchor="w", pady=(1, 0))
+
+        # Hover effect
+        hover_bg = "#ecfdf5" if item.get("is_primary") else "#f1f5f9"
+        def _on_enter(e):
+            card.configure(bg=hover_bg, highlightbackground=accent_col)
+            top_row.configure(bg=hover_bg)
+            icon_lbl.configure(bg=hover_bg)
+            txt_box.configure(bg=hover_bg)
+            title_lbl.configure(bg=hover_bg)
+            sub_lbl.configure(bg=hover_bg)
+
+        def _on_leave(e):
+            card.configure(bg=card_bg, highlightbackground=border_col)
+            top_row.configure(bg=card_bg)
+            icon_lbl.configure(bg=card_bg)
+            txt_box.configure(bg=card_bg)
+            title_lbl.configure(bg=card_bg)
+            sub_lbl.configure(bg=card_bg)
+
+        for w in (card, top_row, icon_lbl, txt_box, title_lbl, sub_lbl):
+            w.bind("<Button-1>", lambda e, c=cmd: c() if c else None)
+            w.bind("<Enter>", _on_enter)
+            w.bind("<Leave>", _on_leave)
 
     def _build_kpi_metrics(self, parent):
         tk.Label(
@@ -510,7 +690,13 @@ class DashboardView(tk.Frame):
             bar_fill = tk.Frame(bar_bg, bg=color, height=4)
             bar_fill.place(relx=0, rely=0, relwidth=max(0.02, min(1.0, pct / 100)), relheight=1.0)
 
-    def load_data(self):
+    def load_data(self, force=False):
+        now = time.time()
+        # TTL Cache 30 Detik: Jika baru dimuat < 30 detik lalu dan bukan force refresh, lewati fetch agar instan
+        if not force and getattr(self, "_last_fetch_time", 0) and (now - self._last_fetch_time < 30):
+            return
+        self._last_fetch_time = now
+
         user = self.main_app.current_user
         if user:
             store_name = client_config.get("store_name", "EMS SOFT")
