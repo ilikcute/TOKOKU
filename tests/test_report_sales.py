@@ -1,5 +1,6 @@
 import pytest
 import os
+import time
 import tempfile
 import tkinter as tk
 from datetime import date, datetime
@@ -217,6 +218,14 @@ def test_export_excel_sales_report(root):
         with patch("tkinter.filedialog.asksaveasfilename", return_value=test_file), \
              patch("tkinter.messagebox.showinfo"):
             view.export_excel()
+            for _ in range(30):
+                if os.path.exists(test_file) and os.path.getsize(test_file) > 1000:
+                    break
+                time.sleep(0.1)
+                try:
+                    root.update()
+                except Exception:
+                    pass
             assert os.path.exists(test_file)
             assert os.path.getsize(test_file) > 1000
 
@@ -483,7 +492,8 @@ def test_report_sales_gui_modes_switching(root):
         assert view.report_mode == "items"
         assert "name" in view.tree["columns"]
         assert "total_qty" in view.tree["columns"]
-        assert "total_sales" in view.tree["columns"]
+        assert "gross_sales" in view.tree["columns"]
+        assert "net_sales" in view.tree["columns"]
         assert "contribution_pct" in view.tree["columns"]
 
         # Switch back to summary mode

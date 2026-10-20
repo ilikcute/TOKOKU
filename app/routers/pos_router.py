@@ -2017,8 +2017,16 @@ def get_sales_by_items_summary(
     def _dir(expr):
         return desc(expr) if is_desc else expr.asc()
 
-    if s_col in ("sales", "omset", "revenue"):
+    if s_col in ("sales", "omset", "revenue", "gross_sales", "total_sales"):
         order_exprs = [_dir(c_sales), _dir(c_qty)]
+    elif s_col in ("net_sales", "dpp", "total_dpp"):
+        c_dpp = func.coalesce(item_sales.c.total_dpp, 0.0)
+        order_exprs = [_dir(c_dpp), _dir(c_qty)]
+    elif s_col in ("tax", "ppn", "total_tax"):
+        c_tax = func.coalesce(item_sales.c.total_tax, 0.0)
+        order_exprs = [_dir(c_tax), _dir(c_qty)]
+    elif s_col in ("cogs", "total_cogs", "hpp"):
+        order_exprs = [_dir(c_cogs), _dir(c_qty)]
     elif s_col in ("margin", "margin_sales", "margin_amount"):
         order_exprs = [_dir(c_margin), _dir(c_sales)]
     elif s_col in ("margin_pct", "margin_percent"):
@@ -2113,6 +2121,10 @@ def get_sales_by_items_summary(
         spd_val = round(t_sales / period_days, 2)
         contrib_pct = round((t_sales / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
 
+        t_tax = float(r.total_tax or 0.0)
+        t_dpp = float(r.total_dpp or 0.0)
+        net_sales = t_dpp if t_dpp > 0 else (round(t_sales - t_tax, 2) if t_tax > 0 else t_sales)
+
         results_all.append({
             "product_id": r.product_id,
             "barcode": r.barcode,
@@ -2127,8 +2139,9 @@ def get_sales_by_items_summary(
             "gross_sales": t_gross,
             "total_sales": t_sales,
             "total_revenue": t_sales,
-            "total_tax": float(r.total_tax or 0.0),
-            "total_dpp": float(r.total_dpp or 0.0),
+            "total_tax": t_tax,
+            "total_dpp": t_dpp,
+            "net_sales": net_sales,
             "total_cogs": t_cogs,
             "margin_amount": margin_amt,
             "margin_percent": margin_pct,
@@ -2239,6 +2252,9 @@ def get_sales_by_items_summary(
             "total_tax": grand_tax_float,
             "grand_total_tax": grand_tax_float,
             "total_dpp": grand_dpp_float,
+            "grand_total_dpp": grand_dpp_float,
+            "net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
+            "grand_total_net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
             "total_with_tax": round(grand_sales_float + grand_tax_float, 2),
             "grand_total_with_tax": round(grand_sales_float + grand_tax_float, 2),
             "items": results_all

@@ -478,10 +478,10 @@ REPORT_MODES = {
     "items": {
         "title": "3. Fast-Moving & Margin",
         "sheet_title": "Fast Moving & Margin",
-        "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Net Sales, PPN, HPP, Margin Sales, Margin %, STD, dan SPD",
+        "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Gross Sales, HPP, Net Sales, PPN, Margin Sales, Margin %, STD, dan SPD",
         "cols": (
             "no", "barcode", "name", "category", "unit",
-            "total_trxs", "total_qty", "total_sales", "total_tax", "total_cogs",
+            "total_trxs", "total_qty", "gross_sales", "total_cogs", "net_sales", "total_tax",
             "margin_amount", "margin_percent", "std", "spd", "contribution_pct"
         ),
         "headers": {
@@ -492,9 +492,10 @@ REPORT_MODES = {
             "unit": ("Satuan", 55, "center"),
             "total_trxs": ("Jml Struk", 70, "center"),
             "total_qty": ("Qty Terjual", 75, "center"),
-            "total_sales": ("Net Sales (Rp)", 115, "e"),
-            "total_tax": ("PPN (Rp)", 95, "e"),
+            "gross_sales": ("Gross Sales (Rp)", 115, "e"),
             "total_cogs": ("HPP Modal (Rp)", 110, "e"),
+            "net_sales": ("Net Sales (Rp)", 115, "e"),
+            "total_tax": ("PPN (Rp)", 95, "e"),
             "margin_amount": ("Margin Sales (Rp)", 115, "e"),
             "margin_percent": ("Margin (%)", 80, "center"),
             "std": ("STD (Struk/Hr)", 90, "center"),
@@ -1242,15 +1243,20 @@ class ReportSalesView(ctk.CTkFrame):
                             "total_sales": 0.0,
                             "total_cogs": 0.0,
                             "total_tax": 0.0,
+                            "total_dpp": 0.0,
                             "seen_trxs": set()
                         }
                     rec = prod_agg[key]
                     it_qty = int(it.get("qty", 0))
                     rec["total_qty"] += it_qty
                     rec["total_discount"] += float(it.get("discount", 0.0))
-                    rec["total_sales"] += float(it.get("subtotal", 0.0))
+                    sub_val = float(it.get("subtotal", 0.0))
+                    tax_val = float(it.get("tax_amount", 0.0))
+                    dpp_val = float(it.get("tax_base") or (sub_val - tax_val if tax_val > 0 else sub_val))
+                    rec["total_sales"] += sub_val
                     rec["total_cogs"] += it_qty * float(it.get("buy_price") or buy_price)
-                    rec["total_tax"] += float(it.get("tax_amount", 0.0))
+                    rec["total_tax"] += tax_val
+                    rec["total_dpp"] += dpp_val
                     rec["seen_trxs"].add(t.get("id"))
 
             agg_list = []
@@ -1262,6 +1268,10 @@ class ReportSalesView(ctk.CTkFrame):
                 t_qty = r["total_qty"]
                 t_sales = r["total_sales"]
                 t_cogs = r["total_cogs"]
+                t_tax = r["total_tax"]
+                t_dpp = r.get("total_dpp", 0.0)
+                r["gross_sales"] = t_sales
+                r["net_sales"] = t_dpp if t_dpp > 0 else (round(t_sales - t_tax, 2) if t_tax > 0 else t_sales)
                 r["avg_price"] = (t_sales / t_qty) if t_qty > 0 else 0.0
                 r["margin_amount"] = round(t_sales - t_cogs, 2)
                 r["margin_percent"] = round((r["margin_amount"] / t_sales * 100.0), 2) if t_sales > 0 else 0.0
@@ -1308,7 +1318,7 @@ class ReportSalesView(ctk.CTkFrame):
         col = self.sort_column
         numeric_cols = (
             "grand_total", "dpp", "tax", "total_tax", "tax_amount", "total_qty", "item_count", "qty", "sell_price",
-            "discount", "subtotal", "total_sales", "total_discount",
+            "discount", "subtotal", "total_sales", "gross_sales", "net_sales", "total_discount",
             "avg_price", "total_trxs", "contribution_pct",
             "total_cogs", "buy_price", "margin_amount", "margin_percent",
             "std", "spd"
@@ -1363,6 +1373,10 @@ class ReportSalesView(ctk.CTkFrame):
                 ), tags=(tag,))
             elif self.report_mode == "items":
                 row_id = f"it_{idx}"
+                gross_val = float(row_data.get("gross_sales") or row_data.get("total_sales", 0))
+                tax_val = float(row_data.get("total_tax", 0))
+                dpp_val = float(row_data.get("total_dpp", 0))
+                net_val = float(row_data.get("net_sales") or (dpp_val if dpp_val > 0 else (gross_val - tax_val if tax_val > 0 else gross_val)))
                 self.tree.insert("", "end", iid=row_id, values=(
                     idx,
                     row_data.get("barcode", "-"),
@@ -1371,9 +1385,10 @@ class ReportSalesView(ctk.CTkFrame):
                     row_data.get("unit", "PCS"),
                     f"{int(row_data.get('total_trxs', 0)):,}".replace(",", "."),
                     f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
-                    format_rupiah(row_data.get("total_sales", 0)),
-                    format_rupiah(row_data.get("total_tax", 0)),
+                    format_rupiah(gross_val),
                     format_rupiah(row_data.get("total_cogs", 0)),
+                    format_rupiah(net_val),
+                    format_rupiah(tax_val),
                     format_rupiah(row_data.get("margin_amount", 0)),
                     f"{float(row_data.get('margin_percent', 0)):.1f}%",
                     f"{float(row_data.get('std', 0)):.2f}",
@@ -1684,9 +1699,9 @@ class ReportSalesView(ctk.CTkFrame):
             elif cur_mode == "items":
                 headers = [
                     "No", "Barcode SKU", "Nama Produk / Barang", "Kategori", "Satuan",
-                    "Jml Struk", "Total Qty Terjual", "Net Sales (Rp)", "PPN (Rp)", "HPP Modal (Rp)",
-                    "Margin Sales (Rp)", "Margin (%)", "STD (Struk/Hari)", "SPD (Rp/Hari)",
-                    "Kontribusi (%)"
+                    "Jml Struk", "Total Qty Terjual", "Gross Sales (Rp)", "HPP Modal (Rp)",
+                    "Net Sales (Rp)", "PPN (Rp)", "Margin Sales (Rp)", "Margin (%)",
+                    "STD (Struk/Hari)", "SPD (Rp/Hari)", "Kontribusi (%)"
                 ]
                 last_col_letter = get_column_letter(len(headers))
 
@@ -1714,9 +1729,10 @@ class ReportSalesView(ctk.CTkFrame):
 
                 tot_trxs_sum = 0
                 tot_qty_sum = 0
-                tot_sales_sum = 0
-                tot_tax_sum = 0
+                tot_gross_sum = 0
                 tot_cogs_sum = 0
+                tot_net_sum = 0
+                tot_tax_sum = 0
                 tot_margin_sum = 0
                 tot_std_sum = 0
                 tot_spd_sum = 0
@@ -1724,10 +1740,12 @@ class ReportSalesView(ctk.CTkFrame):
                 for idx, it in enumerate(export_data, 1):
                     trxs = int(it.get("total_trxs", 0))
                     q = int(it.get("total_qty", 0))
-                    sales = float(it.get("total_sales", 0))
-                    tax_val = float(it.get("total_tax", 0))
+                    gross_val = float(it.get("gross_sales") or it.get("total_sales", 0))
                     cogs = float(it.get("total_cogs", 0))
-                    margin_rp = float(it.get("margin_amount", sales - cogs))
+                    tax_val = float(it.get("total_tax", 0))
+                    dpp_val = float(it.get("total_dpp", 0))
+                    net_val = float(it.get("net_sales") or (dpp_val if dpp_val > 0 else (gross_val - tax_val if tax_val > 0 else gross_val)))
+                    margin_rp = float(it.get("margin_amount", gross_val - cogs))
                     margin_pct = float(it.get("margin_percent", 0))
                     std = float(it.get("std", 0))
                     spd = float(it.get("spd", 0))
@@ -1735,9 +1753,10 @@ class ReportSalesView(ctk.CTkFrame):
 
                     tot_trxs_sum += trxs
                     tot_qty_sum += q
-                    tot_sales_sum += sales
-                    tot_tax_sum += tax_val
+                    tot_gross_sum += gross_val
                     tot_cogs_sum += cogs
+                    tot_net_sum += net_val
+                    tot_tax_sum += tax_val
                     tot_margin_sum += margin_rp
                     tot_std_sum += std
                     tot_spd_sum += spd
@@ -1750,9 +1769,10 @@ class ReportSalesView(ctk.CTkFrame):
                         it.get("unit", "PCS"),
                         trxs,
                         q,
-                        sales,
-                        tax_val,
+                        gross_val,
                         cogs,
+                        net_val,
+                        tax_val,
                         margin_rp,
                         f"{margin_pct:.1f}%",
                         std,
@@ -1767,9 +1787,9 @@ class ReportSalesView(ctk.CTkFrame):
                         cell.border = thin_border
                         if idx % 2 == 0:
                             cell.fill = alt_fill
-                        if col_idx in (1, 4, 5, 6, 7, 12, 13, 15):
+                        if col_idx in (1, 4, 5, 6, 7, 13, 14, 16):
                             cell.alignment = Alignment(horizontal="center")
-                        elif col_idx in (8, 9, 10, 11, 14):
+                        elif col_idx in (8, 9, 10, 11, 12, 15):
                             cell.alignment = Alignment(horizontal="right")
                             cell.number_format = '#,##0'
 
@@ -1790,42 +1810,47 @@ class ReportSalesView(ctk.CTkFrame):
                 c_qty.alignment = Alignment(horizontal="center")
                 c_qty.number_format = '#,##0'
 
-                c_sales = ws.cell(row=sum_row_num, column=8, value=tot_sales_sum)
-                c_sales.font = Font(name="Arial", size=10, bold=True, color="15803D")
-                c_sales.alignment = Alignment(horizontal="right")
-                c_sales.number_format = '#,##0'
+                c_gross = ws.cell(row=sum_row_num, column=8, value=tot_gross_sum)
+                c_gross.font = Font(name="Arial", size=10, bold=True, color="15803D")
+                c_gross.alignment = Alignment(horizontal="right")
+                c_gross.number_format = '#,##0'
 
-                c_tax = ws.cell(row=sum_row_num, column=9, value=tot_tax_sum)
-                c_tax.font = Font(name="Arial", size=10, bold=True)
-                c_tax.alignment = Alignment(horizontal="right")
-                c_tax.number_format = '#,##0'
-
-                c_cogs = ws.cell(row=sum_row_num, column=10, value=tot_cogs_sum)
+                c_cogs = ws.cell(row=sum_row_num, column=9, value=tot_cogs_sum)
                 c_cogs.font = Font(name="Arial", size=10, bold=True)
                 c_cogs.alignment = Alignment(horizontal="right")
                 c_cogs.number_format = '#,##0'
 
-                c_margin = ws.cell(row=sum_row_num, column=11, value=tot_margin_sum)
+                c_net = ws.cell(row=sum_row_num, column=10, value=tot_net_sum)
+                c_net.font = Font(name="Arial", size=10, bold=True, color="047857")
+                c_net.alignment = Alignment(horizontal="right")
+                c_net.number_format = '#,##0'
+
+                c_tax = ws.cell(row=sum_row_num, column=11, value=tot_tax_sum)
+                c_tax.font = Font(name="Arial", size=10, bold=True)
+                c_tax.alignment = Alignment(horizontal="right")
+                c_tax.number_format = '#,##0'
+
+                c_margin = ws.cell(row=sum_row_num, column=12, value=tot_margin_sum)
                 c_margin.font = Font(name="Arial", size=10, bold=True, color="1E3A8A")
                 c_margin.alignment = Alignment(horizontal="right")
                 c_margin.number_format = '#,##0'
 
-                avg_margin_pct = (tot_margin_sum / tot_sales_sum * 100.0) if tot_sales_sum > 0 else 0.0
-                c_margin_pct = ws.cell(row=sum_row_num, column=12, value=f"{avg_margin_pct:.1f}%")
+                avg_margin_pct = (tot_margin_sum / tot_gross_sum * 100.0) if tot_gross_sum > 0 else 0.0
+                c_margin_pct = ws.cell(row=sum_row_num, column=13, value=f"{avg_margin_pct:.1f}%")
                 c_margin_pct.font = Font(name="Arial", size=10, bold=True)
                 c_margin_pct.alignment = Alignment(horizontal="center")
 
-                c_std = ws.cell(row=sum_row_num, column=13, value=round(tot_std_sum, 2))
+                c_std = ws.cell(row=sum_row_num, column=14, value=round(tot_std_sum, 2))
                 c_std.font = Font(name="Arial", size=10, bold=True)
                 c_std.alignment = Alignment(horizontal="center")
                 c_std.number_format = '#,##0.00'
 
-                c_spd = ws.cell(row=sum_row_num, column=14, value=tot_spd_sum)
+                c_spd = ws.cell(row=sum_row_num, column=15, value=tot_spd_sum)
                 c_spd.font = Font(name="Arial", size=10, bold=True)
                 c_spd.alignment = Alignment(horizontal="right")
                 c_spd.number_format = '#,##0'
 
-                c_pct = ws.cell(row=sum_row_num, column=15, value="100.00%")
+                c_pct = ws.cell(row=sum_row_num, column=16, value="100.00%")
                 c_pct.font = Font(name="Arial", size=10, bold=True)
                 c_pct.alignment = Alignment(horizontal="center")
 
