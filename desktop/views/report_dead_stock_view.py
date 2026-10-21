@@ -6,14 +6,34 @@ import customtkinter as ctk
 
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    BORDER_DEFAULT, COLOR_PRIMARY, COLOR_SUCCESS, COLOR_WARNING, COLOR_DANGER, COLOR_BLUE,
-    FONT_NAME, FONT_SECTION, FONT_CAPTION,
-    format_rupiah, setup_treeview_zebra_striping, get_zebra_tag
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    COLOR_AMBER,
+    COLOR_BLUE,
+    COLOR_DANGER,
+    COLOR_PRIMARY,
+    COLOR_WARNING,
+    FONT_CAPTION,
+    FONT_NAME,
+    FONT_SECTION,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_4,
+    SP_6,
+    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -132,11 +152,11 @@ class ReportDeadStockView(tk.Frame):
             (3, "KATEGORI PALING TERTINGGI", "category", "-", COLOR_PRIMARY),
         ]
         for col, title, key, default_val, color in cards_def:
-            box = tk.Frame(kpi_grid, bg="#f8fafc", highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
+            box = tk.Frame(kpi_grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
 
-            tk.Label(box, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg="#f8fafc").pack(anchor="w")
-            lbl_val = tk.Label(box, text=default_val, font=(FONT_NAME, 11, "bold"), fg=color, bg="#f8fafc")
+            tk.Label(box, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            lbl_val = tk.Label(box, text=default_val, font=(FONT_NAME, 11, "bold"), fg=color, bg=BG_INPUT_MUTED)
             lbl_val.pack(anchor="w", pady=(2, 0))
             self.kpi_labels[key] = lbl_val
 
@@ -176,9 +196,9 @@ class ReportDeadStockView(tk.Frame):
 
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.tag_configure("tag_urgent", foreground="#dc2626", font=(FONT_NAME, 9, "bold"))
-        self.tree.tag_configure("tag_warning", foreground="#d97706")
-        self.tree.tag_configure("tag_normal", foreground="#0f172a")
+        self.tree.tag_configure("tag_urgent", foreground=COLOR_DANGER, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("tag_warning", foreground=COLOR_AMBER)
+        self.tree.tag_configure("tag_normal", foreground=TEXT_PRIMARY)
 
         sc_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         sc_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)

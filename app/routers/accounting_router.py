@@ -34,7 +34,7 @@ from app.schemas import (
     JournalEntryOut, PaginatedJournalEntriesOut
 )
 from app.auth import get_current_user, require_permission
-from app.timezone import get_today_wib
+from app.utils.timezone import get_today_wib
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
     post_entry, post_opening_balance

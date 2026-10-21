@@ -40,14 +40,14 @@ except Exception:
 
 from desktop.styles import (
     apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
-    BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE, BG_DARK_TEAL,
+    BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_DARK_TEAL,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
     TEXT_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BG_TEAL_TINT, BG_INPUT_MUTED, COLOR_YELLOW, TEXT_SKY_ACCENT,
-    EMOJI_SUPPORTED, strip_emoji,
+    BG_TEAL_TINT, COLOR_YELLOW, TEXT_SKY_ACCENT,
     is_widget_alive, scale_dpi,
-    TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT
+    TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT,
+    TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT
 )
 from desktop.views.button_helper import (
     create_btn_dark, create_btn_success, create_btn_secondary, UIButton
@@ -64,8 +64,6 @@ from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
 from desktop.navigation_registry import (
     FEATURE_REGISTRY,
     MENU_CASCADES,
-    SIDEBAR_ORDER,
-    SIDEBAR_RULES,
     LazyViewRegistry,
     get_feature,
     get_tab_permissions,
@@ -88,7 +86,7 @@ class MainWindow(tk.Tk):
             splash = tk.Toplevel(self)
             splash.overrideredirect(True)
             splash.attributes("-topmost", True)
-            splash.configure(bg="#004d40")
+            splash.configure(bg=BG_DARK_TEAL)
 
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
@@ -96,12 +94,12 @@ class MainWindow(tk.Tk):
             sy = max(0, (sh - 220) // 2)
             splash.geometry(f"420x220+{sx}+{sy}")
 
-            sf = tk.Frame(splash, bg="#004d40", padx=24, pady=20)
+            sf = tk.Frame(splash, bg=BG_DARK_TEAL, padx=24, pady=20)
             sf.pack(fill="both", expand=True)
 
-            tk.Label(sf, text="", font=("Segoe UI Emoji", 26), bg="#004d40", fg="#ffffff").pack()
-            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=(FONT_NAME, 13, "bold"), bg="#004d40", fg="#ffffff").pack(pady=4)
-            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=(FONT_NAME, 9), bg="#004d40", fg="#a7f3d0")
+            tk.Label(sf, text="", font=("Segoe UI Emoji", 26), bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack()
+            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=(FONT_NAME, 13, "bold"), bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack(pady=4)
+            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=(FONT_NAME, 9), bg=BG_DARK_TEAL, fg=TEXT_EMERALD_LIGHT)
             lbl_splash_status.pack(pady=4)
 
             pb_splash = ttk.Progressbar(sf, mode="indeterminate", length=280)
@@ -374,7 +372,7 @@ class MainWindow(tk.Tk):
     # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
     # =========================================================================
     def _build_menu_bar(self):
-        self.menubar = AutoNumberedMenuBar(self, bg="#ffffff", fg="#000000", activebackground=BG_SIDEBAR_TEAL, activeforeground="#ffffff")
+        self.menubar = AutoNumberedMenuBar(self, bg=BG_HEADER_WHITE, fg=TEXT_PRIMARY, activebackground=BG_SIDEBAR_TEAL, activeforeground=TEXT_ON_DARK)
 
         for cascade_def in MENU_CASCADES:
             attr_name = cascade_def["attr"]
@@ -472,7 +470,7 @@ class MainWindow(tk.Tk):
 
         self.lbl_clock_date = tk.Label(
             center_clock_box, text=datetime.now().strftime("%d-%m-%Y"),
-            font=(FONT_NAME, 8), fg="#64748b", bg=BG_HEADER_WHITE
+            font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_date.pack(anchor="center")
 
@@ -498,7 +496,7 @@ class MainWindow(tk.Tk):
         # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
             badge_grid, text="Cek Lisensi...", font=(FONT_NAME, 7, "bold"),
-            fg="#b45309", bg="#fef3c7", padx=6, pady=1, relief="flat"
+            fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER, padx=6, pady=1, relief="flat"
         )
         self.lbl_license_badge.grid(row=0, column=0, padx=1, pady=1, sticky="nsew")
 
@@ -678,33 +676,6 @@ class MainWindow(tk.Tk):
         except Exception as e:
             messagebox.showerror("Error Tema", f"Gagal mengubah tema: {e}", parent=self)
 
-    def _on_btn_hover(self, key, frame, icon_lbl, label, is_hover):
-        if key not in ("login", "keluar") and not self.current_user:
-            return
-        bg_col = BG_SIDEBAR_HOVER if is_hover else BG_SIDEBAR_TEAL
-        icon_bg = "#005959" if is_hover else "#004d4d"
-        frame.configure(bg=bg_col)
-        icon_lbl.configure(bg=icon_bg)
-        label.configure(bg=bg_col)
-
-    def _on_nav_btn_click(self, key, cmd):
-        if key == "login":
-            self._toggle_login_action()
-            return
-        elif key == "keluar":
-            self._do_exit_app()
-            return
-
-        if not self.current_user:
-            messagebox.showwarning(
-                "Akses Ditolak",
-                "Silakan login terlebih dahulu untuk mengakses menu dan transaksi kasir!",
-                parent=self
-            )
-            self._open_login_modal()
-            return
-
-        cmd()
 
     def _build_lock_screen(self):
         # Container for Lock Screen inside home_canvas
@@ -712,24 +683,24 @@ class MainWindow(tk.Tk):
         self.lock_screen_frame.place(relx=0.5, rely=0.48, anchor="center")
 
         lock_card = tk.Frame(
-            self.lock_screen_frame, bg="#ffffff",
-            highlightbackground="#cbd5e1", highlightcolor="#cbd5e1", highlightthickness=1,
+            self.lock_screen_frame, bg=BG_SURFACE_CARD,
+            highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_DEFAULT, highlightthickness=1,
             padx=36, pady=28
         )
         lock_card.pack(padx=20, pady=20)
 
-        lbl_icon = tk.Label(lock_card, text="Kunci", font=(FONT_NAME, 38), bg="#ffffff", fg="#0f766e")
+        lbl_icon = tk.Label(lock_card, text="Kunci", font=(FONT_NAME, 38), bg=BG_SURFACE_CARD, fg=COLOR_PRIMARY)
         lbl_icon.pack(pady=(0, 4))
 
         tk.Label(
             lock_card, text="SISTEM POS TOKOKU TERKUNCI",
-            font=(FONT_NAME, 15, "bold"), fg="#004d40", bg="#ffffff"
+            font=(FONT_NAME, 15, "bold"), fg=BG_DARK_TEAL, bg=BG_SURFACE_CARD
         ).pack(pady=(0, 6))
 
         tk.Label(
             lock_card,
             text="Seluruh menu dan transaksi kasir dinonaktifkan sementara.\nSilakan login menggunakan akun kasir / supervisor / admin yang terdaftar.",
-            font=(FONT_NAME, 10), fg="#64748b", bg="#ffffff", justify="center",
+            font=(FONT_NAME, 10), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, justify="center",
             wraplength=480
         ).pack(pady=(0, 16))
 
@@ -740,7 +711,7 @@ class MainWindow(tk.Tk):
 
         tk.Label(
             lock_card, text="Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
-            font=(FONT_NAME, 8, "italic"), fg="#94a3b8", bg="#ffffff",
+            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD,
             wraplength=480
         ).pack(pady=(0, 2))
 
@@ -849,31 +820,6 @@ class MainWindow(tk.Tk):
             except Exception as e:
                 logger.debug(f"Gagal update auth label menu_app: {e}")
 
-        # 2. Update Sidebar Navigation Buttons (Berdasarkan Single Source of Truth SIDEBAR_RULES)
-        if hasattr(self, "nav_buttons") and hasattr(self, "nav_items_def"):
-            for key, icon, title, cmd in self.nav_items_def:
-                if key not in self.nav_buttons:
-                    continue
-                btn_frame, icon_lbl, lbl = self.nav_buttons[key]
-                if key == "login":
-                    lbl.configure(text="LOGOUT" if is_logged_in else "LOGIN")
-                    btn_frame.pack(fill="x", pady=1)
-                elif key == "keluar":
-                    btn_frame.pack(fill="x", pady=1)
-                else:
-                    req_perms = SIDEBAR_RULES.get(key)
-                    can_show = is_logged_in and (req_perms is None or self.has_permission(req_perms))
-                    if can_show:
-                        btn_frame.pack(fill="x", pady=1)
-                        bg_col = BG_SIDEBAR_TEAL
-                        icon_bg = "#004d4d"
-                        fg_col = "#ffffff"
-                        cur_style = "hand2"
-                        btn_frame.configure(bg=bg_col, cursor=cur_style)
-                        icon_lbl.configure(bg=icon_bg, fg=fg_col, cursor=cur_style)
-                        lbl.configure(bg=bg_col, fg=fg_col, cursor=cur_style)
-                    else:
-                        btn_frame.pack_forget()
 
         # 3. Update Statusbar User Display
         self._update_statusbar_user()
@@ -1067,7 +1013,8 @@ class MainWindow(tk.Tk):
 
     def _toggle_login_action(self):
         if self.current_user:
-            if messagebox.askyesno("Logout", f"Keluar dari sesi {self.current_user['full_name']}?", parent=self):
+            u_disp = self.current_user.get("full_name") or self.current_user.get("username", "Pengguna")
+            if messagebox.askyesno("Logout", f"Keluar dari sesi {u_disp}?", parent=self):
                 self._do_logout()
         else:
             self._open_login_modal()
@@ -1254,17 +1201,17 @@ class MainWindow(tk.Tk):
             if lic["status"] == "ACTIVATED":
                 self.lbl_license_badge.configure(
                     text="Full Version",
-                    fg="#15803d", bg="#dcfce7"
+                    fg=COLOR_SUCCESS, bg=BG_SUCCESS_LIGHT
                 )
             elif lic["status"] == "TRIAL":
                 self.lbl_license_badge.configure(
                     text=f"Trial: Sisa {lic['days_remaining']} Hari",
-                    fg="#b45309", bg="#fef3c7"
+                    fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER
                 )
             else:
                 self.lbl_license_badge.configure(
                     text=f"Trial Habis (Hub: {DEVELOPER_PHONE})",
-                    fg="#991b1b", bg="#fee2e2"
+                    fg=TEXT_ERROR, bg=BG_ERROR_CONTAINER
                 )
 
     def _on_login_success(self, user):
@@ -1304,7 +1251,17 @@ class MainWindow(tk.Tk):
         logger.info(f"User logout: username='{prev_user}'")
         self.current_user = None
         self.active_shift = None
+        self.is_standby_active = False
         api_client.set_token(None, None)
+        # Tutup seluruh jendela laporan standalone yang masih aktif demi keamanan data
+        if hasattr(self, "_open_report_windows"):
+            for win in list(self._open_report_windows.values()):
+                if is_widget_alive(win):
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+            self._open_report_windows.clear()
         self._update_auth_ui_state()
         self.close_active_view()
         self.after(200, self._open_login_modal)
@@ -1317,12 +1274,12 @@ class MainWindow(tk.Tk):
                 u_role = self.current_user.get("role", "STAFF").upper()
                 self.lbl_status_user.configure(
                     text=f"{u_name} [{u_role}]",
-                    fg="#0f766e", bg="#f0fdfa"
+                    fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
                 )
             else:
                 self.lbl_status_user.configure(
                     text="USER : <NONE>",
-                    fg="#64748b", bg="#f1f5f9"
+                    fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
                 )
 
         if hasattr(self, "lbl_status_station"):
@@ -1407,15 +1364,17 @@ class MainWindow(tk.Tk):
         if not self._guard(feature_key="shift_open", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
             return
         self.switch_to_tab("shift")
-        if hasattr(self.views["shift"], "_open_start_shift_dialog"):
-            self.after(200, self.views["shift"]._open_start_shift_dialog)
+        shift_v = self.views.get("shift")
+        if shift_v and hasattr(shift_v, "open_shift_dialog"):
+            self.after(200, shift_v.open_shift_dialog)
 
     def _open_close_shift_modal(self):
         if not self._guard(feature_key="shift_close", deny_msg="Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
             return
         self.switch_to_tab("shift")
-        if hasattr(self.views["shift"], "_open_close_shift_dialog"):
-            self.after(200, self.views["shift"]._open_close_shift_dialog)
+        shift_v = self.views.get("shift")
+        if shift_v and hasattr(shift_v, "open_close_shift_dialog"):
+            self.after(200, shift_v.open_close_shift_dialog)
 
 
     def _show_shortcuts_dialog(self):
@@ -1486,8 +1445,18 @@ class MainWindow(tk.Tk):
             save_client_config(client_config)
 
             self.refresh_active_shift()
-            if self.active_view_key == "pos":
-                self.views["pos"].load_catalog()
+            if self.active_view_key:
+                active_view = self.views.get(self.active_view_key)
+                if active_view:
+                    if self.active_view_key == "pos" and hasattr(active_view, "load_catalog"):
+                        active_view.load_catalog()
+                    elif hasattr(active_view, "load_data"):
+                        try:
+                            active_view.load_data(force=True)
+                        except TypeError:
+                            active_view.load_data()
+                    elif hasattr(active_view, "refresh"):
+                        active_view.refresh()
 
     def refresh_active_shift(self, on_done_callback=None):
         station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
@@ -1729,7 +1698,8 @@ class MainWindow(tk.Tk):
                 kwargs["controller"] = self
             elif "main_window" in params:
                 kwargs["main_window"] = self
-            elif "current_user" in params and "current_user" not in kwargs:
+
+            if "current_user" in params and "current_user" not in kwargs:
                 kwargs["current_user"] = self.current_user
 
             view = view_class(content_frame, **kwargs)
@@ -1901,6 +1871,4 @@ class MainWindow(tk.Tk):
             "AUDIT KINERJA KASIR & ANOMALI TRANSAKSI",
             ReportCashierAuditView
         )
-
-FONT_NAME = "Segoe UI"
 

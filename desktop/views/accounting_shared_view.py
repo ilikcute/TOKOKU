@@ -34,8 +34,8 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
+from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -73,10 +73,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 
         header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
-        tk.Label(
-            header, text=cfg["header_title"],
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
-        ).pack(side="left")
+        tk.Label(header, text=cfg["header_title"], font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
         tk.Label(
             header, text=f"No. {self.data.get(cfg['number_key'], '-')}",
             font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
@@ -85,9 +82,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
-        create_btn_secondary(
-            bottom_bar, text="Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6
-        ).pack(side="right")
+        create_btn_secondary(bottom_bar, text="Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6).pack(side="right")
         if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
             create_btn_success(
                 bottom_bar, text=cfg["pay_btn_text"],
@@ -97,49 +92,46 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         main_frame.pack(fill="both", expand=True)
 
-        meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8,
-                                 border_width=1, border_color=BORDER_DEFAULT)
+        meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
         grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
 
-        party_name = self.data.get(cfg["party_key"], "-")
-        inv_dt = str(self.data.get(cfg["date_key"], "-"))
-        due_dt = str(self.data.get("due_date", "-"))
         tot_amt = float(self.data.get("total_amount", 0))
         paid_amt = float(self.data.get("paid_amount", 0))
         rem_amt = float(self.data.get("remaining_amount", 0))
         sts_val = self.data.get("status", "-")
-        notes_val = self.data.get("notes", "-")
-
-        tk.Label(grid, text=cfg["party_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=party_name, font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text=cfg["status_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_2)
         sts_color = COLOR_GREEN if sts_val == "PAID" else (COLOR_YELLOW if sts_val == "PARTIAL" else COLOR_RED)
+
+        # Row 0: Party & Status
+        tk.Label(grid, text=cfg["party_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=self.data.get(cfg["party_key"], "-"), font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=cfg["status_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_2)
         tk.Label(grid, text=sts_val, font=FONT_EMPHASIS, fg=sts_color, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
+        # Row 1: Invoice Date & Due Date
         tk.Label(grid, text=cfg["date_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=inv_dt, font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=str(self.data.get(cfg["date_key"], "-")), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text="Jatuh Tempo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=due_dt, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=str(self.data.get("due_date", "-")), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
+        # Row 2: Total & Paid
         tk.Label(grid, text=cfg["total_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
         tk.Label(grid, text=format_rupiah(tot_amt), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text=cfg["paid_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_2)
         tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
+        # Row 3: Remaining & Notes
         tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION,
-                 fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=notes_val, font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=self.data.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
-        tbl_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8,
-                                border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(tbl_card, bg=BG_SURFACE_CARD)
@@ -147,9 +139,8 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 
         cols = tuple(k for k, *_ in cfg["hist_columns"])
         self.tree_inst = ttk.Treeview(tree_box, columns=cols, show="headings", height=8)
-        for key, heading, *_ in cfg["hist_columns"]:
+        for key, heading, width, anchor in cfg["hist_columns"]:
             self.tree_inst.heading(key, text=heading)
-        for key, _, width, anchor in cfg["hist_columns"]:
             self.tree_inst.column(key, width=width, anchor=anchor)
 
         sb = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree_inst.yview)
@@ -189,6 +180,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 class AccountingLedgerView(tk.Frame):
     """Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG."""
     CONFIG = {}
+    EXPORT_CHUNK_SIZE = 500
 
     def __init__(self, parent, main_window=None, main_app=None, **kwargs):
         super().__init__(parent, bg=BG_MAIN)
@@ -201,8 +193,7 @@ class AccountingLedgerView(tk.Frame):
         self._build_ui()
 
     def _create_kpi_card(self, parent, title: str, default_val: str, color: str):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=6,
-                            border_width=1, border_color=BORDER_DEFAULT, width=140, height=48)
+        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT, width=140, height=48)
         card.pack(side="left", padx=SP_4)
         card.pack_propagate(False)
         tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_6, pady=(SP_2, SP_0))
@@ -284,7 +275,7 @@ class AccountingLedgerView(tk.Frame):
         create_btn_primary(r2, text="Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
         create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters).pack(side="left")
 
-        # Bottom Action Bar (Dipack pertama di bottom agar tidak terdorong)
+        # Bottom Action Bar
         bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
         bottom_frame.pack(fill="x", side="bottom", pady=(SP_0, SP_6))
 
@@ -295,11 +286,10 @@ class AccountingLedgerView(tk.Frame):
         self.btn_export = create_btn_outline(bottom_frame, text="Export Excel", command=self._export_to_excel, size="sm")
         self.btn_export.pack(side="left")
 
-        # Table Card (Mengisi sisa area)
+        # Table Card & Paginator
         tbl_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
-        # Pagination Bar (Dipack pertama di bottom tbl_card agar tidak terdorong dan punya ruang penuh)
         self.paginator = TablePaginator(tbl_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(SP_0, SP_6))
 
@@ -308,21 +298,18 @@ class AccountingLedgerView(tk.Frame):
 
         cols = tuple(k for k, *_ in cfg["tree_columns"])
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", height=10)
-        for key, heading, *_ in cfg["tree_columns"]:
+        for key, heading, width, anchor in cfg["tree_columns"]:
             self.tree.heading(key, text=heading)
-        for key, _, width, anchor in cfg["tree_columns"]:
             self.tree.column(key, width=width, anchor=anchor)
 
         sb = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
         sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(xscrollcommand=sb_x.set)
+        self.tree.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree)
 
         sb_x.pack(fill="x", side="bottom")
         self.tree.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
-
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
 
     def _reset_filters(self):
@@ -396,8 +383,6 @@ class AccountingLedgerView(tk.Frame):
                 return f"Terlambat {abs(days_left)} hari"
             if days_left == 0:
                 return "Hari Ini Jatuh Tempo"
-            if days_left <= 3:
-                return f"{days_left} hari lagi"
             return f"{days_left} hari lagi"
         return "-"
 
@@ -412,16 +397,14 @@ class AccountingLedgerView(tk.Frame):
 
         for idx, rec in enumerate(records):
             cur_sts = rec.get("status", "UNPAID")
-            due_str = rec.get("due_date", "-")
-            days_left = rec.get("days_until_due")
-            tempo_badge = self._tempo_badge(cur_sts, days_left)
+            tempo_badge = self._tempo_badge(cur_sts, rec.get("days_until_due"))
 
             self.tree.insert("", "end", iid=str(rec["id"]), values=(
                 start_idx + idx + 1,
                 rec.get(cfg["number_key"], "-"),
                 str(rec.get(cfg["date_key"], "-")),
                 rec.get(cfg["party_key"], "-"),
-                str(due_str),
+                str(rec.get("due_date", "-")),
                 tempo_badge,
                 format_rupiah(rec.get("total_amount", 0)),
                 format_rupiah(rec.get("paid_amount", 0)),
@@ -456,16 +439,8 @@ class AccountingLedgerView(tk.Frame):
 
         InstallmentPaymentModal(self, rec, mode=cfg["mode"], on_success_callback=lambda res: self.load_data())
 
-    EXPORT_CHUNK_SIZE = 500
-
     @staticmethod
     def _fetch_all_for_export(cfg, filters):
-        """Tarik seluruh data yang cocok filter aktif, bertahap 500 baris per permintaan.
-
-        Backend membatasi `limit` maksimal 500 (app/routers/accounting_router.py),
-        jadi data yang lebih besar harus diambil bertahap, bukan sekaligus.
-        `filters` sudah dibaca di UI thread sebelum masuk ke background worker.
-        """
         all_records = []
         page = 1
         while True:
@@ -494,7 +469,6 @@ class AccountingLedgerView(tk.Frame):
         if not file_path:
             return
 
-        # Baca filter di UI thread - widget Tkinter tidak aman diakses dari worker thread
         filters = {
             "store_id": client_config.get("store_id", 1),
             "start_date": self.ent_start_date.get().strip() or None,
@@ -529,11 +503,7 @@ class AccountingLedgerView(tk.Frame):
             if not total_rows:
                 messagebox.showwarning("Peringatan", cfg["export_warn_msg"], parent=self)
                 return
-            messagebox.showinfo(
-                "Sukses",
-                f"Data berhasil diekspor ({total_rows:,} baris) ke:\n{file_path}",
-                parent=self
-            )
+            messagebox.showinfo("Sukses", f"Data berhasil diekspor ({total_rows:,} baris) ke:\n{file_path}", parent=self)
 
         def _on_err(err):
             if self.winfo_exists():

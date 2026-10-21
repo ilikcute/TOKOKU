@@ -1,29 +1,49 @@
 import os
 import sys
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_RED, COLOR_PURPLE,
-    BG_MODAL_HEADER, COLOR_PRIMARY, COLOR_SUCCESS,
-    BG_INFO, BG_TEAL_TINT, COLOR_SKY, TEXT_SKY_ACCENT,
-    TEXT_RED_LIGHT, TEXT_EMERALD_LIGHT, TEXT_AMBER_LIGHT,
-    PRINT_INK_BLACK, PRINT_PAPER_WHITE,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag
+    BG_INFO,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_TEAL,
+    BG_SURFACE_CARD,
+    BG_TEAL_TINT,
+    BORDER_DEFAULT,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_SKY,
+    COLOR_SUCCESS,
+    FONT_MONO,
+    FONT_NAME,
+    PRINT_INK_BLACK,
+    PRINT_PAPER_WHITE,
+    TEXT_AMBER_LIGHT,
+    TEXT_EMERALD_LIGHT,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_RED_LIGHT,
+    TEXT_SECONDARY,
+    TEXT_SKY_ACCENT,
+    center_window,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO
 )
-from desktop.spacing import SP_4, SP_6, SP_16, SP_32
+from desktop.spacing import SP_4, SP_16, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.thermal_printer import (

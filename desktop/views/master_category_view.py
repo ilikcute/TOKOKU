@@ -3,15 +3,23 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CARD,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_YELLOW,
+    FONT_NAME,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    attach_focus_lifecycle,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_8
 from desktop.api_client import api_client, run_in_background

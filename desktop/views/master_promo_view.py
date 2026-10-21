@@ -1,18 +1,39 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import datetime, date
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PURPLE, COLOR_PRIMARY,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD,
-    BG_MODAL_CANVAS, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    BG_SUCCESS, BG_WARNING, BG_ERROR, TEXT_WARNING, TEXT_SUCCESS, TEXT_ERROR
+    BG_ERROR,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_SUCCESS,
+    BG_SURFACE_CARD,
+    BG_WARNING,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_CYAN,
+    COLOR_DANGER,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_SUCCESS,
+    COLOR_WARNING,
+    FONT_NAME,
+    TEXT_ERROR,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_SUCCESS,
+    TEXT_WARNING,
+    attach_focus_lifecycle,
+    format_rupiah,
+    get_zebra_tag,
+    set_entry_state,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background

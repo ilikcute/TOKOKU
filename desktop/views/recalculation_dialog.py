@@ -1,44 +1,49 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib
-import threading
 import time
 
 from desktop.styles import (
+    BG_INFO,
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
+    BG_PURPLE_TINT,
     BG_STATUS_BAR,
+    BG_SUCCESS,
     BG_SURFACE_CARD,
+    BG_TEAL_TINT,
     COLOR_BLUE,
-    COLOR_PRIMARY,
     COLOR_GREEN,
     COLOR_GREEN_HOVER,
-    COLOR_RED,
-    COLOR_YELLOW,
-    COLOR_WARNING,
-    BG_INFO,
-    BG_SUCCESS,
-    BG_TEAL_TINT,
-    BG_PURPLE_TINT,
+    COLOR_PRIMARY,
     COLOR_PURPLE_VIBRANT,
-    TEXT_SKY_ACCENT,
-    TEXT_RED_LIGHT,
+    COLOR_RED,
+    COLOR_WARNING,
+    COLOR_YELLOW,
     FONT_MONO_NAME,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
+    TEXT_RED_LIGHT,
     TEXT_SECONDARY,
-    center_window,
-    format_rupiah,
-    set_window_icon,
+    TEXT_SKY_ACCENT,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
+from desktop.spacing import (
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+)
 from desktop.api_client import api_client, run_in_background, post_to_ui
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal

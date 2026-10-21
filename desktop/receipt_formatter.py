@@ -1,5 +1,4 @@
 import os
-import re
 import textwrap
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional

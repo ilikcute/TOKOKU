@@ -1,14 +1,15 @@
 import tkinter as tk
 from tkinter import messagebox
 import re
-from PIL import Image, ImageTk
+from PIL import ImageTk
 
 from desktop.styles import (
-    BG_INPUT_MUTED, BG_MODAL_CARD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    FONT_NAME, FONT_MONO_NAME,
-    center_window
+    BG_INPUT_MUTED,
+    BG_MODAL_CARD,
+    FONT_MONO_NAME,
+    TEXT_PRIMARY,
 )
+from desktop.spacing import SP_0, SP_8, SP_10, SP_12
 from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
 from desktop.views.modal_helper import StandardModal
@@ -44,15 +45,15 @@ class ReceiptDialog(StandardModal):
         btn_print = create_btn_primary(
             self.bottom_bar, text="Cetak ke Printer", size="sm", command=self._do_print
         )
-        btn_print.pack(side="right", padx=(0, 8))
+        btn_print.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
-        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=12, pady=10, relief="solid", bd=1)
+        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10, relief="solid", bd=1)
         paper_card.pack(fill="both", expand=True)
 
         text_widget = tk.Text(
             paper_card, font=(FONT_MONO_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            wrap="none", relief="solid", bd=1, padx=12, pady=10
+            wrap="none", relief="solid", bd=1, padx=SP_12, pady=SP_10
         )
         scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
         scroll_x = tk.Scrollbar(paper_card, orient="horizontal", command=text_widget.xview)

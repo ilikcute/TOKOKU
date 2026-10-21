@@ -13,12 +13,12 @@ Menyediakan penampil histori jurnal umum dan buku besar:
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-from datetime import date, datetime, timedelta
+from datetime import date
 from decimal import Decimal
 
 try:
     import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
     HAS_OPENPYXL = True
 except ImportError:
@@ -26,26 +26,23 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_HEADER, BG_MODAL_CANVAS,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK, TEXT_WHITE,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_RED_HOVER, COLOR_YELLOW, COLOR_PRIMARY, COLOR_CYAN,
-    COLOR_DANGER,
-    BG_SUCCESS, BG_ERROR,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
+    BORDER_DEFAULT,
+    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_DANGER,
+    FONT_NAME,
     format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
     attach_focus_lifecycle
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
+from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_danger
+    create_btn_primary, create_btn_secondary, create_btn_success,
+    create_btn_cancel, create_btn_danger
 )
 from desktop.views.pagination_helper import TablePaginator
 
@@ -62,16 +59,18 @@ class ManualJournalModal(tk.Toplevel):
         self.on_saved = on_saved
 
         self.title("Input Jurnal Manual / Koreksi Pembukuan")
-        w = scale_dpi(880)
-        h = scale_dpi(660)
+        w, h = scale_dpi(880), scale_dpi(660)
         center_window(self, w, h, parent)
         self.minsize(scale_dpi(800), scale_dpi(560))
         self.configure(bg=BG_MAIN)
         self.transient(parent)
-        self.grab_set()
+        try:
+            self.grab_set()
+        except Exception:
+            pass
         set_window_icon(self)
 
-        self.line_rows = []  # list of dicts for each row widget
+        self.line_rows = []
         self._build_ui()
         self._init_default_lines()
 
@@ -83,30 +82,21 @@ class ManualJournalModal(tk.Toplevel):
         head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
-        tk.Label(
-            head_row,
-            text="INPUT JURNAL MANUAL / PENYESUAIAN (MANUAL ADJUSTMENT)",
-            font=(FONT_NAME, 11, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
+        tk.Label(head_row, text="INPUT JURNAL MANUAL / PENYESUAIAN (MANUAL ADJUSTMENT)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
         tk.Label(
             head_row,
             text="Buat entri penyesuaian buku besar. Total Debit WAJIB sama persis dengan Total Kredit (Balance).",
-            font=(FONT_NAME, 9),
-            fg=TEXT_MUTED,
-            bg=BG_SURFACE
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
         ).pack(anchor="w", pady=(2, 0))
 
-        # 2. Top Form Card (Tanggal, Toko, Ref, Deskripsi)
+        # 2. Top Form Card
         top_form = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         top_form.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
         f_top = tk.Frame(top_form, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         f_top.pack(fill="x")
 
-        # Baris 1: Tanggal & Toko & Ref
+        # Baris 1: Tanggal, Toko, & Ref
         r1 = tk.Frame(f_top, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, SP_6))
 
@@ -141,7 +131,6 @@ class ManualJournalModal(tk.Toplevel):
         # Baris 2: Deskripsi
         r2 = tk.Frame(f_top, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
-
         tk.Label(r2, text="Keterangan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_desc = ctk.CTkEntry(
             r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=(FONT_NAME, 9),
@@ -155,18 +144,23 @@ class ManualJournalModal(tk.Toplevel):
         lines_header = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         lines_header.pack(fill="x", padx=SP_16, pady=(0, 2))
 
-        ctk.CTkLabel(lines_header, text="Akun Buku Besar", width=scale_dpi(320), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_4)
-        ctk.CTkLabel(lines_header, text="Debit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_4)
-        ctk.CTkLabel(lines_header, text="Kredit (Rp)", width=scale_dpi(140), anchor="e", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_4)
-        ctk.CTkLabel(lines_header, text="Catatan Baris", width=scale_dpi(180), anchor="w", font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN).pack(side="left", padx=SP_8, pady=SP_4)
+        col_defs = (
+            ("Akun Buku Besar", 320, "w"),
+            ("Debit (Rp)", 140, "e"),
+            ("Kredit (Rp)", 140, "e"),
+            ("Catatan Baris", 180, "w"),
+        )
+        for text, width, anchor in col_defs:
+            ctk.CTkLabel(
+                lines_header, text=text, width=scale_dpi(width), anchor=anchor,
+                font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN
+            ).pack(side="left", padx=SP_8, pady=SP_4)
 
         self.lines_scroll = ctk.CTkScrollableFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         self.lines_scroll.pack(fill="both", expand=True, padx=SP_16, pady=0)
 
-        # Line Controls
         line_ctrl = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
         line_ctrl.pack(fill="x")
-
         create_btn_secondary(line_ctrl, text="+ Tambah Baris", command=self._add_line_row, size="sm").pack(side="left")
 
         # 4. Bottom Summary & Action
@@ -193,7 +187,6 @@ class ManualJournalModal(tk.Toplevel):
 
         self.btn_save = create_btn_primary(act_box, text="Posting Jurnal", command=self._on_save, size="sm")
         self.btn_save.pack(side="right", padx=(SP_8, 0))
-
         create_btn_cancel(act_box, text="Batal", command=self.destroy, size="sm").pack(side="right")
 
     def _pick_date(self):
@@ -207,14 +200,12 @@ class ManualJournalModal(tk.Toplevel):
         row_f = tk.Frame(self.lines_scroll, bg=BG_SURFACE_CARD)
         row_f.pack(fill="x", padx=2, pady=2)
 
-        # Account Combo
         acc_options = [f"{a['code']} - {a['name']}" for a in self.accounts_list] if self.accounts_list else ["Pilih Akun"]
         cb_acc = ttk.Combobox(row_f, values=acc_options, width=38, state="readonly", font=(FONT_NAME, 9))
         if acc_options:
             cb_acc.set(acc_options[0])
         cb_acc.pack(side="left", padx=SP_4, pady=SP_4, ipady=2)
 
-        # Debit Entry
         deb_var = tk.StringVar(value="0.00")
         ent_deb = ctk.CTkEntry(
             row_f, textvariable=deb_var, width=scale_dpi(130), font=(FONT_NAME, 9),
@@ -223,7 +214,6 @@ class ManualJournalModal(tk.Toplevel):
         ent_deb.pack(side="left", padx=SP_4, pady=SP_4)
         attach_focus_lifecycle(ent_deb)
 
-        # Credit Entry
         cred_var = tk.StringVar(value="0.00")
         ent_cred = ctk.CTkEntry(
             row_f, textvariable=cred_var, width=scale_dpi(130), font=(FONT_NAME, 9),
@@ -232,7 +222,6 @@ class ManualJournalModal(tk.Toplevel):
         ent_cred.pack(side="left", padx=SP_4, pady=SP_4)
         attach_focus_lifecycle(ent_cred)
 
-        # Note Entry
         ent_note = ctk.CTkEntry(
             row_f, width=scale_dpi(170), placeholder_text="Catatan baris...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -240,7 +229,6 @@ class ManualJournalModal(tk.Toplevel):
         ent_note.pack(side="left", padx=SP_4, pady=SP_4)
         attach_focus_lifecycle(ent_note)
 
-        # Delete Button
         row_data = {
             "frame": row_f,
             "cb_acc": cb_acc,
@@ -249,10 +237,7 @@ class ManualJournalModal(tk.Toplevel):
             "ent_note": ent_note
         }
 
-        btn_del = create_btn_danger(
-            row_f, text="✕", size="sm",
-            command=lambda r=row_data: self._remove_line_row(r)
-        )
+        btn_del = create_btn_danger(row_f, text="✕", size="sm", command=lambda r=row_data: self._remove_line_row(r))
         btn_del.pack(side="left", padx=SP_4, pady=SP_4)
 
         deb_var.trace_add("write", lambda *args: self._recalculate())
@@ -289,7 +274,6 @@ class ManualJournalModal(tk.Toplevel):
             tot_cred += self._parse_val(r["cred_var"].get())
 
         diff = abs(tot_deb - tot_cred)
-
         self.lbl_tot_deb.configure(text=f"Total Debit: {format_rupiah(float(tot_deb))}")
         self.lbl_tot_cred.configure(text=f"Total Kredit: {format_rupiah(float(tot_cred))}")
 
@@ -301,49 +285,64 @@ class ManualJournalModal(tk.Toplevel):
             self.lbl_status.configure(text="TIDAK SEIMBANG", fg=COLOR_RED)
 
     def _on_save(self):
-        tot_deb = sum(self._parse_val(r["deb_var"].get()) for r in self.line_rows)
-        tot_cred = sum(self._parse_val(r["cred_var"].get()) for r in self.line_rows)
-        diff = abs(tot_deb - tot_cred)
+        tot_deb = Decimal("0.00")
+        tot_cred = Decimal("0.00")
+        lines = []
 
-        if tot_deb <= 0 or tot_cred <= 0:
-            messagebox.showwarning("Perhatian", "Nilai jurnal tidak boleh 0 rupiah!", parent=self)
+        for r in self.line_rows:
+            acc_str = r["cb_acc"].get()
+            if not acc_str or " - " not in acc_str:
+                messagebox.showerror("Validasi", "Pilih akun buku besar pada setiap baris jurnal!", parent=self)
+                return
+            acc_code = acc_str.split(" - ")[0].strip()
+
+            deb = self._parse_val(r["deb_var"].get())
+            cred = self._parse_val(r["cred_var"].get())
+            note = r["ent_note"].get().strip()
+
+            if deb > Decimal("0.00") and cred > Decimal("0.00"):
+                messagebox.showerror("Validasi", f"Baris akun {acc_code} tidak boleh memiliki nilai Debit dan Kredit sekaligus!", parent=self)
+                return
+
+            if deb > Decimal("0.00") or cred > Decimal("0.00"):
+                tot_deb += deb
+                tot_cred += cred
+                lines.append({
+                    "account_code": acc_code,
+                    "debit": float(deb),
+                    "credit": float(cred),
+                    "notes": note or None
+                })
+
+        if len(lines) < 2:
+            messagebox.showwarning("Perhatian", "Jurnal membutuhkan minimal 2 akun aktif (Debit & Kredit)!", parent=self)
             return
 
+        diff = abs(tot_deb - tot_cred)
         if diff > Decimal("0.01"):
             messagebox.showerror(
                 "Tidak Seimbang",
-                f"Jurnal TIDAK SEIMBANG!\nTotal Debit: {format_rupiah(float(tot_deb))}\nTotal Kredit: {format_rupiah(float(tot_cred))}\nSelisih: {format_rupiah(float(diff))}",
+                f"Total Debit ({format_rupiah(float(tot_deb))}) tidak sama dengan Total Kredit ({format_rupiah(float(tot_cred))})!\nSelisih: {format_rupiah(float(diff))}",
                 parent=self
             )
             return
 
-        lines_payload = []
-        for r in self.line_rows:
-            acc_val = r["cb_acc"].get()
-            acc_code = acc_val.split(" - ")[0].strip() if " - " in acc_val else acc_val.strip()
-            deb = float(self._parse_val(r["deb_var"].get()))
-            cred = float(self._parse_val(r["cred_var"].get()))
-            note = r["ent_note"].get().strip()
+        desc = self.ent_desc.get().strip()
+        if not desc:
+            messagebox.showwarning("Perhatian", "Keterangan jurnal koreksi wajib diisi!", parent=self)
+            return
 
-            if deb == 0 and cred == 0:
-                continue
-
-            lines_payload.append({
-                "account_code": acc_code,
-                "debit": deb,
-                "credit": cred,
-                "notes": note or None
-            })
-
-        store_str = self.ent_store.get().strip()
-        store_id = int(store_str) if store_str.isdigit() else 1
+        try:
+            store_id = int(self.ent_store.get().strip() or "1")
+        except ValueError:
+            store_id = 1
 
         payload = {
             "store_id": store_id,
             "entry_date": self.ent_date.get().strip(),
+            "description": desc,
             "source_ref": self.ent_ref.get().strip() or None,
-            "description": self.ent_desc.get().strip() or "Jurnal Penyesuaian Manual",
-            "lines": lines_payload
+            "lines": lines
         }
 
         self.btn_save.configure(state="disabled", text="Memposting...")
@@ -389,29 +388,14 @@ class AccountingJournalView(tk.Frame):
         title_box = tk.Frame(head_row, bg=BG_SURFACE)
         title_box.pack(side="left")
 
-        tk.Label(
-            title_box,
-            text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
+        tk.Label(title_box, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
         tk.Label(
             title_box,
             text="Pusat pencatatan seluruh mutasi debit dan kredit otomatis (Penjualan EOD, Pembelian PB, Utang/Piutang, Kasir) & jurnal penyesuaian manual.",
-            font=(FONT_NAME, 9),
-            fg=TEXT_MUTED,
-            bg=BG_SURFACE
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
         ).pack(anchor="w", pady=(2, 0))
 
-        btn_refresh = create_btn_secondary(
-            head_row,
-            text="🔄 Refresh Data",
-            command=self.load_data,
-            size="sm"
-        )
-        btn_refresh.pack(side="right", padx=(SP_6, SP_0))
+        create_btn_secondary(head_row, text="🔄 Refresh Data", command=self.load_data, size="sm").pack(side="right", padx=(SP_6, 0))
 
         # 2. KPI Summary Bar
         kpi_bar = tk.Frame(self, bg=BG_MAIN)
@@ -442,8 +426,8 @@ class AccountingJournalView(tk.Frame):
         attach_focus_lifecycle(self.ent_start)
 
         create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="sm").pack(side="left", padx=(0, SP_4))
-
         tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+
         self.ent_end = ctk.CTkEntry(
             tb, width=scale_dpi(95), font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
@@ -454,7 +438,6 @@ class AccountingJournalView(tk.Frame):
 
         create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="sm").pack(side="left", padx=(0, SP_10))
 
-        # Sumber Transaksi
         tk.Label(tb, text="Sumber:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cb_source = ttk.Combobox(
             tb,
@@ -465,7 +448,6 @@ class AccountingJournalView(tk.Frame):
         self.cb_source.pack(side="left", padx=(0, SP_10), ipady=2)
         self.cb_source.bind("<<ComboboxSelected>>", lambda _: self.load_data())
 
-        # Cari
         tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_search = ctk.CTkEntry(
             tb, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150), font=(FONT_NAME, 9),
@@ -478,7 +460,6 @@ class AccountingJournalView(tk.Frame):
         create_btn_primary(tb, text="Terapkan", command=self.load_data, size="sm").pack(side="left", padx=(0, SP_4))
         create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left")
 
-        # Buttons (Kanan)
         create_btn_success(tb, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=(SP_4, 0))
         create_btn_primary(tb, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right")
 
@@ -492,52 +473,36 @@ class AccountingJournalView(tk.Frame):
 
         master_hdr = tk.Frame(master_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         master_hdr.pack(fill="x")
-        tk.Label(
-            master_hdr, text="DAFTAR ENTRI JURNAL UMUM",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left")
+        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
-        # Treeview Master Container
         tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
         tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_2))
 
-        m_cols = ("entry_no", "date", "source_type", "ref", "desc", "debit", "credit", "status")
-        self.tree_master = ttk.Treeview(tree_container, columns=m_cols, show="headings", selectmode="browse", height=9)
-        self.tree_master.heading("entry_no", text="No. Jurnal")
-        self.tree_master.heading("date", text="Tanggal")
-        self.tree_master.heading("source_type", text="Tipe Sumber")
-        self.tree_master.heading("ref", text="No. Referensi")
-        self.tree_master.heading("desc", text="Keterangan")
-        self.tree_master.heading("debit", text="Total Debit")
-        self.tree_master.heading("credit", text="Total Kredit")
-        self.tree_master.heading("status", text="Status")
-
-        self.tree_master.column("entry_no", width=scale_dpi(170), anchor="center")
-        self.tree_master.column("date", width=scale_dpi(90), anchor="center")
-        self.tree_master.column("source_type", width=scale_dpi(140), anchor="center")
-        self.tree_master.column("ref", width=scale_dpi(130), anchor="w")
-        self.tree_master.column("desc", width=scale_dpi(250), anchor="w")
-        self.tree_master.column("debit", width=scale_dpi(120), anchor="e")
-        self.tree_master.column("credit", width=scale_dpi(120), anchor="e")
-        self.tree_master.column("status", width=scale_dpi(80), anchor="center")
+        m_cols_spec = (
+            ("entry_no", "No. Jurnal", 170, "center"),
+            ("date", "Tanggal", 90, "center"),
+            ("source_type", "Tipe Sumber", 140, "center"),
+            ("ref", "No. Referensi", 130, "w"),
+            ("desc", "Keterangan", 250, "w"),
+            ("debit", "Total Debit", 120, "e"),
+            ("credit", "Total Kredit", 120, "e"),
+            ("status", "Status", 80, "center"),
+        )
+        self.tree_master = ttk.Treeview(tree_container, columns=tuple(c[0] for c in m_cols_spec), show="headings", selectmode="browse", height=9)
+        for key, text, width, anchor in m_cols_spec:
+            self.tree_master.heading(key, text=text)
+            self.tree_master.column(key, width=scale_dpi(width), anchor=anchor)
 
         setup_treeview_zebra_striping(self.tree_master)
-
         m_scroll = ttk.Scrollbar(tree_container, orient="vertical", command=self.tree_master.yview)
         self.tree_master.configure(yscrollcommand=m_scroll.set)
         self.tree_master.pack(side="left", fill="both", expand=True)
         m_scroll.pack(side="right", fill="y")
-
         self.tree_master.bind("<<TreeviewSelect>>", self._on_master_selected)
 
-        # Indikator Peringatan Data Terpotong (Cutoff Notice)
-        self.lbl_cutoff_notice = tk.Label(
-            master_frame, text="", font=(FONT_NAME, 9, "italic"),
-            fg=COLOR_DANGER, bg=BG_SURFACE_CARD
-        )
+        self.lbl_cutoff_notice = tk.Label(master_frame, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD)
         self.lbl_cutoff_notice.pack(fill="x", padx=SP_8, pady=(0, 2))
 
-        # Komponen Paginasi Terpusat
         self.paginator = TablePaginator(
             master_frame,
             on_page_changed_callback=self._on_page_changed,
@@ -560,27 +525,23 @@ class AccountingJournalView(tk.Frame):
         )
         self.lbl_detail_title.pack(side="left")
 
-        d_cols = ("no", "acc_code", "acc_name", "debit", "credit", "notes")
         detail_tree_box = tk.Frame(detail_frame, bg=BG_SURFACE_CARD)
         detail_tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_6))
 
-        self.tree_detail = ttk.Treeview(detail_tree_box, columns=d_cols, show="headings", selectmode="browse", height=5)
-        self.tree_detail.heading("no", text="No.")
-        self.tree_detail.heading("acc_code", text="Kode Akun")
-        self.tree_detail.heading("acc_name", text="Nama Akun Buku Besar")
-        self.tree_detail.heading("debit", text="Debit (Rp)")
-        self.tree_detail.heading("credit", text="Kredit (Rp)")
-        self.tree_detail.heading("notes", text="Catatan Baris")
-
-        self.tree_detail.column("no", width=scale_dpi(40), anchor="center")
-        self.tree_detail.column("acc_code", width=scale_dpi(90), anchor="center")
-        self.tree_detail.column("acc_name", width=scale_dpi(280), anchor="w")
-        self.tree_detail.column("debit", width=scale_dpi(130), anchor="e")
-        self.tree_detail.column("credit", width=scale_dpi(130), anchor="e")
-        self.tree_detail.column("notes", width=scale_dpi(250), anchor="w")
+        d_cols_spec = (
+            ("no", "No.", 40, "center"),
+            ("acc_code", "Kode Akun", 90, "center"),
+            ("acc_name", "Nama Akun Buku Besar", 280, "w"),
+            ("debit", "Debit (Rp)", 130, "e"),
+            ("credit", "Kredit (Rp)", 130, "e"),
+            ("notes", "Catatan Baris", 250, "w"),
+        )
+        self.tree_detail = ttk.Treeview(detail_tree_box, columns=tuple(c[0] for c in d_cols_spec), show="headings", selectmode="browse", height=5)
+        for key, text, width, anchor in d_cols_spec:
+            self.tree_detail.heading(key, text=text)
+            self.tree_detail.column(key, width=scale_dpi(width), anchor=anchor)
 
         setup_treeview_zebra_striping(self.tree_detail)
-
         d_scroll = ttk.Scrollbar(detail_tree_box, orient="vertical", command=self.tree_detail.yview)
         self.tree_detail.configure(yscrollcommand=d_scroll.set)
         self.tree_detail.pack(side="left", fill="both", expand=True)
@@ -595,15 +556,8 @@ class AccountingJournalView(tk.Frame):
         card.pack(side="left", fill="both", expand=True, padx=SP_4)
         card.pack_propagate(False)
 
-        tk.Label(
-            card, text=title, font=(FONT_NAME, 8, "bold"),
-            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", padx=SP_12, pady=(SP_6, 0))
-
-        val_lbl = tk.Label(
-            card, text=value, font=(FONT_NAME, 13, "bold"),
-            fg=color, bg=BG_SURFACE_CARD
-        )
+        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_12, pady=(SP_6, 0))
+        val_lbl = tk.Label(card, text=value, font=(FONT_NAME, 13, "bold"), fg=color, bg=BG_SURFACE_CARD)
         val_lbl.pack(anchor="w", padx=SP_12, pady=(0, SP_6))
         return val_lbl
 
@@ -622,7 +576,6 @@ class AccountingJournalView(tk.Frame):
         self.load_data(reset_page=False)
 
     def load_data(self, reset_page=True):
-        """Memuat daftar jurnal dari backend API dengan server-side pagination terpusat."""
         if reset_page and hasattr(self, "paginator"):
             self.paginator.current_page = 1
 
@@ -689,7 +642,6 @@ class AccountingJournalView(tk.Frame):
         tot_cred = 0.0
 
         for idx, j in enumerate(self.journal_entries):
-            tag = get_zebra_tag(idx)
             d_val = float(j.get("total_debit", 0.0))
             c_val = float(j.get("total_credit", 0.0))
             tot_deb += d_val
@@ -707,7 +659,7 @@ class AccountingJournalView(tk.Frame):
                     format_rupiah(c_val),
                     j.get("status", "POSTED")
                 ),
-                tags=(tag,)
+                tags=(get_zebra_tag(idx),)
             )
 
         self.kpi_count.configure(text=f"{self.total_count:,} Entri" if self.total_count > 0 else "0 Entri")
@@ -719,7 +671,6 @@ class AccountingJournalView(tk.Frame):
         else:
             self.kpi_status.configure(text=f"Selisih: {format_rupiah(diff)}", fg=COLOR_RED)
 
-        # Pilih baris pertama secara otomatis jika ada
         children = self.tree_master.get_children()
         if children:
             self.tree_master.selection_set(children[0])
@@ -731,11 +682,7 @@ class AccountingJournalView(tk.Frame):
             return
         entry_id = int(sel[0])
 
-        entry = None
-        for j in self.journal_entries:
-            if j.get("id") == entry_id:
-                entry = j
-                break
+        entry = next((j for j in self.journal_entries if j.get("id") == entry_id), None)
         if not entry:
             return
 
@@ -747,36 +694,29 @@ class AccountingJournalView(tk.Frame):
             self.tree_detail.delete(item)
 
         lines = entry.get("lines", [])
+        accounts_map = {a.get("code"): a.get("name") for a in self.accounts_list if a.get("code")}
+
         for idx, line in enumerate(lines):
-            tag = get_zebra_tag(idx)
             deb = float(line.get("debit", 0.0))
             cred = float(line.get("credit", 0.0))
             acc_code = line.get("account_code")
-            acc_name = line.get("account_name")
-
-            # Fallback nama akun dari accounts_list jika belum ada
-            if not acc_name and acc_code:
-                for a in self.accounts_list:
-                    if a.get("code") == acc_code:
-                        acc_name = a.get("name")
-                        break
+            acc_name = line.get("account_name") or accounts_map.get(acc_code, "-")
 
             self.tree_detail.insert(
                 "", "end",
                 values=(
                     idx + 1,
                     acc_code,
-                    acc_name or "-",
+                    acc_name,
                     format_rupiah(deb) if deb > 0 else "-",
                     format_rupiah(cred) if cred > 0 else "-",
                     line.get("notes") or "-"
                 ),
-                tags=(tag,)
+                tags=(get_zebra_tag(idx),)
             )
 
     def _on_add_manual(self):
-        dlg = ManualJournalModal(self, accounts_list=self.accounts_list, on_saved=self.load_data)
-        dlg.grab_set()
+        ManualJournalModal(self, accounts_list=self.accounts_list, on_saved=self.load_data)
 
     def _export_xlsx(self):
         if not HAS_OPENPYXL:
@@ -832,7 +772,6 @@ class AccountingJournalView(tk.Frame):
             ws = wb.active
             ws.title = "Buku Besar GL"
 
-            # Headers
             headers = ["No. Jurnal", "Tanggal", "Tipe Sumber", "No. Referensi", "Keterangan", "Kode Akun", "Nama Akun", "Debit (Rp)", "Kredit (Rp)", "Catatan"]
             ws.append(headers)
 
@@ -860,17 +799,12 @@ class AccountingJournalView(tk.Frame):
                     cred = float(line.get("credit", 0.0))
                     tot_debit += deb
                     tot_credit += cred
-
                     acc_code = line.get("account_code")
                     acc_name = line.get("account_name", "") or accounts_map.get(acc_code, "")
 
-                    ws.append([
-                        entry_no, entry_dt, src, ref, desc,
-                        acc_code, acc_name, deb, cred, line.get("notes") or ""
-                    ])
+                    ws.append([entry_no, entry_dt, src, ref, desc, acc_code, acc_name, deb, cred, line.get("notes") or ""])
                     current_row += 1
 
-            # Total Row
             ws.append(["", "", "", "", "TOTAL BUKU BESAR", "", "", tot_debit, tot_credit, ""])
             tot_row_idx = current_row
             for c in range(1, len(headers) + 1):
@@ -878,7 +812,6 @@ class AccountingJournalView(tk.Frame):
                 cell.font = Font(bold=True)
                 cell.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
 
-            # Auto-fit column widths
             for col in ws.columns:
                 max_len = max(len(str(cell.value or '')) for cell in col)
                 col_letter = get_column_letter(col[0].column)

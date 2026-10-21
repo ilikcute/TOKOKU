@@ -8,7 +8,7 @@ import uuid
 from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
-from app.timezone import get_today_wib, get_now_wib_naive
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 from app.database import get_db
 from app.models import (

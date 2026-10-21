@@ -44,62 +44,20 @@ D. WARNA SEMANTIK
 """
 
 import tkinter as tk
-from tkinter import ttk
 import customtkinter as ctk
 
-# -----------------------------------------------------------------------------
-# RE-EXPORT: SELURUH DESIGN TOKEN dari styles.py & button_helper.py
-# -----------------------------------------------------------------------------
 from desktop.styles import (
-    APP_ICON_ICO, APP_ICON_PNG,
-    FONT_NAME, FONT_MONO_NAME,
-    FONT_TITLE, FONT_SUBTITLE, FONT_LARGE_TOTAL, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    BG_APP_CANVAS, BG_MAIN, BG_MAIN_CANVAS, COLOR_SECONDARY_BG,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_SIDEBAR_ACTIVE,
-    BG_HEADER_WHITE, BG_STATUS_BAR,
-    BG_SURFACE_CARD, BG_CARD, BG_SURFACE, BG_INPUT_FIELD, BG_INPUT_MUTED, BG_INPUT, BG_INPUT_DISABLED,
-    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, BG_ROW_ODD, BG_ROW_EVEN,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK, TEXT_DARK, TEXT_WHITE,
-    COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
-    BORDER_DEFAULT, BORDER_COLOR, BORDER_FOCUS, BORDER_READONLY, BORDER_ERROR,
-    BG_ERROR, TEXT_ERROR, COLOR_DANGER, COLOR_RED, COLOR_RED_HOVER,
-    BG_SUCCESS, TEXT_SUCCESS, COLOR_SUCCESS, COLOR_GREEN, COLOR_GREEN_HOVER,
-    BG_WARNING, TEXT_WARNING, COLOR_WARNING, COLOR_YELLOW, COLOR_YELLOW_HOVER,
-    COLOR_PRIMARY, COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_PURPLE, COLOR_PURPLE_HOVER,
-    BG_INFO, BG_INFO_CONTAINER, TEXT_INFO, BORDER_INFO, COLOR_SKY,
-    TEXT_TEAL_LIGHT, TEXT_TEAL_ACCENT, TEXT_SKY_ACCENT, BG_TEAL_TINT,
-    BG_DARK_TEAL, TEXT_EMERALD_LIGHT, BG_DARK_RED, TEXT_RED_LIGHT, BG_DARK_AMBER, TEXT_AMBER_LIGHT,
-    BORDER_ERROR_LIGHT, BORDER_WARNING_LIGHT, BORDER_SUCCESS_LIGHT, BG_WARNING_LIGHT,
-    BG_INDIGO_TINT, COLOR_INDIGO, BG_PURPLE_TINT, COLOR_PURPLE_VIBRANT,
-    CHART_PALETTE,
-    PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
-    set_window_icon, attach_focus_lifecycle, set_entry_state,
-    hex_to_relative_luminance, calculate_contrast_ratio,
-    apply_ttk_theme, switch_theme,
-    setup_treeview_zebra_striping, get_zebra_tag,
-    center_window,
-    format_date_id, format_datetime_id, format_rupiah, get_now_wib,
-    DPI_SCALE, scale_dpi, get_system_dpi_scale, is_widget_alive,
+    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
+    BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    BORDER_DEFAULT, BORDER_FOCUS,
+    attach_focus_lifecycle,
 )
 
-from desktop.views.button_helper import (
-    BUTTON_VARIANTS, BUTTON_SIZES,
-    UIButton,
-    create_button, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_dark,
-)
-
-from desktop.views.modal_helper import StandardModal
-
-# -----------------------------------------------------------------------------
-# A. SPACING SCALE (dari desktop/spacing.py — satu sumber kebenaran)
-# -----------------------------------------------------------------------------
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32,
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10,
     PAGE_PADDING, CARD_PADDING, SECTION_GAP_Y, TREE_VIEW_PADDING,
-    BUTTON_GAP_DENSE, BUTTON_GAP, ROW_GAP_Y, FORM_ROW_PADY,
-    FORM_LABEL_WIDTH, FIELD_GAP_X,
-    pad, hpad, vpad,
+    FORM_ROW_PADY, FORM_LABEL_WIDTH, pad,
 )
 
 

@@ -1,20 +1,37 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import date, datetime, timedelta
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_RED_HOVER,
-    COLOR_PRIMARY, COLOR_DANGER, BG_STATUS_BAR,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, attach_focus_lifecycle, set_entry_state, center_window,
-    setup_treeview_zebra_striping, get_zebra_tag
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_STATUS_BAR,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    COLOR_DANGER,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
+    FONT_NAME,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config

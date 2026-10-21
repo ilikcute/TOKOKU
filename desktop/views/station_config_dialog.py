@@ -4,41 +4,21 @@ import platform
 import socket
 import uuid
 import os
-import subprocess
-import json
 
 from desktop.styles import (
-    BG_HEADER_WHITE,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MAIN_CANVAS,
     BG_MODAL_CANVAS,
-    BG_MODAL_CARD,
-    BG_SIDEBAR_ACTIVE,
-    BG_SIDEBAR_HOVER,
-    BG_SIDEBAR_TEAL,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
-    BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_GREEN,
     COLOR_PRIMARY,
-    COLOR_RED,
-    COLOR_YELLOW,
-    FONT_BOLD,
-    FONT_MONO,
     FONT_MONO_NAME,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
-    TEXT_DARK,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    TEXT_WHITE,
-    center_window,
     get_zebra_tag,
     set_window_icon,
     setup_treeview_zebra_striping,

@@ -13,11 +13,19 @@ from tkinter import ttk
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BORDER_DEFAULT,
-    COLOR_CYAN, TEXT_PRIMARY, TEXT_SECONDARY, FONT_NAME
+    BG_MAIN,
+    BG_SURFACE,
+    BORDER_DEFAULT,
+    COLOR_CYAN,
+    FONT_NAME,
+    TEXT_SECONDARY,
 )
 from desktop.spacing import (
-    SP_0, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_8,
 )
 from desktop.views.button_helper import create_btn_secondary
 

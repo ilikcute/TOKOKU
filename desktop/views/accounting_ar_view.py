@@ -2,7 +2,6 @@ from desktop.styles import format_rupiah
 from desktop.api_client import api_client
 from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView
 
-
 _AR_MODAL_CFG = {
     "modal_title_prefix": "Rincian Piutang:",
     "header_title": "RINCIAN PIUTANG PELANGGAN & HISTORI SETORAN",
@@ -51,7 +50,6 @@ class ARDetailModal(AccountingLedgerDetailModal):
 _AR_VIEW_CFG = {
     "mode": "AR",
     "list_attr": "receivables_list",
-    "party_list_attr": "party_list",
     "cb_party_attr": "cb_cust",
     "party_filter_label": "Pelanggan:",
     "party_all_opt": "Semua Pelanggan",
@@ -106,10 +104,13 @@ _AR_VIEW_CFG = {
         rec.get("status", "-"),
         rec.get("notes", "-"),
     ],
+    "detail_modal": ARDetailModal,
 }
 
 
 class AccountingARView(AccountingLedgerView):
     """Tampilan Utama Buku Piutang Dagang (Accounts Receivable)."""
     CONFIG = _AR_VIEW_CFG
-    _AR_VIEW_CFG["detail_modal"] = ARDetailModal
+
+
+__all__ = ["AccountingARView", "ARDetailModal"]

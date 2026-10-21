@@ -3,18 +3,40 @@ from tkinter import ttk, messagebox
 from datetime import datetime
 
 from desktop.styles import (
-    BG_MODAL_CANVAS, BG_MODAL_CARD, BG_MODAL_HEADER,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY, COLOR_RED, COLOR_YELLOW,
-    TEXT_ON_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, set_window_icon, EMOJI_SUPPORTED, scale_dpi
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_HOVER,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
+    EMOJI_SUPPORTED,
+    FONT_NAME,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_TEAL_LIGHT,
+    center_window,
+    scale_dpi,
+    set_window_icon,
 )
 from desktop.design_system import (
     FONT_LABEL, FONT_BODY, FONT_MICRO
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_14, SP_16, SP_20, SP_24
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_20,
+    SP_4,
+    SP_6,
 )
 from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
 from desktop.api_client import api_client, run_in_background
@@ -90,7 +112,7 @@ class StandbyDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Layar dikunci otomatis demi keamanan transaksi kasir",
-            font=(FONT_NAME, 8), fg="#ccfbf1", bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 8), fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w", pady=(SP_2, SP_0))
 
         # 2. Main Card

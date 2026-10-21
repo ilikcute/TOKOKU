@@ -1,11 +1,8 @@
 import os
 import threading
 import requests
-import json
-import socket
-from datetime import datetime
 from desktop.config import client_config, save_client_config
-from desktop.locale_id import get_now_wib, format_datetime_id, format_rupiah
+from desktop.locale_id import format_datetime_id, format_rupiah
 
 # =============================================================================
 # DEVELOPER TELEGRAM CREDENTIALS (LOADED DYNAMICALLY / CONFIGURED VIA GUI)

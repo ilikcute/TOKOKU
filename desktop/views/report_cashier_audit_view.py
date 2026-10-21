@@ -1,19 +1,40 @@
 import csv
-from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 
 from desktop.locale_id import get_today_wib, format_date_id
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    BORDER_DEFAULT, COLOR_PRIMARY, COLOR_SUCCESS, COLOR_WARNING, COLOR_DANGER, COLOR_BLUE,
-    FONT_NAME, FONT_SECTION, FONT_CAPTION,
-    format_rupiah, setup_treeview_zebra_striping, get_zebra_tag
+    BG_ERROR_CONTAINER,
+    BG_INPUT_FIELD,
+    BG_MAIN,
+    BG_SURFACE_CARD,
+    BG_WARNING_CONTAINER,
+    BORDER_DEFAULT,
+    COLOR_BLUE,
+    COLOR_DANGER,
+    COLOR_PRIMARY,
+    COLOR_WARNING,
+    FONT_CAPTION,
+    FONT_NAME,
+    FONT_SECTION,
+    TEXT_ERROR,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_WARNING,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_4,
+    SP_6,
+    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -194,8 +215,8 @@ class ReportCashierAuditView(tk.Frame):
         tbl_inner.grid_columnconfigure(0, weight=1)
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("tag_high_risk", background="#FEE2E2", foreground="#991B1B")
-        self.tree.tag_configure("tag_med_risk", background="#FEF3C7", foreground="#92400E")
+        self.tree.tag_configure("tag_high_risk", background=BG_ERROR_CONTAINER, foreground=TEXT_ERROR)
+        self.tree.tag_configure("tag_med_risk", background=BG_WARNING_CONTAINER, foreground=TEXT_WARNING)
 
         # Paginator
         self.paginator = TablePaginator(tbl_card, on_page_changed_callback=self._render_current_page, page_size=25)

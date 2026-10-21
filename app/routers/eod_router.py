@@ -17,7 +17,7 @@ from app.models import (
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_eod_batch, post_eom_closing
-from app.timezone import get_today_wib
+from app.utils.timezone import get_today_wib
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])

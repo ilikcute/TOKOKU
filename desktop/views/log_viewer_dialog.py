@@ -15,32 +15,32 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
-    BG_STATUS_BAR,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     BORDER_ERROR_LIGHT,
     COLOR_AMBER_LIGHT,
-    COLOR_BLUE,
     COLOR_DANGER,
-    COLOR_GREEN,
     COLOR_PRIMARY,
-    COLOR_RED,
     COLOR_RED_HOVER,
     COLOR_ROSE,
-    FONT_BOLD,
+    FONT_MONO_NAME,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
     TEXT_AMBER_LIGHT,
     TEXT_MUTED,
-    TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
     TEXT_SKY_ACCENT,
 )
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
+from desktop.spacing import (
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_4,
+    SP_6,
+    SP_8,
+)
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_outline
 from desktop.logger import (
@@ -145,7 +145,7 @@ class LogViewerDialog(StandardModal):
             bg=TEXT_PRIMARY,
             fg=BG_INPUT_MUTED,
             insertbackground=BG_SURFACE_CARD,
-            font=("Consolas", 9),
+            font=(FONT_MONO_NAME, 9),
             padx=SP_10,
             pady=SP_8,
             xscrollcommand=scrollbar_x.set,
@@ -159,9 +159,9 @@ class LogViewerDialog(StandardModal):
         scrollbar_x.config(command=self.txt_log.xview)
 
         # Konfigurasi Pewarnaan Syntax Log
-        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=("Consolas", 9, "bold"))
-        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=("Consolas", 9, "bold"))
-        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=("Consolas", 9, "bold"))
+        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=(FONT_MONO_NAME, 9, "bold"))
+        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=(FONT_MONO_NAME, 9, "bold"))
+        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=(FONT_MONO_NAME, 9, "bold"))
         self.txt_log.tag_config("INFO", foreground=TEXT_SKY_ACCENT)
         self.txt_log.tag_config("DEBUG", foreground=TEXT_PLACEHOLDER)
         self.txt_log.tag_config("TRACEBACK", foreground=COLOR_ROSE)

@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.timezone import (
+from app.utils.timezone import (
     get_now_wib, get_today_wib, get_now_wib_naive, today_wib, now_wib, TIMEZONE_JKT
 )
 from app.database import get_db

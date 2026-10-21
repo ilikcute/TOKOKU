@@ -29,7 +29,7 @@ from app.models import (
     DebtStatusEnum
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
-from app.timezone import get_today_wib
+from app.utils.timezone import get_today_wib
 
 logger = logging.getLogger("tokoku.accounting.reports")
 

@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 try:
     import qrcode
 except ImportError:
@@ -9,33 +9,24 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SIDEBAR_HOVER,
     BG_STATUS_BAR,
     BG_SURFACE_CARD,
     BORDER_FOCUS,
-    BORDER_TEAL_ACCENT,
     COLOR_AMBER,
     COLOR_BLUE,
-    COLOR_BLUE_HOVER,
-    COLOR_GREEN,
     COLOR_RED,
     COLOR_SUCCESS,
-    COLOR_YELLOW,
+    FONT_NAME,
+    POSNET_GREEN,
+    POSNET_GREEN_HOVER,
     POSNET_NAVY,
     POSNET_NAVY_HOVER,
     POSNET_YELLOW,
-    POSNET_GREEN,
-    POSNET_GREEN_HOVER,
-    POSNET_RED,
-    TEXT_SLATE_200,
-    FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
-    center_window,
+    TEXT_SLATE_200,
     format_rupiah,
     scale_dpi,
 )

@@ -2,35 +2,22 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 import uuid
-from datetime import datetime
 
 from desktop.styles import (
+    BG_ERROR,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MAIN,
-    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SURFACE_CARD,
-    BG_ERROR,
     BG_SUCCESS,
     BORDER_DEFAULT,
-    BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_RED,
-    COLOR_YELLOW,
-    FONT_BOLD,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
     TEXT_MUTED,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
     attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,

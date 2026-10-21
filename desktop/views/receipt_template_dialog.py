@@ -1,44 +1,27 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-import json
-from PIL import Image, ImageTk
+from PIL import ImageTk
 
 from desktop.styles import (
-    BG_HEADER_WHITE,
-    BG_INFO_CONTAINER,
     BG_INPUT_MUTED,
-    BG_MAIN_CANVAS,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
-    BG_SIDEBAR_ACTIVE,
-    BG_SIDEBAR_HOVER,
-    BG_SIDEBAR_TEAL,
-    BG_STATUS_BAR,
     BG_SURFACE_CARD,
-    COLOR_BLUE,
-    COLOR_GREEN,
-    COLOR_RED,
-    COLOR_SKY_DARK,
     COLOR_SUCCESS,
-    COLOR_YELLOW,
-    FONT_BOLD,
-    FONT_MONO,
     FONT_MONO_NAME,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
-    TEXT_DARK,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_WHITE,
-    center_window,
 )
-from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label
+from desktop.design_system import (
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+)
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.views.modal_helper import StandardModal

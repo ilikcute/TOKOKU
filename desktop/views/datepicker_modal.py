@@ -4,19 +4,18 @@ import calendar
 from datetime import datetime, date
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
+    BG_INFO_CONTAINER,
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
-    BG_STATUS_BAR,
+    BG_SUCCESS,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_BLUE,
-    COLOR_PRIMARY,
     COLOR_DANGER,
+    COLOR_PRIMARY,
     COLOR_SKY,
-    BG_SUCCESS,
-    BG_INFO_CONTAINER,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,

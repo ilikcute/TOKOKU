@@ -11,7 +11,7 @@ from app.models import (
     PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn
 )
 from app.auth import require_permission
-from app.timezone import get_today_wib
+from app.utils.timezone import get_today_wib
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 

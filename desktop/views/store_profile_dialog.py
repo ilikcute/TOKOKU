@@ -6,17 +6,19 @@ from desktop.styles import (
     BG_MODAL_CARD,
     BG_STATUS_BAR,
     BORDER_FOCUS,
-    FONT_BOLD,
-    FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
     TEXT_MUTED,
     TEXT_PRIMARY,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_4, SP_6, SP_8
+from desktop.spacing import (
+    SP_0,
+    SP_12,
+    SP_2,
+    SP_20,
+    SP_4,
+    SP_6,
+    SP_8,
+)
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal

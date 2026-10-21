@@ -14,7 +14,7 @@ from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
 )
 from app.auth import get_current_user, require_permission
-from app.timezone import get_today_wib
+from app.utils.timezone import get_today_wib
 from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
 
 logger = logging.getLogger("tokoku.customer")

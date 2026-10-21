@@ -2,8 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
-import calendar
-from datetime import datetime, date
+from datetime import datetime
 from desktop.locale_id import get_today_wib
 
 try:
@@ -15,15 +14,30 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_RED_HOVER, COLOR_PRIMARY,
-    COLOR_PURPLE, COLOR_AMBER, COLOR_DANGER,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag, BG_MODAL_CARD
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CARD,
+    BG_SURFACE_CARD,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_AMBER,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_DANGER,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_PURPLE,
+    COLOR_YELLOW,
+    FONT_NAME,
+    TEXT_MUTED,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    attach_focus_lifecycle,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.api_client import api_client, run_in_background

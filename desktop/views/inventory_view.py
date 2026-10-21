@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime, date, timedelta
 import qrcode
-from PIL import Image, ImageTk
+from PIL import ImageTk
 
 try:
     import openpyxl
@@ -17,17 +17,47 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER,
-    COLOR_YELLOW, COLOR_YELLOW_HOVER, COLOR_RED, COLOR_PRIMARY, TEXT_SUCCESS,
-    BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD, BG_SIDEBAR_TEAL,
-    BG_SUCCESS, BG_ERROR, BG_WARNING, BG_INFO, BG_TEAL_TINT, BG_INDIGO_TINT, COLOR_INDIGO,
-    BG_DARK_AMBER, TEXT_AMBER_LIGHT, TEXT_TEAL_LIGHT,
-    FONT_NAME, FONT_MONO_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag
+    BG_DARK_AMBER,
+    BG_ERROR,
+    BG_INDIGO_TINT,
+    BG_INFO,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_TEAL,
+    BG_SUCCESS,
+    BG_SURFACE_CARD,
+    BG_TEAL_TINT,
+    BG_WARNING,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_GREEN_HOVER,
+    COLOR_INDIGO,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_YELLOW,
+    COLOR_YELLOW_HOVER,
+    FONT_MONO_NAME,
+    FONT_NAME,
+    FONT_SMALL,
+    TEXT_AMBER_LIGHT,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_SUCCESS,
+    TEXT_TEAL_LIGHT,
+    attach_focus_lifecycle,
+    center_window,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,

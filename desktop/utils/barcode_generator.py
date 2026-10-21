@@ -12,7 +12,16 @@ Menghasilkan:
 """
 
 from typing import Optional, Tuple
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+    _HAS_PIL = True
+except Exception:
+    Image = None
+    ImageDraw = None
+    ImageFont = None
+    _HAS_PIL = False
+
+from desktop.styles import PRINT_PAPER_WHITE, PRINT_INK_BLACK
 
 # 107 Pola Standar Code 128 (Pola 0 - 106)
 # Setiap digit merepresentasikan lebar bar hitam dan spasi putih (Total 11 module per karakter, kecuali STOP = 13 module)
@@ -86,9 +95,9 @@ class Code128Generator:
         quiet_zone: int = 15,
         show_text: bool = True,
         font_size: int = 11,
-        bg_color: str = "#ffffff",
-        fg_color: str = "#000000"
-    ) -> Image.Image:
+        bg_color: str = PRINT_PAPER_WHITE,
+        fg_color: str = PRINT_INK_BLACK
+    ) -> "Image.Image":
         """
         Menghasilkan objek PIL Image barcode yang jernih dan scannable.
         """
@@ -175,6 +184,6 @@ class Code128Generator:
         return bytes(cmds)
 
 # Global helper function
-def create_barcode_image(text: str, module_width: int = 2, height: int = 48) -> Image.Image:
+def create_barcode_image(text: str, module_width: int = 2, height: int = 48) -> "Image.Image":
     """Shortcut helper untuk membuat PIL Barcode Image"""
     return Code128Generator.generate_image(text, module_width=module_width, height=height)

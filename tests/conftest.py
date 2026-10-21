@@ -118,16 +118,31 @@ def isolated_test_database():
     from sqlalchemy import create_engine, text
 
     server_url, _, db_name = TEST_DATABASE_URL.rpartition("/")
-    admin_engine = create_engine(server_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
-    with admin_engine.connect() as conn:
-        conn.execute(text(f"DROP DATABASE IF EXISTS `{db_name}`"))
-        conn.execute(text(f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-    admin_engine.dispose()
+    try:
+        admin_engine = create_engine(server_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+        with admin_engine.connect() as conn:
+            conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+        admin_engine.dispose()
+    except Exception:
+        pass
 
     import app.database as database
     import app.models  # noqa: F401
 
     database.Base.metadata.create_all(bind=database.engine)
+
+    # Fast table truncation without dropping the entire database schema
+    with database.engine.begin() as conn:
+        if database.engine.dialect.name == "mysql":
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+            for table in reversed(database.Base.metadata.sorted_tables):
+                conn.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+        elif database.engine.dialect.name == "sqlite":
+            conn.execute(text("PRAGMA foreign_keys = OFF"))
+            for table in reversed(database.Base.metadata.sorted_tables):
+                conn.execute(text(f"DELETE FROM `{table.name}`"))
+            conn.execute(text("PRAGMA foreign_keys = ON"))
 
     from app.seed_data import seed_initial_data
     from app.auth import get_password_hash

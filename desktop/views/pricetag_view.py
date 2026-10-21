@@ -3,21 +3,44 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
 from desktop.locale_id import get_now_wib
-from PIL import Image, ImageTk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_GREEN_HOVER, COLOR_YELLOW, COLOR_RED,BG_WARNING,
-    BG_STATUS_BAR, COLOR_RED_HOVER, COLOR_SUCCESS, COLOR_WARNING, TEXT_WARNING,
-    BG_ERROR, BG_TEAL_TINT, BG_DARK_TEAL, TEXT_TEAL_LIGHT,
-    PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
+    BG_DARK_TEAL,
+    BG_ERROR,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_CARD,
+    BG_STATUS_BAR,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    BG_WARNING,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_RED,
+    COLOR_RED_HOVER,
+    COLOR_SUCCESS,
+    COLOR_WARNING,
+    FONT_MONO_NAME,
+    FONT_NAME,
+    PRINT_BANNER_RED,
+    PRINT_INK_BLACK,
     PRINT_LABEL_OUTLINE,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    format_rupiah, center_window, attach_focus_lifecycle, set_entry_state,
-    setup_treeview_zebra_striping, get_zebra_tag,
-    BG_MODAL_CANVAS, BG_MODAL_CARD
+    PRINT_PAPER_WHITE,
+    PRINT_PAPER_YELLOW,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_TEAL_LIGHT,
+    TEXT_WARNING,
+    attach_focus_lifecycle,
+    format_rupiah,
+    get_zebra_tag,
+    setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION
@@ -68,7 +91,7 @@ class DashedGridCell(tk.Canvas):
     Di dalam sel, Price Tag ditempatkan dengan batas garis lurus hitam solid (1px solid black border)
     dan memiliki jarak (padding) dari garis potong.
     """
-    def __init__(self, parent, bg="white", card_bg="white", width=95, height=94, cell_pad=2, outline=PRINT_LABEL_OUTLINE, dash=(4, 3), **kwargs):
+    def __init__(self, parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE, width=95, height=94, cell_pad=2, outline=PRINT_LABEL_OUTLINE, dash=(4, 3), **kwargs):
         super().__init__(parent, bg=bg, width=width, height=height, highlightthickness=0, **kwargs)
         self.cell_pad = cell_pad
         self.outline = outline
@@ -948,7 +971,7 @@ class PriceTagView(tk.Frame):
 
             if is_compact:
                 card = DashedGridCell(
-                    parent, bg="white", card_bg=PRINT_PAPER_YELLOW,
+                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_YELLOW,
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
@@ -984,7 +1007,7 @@ class PriceTagView(tk.Frame):
             tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
             r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=(FONT_MONO_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
             if not is_6_col:
                 tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
@@ -1012,7 +1035,7 @@ class PriceTagView(tk.Frame):
                     r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
                     r4.pack(fill="x", pady=(0, 0))
                     tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                    tk.Label(r4, text=f"{reg_str}", font=("Arial", 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+                    tk.Label(r4, text=f"{reg_str}", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
                 # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
                 r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
@@ -1024,7 +1047,7 @@ class PriceTagView(tk.Frame):
                 ).pack(side="left", anchor="s")
                 tk.Label(
                     r5, text=f"{mbr_str}",
-                    font=("Arial", 9 if is_6_col else (10 if is_compact else 15), "bold"),
+                    font=(FONT_NAME, 9 if is_6_col else (10 if is_compact else 15), "bold"),
                     fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
                 ).pack(side="right")
 
@@ -1073,7 +1096,7 @@ class PriceTagView(tk.Frame):
                 ).pack(side="left", anchor="s")
                 tk.Label(
                     r5, text=f"{reg_str}",
-                    font=("Arial", 9 if is_6_col else (10 if is_compact else 15), "bold"),
+                    font=(FONT_NAME, 9 if is_6_col else (10 if is_compact else 15), "bold"),
                     fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
                 ).pack(side="right")
 
@@ -1092,7 +1115,7 @@ class PriceTagView(tk.Frame):
                 lbl_promo_txt = tk.Label(
                     banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
                     font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 9), "bold"),
-                    fg="white", bg=BG_DARK_TEAL, pady=1
+                    fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=1
                 )
                 lbl_promo_txt.pack(fill="x")
 
@@ -1117,7 +1140,7 @@ class PriceTagView(tk.Frame):
 
             if is_compact:
                 card = DashedGridCell(
-                    parent, bg="white", card_bg=PRINT_PAPER_WHITE,
+                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE,
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
@@ -1158,7 +1181,7 @@ class PriceTagView(tk.Frame):
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 10 if is_6_col else (14 if is_compact else 22), "bold"),
+                font=(FONT_NAME, 10 if is_6_col else (14 if is_compact else 22), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 2, 0))
@@ -1169,7 +1192,7 @@ class PriceTagView(tk.Frame):
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 5 if is_6_col else (6 if is_compact else 8), "bold"),
+                font=(FONT_MONO_NAME, 5 if is_6_col else (6 if is_compact else 8), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")
@@ -1687,7 +1710,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED
             ).pack(anchor="w")
 
-            grid_frame = tk.Frame(scroll_content, bg="white", relief="solid", bd=1, padx=4, pady=4)
+            grid_frame = tk.Frame(scroll_content, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=4, pady=4)
             grid_frame.pack(fill="x", pady=4)
             for c in range(num_cols):
                 grid_frame.columnconfigure(c, weight=1, uniform="a4col")
@@ -1858,7 +1881,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             if is_compact:
                 card = DashedGridCell(
-                    parent, bg="white", card_bg=PRINT_PAPER_YELLOW,
+                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_YELLOW,
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
@@ -1893,7 +1916,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
             r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
             r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=("Consolas", 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+            tk.Label(r2_right, text=info["code_display"], font=(FONT_MONO_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
             if not is_6_col:
                 tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
 
@@ -1921,7 +1944,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                     r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
                     r4.pack(fill="x", pady=(1, 0))
                     tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                    tk.Label(r4, text=f"{reg_str}", font=("Arial", 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+                    tk.Label(r4, text=f"{reg_str}", font=(FONT_NAME, 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
                 # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
                 r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
@@ -1933,7 +1956,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 ).pack(side="left", anchor="s")
                 tk.Label(
                     r5, text=f"{mbr_str}",
-                    font=("Arial", 9 if is_6_col else (14 if is_compact else 22), "bold"),
+                    font=(FONT_NAME, 9 if is_6_col else (14 if is_compact else 22), "bold"),
                     fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
                 ).pack(side="right")
 
@@ -1981,7 +2004,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 ).pack(side="left", anchor="s")
                 tk.Label(
                     r5, text=f"{reg_str}",
-                    font=("Arial", 9 if is_6_col else (14 if is_compact else 22), "bold"),
+                    font=(FONT_NAME, 9 if is_6_col else (14 if is_compact else 22), "bold"),
                     fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
                 ).pack(side="right")
 
@@ -1998,7 +2021,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 lbl_promo_txt = tk.Label(
                     banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
                     font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 12), "bold"),
-                    fg="white", bg=BG_DARK_TEAL, pady=1 if is_6_col else 2
+                    fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=1 if is_6_col else 2
                 )
                 lbl_promo_txt.pack(fill="x")
 
@@ -2023,7 +2046,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             if is_compact:
                 card = DashedGridCell(
-                    parent, bg="white", card_bg=PRINT_PAPER_WHITE,
+                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE,
                     width=95 if is_6_col else 180,
                     height=94 if is_6_col else 135,
                     cell_pad=2 if is_6_col else 4,
@@ -2064,7 +2087,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             lbl_val = tk.Label(
                 p_row, text=f"{price_str}",
-                font=("Arial", 10 if is_6_col else (16 if is_compact else 30), "bold"),
+                font=(FONT_NAME, 10 if is_6_col else (16 if is_compact else 30), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 3, 0))
@@ -2075,7 +2098,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
             lbl_code = tk.Label(
                 f_row, text=code_display,
-                font=("Consolas", 5 if is_6_col else (8 if is_compact else 10), "bold"),
+                font=(FONT_MONO_NAME, 5 if is_6_col else (8 if is_compact else 10), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
             )
             lbl_code.pack(side="left")

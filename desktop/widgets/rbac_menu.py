@@ -13,11 +13,7 @@ logger = get_logger("tokoku.gui.rbac_menu")
 def _format_menu_icon(icon: str) -> str:
     if not icon:
         return ""
-    if not EMOJI_SUPPORTED:
-        return sanitize_emoji(icon, force=True).strip()
-    return icon
-
-
+    return icon if EMOJI_SUPPORTED else sanitize_emoji(icon, force=True).strip()
 
 
 class AutoNumberedMenuBar(tk.Menu):
@@ -55,25 +51,16 @@ class AutoNumberedMenuBar(tk.Menu):
             perm_keys = cascade.get("perm_keys")
             raw_label = cascade.get("raw_label", "")
 
-            # Update seluruh aksi & submenu di dalam menu anak terlebih dahulu
-            sub_active = False
-            if hasattr(menu, "update_permissions"):
-                sub_active = menu.update_permissions(has_perm_func, is_logged_in)
-            else:
-                sub_active = is_logged_in
+            sub_active = menu.update_permissions(has_perm_func, is_logged_in) if hasattr(menu, "update_permissions") else is_logged_in
 
             if not is_logged_in:
-                # Saat logout: hanya menu Aplikasi & About yang cascade utamanya bisa diklik
-                can_access = (raw_label in ("Aplikasi", "About"))
+                can_access = raw_label in ("Aplikasi", "About")
+            elif raw_label in ("Aplikasi", "About"):
+                can_access = True
+            elif perm_keys is not None:
+                can_access = has_perm_func(perm_keys) and sub_active
             else:
-                # Saat login:
-                if raw_label in ("Aplikasi", "About"):
-                    can_access = True
-                elif perm_keys is not None:
-                    can_access = has_perm_func(perm_keys) and sub_active
-                else:
-                    # Cascade aktif hanya jika ada minimal 1 submenu aktif di dalamnya
-                    can_access = sub_active
+                can_access = sub_active
 
             try:
                 self.entryconfig(entry_idx, state="normal" if can_access else "disabled")
@@ -93,18 +80,20 @@ class AutoNumberedMenu(tk.Menu):
         self._item_index = 0
         self._items = []  # List of dict: {idx, type, perm_keys, menu, label}
 
+    @staticmethod
+    def _make_label(icon: str, prefix: str, label: str) -> str:
+        eff_icon = _format_menu_icon(icon)
+        text = f"{prefix}{label}".strip()
+        return f"{eff_icon} {text}".strip() if eff_icon else text
+
     def add_action(self, icon, label, command=None, accelerator=None, perm_keys=None, **kwargs):
         self._item_index += 1
-        num_str = f"{self._item_index}. "
-        eff_icon = _format_menu_icon(icon)
-        full_label = f"{eff_icon} {num_str}{label}".strip() if eff_icon else f"{num_str}{label}"
+        full_label = self._make_label(icon, f"{self._item_index}. ", label)
         if accelerator:
-            self.add_command(label=full_label, command=command, accelerator=accelerator, **kwargs)
-        else:
-            self.add_command(label=full_label, command=command, **kwargs)
-        entry_idx = self.index("end")
+            kwargs["accelerator"] = accelerator
+        self.add_command(label=full_label, command=command, **kwargs)
         self._items.append({
-            "idx": entry_idx,
+            "idx": self.index("end"),
             "type": "command",
             "perm_keys": perm_keys,
             "label": full_label
@@ -112,13 +101,10 @@ class AutoNumberedMenu(tk.Menu):
 
     def add_cascade_menu(self, icon, label, menu, perm_keys=None, **kwargs):
         self._item_index += 1
-        num_str = f"{self._item_index}. "
-        eff_icon = _format_menu_icon(icon)
-        full_label = f"{eff_icon} {num_str}{label}".strip() if eff_icon else f"{num_str}{label}"
+        full_label = self._make_label(icon, f"{self._item_index}. ", label)
         self.add_cascade(label=full_label, menu=menu, **kwargs)
-        entry_idx = self.index("end")
         self._items.append({
-            "idx": entry_idx,
+            "idx": self.index("end"),
             "type": "cascade",
             "perm_keys": perm_keys,
             "menu": menu,
@@ -126,17 +112,14 @@ class AutoNumberedMenu(tk.Menu):
         })
 
     def add_sub_action(self, icon, sub_code, label, command=None, perm_keys=None, **kwargs):
-        eff_icon = _format_menu_icon(icon)
-        full_label = f"{eff_icon} {sub_code} {label}".strip() if eff_icon else f"{sub_code} {label}"
+        full_label = self._make_label(icon, f"{sub_code} ", label)
         self.add_command(label=full_label, command=command, **kwargs)
-        entry_idx = self.index("end")
         self._items.append({
-            "idx": entry_idx,
+            "idx": self.index("end"),
             "type": "command",
             "perm_keys": perm_keys,
             "label": full_label
         })
-
 
     def update_permissions(self, has_perm_func, is_logged_in: bool) -> bool:
         """
@@ -151,46 +134,26 @@ class AutoNumberedMenu(tk.Menu):
 
             if itype == "cascade" and "menu" in item:
                 sub_menu = item["menu"]
-                sub_active = False
-                if hasattr(sub_menu, "update_permissions"):
-                    sub_active = sub_menu.update_permissions(has_perm_func, is_logged_in)
-                else:
-                    sub_active = is_logged_in
-
+                sub_active = sub_menu.update_permissions(has_perm_func, is_logged_in) if hasattr(sub_menu, "update_permissions") else is_logged_in
                 if not is_logged_in:
                     can_access = False
                 elif perm_keys is not None:
                     can_access = has_perm_func(perm_keys) and sub_active
                 else:
                     can_access = sub_active
-
-                state = "normal" if can_access else "disabled"
-                try:
-                    self.entryconfig(entry_idx, state=state)
-                except Exception as e:
-                    logger.debug(f"Gagal konfigurasi submenu cascade '{item.get('label')}': {e}")
-                if state == "normal":
-                    any_enabled = True
             else:
                 if not is_logged_in:
-                    # Item publik saat logout (seperti 'Keluar Aplikasi' atau 'Login')
                     label_str = item.get("label", "")
-                    if "Keluar" in label_str or "Login" in label_str or "Tentang" in label_str or "Pintas" in label_str:
-                        can_access = True
-                    else:
-                        can_access = False
+                    can_access = any(k in label_str for k in ("Keluar", "Login", "Tentang", "Pintas"))
                 else:
-                    if perm_keys is None:
-                        can_access = True  # Item umum bagi user yang sudah login
-                    else:
-                        can_access = has_perm_func(perm_keys)
+                    can_access = True if perm_keys is None else has_perm_func(perm_keys)
 
-                state = "normal" if can_access else "disabled"
-                try:
-                    self.entryconfig(entry_idx, state=state)
-                except Exception as e:
-                    logger.debug(f"Gagal konfigurasi menu item '{item.get('label')}': {e}")
-                if state == "normal":
-                    any_enabled = True
+            state = "normal" if can_access else "disabled"
+            try:
+                self.entryconfig(entry_idx, state=state)
+            except Exception as e:
+                logger.debug(f"Gagal konfigurasi menu item '{item.get('label')}': {e}")
+            if state == "normal":
+                any_enabled = True
 
         return any_enabled

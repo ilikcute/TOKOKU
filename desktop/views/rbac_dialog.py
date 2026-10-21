@@ -1,40 +1,23 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-import json
 import inspect
 
 from desktop.styles import (
-    BG_HEADER_WHITE,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MAIN_CANVAS,
     BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
-    BG_SIDEBAR_ACTIVE,
-    BG_SIDEBAR_HOVER,
-    BG_SIDEBAR_TEAL,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     BORDER_FOCUS,
-    COLOR_BLUE,
-    COLOR_GREEN,
-    COLOR_RED,
-    COLOR_YELLOW,
-    FONT_BOLD,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
     TEXT_DARK,
     TEXT_MUTED,
+    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    TEXT_WHITE,
-    TEXT_PLACEHOLDER,
     attach_focus_lifecycle,
-    center_window,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )

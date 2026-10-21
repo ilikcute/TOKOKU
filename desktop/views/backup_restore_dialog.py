@@ -1,63 +1,42 @@
 import os
-import sys
-import json
-import sqlite3
-import subprocess
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime
 
 from desktop.styles import (
-    BG_CARD,
+    BG_DARK_AMBER,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MAIN,
-    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
-    BG_SURFACE,
-    BG_SURFACE_CARD,
     BG_SIDEBAR_HOVER,
-    TEXT_ON_DARK,
-    TEXT_TEAL_LIGHT,
     BG_WARNING,
-    TEXT_WARNING,
-    BG_DARK_AMBER,
-    COLOR_AMBER,
     BORDER_DEFAULT,
-    BORDER_FOCUS,
+    COLOR_AMBER,
     COLOR_BLUE,
     COLOR_GREEN,
-    COLOR_PRIMARY,
     COLOR_RED,
-    COLOR_RED_HOVER,
     COLOR_YELLOW,
-    FONT_BOLD,
-    FONT_MONO,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
+    TEXT_ON_DARK,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    TEXT_TEAL_LIGHT,
+    TEXT_WARNING,
     attach_focus_lifecycle,
     center_window,
-    scale_dpi,
-    set_window_icon,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_32, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_32
 from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel
+    create_btn_secondary, create_btn_outline, create_btn_cancel
 )
 
 from tools.backup_db import (
@@ -66,15 +45,12 @@ from tools.backup_db import (
     run_database_restore,
     list_backup_files,
     verify_backup_checksum,
-    compute_sha256
 )
 from tools.windows_task_scheduler import (
-    TASK_NAME,
     get_scheduler_status,
     register_scheduled_task,
     delete_scheduled_task,
     run_scheduled_task_now,
-    build_schtasks_command
 )
 from tools.scheduled_backup_runner import (
     load_schedule_config,
@@ -86,10 +62,6 @@ class OperationLoadingModal(tk.Toplevel):
     """
     Modal Dialog Animasi & Proteksi Multi-Klik:
     Mencegah window freeze / Not Responding di Windows selama operasi I/O database berat.
-    - Mengunci interaksi mouse dan keyboard secara modal (grab_set)
-    - Animasi smooth progressbar indeterminate
-    - Dynamic text dots & ticker waktu elapsed berjalan
-    - Blokir penutupan paksa via 'X' atau shortcut Esc saat proses berlangsung
     """
     def __init__(
         self,
@@ -116,151 +88,96 @@ class OperationLoadingModal(tk.Toplevel):
         self._anim_timer = None
         self._is_closed = False
 
-        scaled_w = scale_dpi(width)
-        scaled_h = scale_dpi(height)
-
+        sw, sh = scale_dpi(width), scale_dpi(height)
         self.title(title)
-        self.geometry(f"{scaled_w}x{scaled_h}")
+        self.geometry(f"{sw}x{sh}")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CARD)
-
         self.transient(parent)
 
-        # Pusatkan tepat di atas modal parent
         try:
-            center_window(self, scaled_w, scaled_h, parent)
+            center_window(self, sw, sh, parent)
         except Exception:
             pass
 
-        # Proteksi Interaksi: Cegah penutupan via tombol 'X' dan kunci grab modal
         self.protocol("WM_DELETE_WINDOW", lambda: None)
         self.bind("<Escape>", lambda e: "break")
-
         try:
             self.grab_set()
         except Exception:
             pass
 
         # 1. Header Frame
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=scale_dpi(16), pady=scale_dpi(10))
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(
+        tk.Label(
             header, text="", font=("Segoe UI Emoji", 14),
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
-        )
-        lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_4, relief="flat"
+        ).pack(side="left", padx=(0, SP_12))
 
         header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         header_box.pack(side="left", fill="both", expand=True)
-
-        tk.Label(
-            header_box, text=header_title, font=(FONT_NAME, 11, "bold"),
-            fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
-        ).pack(anchor="w")
-
-        tk.Label(
-            header_box, text=header_subtitle, font=(FONT_NAME, 8),
-            fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w"
-        ).pack(anchor="w", pady=(1, 0))
+        tk.Label(header_box, text=header_title, font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
+        tk.Label(header_box, text=header_subtitle, font=(FONT_NAME, 8), fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(1, 0))
 
         # 2. Main Body Container
-        body = tk.Frame(self, bg=BG_MODAL_CARD, padx=scale_dpi(20), pady=scale_dpi(14))
+        body = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
         body.pack(fill="both", expand=True)
 
-        # Status & Animation Row
         status_box = tk.Frame(body, bg=BG_MODAL_CARD)
-        status_box.pack(fill="x", pady=(scale_dpi(2), scale_dpi(6)))
+        status_box.pack(fill="x", pady=(SP_2, SP_6))
 
-        self.lbl_anim_icon = tk.Label(
-            status_box, text="Segarkan", font=("Segoe UI Emoji", 18),
-            fg=COLOR_BLUE, bg=BG_MODAL_CARD
-        )
-        self.lbl_anim_icon.pack(side="left", padx=(0, scale_dpi(10)))
+        self.lbl_anim_icon = tk.Label(status_box, text="Segarkan", font=("Segoe UI Emoji", 18), fg=COLOR_BLUE, bg=BG_MODAL_CARD)
+        self.lbl_anim_icon.pack(side="left", padx=(0, SP_10))
 
         text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CARD)
         text_sub_box.pack(side="left", fill="both", expand=True)
-
-        self.lbl_headline = tk.Label(
-            text_sub_box, text=default_headline, font=(FONT_NAME, 11, "bold"),
-            fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
-        )
+        self.lbl_headline = tk.Label(text_sub_box, text=default_headline, font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w")
         self.lbl_headline.pack(anchor="w")
-
-        self.lbl_step_detail = tk.Label(
-            text_sub_box, text=self._steps[0], font=(FONT_NAME, 9),
-            fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w"
-        )
+        self.lbl_step_detail = tk.Label(text_sub_box, text=self._steps[0], font=(FONT_NAME, 9), fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w")
         self.lbl_step_detail.pack(anchor="w", pady=(2, 0))
 
-        # 3. Indeterminate Animated Progress Bar
+        # 3. Indeterminate Progress Bar & Timer
         self.prog_bar = ttk.Progressbar(body, mode="indeterminate", length=scale_dpi(450))
-        self.prog_bar.pack(fill="x", pady=(scale_dpi(8), scale_dpi(6)))
+        self.prog_bar.pack(fill="x", pady=(SP_8, SP_6))
         try:
             self.prog_bar.start(10)
         except Exception:
             pass
 
-        # Timer & Status Counter
-        self.lbl_timer = tk.Label(
-            body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        )
-        self.lbl_timer.pack(fill="x", pady=(0, scale_dpi(8)))
+        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
+        self.lbl_timer.pack(fill="x", pady=(0, SP_8))
 
         # 4. Multi-Click Protection Warning Box
-        warn_box = tk.Frame(
-            body, bg=BG_WARNING, padx=scale_dpi(12), pady=scale_dpi(8),
-            relief="solid", bd=1, highlightbackground=COLOR_YELLOW
-        )
-        warn_box.pack(fill="x", pady=(scale_dpi(2), 0))
-
-        warning_message = warn_text or (
+        warn_box = tk.Frame(body, bg=BG_WARNING, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
+        warn_box.pack(fill="x", pady=(SP_2, 0))
+        warning_msg = warn_text or (
             "PROTEKSI SISTEM AKTIF:\n"
             "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
             "Mohon tunggu dan JANGAN menutup aplikasi sampai proses selesai!"
         )
-        tk.Label(
-            warn_box, text=warning_message, font=FONT_MICRO,
-            fg=TEXT_WARNING, bg=BG_WARNING, justify="left"
-        ).pack(anchor="w")
+        tk.Label(warn_box, text=warning_msg, font=FONT_MICRO, fg=TEXT_WARNING, bg=BG_WARNING, justify="left").pack(anchor="w")
 
-        # Mulai siklus timer animasi
         self._tick_animation()
 
     def _tick_animation(self):
         if self._is_closed or not self.winfo_exists():
             return
 
-        elapsed_sec = int((datetime.now() - self._start_time).total_seconds())
-        mins = elapsed_sec // 60
-        secs = elapsed_sec % 60
-        time_str = f"{mins:02d}:{secs:02d}"
+        elapsed = int((datetime.now() - self._start_time).total_seconds())
+        time_str = f"{elapsed // 60:02d}:{elapsed % 60:02d}"
 
         icons = ["Segarkan", "", "", "", "Barang", "Simpan"]
         try:
             self.lbl_anim_icon.configure(text=icons[self._frame_idx % len(icons)])
-        except Exception:
-            pass
-
-        dots = "." * ((self._frame_idx % 4) + 1)
-        try:
+            dots = "." * ((self._frame_idx % 4) + 1)
             self.lbl_timer.configure(text=f"Waktu berjalan: {time_str} detik (sedang bekerja{dots})")
+            if len(self._steps) >= 3:
+                step_txt = self._steps[0] if elapsed < 4 else (self._steps[1] if elapsed < 10 else self._steps[2])
+                self.lbl_step_detail.configure(text=step_txt)
         except Exception:
             pass
-
-        # Update step detail dynamically based on time
-        if len(self._steps) >= 3:
-            if elapsed_sec < 4:
-                step_txt = self._steps[0]
-            elif elapsed_sec < 10:
-                step_txt = self._steps[1]
-            else:
-                step_txt = self._steps[2]
-            try:
-                self.lbl_step_detail.configure(text=f"{step_txt}")
-            except Exception:
-                pass
 
         self._frame_idx += 1
         try:
@@ -269,7 +186,6 @@ class OperationLoadingModal(tk.Toplevel):
             pass
 
     def stop_and_close(self):
-        """Hentikan animasi dan tutup modal dengan pelepasan grab yang aman."""
         self._is_closed = True
         if self._anim_timer:
             try:
@@ -278,22 +194,12 @@ class OperationLoadingModal(tk.Toplevel):
                 pass
             self._anim_timer = None
 
-        try:
-            self.prog_bar.stop()
-        except Exception:
-            pass
+        for act in (lambda: self.prog_bar.stop(), lambda: self.grab_release(), lambda: self.destroy()):
+            try:
+                act()
+            except Exception:
+                pass
 
-        try:
-            self.grab_release()
-        except Exception:
-            pass
-
-        try:
-            self.destroy()
-        except Exception:
-            pass
-
-        # Pulihkan fokus dan grab ke dialog induk
         if self._parent and self._parent.winfo_exists():
             try:
                 self._parent.grab_set()
@@ -304,7 +210,7 @@ class OperationLoadingModal(tk.Toplevel):
 
 class BackupRestoreDialog(StandardModal):
     """
-    ⚡ MODAL TERPADU TOKOKU:
+    MODAL TERPADU TOKOKU:
     Manajemen Backup Manual, Restore Aman (Safety Net + RBAC), dan Penjadwalan Otomatis OS.
     """
     def __init__(self, parent, main_app=None):
@@ -321,22 +227,16 @@ class BackupRestoreDialog(StandardModal):
             resizable=True
         )
 
-        # Proteksi penutupan dialog saat proses restore/backup sedang berlangsung
         self.protocol("WM_DELETE_WINDOW", self.close_modal)
-
         self._build_tabs()
-        # Non-blocking deferred loading: dialog langsung terbuka instan tanpa jeda rendering
         self.after(30, self._load_initial_data)
 
     def _load_initial_data(self):
-        """Memuat daftar riwayat backup dan status Task Scheduler secara aman tanpa menghambat pembukaan dialog."""
-        if not self.winfo_exists():
-            return
-        self._load_history_list()
-        self._load_scheduler_ui_status()
+        if self.winfo_exists():
+            self._load_history_list()
+            self._load_scheduler_ui_status()
 
     def close_modal(self):
-        """Mencegah penutupan modal saat proses backup/restore sedang berlangsung."""
         if getattr(self, "is_processing", False):
             messagebox.showwarning(
                 "Proses Sedang Berjalan",
@@ -347,23 +247,26 @@ class BackupRestoreDialog(StandardModal):
             return "break"
         super().close_modal()
 
-    def _build_tabs(self):
-        card = self.card_container
+    def _set_processing_state(self, is_processing, btn, btn_text, status_lbl, status_text, status_color):
+        self.is_processing = is_processing
+        btn.configure(state="disabled" if is_processing else "normal", text=btn_text)
+        if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
+            try:
+                self.btn_cancel.configure(state="disabled" if is_processing else "normal")
+            except Exception:
+                pass
+        status_lbl.config(text=status_text, fg=status_color)
 
-        # Notebook Container
-        self.notebook = ttk.Notebook(card)
+    def _build_tabs(self):
+        self.notebook = ttk.Notebook(self.card_container)
         self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
 
-        # Tab 1: Backup Manual
         self.tab_backup = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
-        self.notebook.add(self.tab_backup, text="Backup Database")
-
-        # Tab 2: Restore Database (RBAC Protected)
         self.tab_restore = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
-        self.notebook.add(self.tab_restore, text="Restore Database (Dilindungi)")
-
-        # Tab 3: Penjadwalan Otomatis OS
         self.tab_schedule = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
+
+        self.notebook.add(self.tab_backup, text="Backup Database")
+        self.notebook.add(self.tab_restore, text="Restore Database (Dilindungi)")
         self.notebook.add(self.tab_schedule, text="Jadwal Otomatis (Task Scheduler)")
 
         self._build_backup_tab()
@@ -375,38 +278,21 @@ class BackupRestoreDialog(StandardModal):
     # =========================================================================
     def _build_backup_tab(self):
         tab = self.tab_backup
-
-        # Form Controls Frame
         form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10)
         form_frame.pack(fill="x")
 
         # Row 1: Folder Tujuan
-        tk.Label(
-            form_frame, text="Folder Tujuan Backup:",
-            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
-        ).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
-
+        tk.Label(form_frame, text="Folder Tujuan Backup:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
         dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         dest_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_10))
 
         default_dest = os.path.join(PROJECT_ROOT, "backups")
-        self.ent_backup_dest = ctk.CTkEntry(
-            dest_box,
-            font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            height=32
-        )
+        self.ent_backup_dest = ctk.CTkEntry(dest_box, font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32)
         self.ent_backup_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_backup_dest.insert(0, default_dest)
         attach_focus_lifecycle(self.ent_backup_dest)
 
-        btn_browse = create_btn_secondary(
-            dest_box, text="Browse...",
-            command=self._browse_backup_dest, size="sm"
-        )
-        btn_browse.pack(side="left")
+        create_btn_secondary(dest_box, text="Browse...", command=self._browse_backup_dest, size="sm").pack(side="left")
 
         # Row 2: Database Options
         opt_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
@@ -416,72 +302,45 @@ class BackupRestoreDialog(StandardModal):
         self.var_bk_sqlite = tk.BooleanVar(value=True)
         self.var_bk_verify = tk.BooleanVar(value=True)
 
-        cb_my = ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql)
-        cb_my.pack(side="left", padx=(SP_0, SP_16))
-
-        cb_sq = ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite)
-        cb_sq.pack(side="left", padx=(SP_0, SP_16))
-
-        cb_vf = ttk.Checkbutton(opt_box, text="Uji Validasi Restore Terisolasi", variable=self.var_bk_verify)
-        cb_vf.pack(side="left")
+        ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql).pack(side="left", padx=(SP_0, SP_16))
+        ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite).pack(side="left", padx=(SP_0, SP_16))
+        ttk.Checkbutton(opt_box, text="Uji Validasi Restore Terisolasi", variable=self.var_bk_verify).pack(side="left")
 
         # Row 3: Action Trigger & Progress
         act_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         act_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
-        self.btn_run_backup = create_btn_success(
-            act_box, text="Jalankan Backup Sekarang",
-            command=self._do_run_backup_manual, size="md"
-        )
+        self.btn_run_backup = create_btn_success(act_box, text="Jalankan Backup Sekarang", command=self._do_run_backup_manual, size="md")
         self.btn_run_backup.pack(side="left")
 
-        self.lbl_backup_status = tk.Label(
-            act_box, text="Siap menjalankan pencadangan.",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
-        )
+        self.lbl_backup_status = tk.Label(act_box, text="Siap menjalankan pencadangan.", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         self.lbl_backup_status.pack(side="left", padx=(SP_16, SP_0))
 
-        # Divider
         ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
 
         # History Header & Action Buttons
         hist_header = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6)
         hist_header.pack(fill="x")
+        tk.Label(hist_header, text="Riwayat File Backup Terkini:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
 
-        tk.Label(
-            hist_header, text="Riwayat File Backup Terkini:",
-            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
-        ).pack(side="left")
-
-        btn_open_folder = create_btn_outline(
-            hist_header, text="Buka Folder",
-            command=self._open_backup_folder, size="sm"
-        )
-        btn_open_folder.pack(side="right", padx=(SP_6, SP_0))
-
-        btn_refresh_hist = create_btn_secondary(
-            hist_header, text="Refresh",
-            command=self._load_history_list, size="sm"
-        )
-        btn_refresh_hist.pack(side="right")
+        create_btn_outline(hist_header, text="Buka Folder", command=self._open_backup_folder, size="sm").pack(side="right", padx=(SP_6, SP_0))
+        create_btn_secondary(hist_header, text="Refresh", command=self._load_history_list, size="sm").pack(side="right")
 
         # Treeview History
         tree_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
         tree_frame.pack(fill="both", expand=True)
 
-        cols = ("filename", "db_type", "size", "created_at", "checksum")
-        self.tree_history = ttk.Treeview(tree_frame, columns=cols, show="headings", height=8)
-        self.tree_history.heading("filename", text="Nama File Backup")
-        self.tree_history.heading("db_type", text="Tipe Database")
-        self.tree_history.heading("size", text="Ukuran")
-        self.tree_history.heading("created_at", text="Tanggal Dibuat")
-        self.tree_history.heading("checksum", text="Status Checksum SHA-256")
-
-        self.tree_history.column("filename", width=250, anchor="w")
-        self.tree_history.column("db_type", width=90, anchor="center")
-        self.tree_history.column("size", width=80, anchor="e")
-        self.tree_history.column("created_at", width=140, anchor="center")
-        self.tree_history.column("checksum", width=140, anchor="center")
+        cols_spec = (
+            ("filename", "Nama File Backup", 250, "w"),
+            ("db_type", "Tipe Database", 90, "center"),
+            ("size", "Ukuran", 80, "e"),
+            ("created_at", "Tanggal Dibuat", 140, "center"),
+            ("checksum", "Status Checksum SHA-256", 140, "center"),
+        )
+        self.tree_history = ttk.Treeview(tree_frame, columns=tuple(c[0] for c in cols_spec), show="headings", height=8)
+        for key, text, width, anchor in cols_spec:
+            self.tree_history.heading(key, text=text)
+            self.tree_history.column(key, width=width, anchor=anchor)
 
         scroll_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree_history.yview)
         scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree_history.xview)
@@ -516,33 +375,19 @@ class BackupRestoreDialog(StandardModal):
             chk_status = "VALID" if f["checksum_valid"] else ("TIDAK ADA" if not f["has_checksum"] else "KORUP")
             sz_str = f"{f['file_size_kb']:.1f} KB" if f['file_size_kb'] < 1024 else f"{(f['file_size_kb']/1024):.2f} MB"
             date_str = f.get("created_at") or f.get("created_at_str", "-")
-            self.tree_history.insert(
-                "", "end",
-                values=(f["filename"], f["db_type"], sz_str, date_str, chk_status),
-                tags=(tag,)
-            )
+            self.tree_history.insert("", "end", values=(f["filename"], f["db_type"], sz_str, date_str, chk_status), tags=(tag,))
 
     def _do_run_backup_manual(self):
         if self.is_processing:
             return
 
         dest = self.ent_backup_dest.get().strip()
-        bk_my = self.var_bk_mysql.get()
-        bk_sq = self.var_bk_sqlite.get()
-        vf_my = self.var_bk_verify.get()
-
+        bk_my, bk_sq, vf_my = self.var_bk_mysql.get(), self.var_bk_sqlite.get(), self.var_bk_verify.get()
         if not bk_my and not bk_sq:
             messagebox.showwarning("Pilih Database", "Pilih minimal satu tipe database untuk di-backup!", parent=self)
             return
 
-        self.is_processing = True
-        self.btn_run_backup.configure(state="disabled", text="Sedang Mem-backup...")
-        if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-            try:
-                self.btn_cancel.configure(state="disabled")
-            except Exception:
-                pass
-        self.lbl_backup_status.config(text="Menjalankan eksekusi backup dan menghitung SHA-256...", fg=COLOR_BLUE)
+        self._set_processing_state(True, self.btn_run_backup, "Sedang Mem-backup...", self.lbl_backup_status, "Menjalankan eksekusi backup dan menghitung SHA-256...", COLOR_BLUE)
 
         loading_modal = OperationLoadingModal(
             self,
@@ -555,39 +400,38 @@ class BackupRestoreDialog(StandardModal):
                 "Langkah 2/3: Menghitung checksum SHA-256 & verifikasi...",
                 "Langkah 3/3: Menerapkan kebijakan retensi backup...",
             ],
-            warn_text=(
-                "PROTEKSI SISTEM AKTIF:\n"
-                "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
-                "Mohon tunggu dan JANGAN menutup aplikasi sampai proses backup selesai!"
-            )
+            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nMohon tunggu dan JANGAN menutup aplikasi sampai proses backup selesai!"
         )
+
+        cfg = load_schedule_config()
+        ret_days = cfg.get("retention_days", 30) if cfg.get("retention_enabled", True) else None
+        ret_files = cfg.get("retention_max_files", 14) if cfg.get("retention_enabled", True) else None
 
         def _task():
             return run_full_backup(
                 output_dir=dest,
                 backup_mysql=bk_my,
                 backup_sqlite=bk_sq,
-                verify_mysql=vf_my
+                verify_mysql=vf_my,
+                retention_days=ret_days,
+                retention_max_files=ret_files
             )
 
         def _on_done(res):
             loading_modal.stop_and_close()
-            self.is_processing = False
-            self.btn_run_backup.configure(state="normal", text="Jalankan Backup Sekarang")
-            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-                try:
-                    self.btn_cancel.configure(state="normal")
-                except Exception:
-                    pass
+            self._set_processing_state(False, self.btn_run_backup, "Jalankan Backup Sekarang", self.lbl_backup_status, "", COLOR_BLUE)
 
             st = res.get("status") if isinstance(res, dict) else None
             if st == "SUCCESS":
-                self.lbl_backup_status.config(text="Backup berhasil diselesaikan 100%!", fg=COLOR_GREEN)
+                ret_info = res.get("retention")
+                del_count = ret_info.get("total_deleted", 0) if isinstance(ret_info, dict) else 0
+                ret_txt = f" ({del_count} file lama dibersihkan)" if del_count > 0 else ""
+                self.lbl_backup_status.config(text=f"Backup berhasil diselesaikan 100%!{ret_txt}", fg=COLOR_GREEN)
                 try:
                     from desktop.telegram_notifier import send_backup_notification
                     send_backup_notification(res)
                 except Exception as ex:
-                    print(f"[Telegram Notice] Gagal mengirim notifikasi backup manual: {ex}")
+                    print(f"[Telegram Notice] Gagal kirim notifikasi backup: {ex}")
                 messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
             else:
                 self.lbl_backup_status.config(text=f"Status Backup: {st}", fg=COLOR_YELLOW)
@@ -598,14 +442,7 @@ class BackupRestoreDialog(StandardModal):
         def _on_error(err):
             api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
-            self.is_processing = False
-            self.btn_run_backup.configure(state="normal", text="Jalankan Backup Sekarang")
-            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-                try:
-                    self.btn_cancel.configure(state="normal")
-                except Exception:
-                    pass
-            self.lbl_backup_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
+            self._set_processing_state(False, self.btn_run_backup, "Jalankan Backup Sekarang", self.lbl_backup_status, f"Gagal: {err}", COLOR_RED)
             messagebox.showerror("Backup Gagal", f"Terjadi kesalahan saat mem-backup:\n{err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
@@ -620,10 +457,7 @@ class BackupRestoreDialog(StandardModal):
         warn_card = tk.Frame(tab, bg=BG_WARNING, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
         warn_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_8))
 
-        lbl_safety = tk.Label(
-            warn_card, text="PERLINDUNGAN BERLAPIS & SAFETY NET RESTORE:",
-            font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING
-        )
+        lbl_safety = tk.Label(warn_card, text="PERLINDUNGAN BERLAPIS & SAFETY NET RESTORE:", font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING)
         lbl_safety.pack(anchor="w")
         auto_wrap_label(lbl_safety)
 
@@ -641,40 +475,21 @@ class BackupRestoreDialog(StandardModal):
         # Form File Picker
         form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
         form_frame.pack(fill="x")
-
-        tk.Label(
-            form_frame, text="Pilih File Backup yang Ingin Direstore (.sql atau .db):",
-            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD
-        ).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
+        tk.Label(form_frame, text="Pilih File Backup yang Ingin Direstore (.sql atau .db):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
 
         picker_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         picker_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
         self.ent_restore_file = ctk.CTkEntry(
-            picker_box,
-            placeholder_text="Klik 'Pilih File Backup...' untuk memilih file .sql atau .db",
-            font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            height=32
+            picker_box, placeholder_text="Klik 'Pilih File Backup...' untuk memilih file .sql atau .db",
+            font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32
         )
         self.ent_restore_file.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         attach_focus_lifecycle(self.ent_restore_file)
+        create_btn_primary(picker_box, text="Pilih File Backup...", command=self._browse_restore_file, size="sm").pack(side="left")
 
-        btn_browse_file = create_btn_primary(
-            picker_box, text="Pilih File Backup...",
-            command=self._browse_restore_file, size="sm"
-        )
-        btn_browse_file.pack(side="left")
-
-        # Checkbox Clean Recreate (Zero Residual Tables)
         self.var_clean_restore = tk.BooleanVar(value=True)
-        cb_clean = ttk.Checkbutton(
-            form_frame,
-            text="Pembersihan Total Residu (Clean Recreate DB target setelah Safety Net selesai)",
-            variable=self.var_clean_restore
-        )
+        cb_clean = ttk.Checkbutton(form_frame, text="Pembersihan Total Residu (Clean Recreate DB target setelah Safety Net selesai)", variable=self.var_clean_restore)
         cb_clean.grid(row=2, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_4))
 
         # Metadata Preview Box
@@ -683,32 +498,20 @@ class BackupRestoreDialog(StandardModal):
 
         self.lbl_meta_type = tk.Label(self.meta_card, text="Tipe Database : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_type.pack(anchor="w")
-
         self.lbl_meta_size = tk.Label(self.meta_card, text="Ukuran File   : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_size.pack(anchor="w")
-
         self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_checksum.pack(anchor="w")
 
-        self.lbl_meta_warning = tk.Label(
-            self.meta_card, text="", font=(FONT_NAME, 8, "bold"),
-            fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left"
-        )
+        self.lbl_meta_warning = tk.Label(self.meta_card, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left")
 
         # Restore Action Bar
         act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
         act_frame.pack(fill="x")
-
-        self.btn_run_restore = create_btn_danger(
-            act_frame, text="Mulai Restore Database...",
-            command=self._do_restore_with_rbac, size="md"
-        )
+        self.btn_run_restore = create_btn_danger(act_frame, text="Mulai Restore Database...", command=self._do_restore_with_rbac, size="md")
         self.btn_run_restore.pack(side="left")
 
-        self.lbl_restore_status = tk.Label(
-            act_frame, text="Pilih file backup untuk memulai.",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD
-        )
+        self.lbl_restore_status = tk.Label(act_frame, text="Pilih file backup untuk memulai.", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         self.lbl_restore_status.pack(side="left", padx=(SP_16, SP_0))
 
     def _browse_restore_file(self):
@@ -720,9 +523,10 @@ class BackupRestoreDialog(StandardModal):
             parent=self
         )
         if f:
+            full_p = os.path.abspath(f)
             self.ent_restore_file.delete(0, "end")
-            self.ent_restore_file.insert(0, os.path.abspath(f))
-            self._inspect_restore_file(os.path.abspath(f))
+            self.ent_restore_file.insert(0, full_p)
+            self._inspect_restore_file(full_p)
 
     def _inspect_restore_file(self, fpath):
         if not os.path.exists(fpath):
@@ -733,7 +537,7 @@ class BackupRestoreDialog(StandardModal):
         db_type_str = "MySQL Server (.sql)" if is_sql else ("SQLite Lokal (.db)" if is_db else "Format Tidak Dikenal")
 
         sz = os.path.getsize(fpath) / 1024.0
-        sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz/1024):.2f} MB"
+        sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz / 1024):.2f} MB"
 
         sha_path = fpath + ".sha256"
         if os.path.exists(sha_path):
@@ -748,7 +552,6 @@ class BackupRestoreDialog(StandardModal):
         self.lbl_meta_size.config(text=f"Ukuran File   : {sz_str}")
         self.lbl_meta_checksum.config(text=f"Status SHA-256: {chk_str}", fg=chk_color)
 
-        # Size Disparity Guard: Deteksi file dump kecil yang berpotensi menimpa DB produksi
         if is_sql and sz < 2048:
             self.lbl_meta_warning.config(
                 text="PERINGATAN UKURAN: File backup ini berukuran kecil (< 2 MB / Data Minimal/Seed).\n"
@@ -758,9 +561,6 @@ class BackupRestoreDialog(StandardModal):
         else:
             self.lbl_meta_warning.pack_forget()
 
-    # =========================================================================
-    # FASE E: RBAC SECURITY GATE FOR RESTORE
-    # =========================================================================
     def _do_restore_with_rbac(self):
         if self.is_processing:
             return
@@ -769,19 +569,12 @@ class BackupRestoreDialog(StandardModal):
             messagebox.showerror("File Belum Dipilih", "Pilih file backup .sql atau .db yang valid terlebih dahulu!", parent=self)
             return
 
-        # 1. Check User Role Permission (exact match, bukan substring)
         cur_user = getattr(self.main_app, "current_user", None) or {}
         role_name = (cur_user.get("role") or cur_user.get("role_name") or "").upper()
-
         if role_name != "ADMIN":
-            messagebox.showerror(
-                "Akses Ditolak",
-                "Operasi Restore hanya dapat dilakukan oleh akun dengan hak akses Administrator!",
-                parent=self
-            )
+            messagebox.showerror("Akses Ditolak", "Operasi Restore hanya dapat dilakukan oleh akun dengan hak akses Administrator!", parent=self)
             return
 
-        # 2. Show Admin Password Re-Authentication Prompt
         self._prompt_admin_password_modal(fpath)
 
     def _prompt_admin_password_modal(self, fpath):
@@ -800,24 +593,14 @@ class BackupRestoreDialog(StandardModal):
         except Exception:
             pass
 
-        tk.Label(
-            pwd_win, text="OTORISASI OPERASI RESTORE",
-            font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_MODAL_CARD
-        ).pack(pady=(SP_16, SP_4))
-
+        tk.Label(pwd_win, text="OTORISASI OPERASI RESTORE", font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_MODAL_CARD).pack(pady=(SP_16, SP_4))
         tk.Label(
             pwd_win,
             text="Untuk mencegah kesalahan tidak disengaja, masukkan password akun Administrator Anda untuk melanjutkan proses restore:",
-            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD,
-            justify="center", wraplength=460, padx=16
+            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center", wraplength=460, padx=16
         ).pack(pady=(SP_0, SP_12))
 
-        ent_pwd = ctk.CTkEntry(
-            pwd_win, placeholder_text="Masukkan password Admin...",
-            font=FONT_BODY, show="•",
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, width=320, height=34
-        )
+        ent_pwd = ctk.CTkEntry(pwd_win, placeholder_text="Masukkan password Admin...", font=FONT_BODY, show="•", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=320, height=34)
         ent_pwd.pack(pady=(SP_0, SP_16))
         attach_focus_lifecycle(ent_pwd)
 
@@ -830,19 +613,10 @@ class BackupRestoreDialog(StandardModal):
                 messagebox.showerror("Password Kosong", "Masukkan password Admin!", parent=pwd_win)
                 return
 
-            # Verifikasi re-autentikasi Admin melalui endpoint backend khusus
-            # `POST /api/auth/verify-admin` (role guard Admin + cek bcrypt password).
-            # Jangan pernah memperbolehkan fallback password hardcode / login ulang
-            # username aktif karena itu memungkinkan akun non-Admin (mis. kasir)
-            # mengotorisasi restore database produksi.
             try:
                 auth_res = api_client.verify_admin(pwd)
             except ForbiddenError as e:
-                messagebox.showerror(
-                    "Akses Ditolak",
-                    str(e) or "Operasi Restore hanya dapat dilakukan oleh akun Administrator!",
-                    parent=pwd_win
-                )
+                messagebox.showerror("Akses Ditolak", str(e) or "Operasi Restore hanya dapat dilakukan oleh akun Administrator!", parent=pwd_win)
                 return
             except Exception as e:
                 messagebox.showerror("Verifikasi Gagal", f"Autentikasi gagal: {e}", parent=pwd_win)
@@ -855,12 +629,8 @@ class BackupRestoreDialog(StandardModal):
             pwd_win.destroy()
             self._execute_restore_confirmed(fpath)
 
-        btn_confirm = create_btn_danger(btn_box, text="Otorisasi & Restore", command=_do_verify, size="md")
-        btn_confirm.pack(side="right", padx=(SP_8, SP_0))
-
-        btn_cancel = create_btn_cancel(btn_box, text="Batal", command=pwd_win.destroy, size="md", variant="outline")
-        btn_cancel.pack(side="right")
-
+        create_btn_danger(btn_box, text="Otorisasi & Restore", command=_do_verify, size="md").pack(side="right", padx=(SP_8, SP_0))
+        create_btn_cancel(btn_box, text="Batal", command=pwd_win.destroy, size="md", variant="outline").pack(side="right")
         ent_pwd.bind("<Return>", lambda e: _do_verify())
         pwd_win.after(80, lambda: ent_pwd.focus_set())
 
@@ -870,13 +640,12 @@ class BackupRestoreDialog(StandardModal):
 
         fname = os.path.basename(fpath)
         sz = os.path.getsize(fpath) / 1024.0
-        sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz/1024):.2f} MB"
+        sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz / 1024):.2f} MB"
         is_sql = fpath.lower().endswith(".sql")
 
-        # Size Disparity Guard: Konfirmasi ekstra jika file backup kecil (< 2 MB)
         if is_sql and sz < 2048:
             disparity_warn = (
-                f"PERINGATAN DISPARITAS UKURAN BACKUP \n\n"
+                f"PERINGATAN DISPARITAS UKURAN BACKUP\n\n"
                 f"File Target: {fname}\n"
                 f"Ukuran file tergolong sangat kecil: {sz_str} (< 2 MB).\n\n"
                 f"File ini kemungkinan besar berisi data seed / minimal / pengujian.\n"
@@ -887,7 +656,7 @@ class BackupRestoreDialog(StandardModal):
                 return
 
         confirm_msg = (
-            f"KONFIRMASI FINAL RESTORE DATABASE \n\n"
+            f"KONFIRMASI FINAL RESTORE DATABASE\n\n"
             f"File Target: {fname}\n"
             f"Sistem akan membuat Safety Net otomatis, lalu menimpa database dengan file ini.\n\n"
             f"Apakah Anda benar-benar yakin ingin melanjutkan?"
@@ -895,16 +664,8 @@ class BackupRestoreDialog(StandardModal):
         if not messagebox.askyesno("Konfirmasi Mutlak", confirm_msg, parent=self, icon="warning"):
             return
 
-        self.is_processing = True
-        self.btn_run_restore.configure(state="disabled", text="Sedang Merestore...")
-        if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-            try:
-                self.btn_cancel.configure(state="disabled")
-            except Exception:
-                pass
-        self.lbl_restore_status.config(text="Menjalankan safety net & restore database...", fg=COLOR_BLUE)
+        self._set_processing_state(True, self.btn_run_restore, "Sedang Merestore...", self.lbl_restore_status, "Menjalankan safety net & restore database...", COLOR_BLUE)
 
-        # Tampilkan Modal Loading & Proteksi Multi-Klik
         loading_modal = OperationLoadingModal(
             self,
             title="Memproses Restore Database...",
@@ -916,15 +677,10 @@ class BackupRestoreDialog(StandardModal):
                 "Langkah 2/3: Menyiapkan skema & menyinkronkan data...",
                 "Langkah 3/3: Memulihkan tabel & memvalidasi integritas relasi...",
             ],
-            warn_text=(
-                "PROTEKSI SISTEM AKTIF:\n"
-                "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
-                "Mohon tunggu dan JANGAN menutup aplikasi sampai proses pemulihan selesai!"
-            )
+            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nMohon tunggu dan JANGAN menutup aplikasi sampai proses pemulihan selesai!"
         )
 
         clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
-
         api_client.is_maintenance_busy = True
 
         def _task():
@@ -936,13 +692,7 @@ class BackupRestoreDialog(StandardModal):
         def _on_done(res):
             api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
-            self.is_processing = False
-            self.btn_run_restore.configure(state="normal", text="Mulai Restore Database...")
-            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-                try:
-                    self.btn_cancel.configure(state="normal")
-                except Exception:
-                    pass
+            self._set_processing_state(False, self.btn_run_restore, "Mulai Restore Database...", self.lbl_restore_status, "", COLOR_BLUE)
 
             st = res.get("status") if isinstance(res, dict) else None
             tbl_cnt = res.get("restored_tables_count", "-") if isinstance(res, dict) else "-"
@@ -954,7 +704,6 @@ class BackupRestoreDialog(StandardModal):
             cur_user = getattr(self.main_app, "current_user", None) or {}
             admin_name = cur_user.get("username") or cur_user.get("name") or "Administrator"
 
-            # Kirim notifikasi Telegram hasil restore database
             try:
                 from desktop.telegram_notifier import send_restore_notification
                 send_restore_notification(
@@ -969,11 +718,10 @@ class BackupRestoreDialog(StandardModal):
                     error_message=None if st == "SUCCESS" else str(res)
                 )
             except Exception as ex:
-                print(f"[Telegram Notice] Gagal mengirim notifikasi restore: {ex}")
+                print(f"[Telegram Notice] Gagal kirim notifikasi restore: {ex}")
 
             if st == "SUCCESS":
                 self.lbl_restore_status.config(text="Restore database berhasil 100%!", fg=COLOR_GREEN)
-
                 msg = (
                     "RESTORE DATABASE BERHASIL LENGKAP!\n\n"
                     f"• Tipe Database : {str(db_type).upper()}\n"
@@ -982,13 +730,12 @@ class BackupRestoreDialog(StandardModal):
                     f"• Total User    : {user_cnt} akun\n"
                     f"• Safety Net    : {safety_f}\n\n"
                     "Data operasional telah diperbarui sesuai file backup.\n"
-                    "Notifikasi hasil restore telah dikirim ke Telegram penerima yang berhak.\n\n"
+                    "Notifikasi hasil restore telah dikirim ke Telegram.\n\n"
                     "REKOMENDASI KONSISTENSI:\n"
-                    "Sistem perlu menyinkronkan database lokal (SQLite tokoku.db) dan memuat ulang sesi aplikasi agar data di layar dan sesi 100% konsisten.\n\n"
+                    "Sistem perlu menyinkronkan database lokal (SQLite tokoku.db) dan memuat ulang sesi aplikasi.\n\n"
                     "Apakah Anda ingin menyinkronkan data lokal dan logout sekarang agar sesi langsung diperbarui?"
                 )
-                do_sync_and_logout = messagebox.askyesno("Restore Sukses - Sinkronisasi & Refresh", msg, parent=self)
-                if do_sync_and_logout:
+                if messagebox.askyesno("Restore Sukses - Sinkronisasi & Refresh", msg, parent=self):
                     try:
                         api_client.trigger_offline_mirror()
                     except Exception as sync_ex:
@@ -1005,28 +752,14 @@ class BackupRestoreDialog(StandardModal):
 
         def _on_error(err):
             loading_modal.stop_and_close()
-            self.is_processing = False
-            self.btn_run_restore.configure(state="normal", text="Mulai Restore Database...")
-            if hasattr(self, "btn_cancel") and self.btn_cancel.winfo_exists():
-                try:
-                    self.btn_cancel.configure(state="normal")
-                except Exception:
-                    pass
-            self.lbl_restore_status.config(text=f"Gagal: {err}", fg=COLOR_RED)
-
-            # Kirim notifikasi Telegram kegagalan restore
+            self._set_processing_state(False, self.btn_run_restore, "Mulai Restore Database...", self.lbl_restore_status, f"Gagal: {err}", COLOR_RED)
             try:
                 from desktop.telegram_notifier import send_restore_notification
                 cur_user = getattr(self.main_app, "current_user", None) or {}
                 admin_name = cur_user.get("username") or cur_user.get("name") or "Administrator"
-                send_restore_notification(
-                    status="FAILED",
-                    target_file=fpath,
-                    restored_by=admin_name,
-                    error_message=str(err)
-                )
+                send_restore_notification(status="FAILED", target_file=fpath, restored_by=admin_name, error_message=str(err))
             except Exception as ex:
-                print(f"[Telegram Notice] Gagal mengirim notifikasi restore gagal: {ex}")
+                print(f"[Telegram Notice] Gagal kirim notifikasi restore gagal: {ex}")
 
             messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
 
@@ -1044,11 +777,7 @@ class BackupRestoreDialog(StandardModal):
 
         # Row 1: Enable Toggle
         self.var_sch_enabled = tk.BooleanVar(value=cfg.get("enabled", True))
-        cb_en = ttk.Checkbutton(
-            form_frame, text="Aktifkan Backup Otomatis Terjadwal (Windows Task Scheduler)",
-            variable=self.var_sch_enabled, command=self._toggle_sch_controls
-        )
-        cb_en.grid(row=0, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
+        ttk.Checkbutton(form_frame, text="Aktifkan Backup Otomatis Terjadwal (Windows Task Scheduler)", variable=self.var_sch_enabled).grid(row=0, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
 
         # Row 2: Frequency & Time
         time_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
@@ -1060,8 +789,8 @@ class BackupRestoreDialog(StandardModal):
         self.cb_frequency.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_6))
-        time_values = [f"{h:02d}:00" for h in range(24)] + ["23:00", "23:30", "00:00", "01:00", "02:00", "03:00"]
-        self.cb_time = ttk.Combobox(time_box, values=sorted(list(set(time_values))), width=8)
+        time_values = sorted(list(set([f"{h:02d}:00" for h in range(24)] + ["23:00", "23:30", "00:00", "01:00", "02:00", "03:00"])))
+        self.cb_time = ttk.Combobox(time_box, values=time_values, width=8)
         self.cb_time.set(cfg.get("time", "23:00"))
         self.cb_time.pack(side="left")
 
@@ -1070,32 +799,25 @@ class BackupRestoreDialog(StandardModal):
         sch_dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         sch_dest_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
-        self.ent_sch_dest = ctk.CTkEntry(
-            sch_dest_box, font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, height=32
-        )
+        self.ent_sch_dest = ctk.CTkEntry(sch_dest_box, font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32)
         self.ent_sch_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_sch_dest.insert(0, cfg.get("destination_dir", "backups"))
         attach_focus_lifecycle(self.ent_sch_dest)
-
-        btn_browse_sch = create_btn_secondary(sch_dest_box, text="Browse...", command=self._browse_sch_dest, size="sm")
-        btn_browse_sch.pack(side="left")
+        create_btn_secondary(sch_dest_box, text="Browse...", command=self._browse_sch_dest, size="sm").pack(side="left")
 
         # Row 4: Retention Options
         ret_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         ret_box.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
 
         self.var_sch_ret_enabled = tk.BooleanVar(value=cfg.get("retention_enabled", True))
-        cb_ret = ttk.Checkbutton(ret_box, text="Pembersihan Otomatis File Lama (Retensi):", variable=self.var_sch_ret_enabled)
-        cb_ret.pack(side="left", padx=(SP_0, SP_8))
+        ttk.Checkbutton(ret_box, text="Pembersihan Otomatis File Lama (Retensi):", variable=self.var_sch_ret_enabled).pack(side="left", padx=(SP_0, SP_8))
 
         tk.Label(ret_box, text="Maksimal", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_max_files = ttk.Spinbox(ret_box, from_=1, to=100, width=5)
         self.sp_max_files.set(cfg.get("retention_max_files", 14))
         self.sp_max_files.pack(side="left", padx=(SP_0, SP_4))
-        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
 
+        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_max_days = ttk.Spinbox(ret_box, from_=1, to=365, width=5)
         self.sp_max_days.set(cfg.get("retention_days", 30))
         self.sp_max_days.pack(side="left", padx=(SP_0, SP_4))
@@ -1103,10 +825,8 @@ class BackupRestoreDialog(StandardModal):
 
         # Row 5: Telegram Notification
         self.var_sch_tg = tk.BooleanVar(value=cfg.get("telegram_notification", True))
-        cb_tg = ttk.Checkbutton(form_frame, text="Kirim Notifikasi Laporan Hasil & Peringatan ke Telegram", variable=self.var_sch_tg)
-        cb_tg.grid(row=5, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_10))
+        ttk.Checkbutton(form_frame, text="Kirim Notifikasi Laporan Hasil & Peringatan ke Telegram", variable=self.var_sch_tg).grid(row=5, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_10))
 
-        # Divider
         ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
 
         # OS Task Scheduler Status Card
@@ -1114,7 +834,6 @@ class BackupRestoreDialog(StandardModal):
         os_card.pack(fill="x", padx=SP_12, pady=SP_6)
 
         tk.Label(os_card, text="Status Windows Task Scheduler:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
-
         info_grid = tk.Frame(os_card, bg=BG_INPUT_MUTED)
         info_grid.pack(fill="x", pady=(SP_4, SP_0))
 
@@ -1134,32 +853,15 @@ class BackupRestoreDialog(StandardModal):
         sch_act = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
         sch_act.pack(fill="x")
 
-        btn_save_sch = create_btn_primary(
-            sch_act, text="Simpan & Perbarui Jadwal OS",
-            command=self._save_schedule_and_register_os, size="md"
-        )
-        btn_save_sch.pack(side="left")
-
-        btn_trigger_now = create_btn_secondary(
-            sch_act, text="Uji Trigger Sekarang",
-            command=self._do_trigger_sch_now, size="md"
-        )
-        btn_trigger_now.pack(side="left", padx=(SP_8, SP_0))
-
-        btn_refresh_sch = create_btn_outline(
-            sch_act, text="Refresh Status OS",
-            command=self._load_scheduler_ui_status, size="md"
-        )
-        btn_refresh_sch.pack(side="left", padx=(SP_8, SP_0))
+        create_btn_primary(sch_act, text="Simpan & Perbarui Jadwal OS", command=self._save_schedule_and_register_os, size="md").pack(side="left")
+        create_btn_secondary(sch_act, text="Uji Trigger Sekarang", command=self._do_trigger_sch_now, size="md").pack(side="left", padx=(SP_8, SP_0))
+        create_btn_outline(sch_act, text="Refresh Status OS", command=self._load_scheduler_ui_status, size="md").pack(side="left", padx=(SP_8, SP_0))
 
     def _browse_sch_dest(self):
         d = filedialog.askdirectory(initialdir=self.ent_sch_dest.get(), parent=self)
         if d:
             self.ent_sch_dest.delete(0, "end")
             self.ent_sch_dest.insert(0, os.path.abspath(d))
-
-    def _toggle_sch_controls(self):
-        pass
 
     def _load_scheduler_ui_status(self):
         def _bg_worker():
@@ -1172,24 +874,20 @@ class BackupRestoreDialog(StandardModal):
                 if not self.winfo_exists():
                     return
                 if st.get("exists"):
-                    status_txt = f"{st.get('status', 'Ready')}"
-                    self.lbl_sch_os_status.config(text=f"Status Task   : {status_txt}", fg=COLOR_GREEN)
+                    self.lbl_sch_os_status.config(text=f"Status Task   : {st.get('status', 'Ready')}", fg=COLOR_GREEN)
                     self.lbl_sch_os_user.config(text=f"Run As User   : {st.get('run_as_user', '-')} ({st.get('logon_mode', '-')})")
                     self.lbl_sch_os_next.config(text=f"Jadwal Berikut: {st.get('next_run_time', '-')}")
                     res_code = st.get('last_result', '-')
-                    res_txt = f"{res_code} (Berhasil )" if str(res_code) == "0" else str(res_code)
+                    res_txt = f"{res_code} (Berhasil)" if str(res_code) == "0" else str(res_code)
                     self.lbl_sch_os_last.config(text=f"Hasil Terakhir: {res_txt}")
                 else:
-                    self.lbl_sch_os_status.config(text="Status Task : Belum Terdaftar", fg=COLOR_YELLOW)
+                    self.lbl_sch_os_status.config(text="Status Task   : Belum Terdaftar", fg=COLOR_YELLOW)
                     self.lbl_sch_os_user.config(text="Run As User   : -")
                     self.lbl_sch_os_next.config(text="Jadwal Berikut: -")
                     self.lbl_sch_os_last.config(text="Hasil Terakhir: -")
 
-            try:
-                if self.winfo_exists():
-                    self.after(0, _update)
-            except Exception:
-                pass
+            if self.winfo_exists():
+                self.after(0, _update)
 
         import threading
         threading.Thread(target=_bg_worker, daemon=True).start()
@@ -1207,26 +905,16 @@ class BackupRestoreDialog(StandardModal):
         except Exception:
             pass
         cfg["telegram_notification"] = self.var_sch_tg.get()
-
         save_schedule_config(cfg)
 
         if cfg["enabled"]:
-            import importlib
-            import tools.windows_task_scheduler as wts
-            importlib.reload(wts)
-            res = wts.register_scheduled_task(
-                frequency=cfg["frequency"],
-                time_str=cfg["time"]
-            )
+            res = register_scheduled_task(frequency=cfg["frequency"], time_str=cfg["time"])
             if res.get("status") == "SUCCESS":
                 messagebox.showinfo("Jadwal Disimpan", "Konfigurasi jadwal berhasil disimpan dan didaftarkan ke Windows Task Scheduler!", parent=self)
             else:
                 messagebox.showwarning("Peringatan Jadwal", f"Konfigurasi JSON tersimpan, namun registrasi OS:\n{res.get('error')}", parent=self)
         else:
-            import importlib
-            import tools.windows_task_scheduler as wts
-            importlib.reload(wts)
-            wts.delete_scheduled_task()
+            delete_scheduled_task()
             messagebox.showinfo("Jadwal Dinonaktifkan", "Penjadwalan backup otomatis berhasil dinonaktifkan di Windows Task Scheduler.", parent=self)
 
         self._load_scheduler_ui_status()
@@ -1238,3 +926,6 @@ class BackupRestoreDialog(StandardModal):
         else:
             messagebox.showerror("Gagal Memicu", f"Gagal memicu task di Task Scheduler:\n{res.get('error')}", parent=self)
         self.after(3000, self._load_scheduler_ui_status)
+
+
+__all__ = ["BackupRestoreDialog", "OperationLoadingModal"]

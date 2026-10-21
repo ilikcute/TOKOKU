@@ -2,7 +2,6 @@ from desktop.styles import format_rupiah
 from desktop.api_client import api_client
 from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView
 
-
 _AP_MODAL_CFG = {
     "modal_title_prefix": "Rincian Utang:",
     "header_title": "RINCIAN UTANG USAHA & HISTORI PEMBAYARAN",
@@ -51,7 +50,6 @@ class APDetailModal(AccountingLedgerDetailModal):
 _AP_VIEW_CFG = {
     "mode": "AP",
     "list_attr": "payables_list",
-    "party_list_attr": "party_list",
     "cb_party_attr": "cb_supp",
     "party_filter_label": "Supplier:",
     "party_all_opt": "Semua Supplier",
@@ -108,10 +106,13 @@ _AP_VIEW_CFG = {
         rec.get("status", "-"),
         rec.get("notes", "-"),
     ],
+    "detail_modal": APDetailModal,
 }
 
 
 class AccountingAPView(AccountingLedgerView):
     """Tampilan Utama Buku Utang Usaha (Accounts Payable)."""
     CONFIG = _AP_VIEW_CFG
-    _AP_VIEW_CFG["detail_modal"] = APDetailModal
+
+
+__all__ = ["AccountingAPView", "APDetailModal"]

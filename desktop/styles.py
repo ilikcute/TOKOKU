@@ -1,6 +1,13 @@
 import os
-import tkinter as tk
-from tkinter import ttk, font
+try:
+    import tkinter as tk
+    from tkinter import ttk, font
+    _HAS_TKINTER = True
+except Exception:
+    tk = None
+    ttk = None
+    font = None
+    _HAS_TKINTER = False
 try:
     import ttkbootstrap as tb  # type: ignore
 except ImportError:

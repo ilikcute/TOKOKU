@@ -40,65 +40,34 @@ from app.logger import (
 logger = setup_logging("tokoku.desktop")
 install_global_excepthook(logger)
 
-def check_dependencies():
-    """Memeriksa apakah seluruh dependensi utama sudah terinstall (khusus mode development non-frozen)"""
-    checks = [
-        ("fastapi", "fastapi"),
-        ("uvicorn", "uvicorn"),
-        ("sqlalchemy", "sqlalchemy"),
-        ("pymysql", "pymysql"),
-        ("pydantic", "pydantic"),
-        ("jwt", "pyjwt"),
-        ("bcrypt", "bcrypt"),
-        ("requests", "requests"),
-        ("customtkinter", "customtkinter"),
-        ("PIL", "pillow"),
-        ("openpyxl", "openpyxl"),
-        ("qrcode", "qrcode"),
-    ]
-    missing = []
-    for mod_name, pkg_name in checks:
-        try:
-            __import__(mod_name)
-        except ImportError:
-            missing.append(pkg_name)
-
-    if missing:
-        msg = f"Beberapa dependensi belum terinstall: {', '.join(missing)}"
-        logger.error(msg)
-        print("=" * 65)
-        print(" [!] BEBERAPA DEPENDENSI BELUM TERINSTALL DI VIRTUAL ENVIRONMENT")
-        print(f"     Paket yang belum ada: {', '.join(missing)}")
-        print("=" * 65)
-        print(" Silakan jalankan perintah berikut di terminal virtual environment Anda:")
-        print(f"     pip install {' '.join(missing)}")
-        print(" atau install seluruh dependensi:")
-        print("     pip install -r requirements.txt")
-        print("=" * 65)
-        
-        # Show a friendly Tkinter alert if Tkinter is available
-        try:
-            import tkinter as tk
-            from tkinter import messagebox
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showerror(
-                "Dependensi Belum Terinstall",
-                f"Modul berikut belum terinstall di Python environment Anda:\n• " + "\n• ".join(missing) +
-                f"\n\nSilakan jalankan di terminal:\npip install {' '.join(missing)}"
-            )
-            root.destroy()
-        except Exception:
-            pass
-        sys.exit(1)
-
-# Hanya periksa dependensi pada mode development (lewati pada binary EXE PyInstaller ter-bundle)
-if not getattr(sys, "frozen", False):
-    check_dependencies()
-
-from desktop.config import client_config
-from desktop.api_client import api_client
-from desktop.main_window import MainWindow
+try:
+    from desktop.config import client_config
+    from desktop.api_client import api_client
+    from desktop.main_window import MainWindow
+except ModuleNotFoundError as err:
+    missing_mod = err.name or str(err)
+    logger.error("Dependensi belum terinstall: %s", missing_mod)
+    print("=" * 65)
+    print(" [!] DEPENDENSI BELUM TERINSTALL DI VIRTUAL ENVIRONMENT")
+    print(f"     Modul yang belum ada: {missing_mod}")
+    print("=" * 65)
+    print(" Silakan install seluruh dependensi dengan:")
+    print("     pip install -r requirements.txt")
+    print("=" * 65)
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(
+            "Dependensi Belum Terinstall",
+            f"Modul '{missing_mod}' belum terinstall di Python environment Anda.\n\n"
+            "Silakan jalankan di terminal:\npip install -r requirements.txt"
+        )
+        root.destroy()
+    except Exception:
+        pass
+    sys.exit(1)
 
 def is_port_in_use(port, host="127.0.0.1"):
     """Memeriksa apakah port TCP tertentu sudah digunakan/listening oleh proses lain di sistem."""

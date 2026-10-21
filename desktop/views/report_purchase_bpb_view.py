@@ -1,8 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-import csv
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -16,18 +15,46 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_INPUT_MUTED,
-    BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_CYAN, COLOR_GREEN, COLOR_YELLOW, COLOR_RED, COLOR_PRIMARY, COLOR_PURPLE,
-    BG_SUCCESS_LIGHT, BG_INFO_CONTAINER, BG_PURPLE_CONTAINER, BG_WARNING_CONTAINER,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, attach_focus_lifecycle,
-    setup_treeview_zebra_striping, get_zebra_tag, scale_dpi
+    BG_INFO_CONTAINER,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_HEADER,
+    BG_PURPLE_CONTAINER,
+    BG_SIDEBAR_HOVER,
+    BG_SUCCESS_LIGHT,
+    BG_SURFACE_CARD,
+    BG_WARNING_CONTAINER,
+    BORDER_DEFAULT,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_PURPLE,
+    COLOR_YELLOW,
+    FONT_NAME,
+    FONT_SMALL,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PLACEHOLDER,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    attach_focus_lifecycle,
+    center_window,
+    format_rupiah,
+    get_zebra_tag,
+    scale_dpi,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24, SP_32
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config

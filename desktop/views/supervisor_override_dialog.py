@@ -1,16 +1,26 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
-import threading
+from tkinter import ttk
 
 from desktop.styles import (
-    BG_MODAL_CANVAS, BG_MODAL_CARD, BG_MODAL_HEADER,
-    BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER, BG_INPUT_FIELD,
-    BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY, COLOR_RED,
-    TEXT_ON_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    center_window, set_window_icon,
-    BORDER_TEAL_ACCENT, BG_ERROR, TEXT_ERROR, BORDER_ERROR
+    BG_ERROR,
+    BG_INPUT_FIELD,
+    BG_MODAL_CANVAS,
+    BG_MODAL_CARD,
+    BG_MODAL_HEADER,
+    BG_SIDEBAR_HOVER,
+    BORDER_DEFAULT,
+    BORDER_ERROR,
+    BORDER_TEAL_ACCENT,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    FONT_NAME,
+    TEXT_ERROR,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    center_window,
+    set_window_icon,
 )
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
 from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
 from desktop.api_client import api_client, run_in_background
 
@@ -44,14 +54,14 @@ class SupervisorOverrideDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header (Emerald Teal Header with Shield / Key Icon)
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=70, padx=16, pady=12)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=70, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
             header, text="", font=("Segoe UI Emoji", 18),
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
-        lbl_icon.pack(side="left", padx=(0, 12))
+        lbl_icon.pack(side="left", padx=(SP_0, SP_12))
 
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
@@ -67,12 +77,12 @@ class SupervisorOverrideDialog(tk.Toplevel):
         ).pack(anchor="w")
 
         # 2. Main Form Card
-        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=20, pady=16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=16, pady=12)
+        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
 
         # Action description notice
-        notice_box = tk.Frame(card, bg=BG_ERROR, padx=10, pady=8, highlightbackground=BORDER_ERROR, highlightthickness=1)
-        notice_box.pack(fill="x", pady=(0, 12))
+        notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_10, pady=SP_8, highlightbackground=BORDER_ERROR, highlightthickness=1)
+        notice_box.pack(fill="x", pady=(SP_0, SP_12))
 
         tk.Label(
             notice_box,
@@ -86,18 +96,18 @@ class SupervisorOverrideDialog(tk.Toplevel):
             card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
         )
-        self.ent_username.pack(fill="x", ipady=4, pady=(2, 8))
+        self.ent_username.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_8))
 
         tk.Label(card, text="Password / PIN Otorisasi:", font=(FONT_NAME, 8, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
         self.ent_password = tk.Entry(
             card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, show="*",
             relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
         )
-        self.ent_password.pack(fill="x", ipady=4, pady=(2, 6))
+        self.ent_password.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_6))
 
         # Status & Error Message Label
         self.lbl_status = tk.Label(card, text="", font=(FONT_NAME, 8), fg=COLOR_RED, bg=BG_MODAL_CARD)
-        self.lbl_status.pack(fill="x", pady=(0, 6))
+        self.lbl_status.pack(fill="x", pady=(SP_0, SP_6))
 
         # Progress bar (hidden initially)
         self.prog_bar = ttk.Progressbar(card, mode="indeterminate")
@@ -109,12 +119,12 @@ class SupervisorOverrideDialog(tk.Toplevel):
         self.btn_cancel = create_btn_outline(
             btn_box, text="Batal [Esc]", size="md", command=self._do_cancel
         )
-        self.btn_cancel.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.btn_cancel.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_6))
 
         self.btn_submit = create_btn_primary(
             btn_box, text="Setujui Aksi [Enter]", size="md", command=self._do_verify
         )
-        self.btn_submit.pack(side="right", fill="x", expand=True, padx=(6, 0))
+        self.btn_submit.pack(side="right", fill="x", expand=True, padx=(SP_6, SP_0))
 
         # Bindings
         self.bind("<Return>", lambda e: self._do_verify())

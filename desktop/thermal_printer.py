@@ -9,22 +9,40 @@ Print Spooler (winspool.drv).
 
 import os
 import sys
-import ctypes
-from ctypes import wintypes
+try:
+    import ctypes
+    from ctypes import wintypes
+    _HAS_CTYPES = True
+except Exception:
+    ctypes = None
+    wintypes = None
+    _HAS_CTYPES = False
+
 from typing import Optional, List, Tuple
 from datetime import datetime
 import re
 import subprocess
-from PIL import Image
+try:
+    from PIL import Image
+except Exception:
+    Image = None
 
 from desktop.config import client_config, get_pricetag_member_discount_pct, hitung_harga_bayar
+from desktop.styles import (
+    PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
+    PRINT_LABEL_OUTLINE, FONT_NAME, FONT_MONO_NAME, COLOR_SUCCESS
+)
 
-class DOC_INFO_1(ctypes.Structure):
-    _fields_ = [
-        ("pDocName", wintypes.LPCWSTR),
-        ("pOutputFile", wintypes.LPCWSTR),
-        ("pDatatype", wintypes.LPCWSTR),
-    ]
+if _HAS_CTYPES:
+    class DOC_INFO_1(ctypes.Structure):
+        _fields_ = [
+            ("pDocName", wintypes.LPCWSTR),
+            ("pOutputFile", wintypes.LPCWSTR),
+            ("pDatatype", wintypes.LPCWSTR),
+        ]
+else:
+    class DOC_INFO_1:
+        pass
 
 # ESC/POS Constants
 ESC_INIT = b"\x1b\x40"                 # Initialize printer
@@ -41,7 +59,7 @@ LINE_FEEDS = b"\n\n\n\n"               # Spasi feed sebelum potong
 
 def get_default_windows_printer() -> Optional[str]:
     """Mendapatkan nama default printer Windows saat ini."""
-    if sys.platform != "win32":
+    if not _HAS_CTYPES or sys.platform != "win32":
         return None
     try:
         winspool = ctypes.WinDLL("winspool.drv")
@@ -73,12 +91,16 @@ def is_thermal_printer(printer_name: Optional[str]) -> bool:
     return any(kw in p for kw in thermal_keywords)
 
 
-class PRINTER_INFO_4W(ctypes.Structure):
-    _fields_ = [
-        ("pPrinterName", wintypes.LPWSTR),
-        ("pServerName", wintypes.LPWSTR),
-        ("Attributes", wintypes.DWORD),
-    ]
+if _HAS_CTYPES:
+    class PRINTER_INFO_4W(ctypes.Structure):
+        _fields_ = [
+            ("pPrinterName", wintypes.LPWSTR),
+            ("pServerName", wintypes.LPWSTR),
+            ("Attributes", wintypes.DWORD),
+        ]
+else:
+    class PRINTER_INFO_4W:
+        pass
 
 _PRINTERS_CACHE = {"data": None, "timestamp": 0.0}
 _PRINTERS_CACHE_TTL = 60.0  # seconds
@@ -92,7 +114,7 @@ def get_installed_windows_printers() -> List[str]:
         return list(_PRINTERS_CACHE["data"])
 
     printers = []
-    if sys.platform != "win32":
+    if not _HAS_CTYPES or sys.platform != "win32":
         return printers
     try:
         winspool = ctypes.WinDLL("winspool.drv")
@@ -126,8 +148,8 @@ def get_installed_windows_printers() -> List[str]:
 
 def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Struk POS Tokoku") -> Tuple[bool, str]:
     """Mengirim byte raw ESC/POS langsung ke Windows Print Spooler."""
-    if sys.platform != "win32":
-        return False, "Sistem operasi bukan Windows"
+    if not _HAS_CTYPES or sys.platform != "win32":
+        return False, "Sistem operasi bukan Windows atau ctypes tidak tersedia"
 
     try:
         winspool = ctypes.WinDLL("winspool.drv")
@@ -814,14 +836,14 @@ def print_cup_sticker(
         return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker ESCPOS")
 
 
-def print_image_via_windows_gdi(printer_name: str, img: Image.Image, doc_name: str = "Price Tag A4") -> Tuple[bool, str]:
+def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name: str = "Price Tag A4") -> Tuple[bool, str]:
     """
     Mengirim gambar lembar cetak dokumen (A4 / label) langsung ke Windows Print Spooler
     menggunakan Win32 GDI API (gdi32.dll + winspool.drv).
     Mendukung semua printer Windows (Canon, Epson L-Series, HP, Brother, PDF, dsb.).
     """
-    if sys.platform != "win32":
-        return False, "Sistem operasi bukan Windows"
+    if not _HAS_CTYPES or sys.platform != "win32":
+        return False, "Sistem operasi bukan Windows atau ctypes tidak tersedia"
 
     gdi32 = ctypes.WinDLL("gdi32.dll")
 
@@ -1008,7 +1030,7 @@ def print_pricetag_a4_sheet(
                 else:
                     strike_part = f"""
                         <div class="p-strike-row">
-                            <span style="font-size: 5pt; font-weight: bold; color: #222;">HARGA PAS</span>
+                            <span style="font-size: 5pt; font-weight: bold; color: {PRINT_INK_BLACK};">HARGA PAS</span>
                         </div>
                         <div class="p-mem-price"><strong>{reg_str}</strong></div>
                     """
@@ -1039,7 +1061,7 @@ def print_pricetag_a4_sheet(
                 else:
                     strike_part = f"""
                         <div class="p-strike-row">
-                            <span style="font-size: 7pt; font-weight: bold; color: #222;">HARGA PAS REGULER</span>
+                            <span style="font-size: 7pt; font-weight: bold; color: {PRINT_INK_BLACK};">HARGA PAS REGULER</span>
                         </div>
                         <div class="p-mem-price">Harga: <strong>{reg_str}</strong></div>
                     """
@@ -1084,52 +1106,52 @@ def print_pricetag_a4_sheet(
         cards_html.append(card_wrapped)
 
     if is_6_col:
-        css_layout = """
-        @page { size: A4 portrait; margin: 4mm; }
-        body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
-        .cut-guide-notice { font-size: 7.5pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 1.5mm; margin-bottom: 2mm; font-weight: bold; letter-spacing: 0.5px; }
-        .grid-container { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px dashed #777; border-left: 1px dashed #777; }
-        .grid-cell { border-right: 1px dashed #777; border-bottom: 1px dashed #777; padding: 1.2mm; box-sizing: border-box; display: flex; flex-direction: column; }
-        .card-promo { background: #ffeb3b; border: 1px solid #000; border-radius: 1px; display: flex; flex-direction: column; justify-content: space-between; height: 28.5mm; box-sizing: border-box; overflow: hidden; }
-        .card-p-body { padding: 1.2mm 1.5mm; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
-        .p-title { font-size: 6.2pt; font-weight: bold; line-height: 1.1; max-height: 7mm; overflow: hidden; color: #000; text-transform: uppercase; }
-        .p-row-meta { font-size: 5pt; font-weight: bold; color: #222; margin-top: 0.5mm; }
-        .p-strike-row { font-size: 5.5pt; margin-top: 0.5mm; }
-        .strike-val { text-decoration: line-through; color: #444; }
-        .badge-mem { float: right; font-size: 4.8pt; font-weight: bold; background: #000; color: #ffeb3b; padding: 0 2px; border-radius: 1px; }
-        .p-mem-price { font-size: 9.5pt; font-weight: bold; color: #000; }
-        .p-period { font-size: 4.8pt; color: #222; font-weight: bold; }
-        .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 6pt; font-weight: bold; text-align: center; padding: 1px 0; letter-spacing: 1px; }
+        css_layout = f"""
+        @page {{ size: A4 portrait; margin: 4mm; }}
+        body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; background: {PRINT_PAPER_WHITE}; }}
+        .cut-guide-notice {{ font-size: 7.5pt; color: #555; text-align: center; border-bottom: 1px dashed {PRINT_LABEL_OUTLINE}; padding-bottom: 1.5mm; margin-bottom: 2mm; font-weight: bold; letter-spacing: 0.5px; }}
+        .grid-container {{ display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px dashed {PRINT_LABEL_OUTLINE}; border-left: 1px dashed {PRINT_LABEL_OUTLINE}; }}
+        .grid-cell {{ border-right: 1px dashed {PRINT_LABEL_OUTLINE}; border-bottom: 1px dashed {PRINT_LABEL_OUTLINE}; padding: 1.2mm; box-sizing: border-box; display: flex; flex-direction: column; }}
+        .card-promo {{ background: {PRINT_PAPER_YELLOW}; border: 1px solid {PRINT_INK_BLACK}; border-radius: 1px; display: flex; flex-direction: column; justify-content: space-between; height: 28.5mm; box-sizing: border-box; overflow: hidden; }}
+        .card-p-body {{ padding: 1.2mm 1.5mm; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }}
+        .p-title {{ font-size: 6.2pt; font-weight: bold; line-height: 1.1; max-height: 7mm; overflow: hidden; color: {PRINT_INK_BLACK}; text-transform: uppercase; }}
+        .p-row-meta {{ font-size: 5pt; font-weight: bold; color: #222; margin-top: 0.5mm; }}
+        .p-strike-row {{ font-size: 5.5pt; margin-top: 0.5mm; }}
+        .strike-val {{ text-decoration: line-through; color: #444; }}
+        .badge-mem {{ float: right; font-size: 4.8pt; font-weight: bold; background: {PRINT_INK_BLACK}; color: {PRINT_PAPER_YELLOW}; padding: 0 2px; border-radius: 1px; }}
+        .p-mem-price {{ font-size: 9.5pt; font-weight: bold; color: {PRINT_INK_BLACK}; }}
+        .p-period {{ font-size: 4.8pt; color: #222; font-weight: bold; }}
+        .banner-promo {{ background: {PRINT_BANNER_RED}; color: {PRINT_PAPER_YELLOW}; font-size: 6pt; font-weight: bold; text-align: center; padding: 1px 0; letter-spacing: 1px; }}
 
-        .card-std { background: #fff; border: 1px solid #000; border-radius: 1px; padding: 1.5mm 2mm; height: 28.5mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-        .p-title-std { font-size: 6.8pt; font-weight: bold; color: #000; line-height: 1.1; max-height: 8mm; overflow: hidden; text-transform: uppercase; }
-        .p-price-huge { font-size: 11.5pt; font-weight: bold; color: #000; margin: 1mm 0; }
-        .p-meta-std { font-size: 5.2pt; font-weight: bold; color: #444; display: flex; justify-content: space-between; }
+        .card-std {{ background: {PRINT_PAPER_WHITE}; border: 1px solid {PRINT_INK_BLACK}; border-radius: 1px; padding: 1.5mm 2mm; height: 28.5mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }}
+        .p-title-std {{ font-size: 6.8pt; font-weight: bold; color: {PRINT_INK_BLACK}; line-height: 1.1; max-height: 8mm; overflow: hidden; text-transform: uppercase; }}
+        .p-price-huge {{ font-size: 11.5pt; font-weight: bold; color: {PRINT_INK_BLACK}; margin: 1mm 0; }}
+        .p-meta-std {{ font-size: 5.2pt; font-weight: bold; color: #444; display: flex; justify-content: space-between; }}
         """
         guide_text = "Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 6 Kolom)"
     else:
-        css_layout = """
-        @page { size: A4 portrait; margin: 6mm; }
-        body { font-family: Arial, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #fff; }
-        .cut-guide-notice { font-size: 8pt; color: #555; text-align: center; border-bottom: 1px dashed #777; padding-bottom: 2mm; margin-bottom: 3mm; font-weight: bold; }
-        .grid-container { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px dashed #777; border-left: 1px dashed #777; }
-        .grid-cell { border-right: 1px dashed #777; border-bottom: 1px dashed #777; padding: 2.5mm; box-sizing: border-box; display: flex; flex-direction: column; }
-        .card-promo { background: #ffeb3b; border: 1px solid #000; border-radius: 2px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }
-        .card-p-body { padding: 4px 6px; }
-        .p-title { font-size: 9pt; font-weight: bold; line-height: 1.1; height: 20px; overflow: hidden; color: #000; }
-        .p-row-meta { font-size: 6.5pt; font-weight: bold; color: #333; margin-top: 1px; }
-        .p-strike-row { font-size: 7.5pt; margin-top: 2px; }
-        .strike-val { text-decoration: line-through; color: #444; font-weight: bold; }
-        .badge-mem { float: right; font-size: 6pt; font-weight: bold; background: #000; color: #ffeb3b; padding: 1px 3px; border-radius: 2px; }
-        .p-non-mem { font-size: 7pt; color: #000; }
-        .p-mem-price { font-size: 11pt; font-weight: bold; color: #000; }
-        .p-period { font-size: 6pt; color: #222; font-weight: bold; }
-        .banner-promo { background: #dc2626; color: #ffeb3b; font-size: 8pt; font-weight: bold; text-align: center; padding: 2px 0; letter-spacing: 2px; }
+        css_layout = f"""
+        @page {{ size: A4 portrait; margin: 6mm; }}
+        body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; background: {PRINT_PAPER_WHITE}; }}
+        .cut-guide-notice {{ font-size: 8pt; color: #555; text-align: center; border-bottom: 1px dashed {PRINT_LABEL_OUTLINE}; padding-bottom: 2mm; margin-bottom: 3mm; font-weight: bold; }}
+        .grid-container {{ display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px dashed {PRINT_LABEL_OUTLINE}; border-left: 1px dashed {PRINT_LABEL_OUTLINE}; }}
+        .grid-cell {{ border-right: 1px dashed {PRINT_LABEL_OUTLINE}; border-bottom: 1px dashed {PRINT_LABEL_OUTLINE}; padding: 2.5mm; box-sizing: border-box; display: flex; flex-direction: column; }}
+        .card-promo {{ background: {PRINT_PAPER_YELLOW}; border: 1px solid {PRINT_INK_BLACK}; border-radius: 2px; display: flex; flex-direction: column; justify-content: space-between; height: 32mm; box-sizing: border-box; overflow: hidden; }}
+        .card-p-body {{ padding: 4px 6px; }}
+        .p-title {{ font-size: 9pt; font-weight: bold; line-height: 1.1; height: 20px; overflow: hidden; color: {PRINT_INK_BLACK}; }}
+        .p-row-meta {{ font-size: 6.5pt; font-weight: bold; color: #333; margin-top: 1px; }}
+        .p-strike-row {{ font-size: 7.5pt; margin-top: 2px; }}
+        .strike-val {{ text-decoration: line-through; color: #444; font-weight: bold; }}
+        .badge-mem {{ float: right; font-size: 6pt; font-weight: bold; background: {PRINT_INK_BLACK}; color: {PRINT_PAPER_YELLOW}; padding: 1px 3px; border-radius: 2px; }}
+        .p-non-mem {{ font-size: 7pt; color: {PRINT_INK_BLACK}; }}
+        .p-mem-price {{ font-size: 11pt; font-weight: bold; color: {PRINT_INK_BLACK}; }}
+        .p-period {{ font-size: 6pt; color: #222; font-weight: bold; }}
+        .banner-promo {{ background: {PRINT_BANNER_RED}; color: {PRINT_PAPER_YELLOW}; font-size: 8pt; font-weight: bold; text-align: center; padding: 2px 0; letter-spacing: 2px; }}
 
-        .card-std { background: #fff; border: 1px solid #000; border-radius: 2px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
-        .p-title-std { font-size: 9.5pt; font-weight: bold; color: #000; }
-        .p-price-huge { font-size: 16pt; font-weight: bold; color: #000; }
-        .p-meta-std { font-size: 7pt; font-weight: bold; color: #444; }
+        .card-std {{ background: {PRINT_PAPER_WHITE}; border: 1px solid {PRINT_INK_BLACK}; border-radius: 2px; padding: 6px; height: 32mm; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }}
+        .p-title-std {{ font-size: 9.5pt; font-weight: bold; color: {PRINT_INK_BLACK}; }}
+        .p-price-huge {{ font-size: 16pt; font-weight: bold; color: {PRINT_INK_BLACK}; }}
+        .p-meta-std {{ font-size: 7pt; font-weight: bold; color: #444; }}
         """
         guide_text = "Garis bantu putus-putus sebagai acuan pengguntingan label harga rak (A4 Grid 3 Kolom)"
 
@@ -1332,13 +1354,13 @@ def print_barcode_labels_to_printer(
 <title>Katalog Barcode - {store_name}</title>
 <style>
 @page {{ size: A4 portrait; margin: 10mm; }}
-body {{ font-family: Arial, sans-serif; margin: 0; padding: 0; background: #fff; }}
+body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; background: {PRINT_PAPER_WHITE}; }}
 .grid-container {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; }}
-.bc-card {{ border: 1px dashed #999; border-radius: 4px; padding: 4px; text-align: center; min-height: 25mm; box-sizing: border-box; }}
+.bc-card {{ border: 1px dashed {PRINT_LABEL_OUTLINE}; border-radius: 4px; padding: 4px; text-align: center; min-height: 25mm; box-sizing: border-box; }}
 .bc-store {{ font-size: 7pt; font-weight: bold; color: #555; }}
-.bc-name {{ font-size: 8pt; font-weight: bold; margin: 2px 0; color: #000; }}
-.bc-code {{ font-family: 'Consolas', monospace; font-size: 9pt; font-weight: bold; letter-spacing: 1px; color: #000; }}
-.bc-price {{ font-size: 8.5pt; font-weight: bold; color: #059669; margin-top: 2px; }}
+.bc-name {{ font-size: 8pt; font-weight: bold; margin: 2px 0; color: {PRINT_INK_BLACK}; }}
+.bc-code {{ font-family: '{FONT_MONO_NAME}', monospace; font-size: 9pt; font-weight: bold; letter-spacing: 1px; color: {PRINT_INK_BLACK}; }}
+.bc-price {{ font-size: 8.5pt; font-weight: bold; color: {COLOR_SUCCESS}; margin-top: 2px; }}
 </style>
 </head>
 <body>

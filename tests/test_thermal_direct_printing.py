@@ -1,18 +1,20 @@
+import os
 import pytest
-import tkinter as tk
 from unittest.mock import patch, MagicMock
-from desktop.views.pos_view import POSView
 from desktop.thermal_printer import (
     print_receipt_silent, ESC_INIT, GS_CUT_FULL, ESC_DRAWER_KICK
 )
-from desktop.styles import TEXT_PRIMARY
-
+from desktop.styles import (
+    TEXT_PRIMARY, PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW,
+    PRINT_BANNER_RED, PRINT_LABEL_OUTLINE, FONT_NAME, FONT_MONO_NAME, COLOR_SUCCESS
+)
 
 _shared_tk_root = None
 
 def get_tk_root():
     global _shared_tk_root
     try:
+        import tkinter as tk
         if _shared_tk_root is None or not _shared_tk_root.winfo_exists():
             _shared_tk_root = tk.Tk()
             _shared_tk_root.withdraw()
@@ -53,6 +55,7 @@ def test_thermal_printer_silent_direct_print_bytes():
 
 def test_pos_checkout_direct_thermal_print_without_dialog():
     root = get_tk_root()
+    from desktop.views.pos_view import POSView
     mock_app = MagicMock()
     mock_app.active_shift = {"id": 1, "status": "OPEN", "register_no": "REG-01", "shift_number": 1}
 
@@ -490,6 +493,57 @@ def test_receipt_formatter_renders_reference_no():
     # 2. Jinja2 template generate_receipt_string
     jinja_out = generate_receipt_string(receipt_data, paper_size="58mm", max_width=32)
     assert "RRN-QRIS-991122" in jinja_out
+
+
+def test_thermal_printer_pricetag_and_barcode_print_tokens():
+    """Memastikan thermal_printer.py dan pricetag_view.py mengadopsi semantic print & font tokens."""
+    import desktop.thermal_printer as tp
+
+    # 1. Pastikan thermal_printer mengimpor token cetak
+    assert hasattr(tp, "PRINT_INK_BLACK")
+    assert hasattr(tp, "PRINT_PAPER_WHITE")
+    assert hasattr(tp, "PRINT_PAPER_YELLOW")
+    assert hasattr(tp, "PRINT_BANNER_RED")
+    assert hasattr(tp, "PRINT_LABEL_OUTLINE")
+    assert hasattr(tp, "FONT_NAME")
+    assert hasattr(tp, "FONT_MONO_NAME")
+    assert hasattr(tp, "COLOR_SUCCESS")
+
+    # 2. Uji HTML generation katalog barcode menyertakan token semantic
+    import glob
+    sample_prods = [{"name": "Teh Kotak 200ml", "barcode": "89923456", "sell_price": 4000}]
+    with patch("webbrowser.open"):
+        ok, msg = tp.print_barcode_labels_to_printer(sample_prods, mode="A4 Sheet")
+    assert ok is True
+    files = glob.glob("receipts/barcodes_a4_*.html")
+    if files:
+        latest_file = sorted(files)[-1]
+        with open(latest_file, "r", encoding="utf-8") as f:
+            html = f.read()
+        assert FONT_MONO_NAME in html
+        assert PRINT_INK_BLACK in html
+        assert COLOR_SUCCESS in html
+        assert PRINT_LABEL_OUTLINE in html
+
+    # 3. Pastikan pricetag_view tidak lagi menggunakan hardcoded 'Arial' atau 'Consolas'
+    view_path = os.path.join(os.path.dirname(__file__), "..", "desktop", "views", "pricetag_view.py")
+    with open(view_path, "r", encoding="utf-8") as f:
+        view_code = f.read()
+    assert '"Arial"' not in view_code, "pricetag_view.py tidak boleh memiliki string 'Arial' hardcoded"
+    assert '"Consolas"' not in view_code, "pricetag_view.py tidak boleh memiliki string 'Consolas' hardcoded"
+
+
+if __name__ == "__main__":
+    test_thermal_printer_silent_direct_print_bytes()
+    test_thermal_printer_ignores_social_media_footer_asterisks()
+    test_qris_slip_string_generation_58mm_and_80mm()
+    test_cup_sticker_string_generation()
+    test_tspl_cup_sticker_generation()
+    test_print_qris_slip_and_print_cup_sticker()
+    test_receipt_formatter_renders_reference_no()
+    test_thermal_printer_pricetag_and_barcode_print_tokens()
+    print("Semua pengujian thermal direct printing & token print/font BERHASIL!")
+
 
 
 

@@ -19,7 +19,6 @@ import customtkinter as ctk
 import os
 import webbrowser
 from datetime import date, datetime
-from decimal import Decimal
 
 try:
     import openpyxl
@@ -31,23 +30,52 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_APP_CANVAS, BG_MAIN, BG_SURFACE, BG_CARD, BG_INPUT, BG_SURFACE_CARD,
-    BG_INPUT_FIELD, BG_INPUT_MUTED, BG_STATUS_BAR,
-    BG_MODAL_HEADER, BG_MODAL_CANVAS, BG_SIDEBAR_TEAL, BG_SIDEBAR_HOVER,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
-    TEXT_TEAL_LIGHT, TEXT_TEAL_ACCENT, TEXT_AMBER_LIGHT, BG_DARK_AMBER,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_GREEN, COLOR_RED, COLOR_YELLOW,
-    COLOR_PRIMARY, COLOR_CYAN, COLOR_PURPLE, COLOR_WARNING,
-    BG_SUCCESS, BG_ERROR, BG_WARNING, TEXT_WARNING, BORDER_WARNING_LIGHT,
-    BG_ROW_ODD, BG_ROW_EVEN,
-    FONT_NAME, FONT_MONO_NAME, FONT_MONO, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
-    attach_focus_lifecycle
+    BG_APP_CANVAS,
+    BG_CARD,
+    BG_DARK_AMBER,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_MAIN,
+    BG_MODAL_HEADER,
+    BG_ROW_EVEN,
+    BG_SIDEBAR_TEAL,
+    BG_STATUS_BAR,
+    BG_SURFACE_CARD,
+    BG_WARNING,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    BORDER_WARNING_LIGHT,
+    COLOR_BLUE,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_RED,
+    COLOR_WARNING,
+    FONT_MONO,
+    FONT_NAME,
+    TEXT_AMBER_LIGHT,
+    TEXT_MUTED,
+    TEXT_ON_DARK,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_TEAL_LIGHT,
+    TEXT_WARNING,
+    attach_focus_lifecycle,
+    format_rupiah,
+    get_zebra_tag,
+    scale_dpi,
+    setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_24,
-    CARD_PADDING, PAGE_PADDING, SECTION_GAP_Y
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_20,
+    SP_4,
+    SP_6,
+    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config

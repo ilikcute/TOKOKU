@@ -1,42 +1,34 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_CARD,
+    BG_ERROR,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MAIN,
     BG_MODAL_CARD,
-    BG_SURFACE,
-    BG_SURFACE_CARD,
-    BG_ERROR,
-    TEXT_ERROR,
     BORDER_DEFAULT,
-    BORDER_FOCUS,
-    COLOR_BLUE,
-    COLOR_GREEN,
-    COLOR_PRIMARY,
     COLOR_RED,
-    COLOR_RED_HOVER,
-    COLOR_YELLOW,
-    FONT_BOLD,
     FONT_NAME,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
+    TEXT_ERROR,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
 )
 from desktop.design_system import FONT_BODY, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
+from desktop.spacing import (
+    SP_10,
+    SP_12,
+    SP_16,
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_danger, create_btn_outline
+from desktop.views.button_helper import create_btn_danger
 
 
 class DatabaseResetDialog(StandardModal):
@@ -99,25 +91,14 @@ class DatabaseResetDialog(StandardModal):
         acc_grid.columnconfigure(0, weight=1)
         acc_grid.columnconfigure(1, weight=1)
 
-        tk.Label(
-            acc_grid, text="• Administrator : admin (Password: admin123)",
-            font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
-        ).grid(row=0, column=0, sticky="w", pady=(0, SP_2))
-
-        tk.Label(
-            acc_grid, text="• Kasir 1         : kasir1 (Password: kasir123)",
-            font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
-        ).grid(row=1, column=0, sticky="w")
-
-        tk.Label(
-            acc_grid, text="• Supervisor    : spv1 (Password: spv12345)",
-            font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
-        ).grid(row=0, column=1, sticky="w", pady=(0, SP_2))
-
-        tk.Label(
-            acc_grid, text="• Staff Gudang  : gudang1 (Password: gudang123)",
-            font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
-        ).grid(row=1, column=1, sticky="w")
+        accounts = [
+            ("• Administrator : admin (Password: admin123)", 0, 0),
+            ("• Kasir 1         : kasir1 (Password: kasir123)", 1, 0),
+            ("• Supervisor    : spv1 (Password: spv12345)", 0, 1),
+            ("• Staff Gudang  : gudang1 (Password: gudang123)", 1, 1),
+        ]
+        for txt, r, c in accounts:
+            tk.Label(acc_grid, text=txt, font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=r, column=c, sticky="w", pady=(0, SP_2 if r == 0 else 0))
 
         tk.Label(
             info_box, text="* Tidak ada seeder data lain (produk sampel & katalog dikosongkan).",

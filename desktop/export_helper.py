@@ -2,7 +2,7 @@ import csv
 import os
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
-from typing import List, Any, Dict, Optional
+from typing import List, Any
 
 def format_decimal_for_export(val: Any) -> str:
     """

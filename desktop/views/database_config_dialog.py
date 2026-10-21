@@ -1,42 +1,31 @@
 import os
 import re
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 import pymysql
 
 from desktop.styles import (
-    BG_HEADER_WHITE,
     BG_INPUT_MUTED,
-    BG_MAIN_CANVAS,
-    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SIDEBAR_HOVER,
     BG_SIDEBAR_TEAL,
     BG_STATUS_BAR,
-    BG_SURFACE_CARD,
-    BORDER_FOCUS,
-    COLOR_BLUE,
-    COLOR_GREEN,
-    COLOR_PRIMARY,
-    COLOR_WARNING,
-    COLOR_SUCCESS,
-    BG_WARNING_LIGHT,
     BG_TEAL_TINT,
-    FONT_BOLD,
-    FONT_MONO,
-    FONT_REGULAR,
-    FONT_SMALL,
-    FONT_SUBTITLE,
-    FONT_TITLE,
+    BG_WARNING_LIGHT,
+    BORDER_FOCUS,
+    COLOR_PRIMARY,
+    COLOR_SUCCESS,
+    COLOR_WARNING,
     TEXT_MUTED,
-    TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    center_window,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, auto_wrap_label
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_LABEL,
+    auto_wrap_label,
+)
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
