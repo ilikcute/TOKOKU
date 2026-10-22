@@ -427,13 +427,18 @@ def adjust_customer_points(
     cust.updated_at = datetime.now()
 
     # ⚡ Catat mutasi poin terstruktur
-    from app.models import CustomerPointMutation
+    from app.models import CustomerPointMutation, User
+    valid_user_id = None
+    if current_user and getattr(current_user, "id", None):
+        if db.query(User.id).filter(User.id == current_user.id).first():
+            valid_user_id = current_user.id
+
     db.add(CustomerPointMutation(
         customer_id=cust.id,
         points_delta=delta,
         balance_after=new_balance,
         reason=reason_clean,
-        user_id=current_user.id if current_user else None,
+        user_id=valid_user_id,
         created_at=datetime.now()
     ))
 

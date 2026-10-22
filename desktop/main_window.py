@@ -341,6 +341,7 @@ class MainWindow(tk.Tk):
             except Exception:
                 pass
         self.is_kiosk_mode = True
+        self.is_sidebar_collapsed = True
         if hasattr(self, "header") and self.header.winfo_exists():
             self.header.pack_forget()
         if hasattr(self, "btn_kiosk_toggle"):
@@ -355,6 +356,7 @@ class MainWindow(tk.Tk):
         except Exception:
             pass
         self.is_kiosk_mode = False
+        self.is_sidebar_collapsed = False
         if hasattr(self, "header") and self.header.winfo_exists():
             self.header.pack(fill="x", side="top", before=self.body_frame)
         if hasattr(self, "btn_kiosk_toggle"):
