@@ -364,7 +364,7 @@ def calculate_procurement_tax(
         qty_val = itm.get("qty")
         if qty_val is None:
             qty_val = itm.get("requested_qty") or itm.get("ordered_qty") or itm.get("received_qty") or 0
-        qty = int(qty_val)
+        qty = Decimal(str(qty_val or 0))
 
         b_price = itm.get("buy_price")
         if b_price is None or float(b_price) == 0.0:
@@ -1232,8 +1232,9 @@ def create_goods_receipt(
                         status_code=400,
                         detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
                     )
-                rem_qty = max(0, po_det.ordered_qty - po_det.received_qty)
-                if itm.received_qty > rem_qty:
+                rem_qty = max(Decimal("0.000"), po_det.ordered_qty - po_det.received_qty)
+                rec_qty_dec = Decimal(str(itm.received_qty))
+                if rec_qty_dec > rem_qty:
                     raise HTTPException(
                         status_code=400,
                         detail=f"Jumlah penerimaan ({itm.received_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
@@ -1342,14 +1343,15 @@ def create_goods_receipt(
 
                 stock_rec = stock_q.with_for_update().first()
 
+                rec_qty_dec = Decimal(str(itm.received_qty))
                 if stock_rec:
-                    stock_rec.stock_qty += itm.received_qty
+                    stock_rec.stock_qty += rec_qty_dec
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
                         warehouse_store_id=payload.store_id,
                         rack_shelf_id=itm.rack_shelf_id,
-                        stock_qty=itm.received_qty
+                        stock_qty=rec_qty_dec
                     )
                     db.add(stock_rec)
 
@@ -1358,7 +1360,7 @@ def create_goods_receipt(
                     db=db,
                     store_id=payload.store_id,
                     product_id=itm.product_id,
-                    qty=itm.received_qty,
+                    qty=rec_qty_dec,
                     unit_price=b_price
                 )
 
@@ -1369,7 +1371,7 @@ def create_goods_receipt(
                     product_id=itm.product_id,
                     to_store_id=payload.store_id,
                     to_rack_id=itm.rack_shelf_id,
-                    qty=itm.received_qty,
+                    qty=rec_qty_dec,
                     unit_cost=b_price,
                     movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
                     reference_no=receipt_no,
@@ -1384,7 +1386,7 @@ def create_goods_receipt(
                         PurchaseOrderDetail.product_id == itm.product_id
                     ).with_for_update().first()
                     if po_det:
-                        po_det.received_qty += itm.received_qty
+                        po_det.received_qty += rec_qty_dec
 
             # 4. Update status PO jika seluruh item telah diterima dengan Pessimistic Lock
             po_lock = None
@@ -1649,16 +1651,16 @@ def create_purchase_return(
         raise HTTPException(status_code=400, detail="Daftar barang yang diretur tidak boleh kosong!")
 
     # ⚡ AUDIT-M5 / S1: Validasi kuantitas retur terhadap kuantitas yang sebenarnya diterima pada BPB (receipt_id)
-    requested_qty_by_prod: Dict[int, int] = {}
+    requested_qty_by_prod: Dict[int, Decimal] = {}
     for itm in payload.items:
         if itm.return_qty <= 0:
             raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
-        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, 0) + int(itm.return_qty)
+        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.return_qty))
 
     gr_details = db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr.id).all()
-    received_map: Dict[int, int] = {}
+    received_map: Dict[int, Decimal] = {}
     for d in gr_details:
-        received_map[d.product_id] = received_map.get(d.product_id, 0) + int(d.received_qty)
+        received_map[d.product_id] = received_map.get(d.product_id, Decimal("0.000")) + Decimal(str(d.received_qty or 0))
 
     already_returned_rows = (
         db.query(
@@ -1673,7 +1675,7 @@ def create_purchase_return(
         .group_by(PurchaseReturnDetail.product_id)
         .all()
     )
-    already_returned_map = {r.product_id: int(r.returned_qty) for r in already_returned_rows}
+    already_returned_map = {r.product_id: Decimal(str(r.returned_qty or 0)) for r in already_returned_rows}
 
     prods = db.query(Product).filter(Product.id.in_(list(requested_qty_by_prod.keys()))).all()
     prod_names = {p.id: p.name for p in prods}
@@ -1685,10 +1687,10 @@ def create_purchase_return(
                 status_code=400,
                 detail=f"Produk '{p_name}' tidak terdapat pada dokumen penerimaan barang (BPB #{gr.receipt_no})!"
             )
-        already_ret = already_returned_map.get(prod_id, 0)
+        already_ret = already_returned_map.get(prod_id, Decimal("0.000"))
         received_qty = received_map[prod_id]
         remaining = received_qty - already_ret
-        if remaining <= 0:
+        if remaining <= Decimal("0.000"):
             raise HTTPException(
                 status_code=400,
                 detail=f"Produk '{p_name}' pada BPB '{gr.receipt_no}' sudah diretur seluruhnya ({already_ret}/{received_qty})!"
@@ -1806,8 +1808,9 @@ def create_purchase_return(
 
                 stock_rec = stock_q.with_for_update().first()
 
-                current_avail = stock_rec.stock_qty if stock_rec else 0
-                if current_avail < itm.return_qty:
+                current_avail = stock_rec.stock_qty if stock_rec else Decimal("0.000")
+                ret_qty_dec = Decimal(str(itm.return_qty))
+                if current_avail < ret_qty_dec:
                     db.rollback()
                     raise HTTPException(
                         status_code=400,
@@ -1815,14 +1818,14 @@ def create_purchase_return(
                                f"Tersedia: {current_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
                     )
 
-                stock_rec.stock_qty -= itm.return_qty
+                stock_rec.stock_qty -= ret_qty_dec
 
                 # 1.5 Kurangi kuantitas persediaan moving average
                 relieved_cost = relieve_cost(
                     db=db,
                     store_id=payload.store_id,
                     product_id=itm.product_id,
-                    qty=itm.return_qty
+                    qty=ret_qty_dec
                 )
 
                 # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
@@ -1832,7 +1835,7 @@ def create_purchase_return(
                     product_id=itm.product_id,
                     from_store_id=payload.store_id,
                     from_rack_id=itm.rack_shelf_id,
-                    qty=-itm.return_qty,
+                    qty=-ret_qty_dec,
                     unit_cost=relieved_cost,
                     movement_type=MovementTypeEnum.SUPPLIER_RETURN,
                     reference_no=return_no,

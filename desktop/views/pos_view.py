@@ -304,13 +304,7 @@ class ProductSearchModal(tk.Toplevel):
 
         unit_str = prod.get("unit") or "PCS"
         try:
-            parsed_q = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
-            if not float(parsed_q).is_integer():
-                raise ValueError(
-                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
-                    f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
-                )
-            qty_val = int(parsed_q)
+            qty_val = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
         except ValueError as e:
             messagebox.showwarning("Kuantitas Tidak Valid", str(e), parent=self)
             self.ent_qty.focus()
@@ -1698,15 +1692,10 @@ class POSView(tk.Frame):
 
         store_id = client_config.get("store_id", 1)
         raw_q = self.ent_qty.get().strip() or "1"
-        # shortcut: Penjualan kuantitas desimal/pecahan belum didukung schema database (ProductStock & TransactionDetail masih Integer), upgrade saat migrasi schema ke Numeric/Decimal.
         try:
-            parsed_raw = parse_qty_input(raw_q, min_value=0.001)
-            if not float(parsed_raw).is_integer():
-                raise ValueError(
-                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_raw}). "
-                    f"Untuk penjualan barang curah/timbangan pecahan, gunakan satuan terkecil (misal GRAM alih-alih KG)."
-                )
-            qty_val = int(parsed_raw)
+            # Validasi format awal kuantitas (mendukung desimal misal 1,5 atau 0.75)
+            parsed_raw = parse_qty_input(raw_q, allow_decimal=True, min_value=0.001)
+            qty_val = parsed_raw
         except ValueError as e:
             self.show_scan_alert(str(e), is_error=True)
             self.ent_qty.focus()
@@ -1730,13 +1719,7 @@ class POSView(tk.Frame):
             if item and item.get("id"):
                 unit_str = item.get("unit") or "PCS"
                 try:
-                    parsed_q = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
-                    if not float(parsed_q).is_integer():
-                        raise ValueError(
-                            f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
-                            f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
-                        )
-                    exact_qty = int(parsed_q)
+                    exact_qty = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
                 except ValueError as e:
                     self.show_scan_alert(str(e), is_error=True)
                     self.ent_qty.focus()
@@ -1831,13 +1814,7 @@ class POSView(tk.Frame):
 
         unit_str = product.get("unit") or "PCS"
         try:
-            parsed_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
-            if not float(parsed_q).is_integer():
-                raise ValueError(
-                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
-                    f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
-                )
-            add_q = int(parsed_q)
+            add_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
         except ValueError as e:
             self.show_scan_alert(str(e), is_error=True)
             return False
@@ -1865,24 +1842,27 @@ class POSView(tk.Frame):
                     self.lbl_catalog_status.configure(text=f"Stok '{prod_name[:20]}' HABIS (0 {unit_str})")
                 return False
 
-            current_qty = existing["qty"] if existing else 0
+            current_qty = existing["qty"] if existing else 0.0
             if (current_qty + add_q) > available_stock:
+                avail_disp = f"{available_stock:g}"
+                curr_disp = f"{current_qty:g}"
+                req_disp = f"{current_qty + add_q:g}"
                 if current_qty >= available_stock:
                     self.show_scan_alert(
-                        f"Stok '{prod_name}' tidak cukup! Maksimal tersedia: {int(available_stock)} {unit_str}, di keranjang sudah: {current_qty} {unit_str}.",
+                        f"Stok '{prod_name}' tidak cukup! Maksimal tersedia: {avail_disp} {unit_str}, di keranjang sudah: {curr_disp} {unit_str}.",
                         is_error=True
                     )
                 else:
                     self.show_scan_alert(
-                        f"Stok '{prod_name}' tidak mencukupi! Tersedia: {int(available_stock)} {unit_str}, diminta total: {current_qty + add_q} {unit_str}.",
+                        f"Stok '{prod_name}' tidak mencukupi! Tersedia: {avail_disp} {unit_str}, diminta total: {req_disp} {unit_str}.",
                         is_error=True
                     )
                 if hasattr(self, "lbl_catalog_status"):
-                    self.lbl_catalog_status.configure(text=f"Stok terbatas: {int(available_stock)} {unit_str}")
+                    self.lbl_catalog_status.configure(text=f"Stok terbatas: {avail_disp} {unit_str}")
                 return False
 
         if existing:
-            existing["qty"] += add_q
+            existing["qty"] = round(existing["qty"] + add_q, 3)
             if available_stock is not None:
                 existing["available_stock"] = available_stock
         else:
@@ -2979,22 +2959,24 @@ class POSView(tk.Frame):
         total_discount = 0.0
 
         for i, item in enumerate(self.cart, start=1):
-            item_subtotal = (item["qty"] * item["sell_price"]) - item["discount_amount"]
-            subtotal += (item["qty"] * item["sell_price"])
+            item_subtotal = round((item["qty"] * item["sell_price"]) - item["discount_amount"])
+            subtotal += round(item["qty"] * item["sell_price"])
             total_discount += item["discount_amount"]
 
             display_name = item["name"]
             if item.get("promo_tag"):
                 display_name = f"{item['name']}  [{item['promo_tag']}]"
             if item.get("available_stock") is not None and item["qty"] > item["available_stock"]:
-                display_name = f"[STOK KURANG] {display_name} (Sisa: {int(item['available_stock'])})"
+                sisa_str = f"{item['available_stock']:g}".replace(".", ",")
+                display_name = f"[STOK KURANG] {display_name} (Sisa: {sisa_str})"
 
+            qty_disp = f"{item['qty']:g}".replace(".", ",")
             row_tags = ("reward_row",) if item.get("is_reward") else (get_zebra_tag(i - 1),)
             self.cart_tree.insert("", "end", values=(
                 i,
                 item.get("barcode") or item.get("code") or "-",
                 display_name,
-                item["qty"],
+                qty_disp,
                 item.get("unit", "PCS"),
                 f"{item['sell_price']:,.0f}".replace(",", "."),
                 f"{item['discount_amount']:,.0f}".replace(",", "."),

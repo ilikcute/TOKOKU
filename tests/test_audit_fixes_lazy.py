@@ -502,18 +502,139 @@ def test_search_debounce_mixin():
     assert hasattr(mixin, "_debounce_search")
 
 
-def test_pos_decimal_qty_rejection_at_ui_entry():
-    """Finding 1: POS harus menolak input desimal dengan pesan edukatif sebelum dikirim ke backend."""
+def test_pos_decimal_qty_end_to_end_support():
+    """Finding 1: Memverifikasi dukungan desimal ujung ke ujung untuk satuan berat/volume (KG/LTR) dan penolakan pada PCS."""
     from desktop.views.pos_view import parse_qty_input
-    # Satuan PCS otomatis ditolak oleh parse_qty_input bila diberi desimal
+    from app.schemas import CartItemSchema
+    from app.models import Product, ProductStock, Transaction, TransactionDetail, PaymentMethodEnum, ShiftLog, ShiftStatusEnum, User, SalesReturn, SalesReturnDetail, StockMovement
+    from app.utils.money import quantize_money, to_decimal
+
+    # 1. Satuan utuh (PCS) menolak input pecahan desimal
     with pytest.raises(ValueError) as exc_pcs:
         parse_qty_input("1,5", unit="PCS")
     assert "pecahan desimal" in str(exc_pcs.value)
 
-    # Satuan berat (KG) yang lolos di parse_qty_input ditolak di validasi POS sebelum scan
-    qty_val = parse_qty_input("1,5", unit="KG")
-    assert qty_val == 1.5
-    assert qty_val.is_integer() is False
+    # 2. Satuan berat (KG) menerima input pecahan desimal (1,5 KG)
+    qty_kg = parse_qty_input("1,5", unit="KG")
+    assert qty_kg == 1.5
+
+    # 3. CartItemSchema menerima kuantitas desimal float/Decimal tanpa error validasi
+    cart_item = CartItemSchema(
+        product_id=1,
+        qty=1.5,
+        sell_price=28000.0
+    )
+    assert cart_item.qty == 1.5
+
+    # 4. Verifikasi persistensi database TransactionDetail.qty dan ProductStock.stock_qty dengan tipe Numeric(12, 3)
+    db = next(get_db())
+    from app.routers.pos_router import pos_checkout, pos_sales_return
+    from app.schemas import POSCheckoutSchema, POSReturnSchema, POSReturnItemSchema
+
+    prod = Product(
+        code=f"PRD-BULK-{int(datetime.now().timestamp())}",
+        sku=f"SKU-BULK-{int(datetime.now().timestamp())}",
+        barcode=f"BC-BULK-{int(datetime.now().timestamp())}",
+        name="Gula Pasir Curah 1 KG",
+        buy_price=Decimal("12000.00"),
+        sell_price=Decimal("15000.00"),
+        unit="KG",
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    stock = ProductStock(
+        product_id=prod.id,
+        warehouse_store_id=1,
+        stock_qty=Decimal("10.000")
+    )
+    db.add(stock)
+    db.commit()
+    db.refresh(stock)
+
+    # 5. Eksekusi POS Checkout dengan kuantitas desimal (1.5 KG)
+    shift = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).first()
+    if not shift:
+        shift = ShiftLog(
+            shift_number="1",
+            register_no="POS-01",
+            user_id=1,
+            store_id=1,
+            start_time=datetime.now(),
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add(shift)
+        db.commit()
+        db.refresh(shift)
+    else:
+        shift.start_time = datetime.now()
+        db.commit()
+
+    user_admin = db.query(User).filter(User.id == 1).first()
+
+    co_payload = POSCheckoutSchema(
+        store_id=1,
+        shift_id=shift.id,
+        payment_method=PaymentMethodEnum.CASH,
+        pay_amount=50000.0,
+        items=[
+            {
+                "product_id": prod.id,
+                "qty": 1.5,
+                "sell_price": 15000.0,
+                "discount_amount": 0.0,
+                "subtotal": 22500.0
+            }
+        ]
+    )
+
+    co_res = pos_checkout(payload=co_payload, db=db, current_user=user_admin)
+    assert "berhasil" in co_res["message"].lower()
+    receipt = co_res["receipt"]
+    trx_no = receipt["transaction_no"]
+    assert receipt["grand_total"] == 22500.0
+
+    # Pastikan stok terpotong secara akurat dari 10.000 menjadi 8.500
+    db.refresh(stock)
+    assert stock.stock_qty == Decimal("8.500")
+
+    # 6. Eksekusi POS Sales Return dengan kuantitas desimal (0.5 KG)
+    ret_payload = POSReturnSchema(
+        transaction_no=trx_no,
+        store_id=1,
+        shift_id=shift.id,
+        notes="Retur 0.5 kg gula curah",
+        items=[
+            POSReturnItemSchema(
+                product_id=prod.id,
+                qty=0.5,
+                reason="Pelanggan kurangi belanjaan"
+            )
+        ]
+    )
+
+    ret_res = pos_sales_return(payload=ret_payload, db=db, current_user=user_admin)
+    assert "berhasil" in ret_res["message"].lower()
+    assert ret_res["return_summary"]["total_refund_amount"] == 7500.0
+
+    # Pastikan stok kembali bertambah secara akurat dari 8.500 menjadi 9.000
+    db.refresh(stock)
+    assert stock.stock_qty == Decimal("9.000")
+
+    # Cleanup data tes
+    saved_trx = db.query(Transaction).filter(Transaction.transaction_no == trx_no).first()
+    if saved_trx:
+        db.query(SalesReturnDetail).filter(SalesReturnDetail.product_id == prod.id).delete()
+        db.query(SalesReturn).filter(SalesReturn.transaction_id == saved_trx.id).delete()
+        db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete()
+        db.query(TransactionDetail).filter(TransactionDetail.transaction_id == saved_trx.id).delete()
+        db.query(Transaction).filter(Transaction.id == saved_trx.id).delete()
+    db.delete(stock)
+    db.delete(prod)
+    db.commit()
+
 
 
 def test_adjust_customer_points_requires_points_permission_not_master_customers():

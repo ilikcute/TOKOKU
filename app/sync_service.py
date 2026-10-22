@@ -490,13 +490,14 @@ def sync_offline_trxs_to_mysql():
                             ProductStock.product_id == d.product_id
                         ).first()
 
+                    d_qty_dec = Decimal(str(d.qty or 0))
                     if stk:
-                        stk.stock_qty -= d.qty
+                        stk.stock_qty -= d_qty_dec
 
                     # ⚡ Update HPP Rata-rata (ProductAvgCost) di MySQL
                     try:
                         from app.services.moving_average_service import relieve_cost
-                        relieve_cost(mysql_db, trx.store_id, d.product_id, d.qty)
+                        relieve_cost(mysql_db, trx.store_id, d.product_id, d_qty_dec)
                     except Exception as e_cost:
                         logger.warning(f"[SYNC-OFFLINE] Gagal relieve_cost prod {d.product_id}: {e_cost}")
 
@@ -509,7 +510,7 @@ def sync_offline_trxs_to_mysql():
                             product_id=d.product_id,
                             from_store_id=trx.store_id,
                             from_rack_id=d.rack_shelf_id or (stk.rack_shelf_id if stk else None),
-                            qty=-d.qty,
+                            qty=-d_qty_dec,
                             unit_cost=d.unit_cost or Decimal("0.0000"),
                             movement_type=MovementTypeEnum.CASHIER_SALE,
                             reference_no=trx.transaction_no,
@@ -525,9 +526,9 @@ def sync_offline_trxs_to_mysql():
                         DailyStockBalance.balance_date == trx_date
                     ).first()
                     if dsb:
-                        dsb.sales_qty += d.qty
-                        dsb.total_out_qty += d.qty
-                        dsb.closing_qty -= d.qty
+                        dsb.sales_qty += d_qty_dec
+                        dsb.total_out_qty += d_qty_dec
+                        dsb.closing_qty -= d_qty_dec
 
             trx.is_synced = True
             synced_trxs += 1

@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime, date, timedelta
+from decimal import Decimal
 from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_, or_, case
@@ -35,9 +36,10 @@ def record_stock_movement(
     dan memperbarui saldo real-time pada tabel `product_stocks` secara atomik.
     """
     # ⚡ O1: Defense-in-depth quantity validation
-    if qty == 0:
+    qty_dec = Decimal(str(qty))
+    if qty_dec == Decimal("0.000"):
         raise ValueError("Kuantitas pergerakan stok tidak boleh 0 (nol).")
-    if qty < 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+    if qty_dec < Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
         raise ValueError(f"Kuantitas pergerakan stok untuk tipe '{movement_type.value}' harus bernilai positif (> 0).")
 
     now = created_at or datetime.now()
@@ -59,7 +61,7 @@ def record_stock_movement(
         from_rack_id=from_rack_id,
         to_store_id=to_store_id,
         to_rack_id=to_rack_id,
-        qty=qty,
+        qty=qty_dec,
         unit_cost=unit_cost,
         movement_type=movement_type,
         reference_no=reference_no,
@@ -93,27 +95,27 @@ def record_stock_movement(
             stocks_locked[("to", s_id)] = _fetch_stock_locked(s_id, to_rack_id)
 
     # 1. Update stok toko keluar (dari toko asal)
-    if from_store_id and qty > 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+    if from_store_id and qty_dec > Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
         stock_from = stocks_locked.get(("from", from_store_id))
         # ⚡ INV-002: Strict inventory validation (No silent clipping / phantom inventory)
-        if not stock_from or stock_from.stock_qty < qty:
-            avail = stock_from.stock_qty if stock_from else 0
+        if not stock_from or stock_from.stock_qty < qty_dec:
+            avail = stock_from.stock_qty if stock_from else Decimal("0.000")
             raise ValueError(f"Stok tidak mencukupi di toko asal #{from_store_id} untuk produk #{product_id}! Tersedia: {avail}, Diminta: {qty}")
-        stock_from.stock_qty -= qty
+        stock_from.stock_qty -= qty_dec
         stock_from.updated_at = now
 
     # 2. Update stok toko masuk (ke toko tujuan)
-    if to_store_id and qty > 0 and movement_type != MovementTypeEnum.STOCK_OPNAME:
+    if to_store_id and qty_dec > Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
         stock_to = stocks_locked.get(("to", to_store_id))
         if stock_to:
-            stock_to.stock_qty = stock_to.stock_qty + qty
+            stock_to.stock_qty = stock_to.stock_qty + qty_dec
             stock_to.updated_at = now
         else:
             new_stock = ProductStock(
                 product_id=product_id,
                 warehouse_store_id=to_store_id,
                 rack_shelf_id=to_rack_id,
-                stock_qty=qty,
+                stock_qty=qty_dec,
                 updated_at=now
             )
             db.add(new_stock)
@@ -127,13 +129,13 @@ def record_stock_movement(
                 ProductStock.warehouse_store_id == target_store_id
             ).with_for_update().first()
             if stock_rec:
-                stock_rec.stock_qty = max(0, stock_rec.stock_qty + qty)
+                stock_rec.stock_qty = max(Decimal("0.000"), stock_rec.stock_qty + qty_dec)
                 stock_rec.updated_at = now
             else:
                 new_stock = ProductStock(
                     product_id=product_id,
                     warehouse_store_id=target_store_id,
-                    stock_qty=max(0, qty),
+                    stock_qty=max(Decimal("0.000"), qty_dec),
                     updated_at=now
                 )
                 db.add(new_stock)

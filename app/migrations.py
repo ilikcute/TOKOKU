@@ -804,6 +804,97 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="sqlite"
         ),
+        # 37. ⚡ DECIMAL-QUANTITY: Dukungan Kuantitas Desimal 3 Angka di Belakang Koma (Barang Curah / Timbangan)
+        MigrationStep(
+            "MIG-166",
+            "Modify transaction_details.qty to DECIMAL(12, 3)",
+            "ALTER TABLE transaction_details MODIFY COLUMN qty DECIMAL(12, 3) NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-167",
+            "Modify product_stocks.stock_qty to DECIMAL(12, 3)",
+            "ALTER TABLE product_stocks MODIFY COLUMN stock_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-168",
+            "Modify stock_movements.qty to DECIMAL(12, 3)",
+            "ALTER TABLE stock_movements MODIFY COLUMN qty DECIMAL(12, 3) NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-169",
+            "Modify product_avg_costs.qty_on_hand to DECIMAL(12, 3)",
+            "ALTER TABLE product_avg_costs MODIFY COLUMN qty_on_hand DECIMAL(12, 3) NOT NULL DEFAULT 0.000;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-170",
+            "Modify goods_receipt_details.received_qty to DECIMAL(12, 3)",
+            "ALTER TABLE goods_receipt_details MODIFY COLUMN received_qty DECIMAL(12, 3) NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-171",
+            "Modify purchase_order_details.ordered_qty and received_qty to DECIMAL(12, 3)",
+            "ALTER TABLE purchase_order_details MODIFY COLUMN ordered_qty DECIMAL(12, 3) NOT NULL, MODIFY COLUMN received_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-172",
+            "Modify purchase_return_details.return_qty to DECIMAL(12, 3)",
+            "ALTER TABLE purchase_return_details MODIFY COLUMN return_qty DECIMAL(12, 3) NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-173",
+            "Modify sales_return_details.return_qty to DECIMAL(12, 3)",
+            "ALTER TABLE sales_return_details MODIFY COLUMN return_qty DECIMAL(12, 3) NOT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-174",
+            "Modify daily_stock_balances qty columns to DECIMAL(12, 3)",
+            """
+            ALTER TABLE daily_stock_balances
+                MODIFY COLUMN opening_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN purchase_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN sales_return_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN opname_surplus_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN transfer_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN other_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN total_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN sales_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN purchase_return_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN damage_loss_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN opname_deficit_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN transfer_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN other_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN total_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN closing_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-175",
+            "Modify stock_opname_items qty columns to DECIMAL(12, 3)",
+            """
+            ALTER TABLE stock_opname_items
+                MODIFY COLUMN captured_system_stock DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN initial_physical_qty_display DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN initial_physical_qty_warehouse DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN initial_total_physical_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN physical_qty_display DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN physical_qty_warehouse DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN total_physical_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN sales_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN received_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN adjusted_system_stock DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN difference_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;
+            """,
+            dialect="mysql"
+        ),
     ]
     return steps
 

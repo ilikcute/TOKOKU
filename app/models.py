@@ -393,7 +393,7 @@ class ProductStock(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True) # None = Stok Umum Gudang
-    stock_qty = Column(Integer, default=0, nullable=False)
+    stock_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     __table_args__ = (
@@ -413,7 +413,7 @@ class ProductAvgCost(Base):
     id = Column(Integer, primary_key=True, index=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
-    qty_on_hand = Column(Integer, default=0, nullable=False)
+    qty_on_hand = Column(Numeric(12, 3), default=0.000, nullable=False)
     avg_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
     total_value = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
@@ -435,7 +435,7 @@ class StockMovement(Base):
     from_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
     to_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     to_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
-    qty = Column(Integer, nullable=False)
+    qty = Column(Numeric(12, 3), nullable=False)
     # ⚡ HPP-001: Biaya per unit mutasi stok untuk audit trail & valuasi historis
     unit_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
     movement_type = Column(SQLEnum(MovementTypeEnum), nullable=False)
@@ -459,27 +459,27 @@ class DailyStockBalance(Base):
     balance_date = Column(Date, nullable=False, index=True)
     
     # 1. Saldo Awal
-    opening_qty = Column(Integer, default=0, nullable=False)
+    opening_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
 
     # 2. Mutasi Masuk (+) Terperinci
-    purchase_qty = Column(Integer, default=0, nullable=False)        # Penerimaan BPB dari Supplier
-    sales_return_qty = Column(Integer, default=0, nullable=False)    # Retur Penjualan Konsumen
-    opname_surplus_qty = Column(Integer, default=0, nullable=False)  # Selisih Lebih Hasil Stock Opname (KKSO)
-    transfer_in_qty = Column(Integer, default=0, nullable=False)     # Mutasi Masuk Antar Cabang / Rak
-    other_in_qty = Column(Integer, default=0, nullable=False)        # Mutasi Masuk Lain-lain
-    total_in_qty = Column(Integer, default=0, nullable=False)        # Total Seluruh Barang Masuk
+    purchase_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Penerimaan BPB dari Supplier
+    sales_return_qty = Column(Numeric(12, 3), default=0.000, nullable=False)    # Retur Penjualan Konsumen
+    opname_surplus_qty = Column(Numeric(12, 3), default=0.000, nullable=False)  # Selisih Lebih Hasil Stock Opname (KKSO)
+    transfer_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)     # Mutasi Masuk Antar Cabang / Rak
+    other_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Mutasi Masuk Lain-lain
+    total_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Total Seluruh Barang Masuk
 
     # 3. Mutasi Keluar (-) Terperinci
-    sales_qty = Column(Integer, default=0, nullable=False)           # Penjualan Kasir POS
-    purchase_return_qty = Column(Integer, default=0, nullable=False) # Retur Pembelian ke Supplier
-    damage_loss_qty = Column(Integer, default=0, nullable=False)     # Pemusnahan Barang Rusak / Kadaluarsa
-    opname_deficit_qty = Column(Integer, default=0, nullable=False)  # Selisih Kurang Hasil Stock Opname (KKSO)
-    transfer_out_qty = Column(Integer, default=0, nullable=False)    # Mutasi Keluar Antar Cabang / Rak
-    other_out_qty = Column(Integer, default=0, nullable=False)       # Mutasi Keluar Lain-lain
-    total_out_qty = Column(Integer, default=0, nullable=False)       # Total Seluruh Barang Keluar
+    sales_qty = Column(Numeric(12, 3), default=0.000, nullable=False)           # Penjualan Kasir POS
+    purchase_return_qty = Column(Numeric(12, 3), default=0.000, nullable=False) # Retur Pembelian ke Supplier
+    damage_loss_qty = Column(Numeric(12, 3), default=0.000, nullable=False)     # Pemusnahan Barang Rusak / Kadaluarsa
+    opname_deficit_qty = Column(Numeric(12, 3), default=0.000, nullable=False)  # Selisih Kurang Hasil Stock Opname (KKSO)
+    transfer_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)    # Mutasi Keluar Antar Cabang / Rak
+    other_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)       # Mutasi Keluar Lain-lain
+    total_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)       # Total Seluruh Barang Keluar
 
     # 4. Saldo Akhir & Valuasi Aset
-    closing_qty = Column(Integer, default=0, nullable=False)         # Saldo Fisik Akhir (Opening + Total In - Total Out)
+    closing_qty = Column(Numeric(12, 3), default=0.000, nullable=False)         # Saldo Fisik Akhir (Opening + Total In - Total Out)
     buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
     total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
 
@@ -503,27 +503,27 @@ class MonthlyStockBalance(Base):
     period_month = Column(Integer, nullable=False)
 
     # 1. Saldo Awal Bulan
-    opening_qty = Column(Integer, default=0, nullable=False)
+    opening_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
 
     # 2. Akumulasi Mutasi Masuk (+) Terperinci
-    purchase_qty = Column(Integer, default=0, nullable=False)        # Akumulasi Penerimaan BPB
-    sales_return_qty = Column(Integer, default=0, nullable=False)    # Akumulasi Retur Penjualan
-    opname_surplus_qty = Column(Integer, default=0, nullable=False)  # Akumulasi Selisih Lebih Opname
-    transfer_in_qty = Column(Integer, default=0, nullable=False)     # Akumulasi Mutasi Masuk
-    other_in_qty = Column(Integer, default=0, nullable=False)        # Akumulasi Masuk Lain-lain
-    total_in_qty = Column(Integer, default=0, nullable=False)        # Total Barang Masuk Bulanan
+    purchase_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Akumulasi Penerimaan BPB
+    sales_return_qty = Column(Numeric(12, 3), default=0.000, nullable=False)    # Akumulasi Retur Penjualan
+    opname_surplus_qty = Column(Numeric(12, 3), default=0.000, nullable=False)  # Akumulasi Selisih Lebih Opname
+    transfer_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)     # Akumulasi Mutasi Masuk
+    other_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Akumulasi Masuk Lain-lain
+    total_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)        # Total Barang Masuk Bulanan
 
     # 3. Akumulasi Mutasi Keluar (-) Terperinci
-    sales_qty = Column(Integer, default=0, nullable=False)           # Akumulasi Penjualan Kasir POS
-    purchase_return_qty = Column(Integer, default=0, nullable=False) # Akumulasi Retur Beli ke Supplier
-    damage_loss_qty = Column(Integer, default=0, nullable=False)     # Akumulasi Barang Rusak / Expired
-    opname_deficit_qty = Column(Integer, default=0, nullable=False)  # Akumulasi Selisih Kurang Opname
-    transfer_out_qty = Column(Integer, default=0, nullable=False)    # Akumulasi Mutasi Keluar
-    other_out_qty = Column(Integer, default=0, nullable=False)       # Akumulasi Keluar Lain-lain
-    total_out_qty = Column(Integer, default=0, nullable=False)       # Total Barang Keluar Bulanan
+    sales_qty = Column(Numeric(12, 3), default=0.000, nullable=False)           # Akumulasi Penjualan Kasir POS
+    purchase_return_qty = Column(Numeric(12, 3), default=0.000, nullable=False) # Akumulasi Retur Beli ke Supplier
+    damage_loss_qty = Column(Numeric(12, 3), default=0.000, nullable=False)     # Akumulasi Barang Rusak / Expired
+    opname_deficit_qty = Column(Numeric(12, 3), default=0.000, nullable=False)  # Akumulasi Selisih Kurang Opname
+    transfer_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)    # Akumulasi Mutasi Keluar
+    other_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)       # Akumulasi Keluar Lain-lain
+    total_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)       # Total Barang Keluar Bulanan
 
     # 4. Saldo Akhir Bulan & Valuasi
-    closing_qty = Column(Integer, default=0, nullable=False)
+    closing_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
     total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
 
@@ -582,22 +582,22 @@ class StockOpnameItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    captured_system_stock = Column(Integer, default=0, nullable=False)
+    captured_system_stock = Column(Numeric(12, 3), default=0.000, nullable=False)
     
     # Hitungan fisik awal (Tahap 1)
-    initial_physical_qty_display = Column(Integer, default=0, nullable=False)
-    initial_physical_qty_warehouse = Column(Integer, default=0, nullable=False)
-    initial_total_physical_qty = Column(Integer, default=0, nullable=False)
+    initial_physical_qty_display = Column(Numeric(12, 3), default=0.000, nullable=False)
+    initial_physical_qty_warehouse = Column(Numeric(12, 3), default=0.000, nullable=False)
+    initial_total_physical_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     
     # Hitungan fisik aktif / hasil revisi (Tahap 2)
-    physical_qty_display = Column(Integer, default=0, nullable=False)
-    physical_qty_warehouse = Column(Integer, default=0, nullable=False)
-    total_physical_qty = Column(Integer, default=0, nullable=False)
+    physical_qty_display = Column(Numeric(12, 3), default=0.000, nullable=False)
+    physical_qty_warehouse = Column(Numeric(12, 3), default=0.000, nullable=False)
+    total_physical_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     
-    sales_out_qty = Column(Integer, default=0, nullable=False)
-    received_in_qty = Column(Integer, default=0, nullable=False)
-    adjusted_system_stock = Column(Integer, default=0, nullable=False)
-    difference_qty = Column(Integer, default=0, nullable=False)
+    sales_out_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    received_in_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    adjusted_system_stock = Column(Numeric(12, 3), default=0.000, nullable=False)
+    difference_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
     difference_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     is_counted = Column(Boolean, default=False, nullable=False)
@@ -617,17 +617,17 @@ class StockOpnameRevision(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     
     # Baseline hitungan awal sebelum revisi (untuk audit ketelitian user)
-    initial_display_qty = Column(Integer, default=0, nullable=False)
-    initial_warehouse_qty = Column(Integer, default=0, nullable=False)
-    initial_total_qty = Column(Integer, default=0, nullable=False)
-    initial_variance_qty = Column(Integer, default=0, nullable=False)
+    initial_display_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    initial_warehouse_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    initial_total_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    initial_variance_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     initial_variance_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     
     # Hasil hitung ulang / koreksi revisi
-    revised_display_qty = Column(Integer, default=0, nullable=False)
-    revised_warehouse_qty = Column(Integer, default=0, nullable=False)
-    revised_total_qty = Column(Integer, default=0, nullable=False)
-    revised_variance_qty = Column(Integer, default=0, nullable=False)
+    revised_display_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    revised_warehouse_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    revised_total_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
+    revised_variance_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     revised_variance_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     
     revision_reason = Column(String(255), nullable=False)
@@ -747,7 +747,7 @@ class TransactionDetail(Base):
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
-    qty = Column(Integer, nullable=False)
+    qty = Column(Numeric(12, 3), nullable=False)
     sell_price = Column(Numeric(15, 2), nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), nullable=False)
@@ -1020,8 +1020,8 @@ class PurchaseOrderDetail(Base):
     id = Column(Integer, primary_key=True, index=True)
     po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    ordered_qty = Column(Integer, nullable=False)
-    received_qty = Column(Integer, default=0)
+    ordered_qty = Column(Numeric(12, 3), nullable=False)
+    received_qty = Column(Numeric(12, 3), default=0.000)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1064,7 +1064,7 @@ class GoodsReceiptDetail(Base):
     receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True) # Lokasi simpan awal
-    received_qty = Column(Integer, nullable=False)
+    received_qty = Column(Numeric(12, 3), nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1109,7 +1109,7 @@ class PurchaseReturnDetail(Base):
     return_id = Column(Integer, ForeignKey("purchase_returns.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
-    return_qty = Column(Integer, nullable=False)
+    return_qty = Column(Numeric(12, 3), nullable=False)
     buy_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1150,7 +1150,7 @@ class SalesReturnDetail(Base):
     return_id = Column(Integer, ForeignKey("sales_returns.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True)
-    return_qty = Column(Integer, nullable=False)
+    return_qty = Column(Numeric(12, 3), nullable=False)
     sell_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
     # ⚡ PPN-001: Snapshot pajak baris retur, disalin proporsional dari baris

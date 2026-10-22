@@ -68,10 +68,10 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_upda
         ProductStock.warehouse_store_id == store_id,
         ProductStock.product_id == product_id
     ).scalar()
-    qty_val = int(stock_sum or 0)
-    qty_val_clamped = max(0, qty_val)
+    qty_val = to_decimal(stock_sum or 0)
+    qty_val_clamped = max(Decimal("0"), qty_val)
 
-    tot_val = quantize_money(to_decimal(qty_val_clamped) * buy_price)
+    tot_val = quantize_money(qty_val_clamped * buy_price)
     pac = ProductAvgCost(
         store_id=store_id,
         product_id=product_id,
@@ -161,7 +161,7 @@ def receive_cost(
     else:
         new_avg = in_price
 
-    pac.qty_on_hand = int(new_qty)
+    pac.qty_on_hand = new_qty
     pac.avg_cost = quantize_cost(new_avg)
     pac.total_value = quantize_money(new_value)
     pac.updated_at = datetime.now()
@@ -206,7 +206,7 @@ def relieve_cost(
     new_qty = curr_qty - out_qty
     new_qty_clamped = max(Decimal("0"), new_qty)
 
-    pac.qty_on_hand = int(new_qty)
+    pac.qty_on_hand = new_qty
     pac.total_value = quantize_money(new_qty_clamped * applied_cost)
     pac.updated_at = datetime.now()
 

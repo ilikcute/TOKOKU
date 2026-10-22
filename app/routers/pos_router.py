@@ -754,11 +754,11 @@ def pos_checkout(
 
             # ⚡ CONC-004: Bandingkan signature isi keranjang belanja [(product_id, qty), ...]
             existing_items_canonical = sorted(
-                [(d.product_id, int(d.qty)) for d in existing_trx.details],
+                [(d.product_id, round(float(d.qty), 3)) for d in existing_trx.details],
                 key=lambda x: (x[0], x[1])
             )
             payload_items_canonical = sorted(
-                [(it.product_id, int(it.qty)) for it in (payload.items or [])],
+                [(it.product_id, round(float(it.qty), 3)) for it in (payload.items or [])],
                 key=lambda x: (x[0], x[1])
             )
 
@@ -1063,8 +1063,9 @@ def pos_checkout(
                     ProductStock.warehouse_store_id == payload.store_id
                 ).order_by(ProductStock.id.asc()).with_for_update().all()
 
-                total_store_avail = sum(s.stock_qty for s in store_stocks) if store_stocks else 0
-                if total_store_avail < item["qty"]:
+                total_store_avail = sum(s.stock_qty for s in store_stocks) if store_stocks else Decimal("0.000")
+                item_qty_dec = to_decimal(item["qty"])
+                if total_store_avail < item_qty_dec:
                     db.rollback()
                     raise HTTPException(
                         status_code=400,
@@ -1082,8 +1083,8 @@ def pos_checkout(
 
                 def _stock_priority_key(s):
                     matches_req = 1 if (has_explicit_rack and s.rack_shelf_id == req_rack) else 0
-                    has_full = 1 if s.stock_qty >= item["qty"] else 0
-                    has_some = 1 if s.stock_qty > 0 else 0
+                    has_full = 1 if s.stock_qty >= item_qty_dec else 0
+                    has_some = 1 if s.stock_qty > Decimal("0.000") else 0
                     is_disp = 1 if s.rack_shelf_id is not None else 0
 
                     if matches_req and has_full:
@@ -1103,9 +1104,9 @@ def pos_checkout(
                 prioritized_stocks = sorted(store_stocks, key=_stock_priority_key)
 
                 # Jika baris prioritas pertama memiliki stok cukup untuk memenuhi seluruh item qty:
-                if prioritized_stocks[0].stock_qty >= item["qty"]:
+                if prioritized_stocks[0].stock_qty >= item_qty_dec:
                     target_stock = prioritized_stocks[0]
-                    target_stock.stock_qty -= item["qty"]
+                    target_stock.stock_qty -= item_qty_dec
                     allocated_rack_id = target_stock.rack_shelf_id
 
                     db.add(StockMovement(
@@ -1113,7 +1114,7 @@ def pos_checkout(
                         product_id=prod.id,
                         from_store_id=payload.store_id,
                         from_rack_id=allocated_rack_id,
-                        qty=-item["qty"],
+                        qty=-item_qty_dec,
                         unit_cost=item_unit_cost,
                         movement_type=MovementTypeEnum.CASHIER_SALE,
                         reference_no=trx_no,
@@ -1122,17 +1123,17 @@ def pos_checkout(
                     ))
                 else:
                     # Cascading allocation across rows (stok terpecah di beberapa rak)
-                    remaining_qty = item["qty"]
+                    remaining_qty = item_qty_dec
                     allocated_rack_id = None
-                    max_deducted = -1
+                    max_deducted = Decimal("-1")
                     mov_idx = 0
 
                     for st in prioritized_stocks:
-                        if remaining_qty <= 0:
+                        if remaining_qty <= Decimal("0.000"):
                             break
-                        avail_in_row = max(0, st.stock_qty)
+                        avail_in_row = max(Decimal("0.000"), st.stock_qty)
                         deduct_qty = min(remaining_qty, avail_in_row)
-                        if deduct_qty <= 0:
+                        if deduct_qty <= Decimal("0.000"):
                             continue
                         st.stock_qty -= deduct_qty
                         remaining_qty -= deduct_qty
@@ -1155,7 +1156,7 @@ def pos_checkout(
                             created_by=current_user.id
                         ))
 
-                    if remaining_qty > 0 and prioritized_stocks:
+                    if remaining_qty > Decimal("0.000") and prioritized_stocks:
                         fallback_st = prioritized_stocks[0]
                         fallback_st.stock_qty -= remaining_qty
                         if allocated_rack_id is None:
@@ -1178,7 +1179,7 @@ def pos_checkout(
                     transaction_id=transaction.id,
                     product_id=item["product_id"],
                     rack_shelf_id=allocated_rack_id,
-                    qty=item["qty"],
+                    qty=item_qty_dec,
                     sell_price=item["sell_price"],
                     discount_amount=item["discount_amount"],
                     subtotal=item["subtotal"],
@@ -1199,10 +1200,10 @@ def pos_checkout(
                         DailyStockBalance.product_id == prod.id,
                         DailyStockBalance.balance_date == date.today()
                     ).update({
-                        DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item["qty"],
-                        DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item["qty"],
-                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - item["qty"],
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - item["qty"]) * DailyStockBalance.buy_price,
+                        DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item_qty_dec,
+                        DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item_qty_dec,
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - item_qty_dec,
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - item_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
                 except Exception as sync_err:
@@ -1378,11 +1379,11 @@ def pos_checkout(
                     expected_cust = (payload.customer_name or "").strip() or "Umum"
                     actual_cust = (winning_trx.customer_name or "").strip() or "Umum"
                     winning_items_canonical = sorted(
-                        [(d.product_id, int(d.qty)) for d in winning_trx.details],
+                        [(d.product_id, round(float(d.qty), 3)) for d in winning_trx.details],
                         key=lambda x: (x[0], x[1])
                     )
                     payload_items_canonical = sorted(
-                        [(it.product_id, int(it.qty)) for it in (payload.items or [])],
+                        [(it.product_id, round(float(it.qty), 3)) for it in (payload.items or [])],
                         key=lambda x: (x[0], x[1])
                     )
                     p_method_winning = winning_trx.payment_method.value if hasattr(winning_trx.payment_method, "value") else str(winning_trx.payment_method)
@@ -2315,11 +2316,11 @@ def get_transaction_receipt(
 
     items = []
     for d in t.details:
-        d_qty = max(1, int(d.qty or 1))
+        d_qty = to_decimal(d.qty) if (d.qty and d.qty > 0) else Decimal("1.000")
         d_sell = to_decimal(d.sell_price or 0.0)
         d_disc = to_decimal(d.discount_amount or 0.0)
-        d_net_sub = max(ZERO_MONEY, (Decimal(d_qty) * d_sell) - d_disc)
-        d_net_unit = quantize_money(d_net_sub / Decimal(d_qty))
+        d_net_sub = max(ZERO_MONEY, (d_qty * d_sell) - d_disc)
+        d_net_unit = quantize_money(d_net_sub / d_qty)
         p_name = d.product.name if d.product else "Produk"
         items.append({
             "product_id": d.product_id,
@@ -2437,11 +2438,11 @@ def pos_sales_return(
     purchased_map = {d.product_id: d for d in trx.details}
 
     # Akumulasi kuantitas retur yang diminta per product_id untuk mencegah manipulasi multi-item duplikat
-    requested_qty_by_prod: Dict[int, int] = {}
+    requested_qty_by_prod: Dict[int, Decimal] = {}
     for itm in payload.items:
         if itm.qty <= 0:
             raise HTTPException(status_code=400, detail="Jumlah retur harus lebih dari 0!")
-        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, 0) + int(itm.qty)
+        requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, Decimal("0.000")) + to_decimal(itm.qty)
 
     # ⚡ AUDIT-M3 / K1: Hitung riwayat retur kumulatif yang sudah pernah diproses untuk transaksi ini
     already_returned_rows = (
@@ -2457,7 +2458,7 @@ def pos_sales_return(
         .group_by(SalesReturnDetail.product_id)
         .all()
     )
-    already_returned_map = {r.product_id: int(r.returned_qty) for r in already_returned_rows}
+    already_returned_map = {r.product_id: to_decimal(r.returned_qty) for r in already_returned_rows}
 
     for prod_id, req_qty in requested_qty_by_prod.items():
         detail_rec = purchased_map.get(prod_id)
@@ -2466,9 +2467,9 @@ def pos_sales_return(
                 status_code=400,
                 detail=f"Produk ID #{prod_id} tidak terdapat pada transaksi '{payload.transaction_no}'!"
             )
-        already_ret = already_returned_map.get(prod_id, 0)
-        remaining = detail_rec.qty - already_ret
-        if remaining <= 0:
+        already_ret = already_returned_map.get(prod_id, Decimal("0.000"))
+        remaining = to_decimal(detail_rec.qty) - already_ret
+        if remaining <= Decimal("0.000"):
             raise HTTPException(
                 status_code=400,
                 detail=f"Produk ID #{prod_id} pada transaksi '{payload.transaction_no}' sudah diretur seluruhnya ({already_ret}/{detail_rec.qty})!"
@@ -2516,11 +2517,11 @@ def pos_sales_return(
                 .group_by(SalesReturnDetail.product_id)
                 .all()
             )
-            curr_returned_map = {r.product_id: int(r.returned_qty) for r in curr_returned_rows}
+            curr_returned_map = {r.product_id: to_decimal(r.returned_qty) for r in curr_returned_rows}
             for prod_id, req_qty in requested_qty_by_prod.items():
                 detail_rec = purchased_map[prod_id]
-                curr_ret = curr_returned_map.get(prod_id, 0)
-                curr_remaining = detail_rec.qty - curr_ret
+                curr_ret = curr_returned_map.get(prod_id, Decimal("0.000"))
+                curr_remaining = to_decimal(detail_rec.qty) - curr_ret
                 if req_qty > curr_remaining:
                     db.rollback()
                     raise HTTPException(
@@ -2562,7 +2563,7 @@ def pos_sales_return(
             header_disc = to_decimal(getattr(trx, "discount_promo", 0.0) or 0.0)
             unallocated_cart_disc = max(ZERO_MONEY, header_disc - sum_line_disc)
             sum_line_after_item_disc = sum(
-                max(ZERO_MONEY, (Decimal(max(1, int(d.qty or 1))) * to_decimal(d.sell_price)) - to_decimal(getattr(d, "discount_amount", 0.0) or 0.0))
+                max(ZERO_MONEY, (to_decimal(d.qty) * to_decimal(d.sell_price)) - to_decimal(getattr(d, "discount_amount", 0.0) or 0.0))
                 for d in trx.details
             )
             trx_net_items = max(ZERO_MONEY, to_decimal(trx.subtotal or 0.0) - header_disc)
@@ -2582,21 +2583,22 @@ def pos_sales_return(
                     stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
 
                 stock_rec = stock_q.with_for_update().first()
+                itm_qty_dec = to_decimal(itm.qty)
                 if stock_rec:
-                    stock_rec.stock_qty += itm.qty
+                    stock_rec.stock_qty += itm_qty_dec
                     stock_rec.updated_at = datetime.now()
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
                         warehouse_store_id=payload.store_id,
                         rack_shelf_id=itm.rack_shelf_id,
-                        stock_qty=itm.qty
+                        stock_qty=itm_qty_dec
                     )
                     db.add(stock_rec)
 
                 # Hitung nilai refund bersih proporsional (setelah diskon item/member/promo) & PPN proporsional
-                orig_qty_dec = Decimal(max(1, int(detail_rec.qty or 1)))
-                ret_qty_dec = Decimal(int(itm.qty))
+                orig_qty_dec = to_decimal(detail_rec.qty) if (detail_rec.qty and detail_rec.qty > 0) else Decimal("1.000")
+                ret_qty_dec = itm_qty_dec
                 gross_unit_price = to_decimal(detail_rec.sell_price)
                 line_after_item_disc = max(
                     ZERO_MONEY,
@@ -2635,7 +2637,7 @@ def pos_sales_return(
                     return_id=new_sr.id,
                     product_id=itm.product_id,
                     rack_shelf_id=itm.rack_shelf_id,
-                    return_qty=itm.qty,
+                    return_qty=itm_qty_dec,
                     sell_price=unit_price,
                     subtotal=line_net_subtotal,
                     tax_rate=orig_tax_rate,
@@ -2650,7 +2652,7 @@ def pos_sales_return(
                     db=db,
                     store_id=payload.store_id,
                     product_id=itm.product_id,
-                    qty=itm.qty,
+                    qty=itm_qty_dec,
                     unit_price=ret_unit_cost
                 )
 
@@ -2660,7 +2662,7 @@ def pos_sales_return(
                     product_id=itm.product_id,
                     to_store_id=payload.store_id,
                     to_rack_id=itm.rack_shelf_id,
-                    qty=itm.qty,
+                    qty=itm_qty_dec,
                     unit_cost=ret_unit_cost,
                     movement_type=MovementTypeEnum.SALES_RETURN,
                     reference_no=return_no,
@@ -2676,10 +2678,10 @@ def pos_sales_return(
                         DailyStockBalance.product_id == itm.product_id,
                         DailyStockBalance.balance_date == date.today()
                     ).update({
-                        DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm.qty,
-                        DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm.qty,
-                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm.qty,
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + itm.qty) * DailyStockBalance.buy_price,
+                        DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
+                        DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + itm_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
                 except Exception as sync_err:

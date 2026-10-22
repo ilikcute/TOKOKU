@@ -614,8 +614,7 @@ class CashMovementOut(BaseModel):
 class CartItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    # shortcut: qty bertipe int karena ProductStock.stock_qty & TransactionDetail.qty di DB bertipe Integer; upgrade ke float/Numeric saat migrasi timbangan ritel didukung.
-    qty: int = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0)")
+    qty: float = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0, mendukung desimal misal 1.5 KG)")
     sell_price: float = Field(..., ge=0, description="Harga jual satuan (wajib >= 0)")
     discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")
     is_reward: Optional[bool] = Field(False, description="Penanda barang hadiah/bonus promosi (100% gratis)")
@@ -647,7 +646,7 @@ class POSCheckoutSchema(BaseModel):
 
 class POSReturnItemSchema(BaseModel):
     product_id: int
-    qty: int = Field(..., gt=0, description="Kuantitas barang yang diretur (wajib > 0)")
+    qty: float = Field(..., gt=0, description="Kuantitas barang yang diretur (wajib > 0)")
     rack_shelf_id: Optional[int] = None
     reason: Optional[str] = "Retur Pembeli"
 
@@ -953,7 +952,7 @@ class CustomerOut(BaseModel):
 # 1. Purchase Request (PR)
 class PRItemSchema(BaseModel):
     product_id: int
-    requested_qty: int = Field(..., gt=0, description="Kuantitas permintaan barang (wajib > 0)")
+    requested_qty: float = Field(..., gt=0, description="Kuantitas permintaan barang (wajib > 0)")
     buy_price: Optional[float] = Field(None, ge=0, description="Estimasi harga beli satuan")
     notes: Optional[str] = None
 
@@ -974,7 +973,7 @@ class PRApprovalSchema(BaseModel):
 # 2. Purchase Order (PO)
 class POItemSchema(BaseModel):
     product_id: int
-    ordered_qty: int = Field(..., gt=0, description="Kuantitas pemesanan (wajib > 0)")
+    ordered_qty: float = Field(..., gt=0, description="Kuantitas pemesanan (wajib > 0)")
     buy_price: float = Field(..., ge=0, description="Harga beli satuan (wajib >= 0)")
 
 class POCreateSchema(BaseModel):
@@ -993,7 +992,7 @@ class POCreateSchema(BaseModel):
 class ReceiptItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    received_qty: int = Field(..., gt=0, description="Kuantitas barang diterima (wajib > 0)")
+    received_qty: float = Field(..., gt=0, description="Kuantitas barang diterima (wajib > 0)")
     buy_price: Optional[float] = Field(None, ge=0, description="Harga beli per unit (wajib >= 0)")
     batch_no: Optional[str] = Field(None, description="Nomor Batch/Lot produksi (opsional)")
     expiry_date: Optional[str] = Field(None, description="Tanggal kedaluwarsa YYYY-MM-DD (opsional)")
@@ -1016,7 +1015,7 @@ class GoodsReceiptCreateSchema(BaseModel):
 class ReturnItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
-    return_qty: int = Field(..., gt=0, description="Kuantitas retur pembelian (wajib > 0)")
+    return_qty: float = Field(..., gt=0, description="Kuantitas retur pembelian (wajib > 0)")
     buy_price: float = Field(..., ge=0, description="Harga beli unit (wajib >= 0)")
     reason: Optional[str] = None
 
