@@ -96,3 +96,19 @@ class SupplierResolverMixin:
             if isinstance(s, dict) and s.get("name") == supplier_label:
                 return s.get("id")
         return None
+
+
+class SearchDebounceMixin:
+    """
+    Mixin terpadu untuk mendebounce kueri input pencarian teks pada tampilan data master & laporan.
+    """
+    def _debounce_search(self, callback, delay_ms: int = 300, job_attr: str = "_search_job"):
+        existing_job = getattr(self, job_attr, None)
+        if existing_job:
+            try:
+                self.after_cancel(existing_job)
+            except Exception:
+                pass
+        new_job = self.after(delay_ms, callback)
+        setattr(self, job_attr, new_job)
+

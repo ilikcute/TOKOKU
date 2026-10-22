@@ -1,7 +1,7 @@
 import os
 import json
 import logging
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
 from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
@@ -244,6 +244,8 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
             else:
                 try:
                     since_dt = datetime.strptime(str(last_sync_time_str)[:19], "%Y-%m-%d %H:%M:%S")
+                    # ⚡ Toleransi selisih jam (clock drift buffer) 15 menit agar perubahan di server tidak terlewat
+                    since_dt = max(datetime.min, since_dt - timedelta(minutes=15))
                 except Exception:
                     since_dt = None
                     mode = "full"

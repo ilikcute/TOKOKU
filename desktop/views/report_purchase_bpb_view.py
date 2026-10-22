@@ -185,7 +185,7 @@ padx=SP_16, pady=SP_8
         tbl_box.grid_rowconfigure(0, weight=1)
         tbl_box.grid_columnconfigure(0, weight=1)
 
-        cols = ("no", "barcode", "name", "qty", "unit", "price", "subtotal", "rack", "notes")
+        cols = ("no", "barcode", "name", "qty", "unit", "price", "subtotal", "batch", "exp", "rack", "notes")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
         
         self.tree.heading("no", text="#")
@@ -195,18 +195,22 @@ padx=SP_16, pady=SP_8
         self.tree.heading("unit", text="Satuan")
         self.tree.heading("price", text="Harga Beli (Rp)")
         self.tree.heading("subtotal", text="Subtotal (Rp)")
+        self.tree.heading("batch", text="No. Batch")
+        self.tree.heading("exp", text="Kedaluwarsa")
         self.tree.heading("rack", text="Lokasi Rak Simpan")
         self.tree.heading("notes", text="Catatan Item")
 
-        self.tree.column("no", width=40, anchor="center")
-        self.tree.column("barcode", width=125, anchor="w")
-        self.tree.column("name", width=220, anchor="w")
-        self.tree.column("qty", width=75, anchor="center")
-        self.tree.column("unit", width=60, anchor="center")
-        self.tree.column("price", width=110, anchor="e")
-        self.tree.column("subtotal", width=120, anchor="e")
-        self.tree.column("rack", width=110, anchor="w")
-        self.tree.column("notes", width=120, anchor="w")
+        self.tree.column("no", width=35, anchor="center")
+        self.tree.column("barcode", width=120, anchor="w")
+        self.tree.column("name", width=200, anchor="w")
+        self.tree.column("qty", width=70, anchor="center")
+        self.tree.column("unit", width=55, anchor="center")
+        self.tree.column("price", width=105, anchor="e")
+        self.tree.column("subtotal", width=115, anchor="e")
+        self.tree.column("batch", width=85, anchor="center")
+        self.tree.column("exp", width=90, anchor="center")
+        self.tree.column("rack", width=100, anchor="w")
+        self.tree.column("notes", width=110, anchor="w")
 
         scroll_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
@@ -231,6 +235,8 @@ padx=SP_16, pady=SP_8
                 itm.get("unit", "PCS"),
                 format_rupiah(itm.get("buy_price", 0)),
                 format_rupiah(itm.get("subtotal", 0)),
+                itm.get("batch_no", "-"),
+                itm.get("expiry_date") or "-",
                 itm.get("rack_name", "Gudang Utama"),
                 itm.get("notes", "-")
             ), tags=(get_zebra_tag(idx - 1),))
@@ -366,7 +372,7 @@ padx=SP_16, pady=SP_8
             # 2. Table Column Headers
             headers = [
                 "No", "Barcode SKU", "Nama Produk / Barang", "Qty Terima", "Satuan",
-                "Harga Beli (Rp)", "Subtotal (Rp)", "Lokasi Rak Simpan", "Catatan Item"
+                "Harga Beli (Rp)", "Subtotal (Rp)", "No. Batch", "Kedaluwarsa", "Lokasi Rak Simpan", "Catatan Item"
             ]
 
             header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
@@ -417,6 +423,8 @@ padx=SP_16, pady=SP_8
                     (itm.get("unit", "PCS"), "center", None),
                     (buy_price, "right", "#,##0"),
                     (subtotal, "right", "#,##0"),
+                    (itm.get("batch_no", "-"), "center", "@"),
+                    (itm.get("expiry_date") or "-", "center", None),
                     (itm.get("rack_name", "Gudang Utama"), "left", None),
                     (itm.get("notes", "-"), "left", None)
                 ]
@@ -435,7 +443,7 @@ padx=SP_16, pady=SP_8
 
             # 4. Total Summary Row
             ws.merge_cells(start_row=curr_row, start_column=1, end_row=curr_row, end_column=3)
-            for c_idx in range(1, 10):
+            for c_idx in range(1, 12):
                 c = ws.cell(row=curr_row, column=c_idx)
                 c.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
                 c.font = Font(name="Arial", size=10, bold=True, color="0F172A")

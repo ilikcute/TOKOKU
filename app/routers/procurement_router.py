@@ -1099,6 +1099,8 @@ def list_goods_receipts(
                 "subtotal": line_sub,
                 "dpp": item_dpp,
                 "tax_amount": item_tax,
+                "batch_no": d.batch_no or "-",
+                "expiry_date": d.expiry_date.strftime("%Y-%m-%d") if d.expiry_date else None,
                 "notes": d.notes or "-"
             })
         subtotal_val = float(gr.total_amount or 0.0)
@@ -1307,6 +1309,13 @@ def create_goods_receipt(
                 line_sub = ci.get("subtotal", round(itm.received_qty * b_price, 2))
                 item_tax = ci.get("tax_amount", 0.0)
 
+                exp_d = None
+                if getattr(itm, "expiry_date", None):
+                    try:
+                        exp_d = datetime.strptime(str(itm.expiry_date).strip()[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        exp_d = None
+
                 gr_detail = GoodsReceiptDetail(
                     receipt_id=new_gr.id,
                     product_id=itm.product_id,
@@ -1315,6 +1324,8 @@ def create_goods_receipt(
                     buy_price=b_price,
                     subtotal=line_sub,
                     tax_amount=item_tax,
+                    batch_no=(getattr(itm, "batch_no", None) or "").strip() or None,
+                    expiry_date=exp_d,
                     notes=itm.notes
                 )
                 db.add(gr_detail)

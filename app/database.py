@@ -49,7 +49,10 @@ if db_url.startswith("mysql"):
             max_overflow=settings.DB_MAX_OVERFLOW,
             pool_recycle=settings.DB_POOL_RECYCLE,
             pool_timeout=settings.DB_POOL_TIMEOUT,
-            connect_args={"init_command": "SET SESSION innodb_lock_wait_timeout = 15;"}
+            connect_args={
+                "init_command": "SET SESSION innodb_lock_wait_timeout = 15;",
+                "connect_timeout": 5
+            }
         )
         # Test connection langsung ke database target
         with engine.connect() as conn:

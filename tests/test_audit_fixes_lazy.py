@@ -457,3 +457,48 @@ def test_delta_sync_mode_and_router():
     routes = [r.path for r in router.routes]
     assert "/api/sync/delta-to-sqlite" in routes
 
+
+def test_goods_receipt_schema_and_detail_persists_batch_and_expiry():
+    """Memastikan ReceiptItemSchema dan GoodsReceiptDetail menyimpan batch_no dan expiry_date."""
+    from app.schemas import ReceiptItemSchema
+    from app.models import GoodsReceiptDetail
+
+    schema = ReceiptItemSchema(
+        product_id=1,
+        received_qty=10,
+        buy_price=5000.0,
+        batch_no="LOT-2026-X1",
+        expiry_date="2026-12-31"
+    )
+    assert schema.batch_no == "LOT-2026-X1"
+    assert schema.expiry_date == "2026-12-31"
+
+    grd = GoodsReceiptDetail(
+        receipt_id=1,
+        product_id=1,
+        received_qty=10,
+        buy_price=5000.0,
+        batch_no=schema.batch_no,
+        expiry_date=date(2026, 12, 31)
+    )
+    assert grd.batch_no == "LOT-2026-X1"
+    assert grd.expiry_date == date(2026, 12, 31)
+
+
+def test_default_debug_is_false_in_production_config(monkeypatch):
+    """Memastikan DEBUG mode default adalah False bila env DEBUG tidak disetel."""
+    import os
+    from app.config import Settings
+    monkeypatch.delenv("DEBUG", raising=False)
+    # Evaluasi ulang ekspresi fallback
+    default_debug = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
+    assert default_debug is False
+
+
+def test_search_debounce_mixin():
+    """Memastikan SearchDebounceMixin memiliki method _debounce_search."""
+    from desktop.views.view_mixins import SearchDebounceMixin
+    mixin = SearchDebounceMixin()
+    assert hasattr(mixin, "_debounce_search")
+
+

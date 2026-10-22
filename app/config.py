@@ -87,7 +87,7 @@ class Settings:
             "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
         ).split(",") if orig.strip()
     ]
-    DEBUG: bool = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
+    DEBUG: bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
 
     # ⚡ PPN-001 (FASE 2): Tarif PPN keluaran dalam persen.
     #   0.0  = PPN tidak dihitung (perilaku sebelum Fase 2; default aman)

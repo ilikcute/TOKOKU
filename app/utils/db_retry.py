@@ -50,7 +50,7 @@ def retry_on_db_deadlock(max_retries: int = 3, base_delay: float = 0.05):
                                 db.rollback()
                             except Exception:
                                 pass
-                        sleep_time = (base_delay * (2 ** attempt)) + random.uniform(0.01, 0.05)
+                        sleep_time = (base_delay * (2 ** attempt)) * random.uniform(0.8, 1.2) + random.uniform(0.01, 0.05)
                         logger.warning(
                             f"[DB-RETRY] Terdeteksi InnoDB Deadlock pada '{func.__name__}'. "
                             f"Mencoba ulang ({attempt + 1}/{max_retries}) dalam {sleep_time * 1000:.1f}ms..."

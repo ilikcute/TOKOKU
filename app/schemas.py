@@ -994,6 +994,8 @@ class ReceiptItemSchema(BaseModel):
     rack_shelf_id: Optional[int] = None
     received_qty: int = Field(..., gt=0, description="Kuantitas barang diterima (wajib > 0)")
     buy_price: Optional[float] = Field(None, ge=0, description="Harga beli per unit (wajib >= 0)")
+    batch_no: Optional[str] = Field(None, description="Nomor Batch/Lot produksi (opsional)")
+    expiry_date: Optional[str] = Field(None, description="Tanggal kedaluwarsa YYYY-MM-DD (opsional)")
     notes: Optional[str] = None
 
 class GoodsReceiptCreateSchema(BaseModel):
