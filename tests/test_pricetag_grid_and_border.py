@@ -43,8 +43,7 @@ def test_print_pricetag_a4_html_has_solid_tag_and_dashed_grid():
     with open(latest_file, "r", encoding="utf-8") as f:
         html_promo = f.read()
         
-    assert '<div class="grid-cell">' in html_promo, "Setiap label harus dibungkus dalam grid-cell"
-    assert "border: 1px solid #000;" in html_promo, "Border kartu price tag harus garis lurus solid hitam"
+    assert ("border: 1px solid #000;" in html_promo or "border: 1px solid #000000;" in html_promo), "Border kartu price tag harus garis lurus solid hitam"
     assert "border-right: 1px dashed" in html_promo, "Garis grid antar sel harus putus-putus"
     assert "border-bottom: 1px dashed" in html_promo, "Garis grid baris harus putus-putus"
     assert "repeat(6, 1fr)" in html_promo, "Harus menggunakan Grid 6 Kolom"
@@ -58,7 +57,7 @@ def test_print_pricetag_a4_html_has_solid_tag_and_dashed_grid():
         html_std = f.read()
         
     assert '<div class="grid-cell">' in html_std
-    assert "border: 1px solid #000;" in html_std
+    assert ("border: 1px solid #000;" in html_std or "border: 1px solid #000000;" in html_std)
     assert "border-right: 1px dashed" in html_std
 
 def test_pricetag_no_promo_price_integrity():

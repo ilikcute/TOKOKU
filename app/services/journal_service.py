@@ -108,8 +108,11 @@ def post_entry(
         if not rebuild_if_exists:
             logger.info(f"Journal entry untuk ({store_id}, {source_type.value}, {source_ref}) sudah ada: {existing.entry_no}. Idempotent pass.")
             return existing
-        db.query(JournalLine).filter(JournalLine.journal_entry_id == existing.id).delete(synchronize_session=False)
-        db.delete(existing)
+        # Audit Trail: Jangan hapus fisik jurnal POSTED, tandai sebagai REVERSED
+        # dan ubah source_ref agar tidak bentrok dengan UniqueConstraint
+        existing.status = JournalEntryStatusEnum.REVERSED
+        existing.source_ref = f"{source_ref}-REV-{existing.id}"
+        existing.description = f"[REVERSED/DIGANTIKAN] {existing.description}"
         db.flush()
 
     # 2. Cek Kunci Periode

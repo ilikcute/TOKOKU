@@ -11,7 +11,7 @@ from app.models import (
     Base, Role, User, WarehouseStore, RackShelf, Category, Unit,
     Supplier, Customer, Product, ProductStock, Promotion, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
-    DailyClosing
+    DailyClosing, StockMovement, MovementTypeEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -369,6 +369,7 @@ def sync_offline_trxs_to_mysql():
         offline_shifts = sqlite_db.query(ShiftLog).filter(ShiftLog.is_synced == False).all()
         for sh in offline_shifts:
             exist = mysql_db.query(ShiftLog).filter(
+                ShiftLog.store_id == sh.store_id,
                 ShiftLog.shift_number == sh.shift_number,
                 ShiftLog.register_no == sh.register_no
             ).first()
@@ -414,11 +415,58 @@ def sync_offline_trxs_to_mysql():
                 mysql_db.add(new_trx)
                 mysql_db.flush()
 
-                # Sync details
+                # Sync details & potong stok di MySQL
+                trx_date = (trx.created_at or datetime.now()).date()
                 for d in trx.details:
                     d_dict = {col.name: getattr(d, col.name) for col in TransactionDetail.__table__.columns if col.name != "id"}
                     d_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionDetail(**d_dict))
+
+                    # ⚡ Update stok fisik MySQL & catat StockMovement (CASHIER_SALE)
+                    stk = None
+                    if d.rack_shelf_id:
+                        stk = mysql_db.query(ProductStock).filter(
+                            ProductStock.warehouse_store_id == trx.store_id,
+                            ProductStock.product_id == d.product_id,
+                            ProductStock.rack_shelf_id == d.rack_shelf_id
+                        ).first()
+                    if not stk:
+                        stk = mysql_db.query(ProductStock).filter(
+                            ProductStock.warehouse_store_id == trx.store_id,
+                            ProductStock.product_id == d.product_id
+                        ).first()
+
+                    if stk:
+                        stk.stock_qty -= d.qty
+
+                    # Catat StockMovement agar riwayat mutasi di server lengkap
+                    mov_no = f"SALE-OFFLINE-{d.id}-{trx.transaction_no}"
+                    existing_mov = mysql_db.query(StockMovement).filter(StockMovement.movement_no == mov_no).first()
+                    if not existing_mov:
+                        mysql_db.add(StockMovement(
+                            movement_no=mov_no,
+                            product_id=d.product_id,
+                            from_store_id=trx.store_id,
+                            from_rack_id=d.rack_shelf_id or (stk.rack_shelf_id if stk else None),
+                            qty=-d.qty,
+                            unit_cost=d.unit_cost or Decimal("0.0000"),
+                            movement_type=MovementTypeEnum.CASHIER_SALE,
+                            reference_no=trx.transaction_no,
+                            notes=f"Penjualan Offline Kasir No. {trx.transaction_no}",
+                            created_by=trx.user_id,
+                            created_at=trx.created_at or datetime.now()
+                        ))
+
+                    # Update DailyStockBalance di MySQL jika baris hari bersangkutan sudah ada
+                    dsb = mysql_db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == trx.store_id,
+                        DailyStockBalance.product_id == d.product_id,
+                        DailyStockBalance.balance_date == trx_date
+                    ).first()
+                    if dsb:
+                        dsb.sales_qty += d.qty
+                        dsb.total_out_qty += d.qty
+                        dsb.closing_qty -= d.qty
 
             trx.is_synced = True
             synced_trxs += 1

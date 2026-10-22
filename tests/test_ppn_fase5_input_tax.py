@@ -84,6 +84,17 @@ def setup_ppn_masukan():
         db.add(po)
         db.commit()
         db.refresh(po)
+
+        prod_a = _produk("A")
+        from app.models import PurchaseOrderDetail
+        db.add(PurchaseOrderDetail(
+            po_id=po.id,
+            product_id=prod_a.id,
+            ordered_qty=100,
+            buy_price=50000.0,
+            subtotal=5000000.0
+        ))
+        db.commit()
         return po
 
     login = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
@@ -366,8 +377,8 @@ def test_strip_ppn_muncul_hanya_saat_ada_pajak():
     })
     assert view.frame_ppn.winfo_manager() == "pack", "Strip PPN harus muncul saat ada pajak"
     teks = view.lbl_ppn_strip.cget("text")
-    assert "PPN Keluaran" in teks
-    assert "Bebas PPN" in teks
+    assert "PPN KELUARAN" in teks.upper()
+    assert "BEBAS PPN" in teks.upper()
     assert "111.000" in teks
 
     view.destroy()

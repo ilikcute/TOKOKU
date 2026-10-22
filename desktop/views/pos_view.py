@@ -58,6 +58,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
+from desktop.locale_id import parse_qty_input, is_decimal_unit
 from desktop.design_system import (
     FONT_CAPTION,
     FONT_EMPHASIS,
@@ -300,12 +301,13 @@ class ProductSearchModal(tk.Toplevel):
         if not prod:
             return
 
-        qty_val = 1
+        unit_str = prod.get("unit") or "PCS"
         try:
-            raw_q = self.ent_qty.get().strip()
-            qty_val = int(raw_q) if int(raw_q) > 0 else 1
-        except Exception:
-            qty_val = 1
+            qty_val = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
+        except ValueError as e:
+            messagebox.showwarning("Kuantitas Tidak Valid", str(e), parent=self)
+            self.ent_qty.focus()
+            return
 
         added = self.parent_pos.add_to_cart(prod, qty=qty_val)
         if added is False:
@@ -1680,12 +1682,13 @@ class POSView(tk.Frame):
             return
 
         store_id = client_config.get("store_id", 1)
-        qty_val = 1
+        raw_q = self.ent_qty.get().strip() or "1"
         try:
-            raw_q = self.ent_qty.get().strip()
-            qty_val = int(raw_q) if int(raw_q) > 0 else 1
-        except Exception:
-            qty_val = 1
+            qty_val = parse_qty_input(raw_q, allow_decimal=True, min_value=0.001)
+        except ValueError as e:
+            self.show_scan_alert(str(e), is_error=True)
+            self.ent_qty.focus()
+            return
 
         # Guard: cegah scan bertumpuk saat Enter ditekan berulang cepat.
         if getattr(self, "_scan_inflight", False):
@@ -1703,7 +1706,14 @@ class POSView(tk.Frame):
             if not is_widget_alive(self):
                 return
             if item and item.get("id"):
-                added = self.add_to_cart(item, qty=qty_val)
+                unit_str = item.get("unit") or "PCS"
+                try:
+                    exact_qty = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
+                except ValueError as e:
+                    self.show_scan_alert(str(e), is_error=True)
+                    self.ent_qty.focus()
+                    return
+                added = self.add_to_cart(item, qty=exact_qty)
                 self.ent_scan.delete(0, "end")
                 self.ent_qty.delete(0, "end")
                 self.ent_qty.insert(0, "1")
@@ -1784,8 +1794,12 @@ class POSView(tk.Frame):
             self.main_app.switch_to_tab("shift")
             return False
 
-        add_q = int(qty) if int(qty) > 0 else 1
         unit_str = product.get("unit") or "PCS"
+        try:
+            add_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
+        except ValueError as e:
+            self.show_scan_alert(str(e), is_error=True)
+            return False
         prod_name = product.get("name", "Barang")
 
         # Evaluasi batas stok barang di toko

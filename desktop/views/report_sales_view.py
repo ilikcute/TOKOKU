@@ -1118,13 +1118,11 @@ class ReportSalesView(ctk.CTkFrame):
                     ),
                     fg=COLOR_PRIMARY
                 )
+                if not self.frame_ppn.winfo_ismapped():
+                    self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
             else:
-                self.lbl_ppn_strip.configure(
-                    text=f"🏛️ STATUS PPN KELUARAN: Rp 0 (Non-BKP / Tidak Ada PPN Periode Ini)   |   DPP Net: {format_rupiah(sales)}",
-                    fg=TEXT_MUTED
-                )
-            if not self.frame_ppn.winfo_ismapped():
-                self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
+                if self.frame_ppn.winfo_ismapped():
+                    self.frame_ppn.pack_forget()
 
     def apply_filters(self):
         """Menerapkan filter lokal pada dataset dan merender halaman (kompatibel untuk offline/test)"""

@@ -120,3 +120,6 @@ station_secrets.enc.tmp
 station_config.json.bak*
 integrity_reports/
 audit_reports/
+*.mp4
+*.webm
+

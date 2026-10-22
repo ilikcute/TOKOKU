@@ -351,7 +351,7 @@ def test_secret_key_persistence_when_env_readonly(tmp_path, monkeypatch):
 
     fake_home = str(tmp_path / "home")
     monkeypatch.setattr(os.path, "expanduser", lambda x: fake_home if x == "~" else x)
-    monkeypatch.setattr("app.config._env_path", "Z:\\read_only_drive\\.env")
+    monkeypatch.setattr("app.config._env_path", str(tmp_path / "missing_dir" / "readonly" / ".env"))
     monkeypatch.setenv("SECRET_KEY", "")
 
     # Panggilan pertama (first boot): generate dan simpan ke ~/.tokoku/secret_key

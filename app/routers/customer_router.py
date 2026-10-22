@@ -410,6 +410,10 @@ def adjust_customer_points(
     if delta == 0:
         raise HTTPException(status_code=400, detail="Nilai penyesuaian poin tidak boleh 0!")
 
+    reason_clean = (payload.reason or "").strip()
+    if len(reason_clean) < 3:
+        raise HTTPException(status_code=400, detail="Alasan penyesuaian poin wajib diisi secara jelas (minimal 3 karakter)!")
+
     new_balance = cust.points_balance + delta
     if new_balance < 0:
         raise HTTPException(status_code=400, detail=f"Saldo poin tidak mencukupi (Saldo saat ini: {cust.points_balance}, Pengurangan: {abs(delta)})!")
@@ -557,9 +561,9 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
         for g_tot in cust_trxs_totals.get(cust.id, []):
             trx_points += int((float(g_tot) // 10000) * tier_mult)
 
-        if (cust.points_balance or 0) == 0 and trx_points > 0:
+        if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
             cust.points_balance = trx_points
-            cust.lifetime_points = max(cust.lifetime_points or 0, trx_points)
+            cust.lifetime_points = trx_points
         elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
             pts_diff = trx_points - (cust.lifetime_points or 0)
             cust.points_balance = (cust.points_balance or 0) + pts_diff
