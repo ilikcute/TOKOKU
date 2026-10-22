@@ -49,7 +49,8 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, show_error, show_warning, show_info
+from desktop.locale_id import parse_rupiah_input, parse_qty_input
 
 class MasterProductView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -809,7 +810,7 @@ class MasterProductView(tk.Frame):
 
         def _apply_target_margin():
             try:
-                b = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
+                b = parse_rupiah_input(ent_buy.get())
                 t_m = float(ent_target_margin.get().strip() or "0")
                 calc_s = round(b * (1.0 + (t_m / 100.0)))
                 ent_sell.delete(0, "end")
@@ -825,8 +826,8 @@ class MasterProductView(tk.Frame):
 
         def _update_margin_indicator(*args):
             try:
-                buy = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                sell = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
+                buy = parse_rupiah_input(ent_buy.get())
+                sell = parse_rupiah_input(ent_sell.get())
                 diff = sell - buy
                 pct = (diff / buy * 100.0) if buy > 0 else 0.0
 
@@ -996,7 +997,6 @@ class MasterProductView(tk.Frame):
                     supp_id = int(cb_supp.get().split()[0])
 
                 rack_id = int(cb_init_rack.get().split()[0]) if cb_init_rack.get() else None
-                init_qty = int(ent_init_stock.get().replace(".", "").replace(",", "").strip() or "0")
                 unit_raw = cb_unit.get().strip()
                 unit_code = unit_raw.split()[0] if unit_raw else "PCS"
                 unit_id = None
@@ -1005,12 +1005,13 @@ class MasterProductView(tk.Frame):
                         unit_id = u.get("id")
                         break
 
-                buy_p = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                sell_p = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                min_stk = int(ent_min_stk.get().replace(".", "").replace(",", "").strip() or "10")
-                max_stk = int(ent_max_stk.get().replace(".", "").replace(",", "").strip() or "100")
-                frac_val = max(1, int(ent_fraction.get().replace(".", "").replace(",", "").strip() or "1"))
-                moq_val = max(1, int(ent_moq.get().replace(".", "").replace(",", "").strip() or "1"))
+                init_qty = parse_qty_input(ent_init_stock.get(), unit=unit_code, default=0)
+                buy_p = parse_rupiah_input(ent_buy.get())
+                sell_p = parse_rupiah_input(ent_sell.get())
+                min_stk = int(parse_qty_input(ent_min_stk.get(), unit=unit_code, default=10))
+                max_stk = int(parse_qty_input(ent_max_stk.get(), unit=unit_code, default=100))
+                frac_val = max(1, int(parse_qty_input(ent_fraction.get(), unit="PCS", default=1)))
+                moq_val = max(1, int(parse_qty_input(ent_moq.get(), unit="PCS", default=1)))
 
                 if min_stk > max_stk:
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
@@ -1053,7 +1054,7 @@ class MasterProductView(tk.Frame):
                     "store_id": client_config.get("store_id", 1)
                 }
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
+                show_error("Gagal", e, parent=dlg)
                 return
 
             btn_save.configure(state="disabled", text="Menyimpan...")
@@ -1084,7 +1085,7 @@ class MasterProductView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_buy.configure(state="normal")
                 ent_sell.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -1377,7 +1378,7 @@ class MasterProductView(tk.Frame):
 
         def _apply_target_margin_edit():
             try:
-                b = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
+                b = parse_rupiah_input(ent_buy.get())
                 t_m = float(ent_target_margin.get().strip() or "0")
                 calc_s = round(b * (1.0 + (t_m / 100.0)))
                 ent_sell.delete(0, "end")
@@ -1393,8 +1394,8 @@ class MasterProductView(tk.Frame):
 
         def _update_margin_indicator_edit(*args):
             try:
-                buy = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                sell = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
+                buy = parse_rupiah_input(ent_buy.get())
+                sell = parse_rupiah_input(ent_sell.get())
                 diff = sell - buy
                 pct = (diff / buy * 100.0) if buy > 0 else 0.0
 
@@ -1561,12 +1562,12 @@ class MasterProductView(tk.Frame):
                                 unit_id = u.get("id")
                                 break
 
-                buy_p = float(ent_buy.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                sell_p = float(ent_sell.get().replace("Rp", "").replace(".", "").replace(",", "").strip() or "0")
-                min_val = int(ent_min_stk.get().replace(".", "").replace(",", "").strip() or "0")
-                max_val = int(ent_max_stk.get().replace(".", "").replace(",", "").strip() or "100")
-                frac_val = max(1, int(ent_fraction.get().replace(".", "").replace(",", "").strip() or "1"))
-                moq_val = max(1, int(ent_moq.get().replace(".", "").replace(",", "").strip() or "1"))
+                buy_p = parse_rupiah_input(ent_buy.get())
+                sell_p = parse_rupiah_input(ent_sell.get())
+                min_val = int(parse_qty_input(ent_min_stk.get(), default=0))
+                max_val = int(parse_qty_input(ent_max_stk.get(), default=100))
+                frac_val = max(1, int(parse_qty_input(ent_fraction.get(), unit="PCS", default=1)))
+                moq_val = max(1, int(parse_qty_input(ent_moq.get(), unit="PCS", default=1)))
 
                 if min_val > max_val:
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
@@ -1634,7 +1635,7 @@ class MasterProductView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_buy.configure(state="normal")
                 ent_sell.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 

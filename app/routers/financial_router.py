@@ -529,7 +529,7 @@ def get_notes_report(
 def recalculate_financial_reports(
     store_id: Optional[int] = Query(None, description="ID Toko (kosongkan untuk semua toko)"),
     start_date: Optional[str] = Query(None, description="Tanggal mulai rekalkulasi opsional (YYYY-MM-DD)"),
-    current_user: User = Depends(require_permission(["report_financial", "accounting_journal", "inventory_recalculation"])),
+    current_user: User = Depends(require_permission("accounting_journal")),
     db: Session = Depends(get_db)
 ):
     """

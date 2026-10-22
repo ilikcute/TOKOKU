@@ -445,11 +445,6 @@ class ReportStockCardView(tk.Frame):
         if self.prod_listbox and not self.prod_listbox.winfo_ismapped():
             self.prod_listbox.pack()
 
-    def _hide_dropdown(self):
-        if self.prod_listbox:
-            self.prod_listbox.destroy()
-            self.prod_listbox = None
-
     def load_stock_card(self):
         p_id = self._get_selected_product_id()
         if not p_id:

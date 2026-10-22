@@ -84,10 +84,10 @@ class RolePermissionDialog(StandardModal):
 
     def _build_ui(self):
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_save = create_btn_save(
+        self.btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Hak Akses", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(SP_0, SP_8))
+        self.btn_save.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. TOP INFO BOX (Role Name & Description)
         info_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -201,6 +201,9 @@ class RolePermissionDialog(StandardModal):
             v.set(False)
 
     def _do_save(self):
+        if getattr(self, "_is_saving", False):
+            return
+
         r_name = self.ent_role_name.get().strip()
         r_desc = self.ent_role_desc.get().strip()
 
@@ -216,25 +219,40 @@ class RolePermissionDialog(StandardModal):
             "permissions": selected_perms
         }
 
+        self._is_saving = True
+        if hasattr(self, "btn_save"):
+            self.btn_save.configure(state="disabled")
+
         if self.role:
             def _task():
-                return api_client.update_role(self.role["id"], payload)
+                try:
+                    return api_client.update_role(self.role["id"], payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 messagebox.showinfo("Sukses", f"Hak akses role '{r_name}' berhasil disimpan!", parent=self.master)
                 if self.on_saved:
                     _safe_invoke_callback(self.on_saved, target_role_id=self.role["id"])
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal menyimpan hak akses role: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         else:
             def _task():
-                return api_client.create_role(payload)
+                try:
+                    return api_client.create_role(payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 new_rid = res.get("role_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Role '{r_name}' dengan hak akses terpilih berhasil dibuat!", parent=self.master)
                 if self.on_saved:
@@ -242,6 +260,9 @@ class RolePermissionDialog(StandardModal):
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal membuat role baru: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -304,10 +325,10 @@ class UserFormDialog(StandardModal):
 
         # 1. ACTION BUTTON IN BOTTOM BAR
         save_btn_txt = "Perbarui Pengguna" if is_edit else "Simpan Pengguna"
-        btn_save = create_btn_save(
+        self.btn_save = create_btn_save(
             self.bottom_bar, text=save_btn_txt, size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(SP_0, SP_8))
+        self.btn_save.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. MAIN FORM CONTAINER (1 Kartu Utuh Presisi Tanpa Border Ganda)
         card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16)
@@ -475,6 +496,9 @@ class UserFormDialog(StandardModal):
             self.ent_username.focus_set()
 
     def _do_save(self):
+        if getattr(self, "_is_saving", False):
+            return
+
         u_name = self.ent_username.get().strip()
         pwd = self.ent_password.get().strip()
         fullname = self.ent_fullname.get().strip()
@@ -538,6 +562,10 @@ class UserFormDialog(StandardModal):
             except Exception:
                 pass
 
+        self._is_saving = True
+        if hasattr(self, "btn_save"):
+            self.btn_save.configure(state="disabled")
+
         if self.user:
             # Edit mode
             is_act = self.cb_status.get() == "Aktif" if hasattr(self, "cb_status") else True
@@ -552,9 +580,13 @@ class UserFormDialog(StandardModal):
                 payload["password"] = pwd
 
             def _task():
-                return api_client.update_user(self.user["id"], payload)
+                try:
+                    return api_client.update_user(self.user["id"], payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 uid = self.user.get("id") if self.user else None
                 messagebox.showinfo("Sukses", f"Data pengguna '{u_name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
@@ -562,6 +594,9 @@ class UserFormDialog(StandardModal):
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal memperbarui pengguna: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -577,9 +612,13 @@ class UserFormDialog(StandardModal):
             }
 
             def _task():
-                return api_client.create_user(payload)
+                try:
+                    return api_client.create_user(payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 new_uid = res.get("user_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Pengguna '{u_name}' berhasil didaftarkan!", parent=self.master)
                 if self.on_saved:
@@ -587,6 +626,9 @@ class UserFormDialog(StandardModal):
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal membuat pengguna: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

@@ -410,3 +410,45 @@ def test_bpb_and_ret_concurrency_retry_resilience():
         assert data_ret_retry["return_no"] != existing_return_no
 
 
+def test_bpb_rejects_unlisted_product_and_over_receiving():
+    """Memverifikasi BPB menolak barang di luar PO dan kuantitas melebihi sisa PO."""
+    # 1. Terbitkan PO dengan 10 item
+    po_payload = {
+        "store_id": 1,
+        "supplier_id": 1,
+        "expected_delivery_date": str(date.today()),
+        "payment_term": "CASH",
+        "notes": "PO Validasi BPB",
+        "items": [{"product_id": 1, "ordered_qty": 10, "buy_price": 2800}]
+    }
+    resp = client.post("/api/procurement/orders", json=po_payload)
+    assert resp.status_code == 200
+    po_id = resp.json()["id"]
+
+    # 2. Coba terima item yang tidak ada di PO (product_id 2) -> Tolak 400
+    bad_item_payload = {
+        "po_id": po_id,
+        "store_id": 1,
+        "supplier_id": 1,
+        "delivery_note_no": "SJ-BAD-01",
+        "items": [{"product_id": 2, "received_qty": 5, "buy_price": 3000}]
+    }
+    resp_bad = client.post("/api/procurement/receipts", json=bad_item_payload)
+    assert resp_bad.status_code == 400
+    msg_bad = resp_bad.json().get("error", {}).get("message", "") or resp_bad.json().get("detail", "")
+    assert "tidak terdaftar dalam Purchase Order" in msg_bad
+
+    # 3. Coba terima kuantitas melebihi ordered_qty (15 > 10) -> Tolak 400
+    over_qty_payload = {
+        "po_id": po_id,
+        "store_id": 1,
+        "supplier_id": 1,
+        "delivery_note_no": "SJ-OVER-01",
+        "items": [{"product_id": 1, "received_qty": 15, "buy_price": 2800}]
+    }
+    resp_over = client.post("/api/procurement/receipts", json=over_qty_payload)
+    assert resp_over.status_code == 400
+    msg_over = resp_over.json().get("error", {}).get("message", "") or resp_over.json().get("detail", "")
+    assert "melebihi sisa PO" in msg_over
+
+

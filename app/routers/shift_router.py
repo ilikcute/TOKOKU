@@ -846,6 +846,13 @@ def get_x_report(
     d_sales = _safe_float(shift.total_debit_sales)
     cr_sales = _safe_float(shift.total_credit_sales)
 
+    if shift.expected_cash_end is not None and shift.status == ShiftStatusEnum.CLOSED:
+        expected_cash_drawer = _safe_float(shift.expected_cash_end)
+    else:
+        init_f = Decimal(str(shift.initial_cash_float or 0))
+        c_sales_dec = Decimal(str(shift.total_cash_sales or 0))
+        expected_cash_drawer = float(init_f + c_sales_dec + float_adds + other_incomes - cash_drops - expenses)
+
     return {
         "shift_id": shift.id,
         "shift_number": shift.shift_number,
@@ -866,7 +873,7 @@ def get_x_report(
         "paid_outs": _safe_float(expenses),
         "expenses": _safe_float(expenses),
         "other_incomes": _safe_float(other_incomes),
-        "expected_cash_in_drawer": _safe_float(shift.expected_cash_end),
+        "expected_cash_in_drawer": expected_cash_drawer,
         "actual_cash_counted": _safe_float(shift.actual_cash_counted),
         "discrepancy": _safe_float(shift.discrepancy_amount),
         "discrepancy_note": shift.discrepancy_note,

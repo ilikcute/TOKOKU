@@ -67,6 +67,8 @@ class DashboardView(tk.Frame):
         self.cards = {}
         self.hourly_data = []
         self.chart_points = []
+        self.current_period = "today"
+        self.period_buttons = {}
 
         self._resize_job = None
         self._last_canvas_width = None
@@ -321,10 +323,30 @@ class DashboardView(tk.Frame):
             w.bind("<Leave>", _on_leave)
 
     def _build_kpi_metrics(self, parent):
-        tk.Label(
-            parent, text="INDIKATOR KINERJA UTAMA (KPI) HARI INI",
+        kpi_header = tk.Frame(parent, bg=BG_MAIN_CANVAS)
+        kpi_header.pack(fill="x", pady=(SP_0, SP_4))
+
+        self.lbl_kpi_title = tk.Label(
+            kpi_header, text="INDIKATOR KINERJA UTAMA (KPI) - HARI INI",
             font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN_CANVAS
-        ).pack(anchor="w", pady=(SP_0, SP_4))
+        )
+        self.lbl_kpi_title.pack(side="left")
+
+        # Period Selector Buttons
+        period_frame = tk.Frame(kpi_header, bg=BG_MAIN_CANVAS)
+        period_frame.pack(side="right")
+
+        self.period_buttons = {}
+        for p_code, p_label in [("today", "Hari Ini"), ("week", "7 Hari"), ("month", "Bulan Ini")]:
+            btn = tk.Button(
+                period_frame, text=p_label, font=(FONT_NAME, 8, "bold"),
+                relief="flat", bd=0, padx=SP_8, pady=SP_2, cursor="hand2",
+                command=lambda p=p_code: self._set_period(p)
+            )
+            btn.pack(side="left", padx=SP_2)
+            self.period_buttons[p_code] = btn
+
+        self._update_period_buttons()
 
         grid = tk.Frame(parent, bg=BG_MAIN_CANVAS)
         grid.pack(fill="x", pady=(SP_0, SP_10))
@@ -336,36 +358,58 @@ class DashboardView(tk.Frame):
         )
         c1.grid(row=0, column=0, padx=SP_2, pady=SP_2, sticky="nsew")
 
-        # Card 2: Retur Penjualan
+        # Card 2: Laba Bersih (Estimasi)
         c2 = self._create_metric_card(
-            grid, "RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
-            sub_key="today_return_sub", sub_default="0 Kasus Retur"
+            grid, "LABA BERSIH", "net_profit", "Rp 0", COLOR_GREEN_ACCENT,
+            sub_key="net_profit_sub", sub_default="Margin: 0.0% | HPP: Rp 0"
         )
         c2.grid(row=0, column=1, padx=SP_2, pady=SP_2, sticky="nsew")
 
-        # Card 3: Metode Pembayaran
+        # Card 3: Retur Penjualan
         c3 = self._create_metric_card(
-            grid, "PEMBAYARAN", "pay_breakdown_title", "CASH / QRIS / EDC", COLOR_BLUE,
-            sub_key="pay_breakdown_sub", sub_default="Cash: Rp 0 | QRIS: Rp 0"
+            grid, "RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
+            sub_key="today_return_sub", sub_default="0 Kasus Retur"
         )
         c3.grid(row=0, column=2, padx=SP_2, pady=SP_2, sticky="nsew")
 
-        # Card 4: Status Stok & Inventori
+        # Card 4: Metode Pembayaran
         c4 = self._create_metric_card(
-            grid, "PERSEDIAAN", "total_products", "0 Item Aktif", COLOR_PRIMARY,
-            sub_key="stock_sub", sub_default="Stok Kritis: 0"
+            grid, "PEMBAYARAN", "pay_breakdown_title", "CASH / QRIS / EDC", COLOR_BLUE,
+            sub_key="pay_breakdown_sub", sub_default="Cash: Rp 0 | QRIS: Rp 0"
         )
         c4.grid(row=0, column=3, padx=SP_2, pady=SP_2, sticky="nsew")
 
-        # Card 5: Sesi Kasir & Operasional
+        # Card 5: Status Stok & Inventori
         c5 = self._create_metric_card(
-            grid, "OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
-            sub_key="shift_sub", sub_default="Station: POS-01"
+            grid, "PERSEDIAAN", "total_products", "0 Item Aktif", COLOR_PRIMARY,
+            sub_key="stock_sub", sub_default="Stok Kritis: 0"
         )
         c5.grid(row=0, column=4, padx=SP_2, pady=SP_2, sticky="nsew")
 
-        for c in range(5):
+        # Card 6: Sesi Kasir & Operasional
+        c6 = self._create_metric_card(
+            grid, "OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
+            sub_key="shift_sub", sub_default="Station: POS-01"
+        )
+        c6.grid(row=0, column=5, padx=SP_2, pady=SP_2, sticky="nsew")
+
+        for c in range(6):
             grid.columnconfigure(c, weight=1)
+
+    def _set_period(self, period):
+        if getattr(self, "current_period", "today") == period:
+            return
+        self.current_period = period
+        self._update_period_buttons()
+        self.load_data(force=True)
+
+    def _update_period_buttons(self):
+        cur = getattr(self, "current_period", "today")
+        for p_code, btn in getattr(self, "period_buttons", {}).items():
+            if p_code == cur:
+                btn.configure(bg=COLOR_PRIMARY, fg=TEXT_ON_DARK)
+            else:
+                btn.configure(bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
 
     def _create_metric_card(self, parent, title, main_key, default_val, accent_color, sub_key=None, sub_default=""):
         card = tk.Frame(
@@ -668,9 +712,10 @@ class DashboardView(tk.Frame):
         self._last_fetch_time = now
 
         store_id = client_config.get("store_id", 1)
+        period = getattr(self, "current_period", "today")
 
         def _fetch():
-            return api_client.get_dashboard_summary(store_id=store_id)
+            return api_client.get_dashboard_summary(store_id=store_id, period=period)
 
         def _update_ui(data):
             if not data or not self.winfo_exists():
@@ -679,25 +724,42 @@ class DashboardView(tk.Frame):
             now_str = datetime.now().strftime("%H:%M:%S")
             self.lbl_last_sync.configure(text=f"Diperbarui: {now_str} WIB")
 
+            period_lbl = data.get("period_label", "Hari Ini").upper()
+            if hasattr(self, "lbl_kpi_title"):
+                self.lbl_kpi_title.configure(text=f"INDIKATOR KINERJA UTAMA (KPI) - {period_lbl}")
+
             today_sales = data.get("today_sales", 0.0)
             today_trxs = data.get("today_transactions", 0)
             avg_basket = data.get("avg_basket_size", 0.0)
+            sales_growth = data.get("sales_growth_pct", 0.0)
+            growth_sign = "+" if sales_growth > 0 else ""
+            growth_str = f" ({growth_sign}{sales_growth}%)" if sales_growth != 0 else ""
 
             # 1. Update Card 1: Omset
             self.cards["today_sales"].configure(text=format_rupiah(today_sales))
             self.cards["today_sales_sub"].configure(
-                text=f"{today_trxs} Trx | Avg: {format_rupiah(avg_basket)}"
+                text=f"{today_trxs} Trx{growth_str} | Avg: {format_rupiah(avg_basket)}"
             )
 
-            # 2. Update Card 2: Retur Penjualan
+            # 2. Update Card 2: Laba Bersih
+            net_profit = data.get("net_profit", 0.0)
+            net_margin = data.get("net_margin_pct", 0.0)
+            cogs_val = data.get("total_cogs", 0.0)
+            if "net_profit" in self.cards:
+                self.cards["net_profit"].configure(text=format_rupiah(net_profit))
+                self.cards["net_profit_sub"].configure(
+                    text=f"Margin: {net_margin:.1f}% | HPP: {format_rupiah(cogs_val)}"
+                )
+
+            # 3. Update Card 3: Retur Penjualan
             today_return_amt = data.get("today_return_amount", 0.0)
             today_return_cnt = data.get("today_return_count", 0)
             self.cards["today_return"].configure(text=format_rupiah(today_return_amt))
             self.cards["today_return_sub"].configure(
-                text=f"{today_return_cnt} Kasus Retur Hari Ini"
+                text=f"{today_return_cnt} Kasus Retur"
             )
 
-            # 3. Update Card 3: Payment
+            # 4. Update Card 4: Payment
             cash_val = data.get("today_cash", 0)
             qris_val = data.get("today_qris", 0)
             self.cards["pay_breakdown_title"].configure(text=f"Tunai: {format_rupiah(cash_val)}")
@@ -705,24 +767,26 @@ class DashboardView(tk.Frame):
                 text=f"QRIS: {format_rupiah(qris_val)}"
             )
 
-            # 4. Update Card 4: Stock
+            # 5. Update Card 5: Stock & Expiry
             tot_prod = data.get("total_products", 0)
             low_stock = data.get("low_stock_count", 0)
+            exp_soon = data.get("expiring_soon_count", 0)
             self.cards["total_products"].configure(text=f"{tot_prod} Item")
+            exp_str = f" | Exp: {exp_soon}" if exp_soon > 0 else ""
             self.cards["stock_sub"].configure(
-                text=f"Kritis: {low_stock} Item"
+                text=f"Kritis: {low_stock}{exp_str}"
             )
 
-            # 5. Update Card 5: Shifts
+            # 6. Update Card 6: Shifts
             act_shifts = data.get("active_shifts", 0)
             self.cards["active_shifts"].configure(text=f"{act_shifts} Sesi Shift")
             self.cards["shift_sub"].configure(text="Station: POS-01 (Online)")
 
-            # 6. Draw Linear Hourly Chart
+            # 7. Draw Linear Hourly Chart
             hourly_list = data.get("hourly_sales", [])
             self.after(50, lambda: self._draw_hourly_chart(hourly_list))
 
-            # 7. Render Category Breakdown
+            # 8. Render Category Breakdown
             cat_list = data.get("category_sales", [])
             self._render_category_breakdown(cat_list, today_sales)
 

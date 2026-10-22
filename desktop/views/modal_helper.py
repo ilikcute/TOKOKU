@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+from typing import Union, Optional
 
 from desktop.styles import (
     BG_APP_CANVAS, BG_SURFACE_CARD, BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
@@ -164,3 +165,60 @@ class StandardModal(tk.Toplevel):
     def window(self):
         """Alias untuk mengembalikan instance toplevel window modal (kompatibilitas backward)."""
         return self
+
+
+# =============================================================================
+# STANDAR PESAN & ERROR USER-FRIENDLY (RAMAH KASIR & PENGGUNA)
+# =============================================================================
+def map_user_friendly_error(exc: Union[Exception, str]) -> str:
+    """
+    Memetakan exception teknis backend, jaringan, atau database
+    menjadi kalimat yang mudah dipahami oleh kasir dan operator toko.
+    """
+    raw = str(exc or "").strip()
+    raw_lower = raw.lower()
+
+    if (
+        "connection refused" in raw_lower
+        or "target machine actively refused" in raw_lower
+        or "failed to establish a new connection" in raw_lower
+        or "winerror 10061" in raw_lower
+    ):
+        return "Gagal terhubung ke Server Toko. Pastikan server lokal TOKOKU sedang aktif dan berjalan."
+    if "timed out" in raw_lower or "timeout" in raw_lower:
+        return "Koneksi ke server terputus karena batas waktu (timeout). Silakan periksa jaringan dan coba lagi."
+    if "401" in raw_lower or "unauthorized" in raw_lower:
+        return "Sesi login Anda telah berakhir atau tidak sah. Silakan login ulang."
+    if "403" in raw_lower or "forbidden" in raw_lower or "akses ditolak" in raw_lower:
+        return "Akses ditolak: Akun Anda tidak memiliki hak izin untuk melakukan aksi ini."
+    if "1062" in raw_lower or "duplicate" in raw_lower or "already exists" in raw_lower or "unique constraint" in raw_lower:
+        return "Data sudah terdaftar sebelumnya (duplikasi kode, barcode, atau nomor dokumen). Harap periksa kembali."
+    if "foreign key" in raw_lower or ("integrityerror" in raw_lower and "foreign" in raw_lower):
+        return "Gagal memproses data: Data ini masih terkait dengan catatan transaksi lain di sistem."
+    if "cannot be null" in raw_lower or "not null" in raw_lower:
+        return "Ada kolom isian wajib yang masih kosong. Harap lengkapi semua data sebelum menyimpan."
+
+    # Bersihkan prefix traceback Python agar tidak membingungkan kasir
+    for pfx in ("exception:", "runtimeerror:", "valueerror:", "httpexception:", "error:"):
+        if raw_lower.startswith(pfx):
+            raw = raw[len(pfx):].strip()
+            break
+
+    return raw or "Terjadi kendala pada sistem. Silakan coba kembali atau hubungi supervisor."
+
+
+def show_error(title: str, exc: Union[Exception, str], parent=None):
+    """Tampilkan dialog error seragam dengan pesan ramah kasir."""
+    msg = map_user_friendly_error(exc)
+    messagebox.showerror(title, msg, parent=parent)
+
+
+def show_warning(title: str, message: str, parent=None):
+    """Tampilkan dialog peringatan operasional (validasi form/pilihan) seragam."""
+    messagebox.showwarning(title, message, parent=parent)
+
+
+def show_info(title: str, message: str, parent=None):
+    """Tampilkan dialog informasi konfirmasi/keberhasilan seragam."""
+    messagebox.showinfo(title, message, parent=parent)
+

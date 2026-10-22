@@ -1,0 +1,79 @@
+import tkinter as tk
+import customtkinter as ctk
+from typing import Optional, Union, List, Dict, Any
+
+from desktop.styles import (
+    FONT_NAME,
+    BG_SURFACE_CARD,
+    TEXT_MUTED,
+    BORDER_DEFAULT,
+    COLOR_PRIMARY
+)
+from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_10, SP_12
+
+
+class KPICardMixin:
+    """
+    Mixin komponen terpadu untuk membuat kartu ringkasan metrik (KPI Card)
+    pada seluruh halaman laporan dan audit desktop TOKOKU.
+    """
+    def _create_kpi_card(
+        self,
+        parent,
+        col_idx: int = 0,
+        title: str = "",
+        default_val: str = "0",
+        text_color: str = COLOR_PRIMARY,
+        bg_pill: Optional[str] = None,
+        border_color: Optional[str] = None
+    ) -> tk.Label:
+        card = ctk.CTkFrame(
+            parent,
+            fg_color=BG_SURFACE_CARD,
+            corner_radius=8,
+            border_width=1,
+            border_color=border_color or BORDER_DEFAULT
+        )
+        card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
+
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_6)
+        inner.pack(fill="both", expand=True)
+
+        lbl_title = tk.Label(
+            inner,
+            text=title,
+            font=(FONT_NAME, 8, "bold"),
+            fg=TEXT_MUTED,
+            bg=BG_SURFACE_CARD
+        )
+        lbl_title.pack(anchor="w")
+
+        lbl_val = tk.Label(
+            inner,
+            text=default_val,
+            font=(FONT_NAME, 11, "bold"),
+            fg=text_color,
+            bg=BG_SURFACE_CARD
+        )
+        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
+        lbl_val.title_label = lbl_title
+        return lbl_val
+
+
+class SupplierResolverMixin:
+    """
+    Mixin terpadu untuk konversi label combobox supplier menjadi ID numerik
+    pada modul-modul pengadaan dan inventori.
+    """
+    def _resolve_supplier_id(self, supplier_label: Optional[str]) -> Optional[int]:
+        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier' atau kosong)."""
+        if not supplier_label or supplier_label in ("Semua Supplier", "-- Pilih Supplier --", ""):
+            return None
+        head = str(supplier_label).split("-", 1)[0].strip()
+        if head.isdigit():
+            return int(head)
+        suppliers = getattr(self, "suppliers", []) or []
+        for s in suppliers:
+            if isinstance(s, dict) and s.get("name") == supplier_label:
+                return s.get("id")
+        return None

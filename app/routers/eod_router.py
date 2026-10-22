@@ -398,6 +398,7 @@ def close_the_day(
     closing_no = f"Z-EOD-{payload.store_id}-{target_date.strftime('%Y%m%d')}"
 
     from sqlalchemy.exc import IntegrityError
+    je_id = None
     try:
         new_closing = DailyClosing(
             closing_no=closing_no,
@@ -434,13 +435,14 @@ def close_the_day(
 
         # ⚡ GL-001 (Milestone 2): Posting Batch Jurnal Penjualan EOD secara atomik
         try:
-            post_eod_batch(
+            je = post_eod_batch(
                 db=db,
                 store_id=payload.store_id,
                 closing_date=target_date,
                 daily_closing_id=new_closing.id,
                 user_id=current_user.id
             )
+            je_id = getattr(je, "id", None)
         except Exception as je_err:
             logger.error(f"[GL-EOD ERROR] Gagal membuat jurnal batch EOD: {je_err}")
             raise HTTPException(status_code=500, detail=f"Gagal posting jurnal EOD ke General Ledger: {je_err}")
@@ -481,7 +483,6 @@ def close_the_day(
     # ⚡ GEMINI.md Bab 6.2 Item 1: Arsip Jurnal Fisik Harian XLSX (best-effort pasca commit)
     try:
         from app.services.journal_service import export_eod_journal_archive
-        je_id = getattr(je, "id", None)
         arch_path = export_eod_journal_archive(db=db, store_id=payload.store_id, closing_date=target_date, journal_entry_id=je_id)
         if arch_path:
             logger.info(f"[EOD] Arsip fisik jurnal harian XLSX tersimpan: {arch_path}")
@@ -1039,6 +1040,17 @@ def close_the_month(
     # 7. Simpan Record MonthlyClosing dengan Proteksi Integritas Konkuren
     from sqlalchemy.exc import IntegrityError
     try:
+        closing_notes = payload.notes or ""
+        if unclosed_active_dates and getattr(payload, "force_unclosed_days", False):
+            unclosed_strs = [d.strftime("%Y-%m-%d") for d in unclosed_active_dates]
+            p_list = ", ".join(unclosed_strs[:5])
+            if len(unclosed_strs) > 5:
+                p_list += f" (+{len(unclosed_strs)-5} lainnya)"
+            user_lbl = current_user.username if (current_user and current_user.username) else f"UID#{current_user.id}"
+            force_tag = f"[FORCE_UNCLOSED_DAYS user={user_lbl} dates={p_list}]"
+            closing_notes = f"{force_tag} {closing_notes}".strip()
+            logger.warning(f"[EOM AUDIT] Tutup buku bulanan dipaksa lewat unclosed days: {force_tag}")
+
         new_m_closing = MonthlyClosing(
             closing_no=closing_no,
             store_id=payload.store_id,
@@ -1062,7 +1074,7 @@ def close_the_month(
             total_non_taxable_sales=float(total_non_taxable_sales),
             closed_by=current_user.id,
             status=ClosingStatusEnum.LOCKED,
-            notes=payload.notes
+            notes=closing_notes
         )
         db.add(new_m_closing)
         db.flush()

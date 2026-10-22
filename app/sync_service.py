@@ -365,13 +365,22 @@ def sync_offline_trxs_to_mysql():
         sqlite_db.commit()
 
         # 2. Sync Sesi Shift Offline
+        shift_id_map = {}
         offline_shifts = sqlite_db.query(ShiftLog).filter(ShiftLog.is_synced == False).all()
         for sh in offline_shifts:
-            exist = mysql_db.query(ShiftLog).filter(ShiftLog.shift_number == sh.shift_number).first()
+            exist = mysql_db.query(ShiftLog).filter(
+                ShiftLog.shift_number == sh.shift_number,
+                ShiftLog.register_no == sh.register_no
+            ).first()
             if not exist:
-                sh_dict = {col.name: getattr(sh, col.name) for col in ShiftLog.__table__.columns}
+                sh_dict = {col.name: getattr(sh, col.name) for col in ShiftLog.__table__.columns if col.name != "id"}
                 sh_dict["is_synced"] = True
-                mysql_db.add(ShiftLog(**sh_dict))
+                new_sh = ShiftLog(**sh_dict)
+                mysql_db.add(new_sh)
+                mysql_db.flush()
+                shift_id_map[sh.id] = new_sh.id
+            else:
+                shift_id_map[sh.id] = exist.id
             sh.is_synced = True
         mysql_db.commit()
         sqlite_db.commit()
@@ -385,6 +394,8 @@ def sync_offline_trxs_to_mysql():
             if not exist:
                 mov_dict = {col.name: getattr(mov, col.name) for col in CashMovement.__table__.columns if col.name != "id"}
                 mov_dict["is_synced"] = True
+                if mov.shift_id and mov.shift_id in shift_id_map:
+                    mov_dict["shift_id"] = shift_id_map[mov.shift_id]
                 mysql_db.add(CashMovement(**mov_dict))
             mov.is_synced = True
         mysql_db.commit()
@@ -397,6 +408,8 @@ def sync_offline_trxs_to_mysql():
             if not exist:
                 trx_dict = {col.name: getattr(trx, col.name) for col in Transaction.__table__.columns if col.name != "details"}
                 trx_dict["is_synced"] = True
+                if trx.shift_id and trx.shift_id in shift_id_map:
+                    trx_dict["shift_id"] = shift_id_map[trx.shift_id]
                 new_trx = Transaction(**trx_dict)
                 mysql_db.add(new_trx)
                 mysql_db.flush()

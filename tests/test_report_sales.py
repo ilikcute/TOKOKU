@@ -504,6 +504,7 @@ def test_report_sales_gui_modes_switching(root):
 def test_export_excel_details_and_items_modes(root):
     # Test details mode export
     view = ReportSalesView(root, initial_mode="details")
+    view._is_server_paginated = False
     view.filtered_data = [
         {
             "id": 1,
@@ -528,11 +529,20 @@ def test_export_excel_details_and_items_modes(root):
         with patch("tkinter.filedialog.asksaveasfilename", return_value=test_file_det), \
              patch("tkinter.messagebox.showinfo"):
             view.export_excel()
+            for _ in range(30):
+                if os.path.exists(test_file_det) and os.path.getsize(test_file_det) > 1000:
+                    break
+                time.sleep(0.1)
+                try:
+                    root.update()
+                except Exception:
+                    pass
             assert os.path.exists(test_file_det)
             assert os.path.getsize(test_file_det) > 1000
 
         # Test items mode export
         view.set_report_mode("items")
+        view._is_server_paginated = False
         view.filtered_data = [
             {
                 "product_id": 10,
@@ -556,6 +566,14 @@ def test_export_excel_details_and_items_modes(root):
         with patch("tkinter.filedialog.asksaveasfilename", return_value=test_file_items), \
              patch("tkinter.messagebox.showinfo"):
             view.export_excel()
+            for _ in range(30):
+                if os.path.exists(test_file_items) and os.path.getsize(test_file_items) > 1000:
+                    break
+                time.sleep(0.1)
+                try:
+                    root.update()
+                except Exception:
+                    pass
             assert os.path.exists(test_file_items)
             assert os.path.getsize(test_file_items) > 1000
 

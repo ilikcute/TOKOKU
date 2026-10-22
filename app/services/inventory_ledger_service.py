@@ -327,9 +327,9 @@ def generate_daily_stock_snapshot(
         oth_out = other_out_map.get(p_id, 0)
         tot_out = s_qty + p_ret_qty + dmg_qty + op_deficit + tf_out + oth_out
 
-        closing_qty = max(0, opening_qty + tot_in - tot_out)
+        closing_qty = opening_qty + tot_in - tot_out
         next_prev_map[p_id] = closing_qty
-        cost_val = float(closing_qty) * buy_p
+        cost_val = float(max(0, closing_qty)) * buy_p
 
         # Upsert record daily balance (O(1) memory lookup)
         rec = existing_rec_map.get(p_id)
@@ -517,8 +517,8 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
             rec.other_out_qty = d["oth_out"]
             rec.total_out_qty = tot_out
 
-            rec.closing_qty = max(0, rec.opening_qty + tot_in - tot_out)
-            rec.total_cost_value = float(rec.closing_qty) * float(rec.buy_price or 0.0)
+            rec.closing_qty = rec.opening_qty + tot_in - tot_out
+            rec.total_cost_value = float(max(0, rec.closing_qty)) * float(rec.buy_price or 0.0)
             rec.updated_at = now
             updated_count += 1
         else:
@@ -531,7 +531,7 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
                 DailyStockBalance.balance_date == prev_date
             ).first()
             op_qty = prev_b[0] if prev_b else 0
-            cl_qty = max(0, op_qty + tot_in - tot_out)
+            cl_qty = op_qty + tot_in - tot_out
             db.add(DailyStockBalance(
                 store_id=store_id,
                 product_id=pid,
@@ -1002,7 +1002,7 @@ def get_stock_card_report(
             "type_label": t_label,
             "qty_in": qty_in,
             "qty_out": qty_out,
-            "running_balance": max(0, running_qty),
+            "running_balance": running_qty,
             "notes": m.notes or "-",
             "user_name": user_name
         })
@@ -1022,8 +1022,8 @@ def get_stock_card_report(
         "opening_balance": opening_balance,
         "total_in": total_in,
         "total_out": total_out,
-        "closing_balance": max(0, running_qty),
-        "total_cost_value": max(0, running_qty) * float(
+        "closing_balance": running_qty,
+        "total_cost_value": float(max(0, running_qty)) * float(
             (db.query(ProductAvgCost.avg_cost).filter(
                 ProductAvgCost.store_id == store_id,
                 ProductAvgCost.product_id == product.id

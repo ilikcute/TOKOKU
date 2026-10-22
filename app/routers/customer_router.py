@@ -418,7 +418,7 @@ def adjust_customer_points(
     if delta > 0:
         cust.lifetime_points += delta
 
-    log_note = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] Penyesuaian poin ({'+' if delta > 0 else ''}{delta}): {payload.reason}"
+    log_note = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] Penyesuaian poin ({'+' if delta > 0 else ''}{delta}) oleh {current_user.username}: {payload.reason}"
     cust.notes = (cust.notes or "") + log_note
     cust.updated_at = datetime.now()
 
@@ -459,9 +459,9 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
     cust.total_spent = total_spent
     cust.total_transactions = total_count
     cust.last_transaction_date = last_dt
-    if (cust.points_balance or 0) == 0 and trx_points > 0:
+    if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
         cust.points_balance = trx_points
-        cust.lifetime_points = max(cust.lifetime_points or 0, trx_points)
+        cust.lifetime_points = trx_points
     elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
         pts_diff = trx_points - (cust.lifetime_points or 0)
         cust.points_balance = (cust.points_balance or 0) + pts_diff

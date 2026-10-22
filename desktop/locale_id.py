@@ -210,3 +210,109 @@ def parse_rupiah_input(raw: Optional[Union[int, float, str]]) -> float:
     return -value if negative else value
 
 
+# ⚡ SATUAN YANG MENGIZINKAN PECAHAN DESIMAL (BERAT, VOLUME, PANJANG)
+DECIMAL_UNITS = {
+    "KG", "KILOGRAM", "G", "GRAM", "LTR", "LITER", "L",
+    "ML", "MILLILITER", "M", "METER", "CM"
+}
+
+def is_decimal_unit(unit: Optional[str]) -> bool:
+    """Cek apakah satuan barang mengizinkan pecahan desimal (berat, volume, panjang)."""
+    if not unit:
+        return False
+    u = str(unit).strip().upper()
+    return u in DECIMAL_UNITS
+
+
+def parse_qty_input(
+    raw: Optional[Union[int, float, str]],
+    unit: Optional[str] = None,
+    allow_decimal: Optional[bool] = None,
+    min_value: Optional[float] = 0.0,
+    max_value: Optional[float] = None,
+    default: Optional[Union[int, float]] = None
+) -> Union[int, float]:
+    """
+    Urai input kuantitas barang dari user dengan perlindungan desimal sesuai satuan:
+    - Satuan curah/timbang/ukur (KG, GRAM, LTR, METER): mengizinkan desimal (misal 1,5 atau 0,75).
+    - Satuan kemasan utuh (PCS, DUS, BOTOL, dll.): WAJIB bilangan bulat. Input pecahan desimal
+      (misal 2,5 pcs) ditolak dengan ValueError yang jelas dan tidak diubah menjadi 25.
+    - Mencegah inflasi angka 10x-100x akibat .replace('.', '').replace(',', '').
+
+    Contoh:
+    - parse_qty_input("2,5", unit="KG")   -> 2.5
+    - parse_qty_input("0,75", unit="LTR") -> 0.75
+    - parse_qty_input("25", unit="PCS")   -> 25
+    - parse_qty_input("2,5", unit="PCS")  -> ValueError ("Satuan 'PCS' adalah satuan hitungan utuh...")
+    - parse_qty_input("1.000", unit="PCS")-> 1000
+    """
+    if raw is None or str(raw).strip() == "":
+        if default is not None:
+            return default
+        raise ValueError("Jumlah kuantitas tidak boleh kosong.")
+
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        num_val = float(raw)
+    else:
+        text = str(raw).strip().replace(" ", "").replace("_", "")
+        if not text:
+            if default is not None:
+                return default
+            raise ValueError("Jumlah kuantitas tidak boleh kosong.")
+
+        negative = text.startswith("-")
+        if negative:
+            text = text[1:]
+        elif text.startswith("+"):
+            text = text[1:]
+
+        has_dot = "." in text
+        has_comma = "," in text
+
+        try:
+            if has_dot and has_comma:
+                dec_sep = "," if text.rfind(",") > text.rfind(".") else "."
+                thou_sep = "." if dec_sep == "," else ","
+                head, _, tail_digits = text.rpartition(dec_sep)
+                clean_head = head.replace(thou_sep, "")
+                num_val = float(f"{clean_head}.{tail_digits}")
+            elif has_dot or has_comma:
+                sep = "." if has_dot else ","
+                parts = text.split(sep)
+                if len(parts) == 2:
+                    dec_allowed = allow_decimal if allow_decimal is not None else is_decimal_unit(unit)
+                    if sep == "." and len(parts[1]) == 3 and not dec_allowed:
+                        num_val = float(parts[0] + parts[1])
+                    elif sep == "," and len(parts[1]) == 3 and not dec_allowed:
+                        num_val = float(parts[0] + parts[1])
+                    else:
+                        num_val = float(f"{parts[0]}.{parts[1]}")
+                else:
+                    num_val = float("".join(parts))
+            else:
+                num_val = float(text)
+        except ValueError:
+            raise ValueError(f"Format kuantitas tidak valid: '{raw}'")
+
+        if negative:
+            num_val = -num_val
+
+    dec_allowed = allow_decimal if allow_decimal is not None else is_decimal_unit(unit)
+    if not dec_allowed:
+        if not num_val.is_integer():
+            u_lbl = unit or "PCS"
+            raise ValueError(
+                f"Satuan '{u_lbl}' adalah satuan hitungan utuh. Input tidak boleh menggunakan pecahan desimal ({raw})."
+            )
+        result = int(num_val)
+    else:
+        result = int(num_val) if num_val.is_integer() else round(num_val, 3)
+
+    if min_value is not None and result < min_value:
+        raise ValueError(f"Jumlah kuantitas minimal adalah {min_value}.")
+    if max_value is not None and result > max_value:
+        raise ValueError(f"Jumlah kuantitas maksimal adalah {max_value}.")
+
+    return result
+
+

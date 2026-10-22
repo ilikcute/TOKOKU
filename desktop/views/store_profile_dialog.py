@@ -203,10 +203,10 @@ class StoreProfileDialog(StandardModal):
         self.cb_status.current(0)
 
         # ACTION BUTTON IN BOTTOM BAR
-        btn_save = create_btn_save(
+        self.btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Profil Toko", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(SP_8, SP_0))
+        self.btn_save.pack(side="right", padx=(SP_8, SP_0))
 
     def _load_stores_data(self):
         def _fetch():
@@ -273,6 +273,9 @@ class StoreProfileDialog(StandardModal):
             self._fill_store_form(self.stores_list[idx])
 
     def _do_save(self):
+        if getattr(self, "_is_saving", False):
+            return
+
         code = self.ent_code.get().strip().upper()
         name = self.ent_name.get().strip()
         st_type = "WAREHOUSE" if "WAREHOUSE" in self.cb_type.get() else "STORE"
@@ -303,33 +306,51 @@ class StoreProfileDialog(StandardModal):
         client_config["store_phone"] = phone
         save_client_config(client_config)
 
+        self._is_saving = True
+        if hasattr(self, "btn_save"):
+            self.btn_save.configure(state="disabled")
+
         if self.selected_store:
             # Update existing store
             def _task():
-                return api_client.update_store(self.selected_store["id"], payload)
+                try:
+                    return api_client.update_store(self.selected_store["id"], payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 messagebox.showinfo("Sukses", f"Profil Toko '{name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
                     self.on_saved(payload)
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal memperbarui profil toko: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         else:
             # Create new store
             def _task():
-                return api_client.create_store(payload)
+                try:
+                    return api_client.create_store(payload)
+                finally:
+                    self._is_saving = False
 
             def _on_done(res):
+                self._is_saving = False
                 messagebox.showinfo("Sukses", f"Cabang Toko baru '{name}' ({code}) berhasil ditambahkan!", parent=self.master)
                 if self.on_saved:
                     self.on_saved(payload)
                 self.close_modal()
 
             def _on_err(e):
+                self._is_saving = False
+                if hasattr(self, "btn_save"):
+                    self.btn_save.configure(state="normal")
                 messagebox.showerror("Error", f"Gagal menambahkan cabang toko: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

@@ -96,6 +96,25 @@ def clean_memory_and_gc():
 
 
 @pytest.fixture(autouse=True)
+def _mock_tkinter_messageboxes():
+    """Mencegah dialog modal messagebox menggantung proses pengujian."""
+    from unittest.mock import patch
+    try:
+        import tkinter.messagebox as mb
+    except ImportError:
+        yield
+        return
+
+    with patch.object(mb, "showinfo", return_value="ok"), \
+         patch.object(mb, "showwarning", return_value="ok"), \
+         patch.object(mb, "showerror", return_value="ok"), \
+         patch.object(mb, "askyesno", return_value=True), \
+         patch.object(mb, "askokcancel", return_value=True), \
+         patch.object(mb, "askquestion", return_value="yes"):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _stabilize_ppn_rate_for_gui():
     """
     ⚡ PPN-001 (FASE 3): layar kasir & modul label rak mengambil tarif PPN dari
@@ -128,8 +147,10 @@ def isolated_test_database():
 
     import app.database as database
     import app.models  # noqa: F401
+    import app.migrations as migrations
 
     database.Base.metadata.create_all(bind=database.engine)
+    migrations.ensure_orm_columns_exist(database.engine)
 
     # Fast table truncation without dropping the entire database schema
     with database.engine.begin() as conn:

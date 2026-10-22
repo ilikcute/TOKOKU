@@ -195,11 +195,10 @@ class StationConfigDialog(StandardModal):
         super().destroy()
 
     def _build_ui(self):
-        # 1. BOTTOM ACTION TOOLBAR
-        btn_save = create_btn_save(
+        self.btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Konfigurasi Station", size="sm", command=self._do_save_station
         )
-        btn_save.pack(side="right", padx=(SP_0, SP_10))
+        self.btn_save.pack(side="right", padx=(SP_0, SP_10))
 
         btn_set_active = create_btn_primary(
             self.bottom_bar, text="Set Station Ini Sebagai Terminal Lokal", size="sm", command=self._apply_local_station
@@ -589,6 +588,9 @@ class StationConfigDialog(StandardModal):
                 self._fill_form(t)
 
     def _do_save_station(self):
+        if getattr(self, "_is_saving", False):
+            return
+
         code = self.ent_code.get().strip().upper()
         name = self.ent_name.get().strip()
 
@@ -625,13 +627,29 @@ class StationConfigDialog(StandardModal):
             "notes": notes
         }
 
+        self._is_saving = True
+        if hasattr(self, "btn_save"):
+            self.btn_save.configure(state="disabled")
+
+        def _reset_saving():
+            self._is_saving = False
+            if hasattr(self, "btn_save") and self.winfo_exists():
+                try:
+                    self.btn_save.configure(state="normal")
+                except Exception:
+                    pass
+
         def _task():
-            if self.selected_terminal:
-                return api_client.update_terminal(self.selected_terminal["id"], payload)
-            else:
-                return api_client.create_terminal(payload)
+            try:
+                if self.selected_terminal:
+                    return api_client.update_terminal(self.selected_terminal["id"], payload)
+                else:
+                    return api_client.create_terminal(payload)
+            finally:
+                self._is_saving = False
 
         def _on_done(saved_res):
+            _reset_saving()
             if not self.winfo_exists(): return
 
             # Jika opsi apply local aktif, simpan ke station_config.json
@@ -662,9 +680,11 @@ class StationConfigDialog(StandardModal):
             self._load_initial_data()
 
         def _on_err(e):
+            _reset_saving()
             messagebox.showerror("Error Simpan", f"Gagal menyimpan konfigurasi station: {e}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
 
     def _apply_local_station(self):
         code = self.ent_code.get().strip().upper()

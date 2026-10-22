@@ -1037,6 +1037,8 @@ class GoodsReceiptDetail(Base):
     subtotal = Column(Numeric(15, 2), default=0.00)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     notes = Column(String(255), nullable=True)
+    batch_no = Column(String(50), nullable=True, index=True)
+    expiry_date = Column(Date, nullable=True, index=True)
 
     receipt = relationship("GoodsReceipt", back_populates="details")
     product = relationship("Product")

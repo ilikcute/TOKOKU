@@ -7,8 +7,11 @@ from desktop.config import client_config
 
 @pytest.fixture(scope="module")
 def tk_root():
-    root = tk.Tk()
-    root.withdraw()
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as e:
+        pytest.skip(f"Tkinter display not available: {e}")
     yield root
     try:
         root.destroy()

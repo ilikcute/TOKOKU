@@ -776,6 +776,34 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="sqlite"
         ),
+        MigrationStep(
+            "MIG-165-MYSQL",
+            "Add batch_no and expiry_date to goods_receipt_details (MySQL)",
+            """
+            ALTER TABLE goods_receipt_details
+            ADD COLUMN batch_no VARCHAR(50) NULL,
+            ADD COLUMN expiry_date DATE NULL,
+            ADD INDEX idx_grd_expiry (expiry_date),
+            ADD INDEX idx_grd_batch (batch_no);
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-165-SQLITE",
+            "Add batch_no and expiry_date to goods_receipt_details (SQLite)",
+            """
+            ALTER TABLE goods_receipt_details ADD COLUMN batch_no VARCHAR(50) NULL;
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-165-SQLITE-2",
+            "Add expiry_date to goods_receipt_details (SQLite)",
+            """
+            ALTER TABLE goods_receipt_details ADD COLUMN expiry_date DATE NULL;
+            """,
+            dialect="sqlite"
+        ),
     ]
     return steps
 

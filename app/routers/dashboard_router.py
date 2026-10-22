@@ -8,7 +8,8 @@ from app.database import get_db
 from app.models import (
     Transaction, TransactionDetail, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
-    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn
+    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, CashMovement, CashMovementEnum,
+    GoodsReceiptDetail
 )
 from app.auth import require_permission
 from app.utils.timezone import get_today_wib
@@ -18,21 +19,42 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 @router.get("/summary")
 def get_dashboard_summary(
     store_id: Optional[int] = None,
+    period: Optional[str] = Query("today", regex="^(today|week|month)$"),
     current_user: User = Depends(require_permission("dashboard_analytics")),
     db: Session = Depends(get_db)
 ):
-    today = date.today()
+    today = get_today_wib()
     today_start = datetime.combine(today, datetime.min.time())
     tomorrow_start = today_start + timedelta(days=1)
 
-    # 1. SQL-004: Server-Side SQL Aggregation Transaksi Hari Ini (Strictly Today)
-    # ⚡ PERF-004: Konsolidasi 3 query (normal, retur, payment-method) menjadi SATU query
-    # dengan conditional aggregation (CASE WHEN). Semua tiga scan tabel transactions
-    # dengan range filter tanggal yang sama, jadi menggabungkannya menghemat 2 penuh
-    # round-trip + 2x scan/serial parse.
+    if period == "week":
+        period_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
+        period_end = tomorrow_start
+        period_label = "7 Hari Terakhir"
+        prior_start = datetime.combine(today - timedelta(days=13), datetime.min.time())
+        prior_end = period_start
+        prior_label = "7 Hari Sebelumnya"
+    elif period == "month":
+        period_start = datetime.combine(today.replace(day=1), datetime.min.time())
+        period_end = tomorrow_start
+        period_label = "Bulan Ini"
+        days_so_far = max(1, (today - period_start.date()).days + 1)
+        prior_end = period_start
+        prior_start = prior_end - timedelta(days=days_so_far)
+        prior_label = "Bulan Lalu"
+    else:
+        period = "today"
+        period_start = today_start
+        period_end = tomorrow_start
+        period_label = "Hari Ini"
+        prior_start = datetime.combine(today - timedelta(days=1), datetime.min.time())
+        prior_end = today_start
+        prior_label = "Kemarin"
+
+    # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
     base_filter = [
-        Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start,
+        Transaction.created_at >= period_start,
+        Transaction.created_at < period_end,
     ]
     if store_id:
         base_filter.append(Transaction.store_id == store_id)
@@ -97,45 +119,46 @@ def get_dashboard_summary(
     today_qris = float(aggreg_stats.qris_tot) if aggreg_stats else 0.0
     today_edc = float(aggreg_stats.edc_tot) if aggreg_stats else 0.0
 
-    # 2. Hourly Sales Distribution Hari Ini via SQL extract('hour')
-    hour_expr = extract('hour', Transaction.created_at)
-    hourly_query = db.query(
-        hour_expr.label("h"),
-        func.coalesce(func.sum(Transaction.grand_total), 0).label("sales"),
-        func.count(Transaction.id).label("cnt")
-    ).filter(
-        Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start,
-        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
-        Transaction.grand_total >= 0
-    )
-    if store_id:
-        hourly_query = hourly_query.filter(Transaction.store_id == store_id)
-    hourly_rows = hourly_query.group_by(hour_expr).all()
-    hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
-    for r in hourly_rows:
-        h_val = int(r.h) if r.h is not None else -1
-        if h_val in hourly_dict:
-            hourly_dict[h_val]["sales"] = float(r.sales or 0.0)
-            hourly_dict[h_val]["count"] = int(r.cnt or 0)
-    hourly_sales = list(hourly_dict.values())
+    # 2. Hourly Sales Distribution (Hanya jika periode == 'today')
+    hourly_sales = []
+    if period == "today":
+        hour_expr = extract('hour', Transaction.created_at)
+        hourly_query = db.query(
+            hour_expr.label("h"),
+            func.coalesce(func.sum(Transaction.grand_total), 0).label("sales"),
+            func.count(Transaction.id).label("cnt")
+        ).filter(
+            Transaction.created_at >= period_start,
+            Transaction.created_at < period_end,
+            Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+            Transaction.grand_total >= 0
+        )
+        if store_id:
+            hourly_query = hourly_query.filter(Transaction.store_id == store_id)
+        hourly_rows = hourly_query.group_by(hour_expr).all()
+        hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
+        for r in hourly_rows:
+            h_val = int(r.h) if r.h is not None else -1
+            if h_val in hourly_dict:
+                hourly_dict[h_val]["sales"] = float(r.sales or 0.0)
+                hourly_dict[h_val]["count"] = int(r.cnt or 0)
+        hourly_sales = list(hourly_dict.values())
 
-    # 3. Daily Trend 7 Hari Terakhir
-    # ⚡ PERF-004: Ganti func.date(created_at) anti-pattern (yang NULL-kan index
-    # pada kolom created_at) dengan range filtering per-hari via BETWEEN. Karena
-    # sudah ada index pada created_at, ini membuat 7 aggregates memakai index
-    # alih-alih melakukan full-table + date() scan pada seluruh kolom.
-    # ⚡ PERF-006: Konsolidasi 7 query harian (loop Python) menjadi SATU query
-    # agregasi GROUP BY per-tanggal, sehingga hanya 1 round-trip ke database
-    # alih-alih 7. Range filter 7 hari tetap memakai index created_at.
-    seven_days_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
+    # 3. Daily Trend Sesuai Periode
+    if period == "month":
+        trend_days = max(1, (today - period_start.date()).days + 1)
+        trend_start = period_start
+    else:
+        trend_days = 7
+        trend_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
+
     day_key = func.date(Transaction.created_at).label("d")
     trend_query = db.query(
         day_key,
         func.coalesce(func.sum(Transaction.grand_total), 0).label("total_sales"),
         func.count(Transaction.id).label("total_count")
     ).filter(
-        Transaction.created_at >= seven_days_start,
+        Transaction.created_at >= trend_start,
         Transaction.created_at < tomorrow_start
     )
     if store_id:
@@ -147,20 +170,20 @@ def get_dashboard_summary(
     }
 
     daily_trend = []
-    for i in range(7):
-        d = (today - timedelta(days=6)) + timedelta(days=i)
+    for i in range(trend_days):
+        d = trend_start.date() + timedelta(days=i)
         d_lbl = d.strftime("%d/%m")
         s_val, c_val = trend_data.get(d, (0.0, 0))
         daily_trend.append({"date": d_lbl, "full_date": d.strftime("%Y-%m-%d"), "sales": s_val, "count": c_val})
 
-    # 4. Breakdown Metode Pembayaran Hari Ini
+    # 4. Breakdown Metode Pembayaran
     payment_breakdown = [
         {"method": "CASH (Tunai)", "code": "CASH", "total": today_cash, "pct": round(today_cash / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#059669"},
         {"method": "QRIS Dinamis", "code": "QRIS", "total": today_qris, "pct": round(today_qris / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#0284c7"},
         {"method": "Debit / EDC", "code": "EDC", "total": today_edc, "pct": round(today_edc / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#d97706"},
     ]
 
-    # 5. Distribusi Penjualan Kategori Hari Ini (Strictly Today)
+    # 5. Distribusi Penjualan Kategori
     cat_query = db.query(
         func.coalesce(Category.name, "Umum / Non-Kategori").label("cat_name"),
         func.sum(TransactionDetail.subtotal).label("revenue")
@@ -169,8 +192,8 @@ def get_dashboard_summary(
      .outerjoin(Category, Product.category_id == Category.id)\
      .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .filter(
-         Transaction.created_at >= today_start,
-         Transaction.created_at < tomorrow_start
+         Transaction.created_at >= period_start,
+         Transaction.created_at < period_end
      )
     if store_id:
         cat_query = cat_query.filter(Transaction.store_id == store_id)
@@ -224,8 +247,8 @@ def get_dashboard_summary(
      .join(TransactionDetail, Product.id == TransactionDetail.product_id)\
      .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .filter(
-         Transaction.created_at >= today_start,
-         Transaction.created_at < tomorrow_start
+         Transaction.created_at >= period_start,
+         Transaction.created_at < period_end
      )
     if store_id:
         top_selling = top_selling.filter(Transaction.store_id == store_id)
@@ -247,10 +270,10 @@ def get_dashboard_summary(
             "pct": pct
         })
 
-    # 11. Transaksi Terakhir Hari Ini (Strictly Today)
+    # 11. Transaksi Terakhir Sesuai Periode
     recent_trxs_query = db.query(Transaction).filter(
-        Transaction.created_at >= today_start,
-        Transaction.created_at < tomorrow_start
+        Transaction.created_at >= period_start,
+        Transaction.created_at < period_end
     )
     if store_id:
         recent_trxs_query = recent_trxs_query.filter(Transaction.store_id == store_id)
@@ -275,8 +298,96 @@ def get_dashboard_summary(
             "grand_total": float(t.grand_total)
         })
 
+    # 12. Perbandingan Periode Sebelumnya (Growth Analysis)
+    prior_filter = [
+        Transaction.created_at >= prior_start,
+        Transaction.created_at < prior_end,
+    ]
+    if store_id:
+        prior_filter.append(Transaction.store_id == store_id)
+
+    prior_stats = db.query(
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0), Transaction.grand_total),
+                else_=0
+            )
+        ), 0).label("tot_sales"),
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0), 1),
+                else_=0
+            )
+        ), 0).label("tot_count"),
+    ).filter(*prior_filter).first()
+
+    prior_sales = float(prior_stats.tot_sales) if prior_stats else 0.0
+    prior_count = int(prior_stats.tot_count) if prior_stats else 0
+
+    sales_growth_pct = round(((today_sales - prior_sales) / prior_sales * 100), 1) if prior_sales > 0 else 0.0
+    trx_growth_pct = round(((normal_trxs_count - prior_count) / prior_count * 100), 1) if prior_count > 0 else 0.0
+
+    # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih
+    cogs_query = db.query(
+        func.coalesce(func.sum(
+            func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))
+        ), 0)
+    ).select_from(TransactionDetail)\
+     .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
+     .join(Product, TransactionDetail.product_id == Product.id)\
+     .filter(
+         Transaction.created_at >= period_start,
+         Transaction.created_at < period_end,
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"])
+     )
+    if store_id:
+        cogs_query = cogs_query.filter(Transaction.store_id == store_id)
+    total_cogs = float(cogs_query.scalar() or 0.0)
+
+    # Beban operasional toko dari cash movement
+    exp_query = db.query(
+        func.coalesce(func.sum(CashMovement.amount), 0)
+    ).join(ShiftLog, CashMovement.shift_id == ShiftLog.id)\
+     .filter(
+         CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
+         CashMovement.created_at >= period_start,
+         CashMovement.created_at < period_end
+     )
+    if store_id:
+        exp_query = exp_query.filter(ShiftLog.store_id == store_id)
+    operating_expenses = float(exp_query.scalar() or 0.0)
+
+    gross_profit = max(0.0, today_sales - total_cogs)
+    gross_margin_pct = round((gross_profit / today_sales * 100), 1) if today_sales > 0 else 0.0
+    net_profit = gross_profit - operating_expenses
+    net_margin_pct = round((net_profit / today_sales * 100), 1) if today_sales > 0 else 0.0
+
+    # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari)
+    expiring_soon_count = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
+        .filter(
+            GoodsReceiptDetail.expiry_date.isnot(None),
+            GoodsReceiptDetail.expiry_date >= today,
+            GoodsReceiptDetail.expiry_date <= today + timedelta(days=30)
+        ).scalar() or 0
+
     return {
         "today_date": today.strftime("%d %B %Y"),
+        "period": period,
+        "period_label": period_label,
+        "prior_period_label": prior_label,
+        "sales_growth_pct": sales_growth_pct,
+        "trx_growth_pct": trx_growth_pct,
+        "prior_sales": prior_sales,
+        "prior_count": prior_count,
+        "total_cogs": round(total_cogs, 2),
+        "gross_profit": round(gross_profit, 2),
+        "gross_margin_pct": gross_margin_pct,
+        "operating_expenses": round(operating_expenses, 2),
+        "net_profit": round(net_profit, 2),
+        "net_margin_pct": net_margin_pct,
+        "expiring_soon_count": int(expiring_soon_count),
         "today_sales": today_sales,
         "today_return_amount": today_return_amount,
         "today_return_count": today_return_count,
@@ -724,6 +835,85 @@ def get_cashier_audit_analysis(
             "total_void_amount": round(total_void_amount, 2),
             "total_void_count": total_void_count,
             "high_risk_cashiers": high_risk_count
+        },
+        "items": items
+    }
+
+
+@router.get("/analytics/expiring-batches")
+def get_expiring_batches_report(
+    store_id: Optional[int] = None,
+    days_threshold: int = Query(30, ge=1, le=180),
+    current_user: User = Depends(require_permission(["dashboard_analytics", "inventory_stock_view"])),
+    db: Session = Depends(get_db)
+):
+    """
+    ⚠️ Laporan Batch Produk Mendekati Tanggal Kedaluwarsa (Near Expiry Alert).
+    Memantau penerimaan barang dengan sisa waktu <= N hari untuk diskon clearance / retur supplier.
+    """
+    today = get_today_wib()
+    max_expiry = today + timedelta(days=days_threshold)
+
+    query = db.query(
+        Product.id.label("product_id"),
+        Product.barcode.label("barcode"),
+        Product.name.label("name"),
+        Category.name.label("category_name"),
+        Unit.name.label("unit_name"),
+        GoodsReceiptDetail.batch_no,
+        GoodsReceiptDetail.expiry_date,
+        GoodsReceiptDetail.received_qty,
+        GoodsReceiptDetail.buy_price,
+        func.coalesce(ProductStock.stock_qty, 0).label("current_stock")
+    ).select_from(GoodsReceiptDetail)\
+     .join(Product, GoodsReceiptDetail.product_id == Product.id)\
+     .outerjoin(Category, Product.category_id == Category.id)\
+     .outerjoin(Unit, Product.unit_id == Unit.id)\
+     .outerjoin(ProductStock, Product.id == ProductStock.product_id)\
+     .filter(
+         GoodsReceiptDetail.expiry_date.isnot(None),
+         GoodsReceiptDetail.expiry_date <= max_expiry
+     )
+
+    if store_id:
+        query = query.filter(ProductStock.warehouse_store_id == store_id)
+
+    rows = query.order_by(GoodsReceiptDetail.expiry_date.asc()).limit(100).all()
+
+    items = []
+    total_at_risk_value = 0.0
+
+    for r in rows:
+        exp_date = r.expiry_date
+        days_left = (exp_date - today).days if exp_date else 0
+        stock = int(r.current_stock or 0)
+        cost = float(r.buy_price or 0.0)
+        risk_val = round(stock * cost, 2)
+        total_at_risk_value += risk_val
+
+        status_label = "EXPIRED" if days_left < 0 else ("KRITIS (<7 hr)" if days_left <= 7 else "PERINGATAN")
+
+        items.append({
+            "product_id": r.product_id,
+            "barcode": r.barcode,
+            "name": r.name,
+            "category": r.category_name or "Umum",
+            "unit": r.unit_name or "PCS",
+            "batch_no": r.batch_no or "-",
+            "expiry_date": exp_date.strftime("%Y-%m-%d") if exp_date else "-",
+            "days_left": days_left,
+            "stock_qty": stock,
+            "unit_cost": cost,
+            "at_risk_value": risk_val,
+            "status": status_label
+        })
+
+    return {
+        "as_of_date": today.strftime("%Y-%m-%d"),
+        "days_threshold": days_threshold,
+        "summary": {
+            "total_expiring_batches": len(items),
+            "total_at_risk_value": round(total_at_risk_value, 2)
         },
         "items": items
     }

@@ -279,6 +279,18 @@ ICON_EXPORT = ACTION_ICON_EXPORT
 ICON_SEARCH = ACTION_ICON_SEARCH
 ICON_CLOSE = ACTION_ICON_CLOSE
 
+# Standar Label Aksi Tunggal Resmi TOKOKU (Konsistensi Bahasa Indonesia)
+LABEL_SAVE = "Simpan"
+LABEL_CANCEL = "Batal"
+LABEL_DELETE = "Hapus"
+LABEL_ADD = "Tambah"
+LABEL_EDIT = "Edit"
+LABEL_REFRESH = "Segarkan"
+LABEL_PRINT = "Cetak"
+LABEL_EXPORT = "Ekspor Excel"
+LABEL_SEARCH = "Cari"
+LABEL_CLOSE = "Tutup"
+
 
 def format_action_text(icon: str = "", text: str = "", default_verb: str = "") -> str:
     """

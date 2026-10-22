@@ -1219,6 +1219,24 @@ def create_goods_receipt(
             else:
                 target_tax_percent = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
 
+            # Validasi Barang & Sisa PO (Mencegah kelebihan terima dan barang liar)
+            po_items_map = {det.product_id: det for det in po.details}
+            for itm in payload.items:
+                po_det = po_items_map.get(itm.product_id)
+                prod = products_map.get(itm.product_id)
+                prod_label = prod.name if prod else f"ID {itm.product_id}"
+                if not po_det:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
+                    )
+                rem_qty = max(0, po_det.ordered_qty - po_det.received_qty)
+                if itm.received_qty > rem_qty:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Jumlah penerimaan ({itm.received_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
+                    )
+
             items_calc_input = []
             for itm in payload.items:
                 b_price = itm.buy_price or 0.0

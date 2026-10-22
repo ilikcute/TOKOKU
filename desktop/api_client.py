@@ -1076,8 +1076,19 @@ class APIClient:
         return self.request("POST", "/api/inventory/recalculate", params=params, timeout=eff_timeout)
 
     # --- DASHBOARD SUMMARY ---
-    def get_dashboard_summary(self, store_id=None):
-        return self.request("GET", "/api/dashboard/summary", params={"store_id": store_id})
+    def get_dashboard_summary(self, store_id=None, period="today"):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        if period:
+            params["period"] = period
+        return self.request("GET", "/api/dashboard/summary", params=params or None)
+
+    def get_expiring_batches(self, store_id=None, days_threshold=30):
+        params = {"days_threshold": days_threshold}
+        if store_id:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/dashboard/analytics/expiring-batches", params=params)
 
     def get_abc_analysis(self, store_id=None, start_date=None, end_date=None, category_id=None):
         params = {}

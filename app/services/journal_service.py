@@ -11,6 +11,7 @@ Mengimplementasikan sistem akuntansi pembukuan berpasangan (Double-Entry):
 =============================================================================
 """
 
+import os
 import logging
 import time
 import uuid
@@ -1781,7 +1782,8 @@ def export_eod_journal_archive(
         ws["A1"].font = font_title
         ws["A1"].alignment = align_left
 
-        status_str = je.status.value if hasattr(je.status, "value") else str(je.status or "POSTED")
+        status_val = getattr(je, "status", "POSTED")
+        status_str = status_val.value if hasattr(status_val, "value") else str(status_val or "POSTED")
         ws.merge_cells("A2:F2")
         ws["A2"] = (
             f"Nomor Jurnal: {je.entry_no} | Toko ID: {store_id} | Tanggal Tutup: {closing_date.strftime('%Y-%m-%d')} | "

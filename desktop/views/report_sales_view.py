@@ -389,7 +389,10 @@ class SalesDetailModal(tk.Toplevel):
             if res and self.winfo_exists():
                 self._apply_full_transaction_data(res)
 
-        run_in_background(_bg_fetch, on_done=_on_done, root=self)
+        def _on_error(err):
+            logger.warning(f"Gagal mengambil detail transaksi {trx_no}: {err}")
+
+        run_in_background(_bg_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _apply_full_transaction_data(self, full_data):
         """Memperbarui UI modal rincian secara seamless dengan data detail struk terbaru dari server."""

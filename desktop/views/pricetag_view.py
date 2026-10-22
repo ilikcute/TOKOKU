@@ -1608,18 +1608,6 @@ class PriceTagPrintPreviewDialog(StandardModal):
         """
         return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
 
-    def _cari_produk_item(self, item):
-        """Cari data produk (termasuk penanda is_taxable) untuk sebuah item antrean."""
-        barcode = str(item.get("barcode") or "").strip()
-        prod_id = item.get("product_id")
-        return next(
-            (p for p in (self.products or []) if (
-                (barcode and p.get("barcode") == barcode) or
-                (prod_id is not None and p.get("id") == prod_id)
-            )),
-            None
-        )
-
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
         btn_confirm = create_btn_success(

@@ -990,7 +990,10 @@ class ProcurementGRView(tk.Frame):
             else:
                 messagebox.showerror("Error", f"Dokumen BPB '{bpb_no}' tidak ditemukan!", parent=self)
 
-        run_in_background(_task, on_done=_on_done, root=self)
+        def _on_err(err):
+            messagebox.showerror("Error", f"Gagal memuat dokumen BPB: {err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     # -------------------------------------------------------------------------
     # TAB 2 LOGIC: RIWAYAT DOKUMEN BPB FISIK

@@ -556,13 +556,20 @@ class ProcurementPOView(tk.Frame):
             st_id = client_config.get("store_id", 1)
             prs = api_client.get_purchase_requests(store_id=st_id, status_filter="APPROVED", limit=100) or []
             if isinstance(prs, dict):
-                self.pr_list = prs.get("items") or []
+                return prs.get("items") or []
             elif isinstance(prs, list):
-                self.pr_list = prs
+                return prs
+            return []
+
+        def _on_prs_loaded(pr_items):
+            self.pr_list = pr_items
             if dlg.winfo_exists():
                 _on_supp_change(from_pr=False)
 
-        run_in_background(_load_approved_prs, root=dlg)
+        def _on_prs_error(e):
+            logger.warning(f"Gagal memuat approved PRs: {e}")
+
+        run_in_background(_load_approved_prs, on_done=_on_prs_loaded, on_error=_on_prs_error, root=dlg)
 
         def _on_pr_ref_select(e=None):
             val = cb_pr_ref.get().strip()
