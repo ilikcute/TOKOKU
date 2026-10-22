@@ -151,6 +151,7 @@ def isolated_test_database():
 
     database.Base.metadata.create_all(bind=database.engine)
     migrations.ensure_orm_columns_exist(database.engine)
+    migrations.run_all_migrations(database.engine, raise_on_error=False)
 
     # Fast table truncation without dropping the entire database schema
     with database.engine.begin() as conn:

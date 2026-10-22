@@ -20,7 +20,7 @@ from app.auth import require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings
-from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, format_qty
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
 
@@ -60,12 +60,12 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
             "target_tier": p.target_tier,
             "product_id": p.product_id,
             "category_id": p.category_id,
-            "min_purchase_qty": p.min_purchase_qty or 1,
+            "min_purchase_qty": to_decimal(p.min_purchase_qty or 1.0),
             "discount_amount": to_decimal(p.discount_amount or 0.0),
             "discount_percent": to_decimal(p.discount_percent or 0.0),
             "promo_type": p_type_val,
             "reward_product_id": p.reward_product_id,
-            "reward_qty": p.reward_qty or 1,
+            "reward_qty": to_decimal(p.reward_qty or 1.0),
             "reward_product_sell_price": reward_price,
             "is_stackable": bool(p.is_stackable),
             "floor_price_protection": bool(p.floor_price_protection),
@@ -313,18 +313,18 @@ def calculate_cart_pricing_and_stock(
     reward_items = [it for it in items if getattr(it, "is_reward", False)]
     if reward_items:
         # 1. Kumpulkan kuantitas item pemicu non-reward per produk dan per kategori
-        trigger_qty_by_prod: Dict[int, int] = {}
-        trigger_qty_by_cat: Dict[int, int] = {}
+        trigger_qty_by_prod: Dict[int, Decimal] = {}
+        trigger_qty_by_cat: Dict[int, Decimal] = {}
         for it in items:
             if not getattr(it, "is_reward", False):
                 p_obj = prod_map.get(it.product_id)
                 if p_obj and it.qty > 0:
-                    trigger_qty_by_prod[it.product_id] = trigger_qty_by_prod.get(it.product_id, 0) + int(it.qty)
+                    trigger_qty_by_prod[it.product_id] = trigger_qty_by_prod.get(it.product_id, Decimal("0.000")) + to_decimal(it.qty)
                     if p_obj.category_id:
-                        trigger_qty_by_cat[p_obj.category_id] = trigger_qty_by_cat.get(p_obj.category_id, 0) + int(it.qty)
+                        trigger_qty_by_cat[p_obj.category_id] = trigger_qty_by_cat.get(p_obj.category_id, Decimal("0.000")) + to_decimal(it.qty)
 
         # 2. Kelompokkan kuantitas hadiah yang diklaim per promo_id
-        claimed_reward_qty_by_promo: Dict[int, int] = {}
+        claimed_reward_qty_by_promo: Dict[int, Decimal] = {}
         for r_item in reward_items:
             prm_id = getattr(r_item, "reward_promo_id", None)
             if not prm_id:
@@ -332,7 +332,7 @@ def calculate_cart_pricing_and_stock(
                     status_code=400,
                     detail=f"Baris hadiah untuk produk ID #{r_item.product_id} wajib mencantumkan 'reward_promo_id' yang valid!"
                 )
-            claimed_reward_qty_by_promo[prm_id] = claimed_reward_qty_by_promo.get(prm_id, 0) + int(r_item.qty)
+            claimed_reward_qty_by_promo[prm_id] = claimed_reward_qty_by_promo.get(prm_id, Decimal("0.000")) + to_decimal(r_item.qty)
 
         # 3. Validasi setiap promo hadiah yang diklaim
         for prm_id, claimed_qty in claimed_reward_qty_by_promo.items():
@@ -368,14 +368,14 @@ def calculate_cart_pricing_and_stock(
             # Hitung total kuantitas produk pemicu yang dibeli pada keranjang
             trigger_pid = matching_prm.get("product_id")
             trigger_cid = matching_prm.get("category_id")
-            total_trigger_qty = 0
+            total_trigger_qty = Decimal("0.000")
             if trigger_pid:
-                total_trigger_qty = trigger_qty_by_prod.get(trigger_pid, 0)
+                total_trigger_qty = trigger_qty_by_prod.get(trigger_pid, Decimal("0.000"))
             elif trigger_cid:
-                total_trigger_qty = trigger_qty_by_cat.get(trigger_cid, 0)
+                total_trigger_qty = trigger_qty_by_cat.get(trigger_cid, Decimal("0.000"))
 
-            min_q = matching_prm.get("min_purchase_qty", 1) or 1
-            reward_q = matching_prm.get("reward_qty", 1) or 1
+            min_q = to_decimal(matching_prm.get("min_purchase_qty", 1) or 1)
+            reward_q = to_decimal(matching_prm.get("reward_qty", 1) or 1)
 
             if total_trigger_qty < min_q:
                 raise HTTPException(
@@ -383,8 +383,8 @@ def calculate_cart_pricing_and_stock(
                     detail=f"Syarat pembelian promo '{matching_prm.get('name')}' tidak terpenuhi (Minimal beli: {min_q}, saat ini di keranjang: {total_trigger_qty})!"
                 )
 
-            multiplier = total_trigger_qty // min_q
-            max_reward_qty = multiplier * reward_q
+            multiplier = int(total_trigger_qty // min_q)
+            max_reward_qty = to_decimal(multiplier) * reward_q
 
             if claimed_qty > max_reward_qty:
                 raise HTTPException(
@@ -426,7 +426,8 @@ def calculate_cart_pricing_and_stock(
                 matches_product = (prm["product_id"] == prod.id)
                 matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
 
-                if (matches_product or matches_category) and item.qty >= prm["min_purchase_qty"]:
+                min_qty = to_decimal(prm["min_purchase_qty"])
+                if (matches_product or matches_category) and qty_dec >= min_qty:
                     p_disc = ZERO_MONEY
                     p_disc_amount = to_decimal(prm["discount_amount"])
                     p_disc_pct = to_decimal(prm["discount_percent"])
@@ -445,9 +446,8 @@ def calculate_cart_pricing_and_stock(
                             # Hadiah sudah didiskon 100% pada baris hadiah; jangan kurangi harga barang utama lagi
                             p_disc = ZERO_MONEY
                         else:
-                            reward_qty = Decimal(prm["reward_qty"])
-                            min_qty = Decimal(prm["min_purchase_qty"])
-                            multiplier = Decimal(item.qty // prm["min_purchase_qty"])
+                            reward_qty = to_decimal(prm["reward_qty"])
+                            multiplier = to_decimal(int(qty_dec // min_qty))
                             reward_p = to_decimal(prm["reward_product_sell_price"]) if prm["reward_product_sell_price"] is not None else canonical_price
                             p_disc = quantize_money(multiplier * (reward_qty * reward_p))
 
@@ -498,16 +498,18 @@ def calculate_cart_pricing_and_stock(
         # ⚡ RACK-001: Ketersediaan stok POS berbasis total stok cabang toko (store-level aggregate)
         current_avail = store_total_stock_map.get(prod.id, 0)
 
-        is_sufficient = (current_avail >= item.qty)
+        avail_flt = float(current_avail)
+        req_flt = float(item.qty)
+        is_sufficient = (avail_flt >= req_flt)
         if not is_sufficient:
             stock_warnings.append({
                 "product_id": prod.id,
                 "product_name": prod.name,
                 "barcode": prod.barcode,
                 "unit": prod.unit,
-                "requested_qty": item.qty,
-                "available_stock": current_avail,
-                "deficit": max(0.0, float(item.qty - current_avail))
+                "requested_qty": req_flt,
+                "available_stock": avail_flt,
+                "deficit": max(0.0, req_flt - avail_flt)
             })
 
         validated_items.append({
@@ -1539,8 +1541,9 @@ def list_transactions(
         calc_item_tax = 0.0
         calc_item_dpp = 0.0
         for d in t.details:
-            q_val = int(d.qty or 0)
-            tot_qty += q_val
+            d_u = d.product.unit if d.product else "PCS"
+            q_val = format_qty(d.qty or 0, d_u)
+            tot_qty = format_qty(to_decimal(tot_qty) + to_decimal(d.qty or 0))
             d_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
             d_base = float(getattr(d, "tax_base", 0.0) or 0.0)
             d_rate = float(getattr(d, "tax_rate", 0.0) or 0.0)
@@ -1724,7 +1727,7 @@ def get_transactions_summary(
     tot_margin = round(tot_sales - tot_cogs, 2)
     margin_pct = round((tot_margin / tot_sales * 100.0), 2) if tot_sales > 0 else 0.0
     tot_count = int(agg.tot_trxs or 0)
-    tot_qty = int(agg.tot_qty or 0)
+    tot_qty = format_qty(agg.tot_qty or 0)
     unique_cust = int(agg.unique_cust or 0)
     period_spd = round(tot_sales / period_days, 2)
     period_std = round(tot_count / period_days, 2)
@@ -1885,7 +1888,7 @@ def list_transaction_details(
             "product_name": p.name if p else "Produk",
             "category_name": p.category.name if (p and p.category and p.category.name) else "-",
             "unit": p.unit if (p and p.unit) else "PCS",
-            "qty": int(d.qty or 0),
+            "qty": format_qty(d.qty or 0, p.unit if p else "PCS"),
             "sell_price": float(d.sell_price or 0.0),
             "discount": float(d.discount_amount or 0.0),
             "is_taxable": bool(d.is_taxable),
@@ -2117,7 +2120,7 @@ def get_sales_by_items_summary(
         grand_dpp_float = float(_w.w_dpp or 0.0)
         grand_discount_float = float(_w.w_discount or 0.0)
         grand_cogs_float = float(_w.w_cogs or 0.0)
-        grand_qty_int = int(_w.w_qty or 0)
+        grand_qty_int = format_qty(_w.w_qty or 0)
     else:
         totals_row = query.with_entities(
             func.count().label("t_rows"),
@@ -2136,13 +2139,13 @@ def get_sales_by_items_summary(
         grand_dpp_float = float(totals_row.t_dpp or 0.0)
         grand_discount_float = float(totals_row.t_discount or 0.0)
         grand_cogs_float = float(totals_row.t_cogs or 0.0)
-        grand_qty_int = int(totals_row.t_qty or 0)
+        grand_qty_int = format_qty(totals_row.t_qty or 0)
     grand_gross_sales_float = round(grand_sales_float + grand_discount_float, 2)
 
 
     results_all = []
     for r in page_rows:
-        t_qty = int(r.total_qty or 0)
+        t_qty = format_qty(r.total_qty or 0, getattr(r, 'unit', None))
         t_sales = float(r.total_sales or 0.0)
         t_disc = float(r.total_discount or 0.0)
         t_gross = round(t_sales + t_disc, 2)

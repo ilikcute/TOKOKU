@@ -29,6 +29,7 @@ from app.schemas import (
 )
 from app.auth import get_current_user, get_current_user_optional, require_permission
 from decimal import Decimal
+from app.utils.money import to_decimal, format_qty
 from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
 from app.services.journal_service import post_from_stock_opname, post_from_single_stock_opname, quantize_money
 
@@ -171,12 +172,12 @@ def start_stock_opname_session(
             ProductStock.warehouse_store_id == payload.store_id
         ).group_by(ProductStock.product_id).all()
         for r in stock_rows:
-            stock_totals[r.product_id] = int(r.tot_qty)
+            stock_totals[r.product_id] = to_decimal(r.tot_qty)
 
     BULK_BATCH_SIZE = 2000
     bulk_items = []
     for p_id, p_buy_price in prods:
-        tot_stock_val = int(stock_totals.get(p_id, 0))
+        tot_stock_val = to_decimal(stock_totals.get(p_id, Decimal("0.000")))
         bp_val = float(p_buy_price or 0.0)
         bulk_items.append(StockOpnameItem(
             session_id=session.id,
@@ -336,7 +337,7 @@ def list_stock_opname_sessions(
             "finalized_by_name": s.finalizer.full_name if s.finalizer else None,
             "total_items": tot,
             "counted_items": cnt,
-            "total_diff_qty": int(st.tot_diff_qty) if st else 0,
+            "total_diff_qty": float(st.tot_diff_qty) if st and st.tot_diff_qty is not None else 0.0,
             "total_diff_amount": float(st.tot_diff_amt) if st else 0.0,
             "created_at": s.created_at
         })
@@ -791,7 +792,7 @@ def get_stock_opname_reconciliation(
          Transaction.store_id == session.store_id,
          Transaction.created_at >= session.start_time
      ).group_by(TransactionDetail.product_id).all()
-    sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
+    sales_map = {r.product_id: to_decimal(r.sales_qty) for r in sales_subquery}
 
     # 2. Query Pengurangan Stok Lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
     other_out_subquery = db.query(
@@ -803,7 +804,7 @@ def get_stock_opname_reconciliation(
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     for r in other_out_subquery:
-        sales_map[r.product_id] = sales_map.get(r.product_id, 0) + int(r.out_qty)
+        sales_map[r.product_id] = sales_map.get(r.product_id, Decimal("0.000")) + to_decimal(r.out_qty)
 
     # 3. Query Penerimaan Barang Masuk (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dibuat di toko ini
     receipts_subquery = db.query(
@@ -814,10 +815,10 @@ def get_stock_opname_reconciliation(
         StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
-    receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
+    receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
 
     reconciled_items = []
-    total_diff_qty = 0
+    total_diff_qty = 0.0
     total_diff_amount = 0.0
     surplus_count = 0
     deficit_count = 0
@@ -830,11 +831,13 @@ def get_stock_opname_reconciliation(
         p = it.product
         p_id = it.product_id
 
-        sales_out = sales_map.get(p_id, 0)
-        received_in = receipts_map.get(p_id, 0)
+        sales_out = sales_map.get(p_id, Decimal("0.000"))
+        received_in = receipts_map.get(p_id, Decimal("0.000"))
 
-        adjusted_system_stock = it.captured_system_stock - sales_out + received_in
-        diff_qty = it.total_physical_qty - adjusted_system_stock
+        cap_stock = to_decimal(it.captured_system_stock)
+        adjusted_system_stock = cap_stock - sales_out + received_in
+        tot_phys = to_decimal(it.total_physical_qty)
+        diff_qty = tot_phys - adjusted_system_stock
         buy_price = float(p.buy_price or it.buy_price or 0.0) if p else float(it.buy_price or 0.0)
         diff_amount = float(diff_qty) * buy_price
 
@@ -845,7 +848,7 @@ def get_stock_opname_reconciliation(
         it.difference_amount = diff_amount
 
         # Baseline check untuk analisis ketelitian awal
-        init_tot = it.initial_total_physical_qty if it.initial_total_physical_qty > 0 else it.total_physical_qty
+        init_tot = to_decimal(it.initial_total_physical_qty if it.initial_total_physical_qty > 0 else it.total_physical_qty)
         if (init_tot - adjusted_system_stock) == 0:
             initial_matched_count += 1
 
@@ -861,7 +864,7 @@ def get_stock_opname_reconciliation(
             else:
                 matched_count += 1
 
-            total_diff_qty += diff_qty
+            total_diff_qty += float(diff_qty)
             total_diff_amount += diff_amount
 
         reconciled_items.append(StockOpnameItemOut(
@@ -1003,7 +1006,7 @@ def finalize_stock_opname_session(
          Transaction.store_id == session.store_id,
          Transaction.created_at >= session.start_time
      ).group_by(TransactionDetail.product_id).all()
-    sales_map = {r.product_id: int(r.sales_qty) for r in sales_subquery}
+    sales_map = {r.product_id: to_decimal(r.sales_qty) for r in sales_subquery}
 
     # 2. Hitung pengurangan stok lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
     other_out_subquery = db.query(
@@ -1015,7 +1018,7 @@ def finalize_stock_opname_session(
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     for r in other_out_subquery:
-        sales_map[r.product_id] = sales_map.get(r.product_id, 0) + int(r.out_qty)
+        sales_map[r.product_id] = sales_map.get(r.product_id, Decimal("0.000")) + to_decimal(r.out_qty)
 
     # 3. Hitung penerimaan live (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dimulai
     receipts_subquery = db.query(
@@ -1026,19 +1029,21 @@ def finalize_stock_opname_session(
         StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
-    receipts_map = {r.product_id: int(r.receipt_qty) for r in receipts_subquery}
+    receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
 
     adjusted_count = 0
     now_time = datetime.now()
 
     for it in items:
         p_id = it.product_id
-        sales_out = sales_map.get(p_id, 0)
-        received_in = receipts_map.get(p_id, 0)
+        sales_out = sales_map.get(p_id, Decimal("0.000"))
+        received_in = receipts_map.get(p_id, Decimal("0.000"))
 
         # Saldo buku terhitung = captured - sales_out + received_in
-        adjusted_system = it.captured_system_stock - sales_out + received_in
-        diff_qty = it.total_physical_qty - adjusted_system
+        cap_stock = to_decimal(it.captured_system_stock)
+        adjusted_system = cap_stock - sales_out + received_in
+        tot_phys = to_decimal(it.total_physical_qty)
+        diff_qty = tot_phys - adjusted_system
         buy_price = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
         diff_amount = float(diff_qty) * buy_price
 
@@ -1056,9 +1061,9 @@ def finalize_stock_opname_session(
                 ProductStock.warehouse_store_id == session.store_id
             ).order_by(ProductStock.id.asc()).with_for_update().all()
 
-            old_total = sum((r.stock_qty or 0) for r in stock_rows)
+            old_total = sum((to_decimal(r.stock_qty) or Decimal("0.000")) for r in stock_rows)
             # shortcut: cegah selisih semu jika transaksi keluar terjadi saat opname; mutasi efektif diselaraskan dengan batas fisik 0
-            actual_diff = diff_qty if (old_total + diff_qty) >= 0 else -old_total
+            actual_diff = diff_qty if (old_total + diff_qty) >= Decimal("0.000") else -old_total
             new_total = old_total + actual_diff
 
             if not stock_rows:
@@ -1069,27 +1074,21 @@ def finalize_stock_opname_session(
                     stock_qty=new_total
                 )]
                 db.add(stock_items[0])
-            elif old_total <= 0 or new_total == 0:
+            elif old_total <= Decimal("0.000") or new_total == Decimal("0.000"):
                 # Tidak bisa distribusi proporsional: tumpuk seluruh saldo di baris pertama
                 stock_rows[0].stock_qty = new_total
                 for extra_row in stock_rows[1:]:
-                    extra_row.stock_qty = 0
+                    extra_row.stock_qty = Decimal("0.000")
             else:
-                # Distribusi proporsional (largest remainder) agar total baris == new_total,
-                # mengikuti snapshot stok gabungan (gudang + rak display) pada saat start.
-                raw_fractions = [(r.stock_qty or 0) / old_total * new_total for r in stock_rows]
-                shares = [int(v) for v in raw_fractions]
-                remainder = new_total - sum(shares)
-                if remainder > 0:
-                    order = sorted(
-                        range(len(raw_fractions)),
-                        key=lambda i: (raw_fractions[i] - shares[i], i),
-                        reverse=True
-                    )
-                    for k in range(remainder):
-                        shares[order[k]] += 1
-                for r, sh in zip(stock_rows, shares):
-                    r.stock_qty = sh
+                # Distribusi proporsional agar total baris persis == new_total
+                if len(stock_rows) == 1:
+                    stock_rows[0].stock_qty = new_total
+                else:
+                    raw_fractions = [to_decimal(r.stock_qty or 0) / old_total * new_total for r in stock_rows]
+                    shares = [to_decimal(round(v, 3)) for v in raw_fractions[:-1]]
+                    shares.append(new_total - sum(shares))
+                    for r, sh in zip(stock_rows, shares):
+                        r.stock_qty = sh
 
             # Update moving average costing persediaan
             if actual_diff > 0:
@@ -1191,17 +1190,18 @@ def stock_opname(
         ProductStock.rack_shelf_id == payload.rack_id
     ).with_for_update().first()
 
-    old_qty = stock_rec.stock_qty if stock_rec else 0
-    diff_qty = payload.actual_qty - old_qty
+    old_qty = to_decimal(stock_rec.stock_qty if stock_rec else 0)
+    act_dec = to_decimal(payload.actual_qty)
+    diff_qty = act_dec - old_qty
 
     if stock_rec:
-        stock_rec.stock_qty = payload.actual_qty
+        stock_rec.stock_qty = act_dec
     else:
         stock_rec = ProductStock(
             product_id=payload.product_id,
             warehouse_store_id=payload.store_id,
             rack_shelf_id=payload.rack_id,
-            stock_qty=payload.actual_qty
+            stock_qty=act_dec
         )
         db.add(stock_rec)
 
@@ -1328,8 +1328,8 @@ def get_low_stock_alerts(
 
     alerts = []
     for r in rows:
-        total_stock = int(r.total_stock)
-        min_stock = r.min_warehouse_stock if r.min_warehouse_stock is not None else 5
+        total_stock = float(r.total_stock or 0.0)
+        min_stock = float(r.min_warehouse_stock if r.min_warehouse_stock is not None else 5)
 
         if total_stock <= min_stock:
             alerts.append({
@@ -1544,32 +1544,33 @@ def get_daily_stock_balances_api(
                 pid = a.product_id
                 prod = product_map.get(pid)
                 cl = closing_map.get(pid)
-                tot_in = int(a.total_in_qty or 0)
-                tot_out = int(a.total_out_qty or 0)
-                closing_qty = int(cl.closing_qty) if cl and cl.closing_qty is not None else 0
-                opening_qty = closing_qty - tot_in + tot_out
+                p_unit = prod.unit if prod and prod.unit else "PCS"
+                tot_in = format_qty(a.total_in_qty or 0, p_unit)
+                tot_out = format_qty(a.total_out_qty or 0, p_unit)
+                closing_qty = format_qty(cl.closing_qty if cl and cl.closing_qty is not None else 0, p_unit)
+                opening_qty = format_qty(to_decimal(closing_qty) - to_decimal(tot_in) + to_decimal(tot_out), p_unit)
                 buy_price = float((cl.buy_price if cl and cl.buy_price is not None else (prod.buy_price if prod else 0.0)) or 0.0)
-                cost_val = float(closing_qty) * buy_price
+                cost_val = round(float(closing_qty) * buy_price, 2)
 
                 results.append({
                     "product_id": pid,
                     "product_name": prod.name if prod else f"Produk #{pid}",
                     "product_barcode": prod.barcode if prod else "-",
-                    "unit": prod.unit if prod and prod.unit else "PCS",
+                    "unit": p_unit,
                     "balance_date": str(d_to),
                     "opening_qty": opening_qty,
-                    "purchase_qty": int(a.purchase_qty or 0),
-                    "sales_return_qty": int(a.sales_return_qty or 0),
-                    "opname_surplus_qty": int(a.opname_surplus_qty or 0),
-                    "transfer_in_qty": int(a.transfer_in_qty or 0),
-                    "other_in_qty": int(a.other_in_qty or 0),
+                    "purchase_qty": format_qty(a.purchase_qty or 0, p_unit),
+                    "sales_return_qty": format_qty(a.sales_return_qty or 0, p_unit),
+                    "opname_surplus_qty": format_qty(a.opname_surplus_qty or 0, p_unit),
+                    "transfer_in_qty": format_qty(a.transfer_in_qty or 0, p_unit),
+                    "other_in_qty": format_qty(a.other_in_qty or 0, p_unit),
                     "total_in_qty": tot_in,
-                    "sales_qty": int(a.sales_qty or 0),
-                    "purchase_return_qty": int(a.purchase_return_qty or 0),
-                    "damage_loss_qty": int(a.damage_loss_qty or 0),
-                    "opname_deficit_qty": int(a.opname_deficit_qty or 0),
-                    "transfer_out_qty": int(a.transfer_out_qty or 0),
-                    "other_out_qty": int(a.other_out_qty or 0),
+                    "sales_qty": format_qty(a.sales_qty or 0, p_unit),
+                    "purchase_return_qty": format_qty(a.purchase_return_qty or 0, p_unit),
+                    "damage_loss_qty": format_qty(a.damage_loss_qty or 0, p_unit),
+                    "opname_deficit_qty": format_qty(a.opname_deficit_qty or 0, p_unit),
+                    "transfer_out_qty": format_qty(a.transfer_out_qty or 0, p_unit),
+                    "other_out_qty": format_qty(a.other_out_qty or 0, p_unit),
                     "total_out_qty": tot_out,
                     "closing_qty": closing_qty,
                     "buy_price": buy_price,

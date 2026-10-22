@@ -44,6 +44,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
 from desktop.views.view_mixins import KPICardMixin
+from desktop.views.modal_helper import setup_modal_window
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
 
 
@@ -56,18 +57,12 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         cfg = self.CONFIG
         self.data = data
         self.on_refresh_callback = on_refresh_callback
-        self.title(f"{cfg['modal_title_prefix']} {data.get(cfg['number_key'], '-')}")
-        self.geometry("980x620")
-        self.minsize(880, 500)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
+        setup_modal_window(
+            self, parent, width=980, height=620,
+            title=f"{cfg['modal_title_prefix']} {data.get(cfg['number_key'], '-')}"
+        )
 
         self._build_ui()
-        center_window(self, 980, 620, parent)
 
     def _build_ui(self):
         cfg = self.CONFIG

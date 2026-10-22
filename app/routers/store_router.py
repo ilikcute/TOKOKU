@@ -159,8 +159,8 @@ def get_rack_planogram(
             sell_price=float(p.sell_price or 0.0),
             min_display_stock=p.min_display_stock or 5,
             max_display_stock=p.max_display_stock or 50,
-            display_stock_qty=int(disp_stock),
-            warehouse_stock_qty=int(wh_stock)
+            display_stock_qty=round(float(disp_stock or 0.0), 3),
+            warehouse_stock_qty=round(float(wh_stock or 0.0), 3)
         ))
 
     store_name = rack.store.name if rack.store else "TOKOKU STORE"

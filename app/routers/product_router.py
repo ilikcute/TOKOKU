@@ -454,10 +454,10 @@ def list_promotions(
             "reward_product_barcode": pr.reward_product.barcode if pr.reward_product else "-",
             "reward_product_sell_price": float(pr.reward_product.sell_price) if pr.reward_product else (float(pr.product.sell_price) if pr.product else 0.0),
             "reward_product_unit": pr.reward_product.unit if pr.reward_product else (pr.product.unit if pr.product else "PCS"),
-            "reward_qty": pr.reward_qty or 1,
+            "reward_qty": float(pr.reward_qty or 1.0),
             "discount_percent": pr.discount_percent or 0.0,
             "discount_amount": float(pr.discount_amount or 0),
-            "min_purchase_qty": pr.min_purchase_qty or 1,
+            "min_purchase_qty": float(pr.min_purchase_qty or 1.0),
             "min_purchase_amount": float(pr.min_purchase_amount or 0),
             "is_stackable": bool(pr.is_stackable),
             "floor_price_protection": bool(pr.floor_price_protection),
@@ -488,9 +488,9 @@ def simulate_promotion(
     promo_type = payload.promo_type or "DIRECT_DISCOUNT"
     discount_percent = float(payload.discount_percent or 0.0)
     discount_amount = float(payload.discount_amount or 0.0)
-    min_purchase_qty = int(payload.min_purchase_qty or 1)
+    min_purchase_qty = float(payload.min_purchase_qty or 1.0)
     reward_product_id = payload.reward_product_id
-    reward_qty = int(payload.reward_qty or 1)
+    reward_qty = float(payload.reward_qty or 1.0)
     is_stackable = bool(payload.is_stackable or False)
     customer_tier = str(payload.customer_tier or "REGULAR").upper()
 
@@ -651,10 +651,10 @@ def create_promotion(
         product_id=prod_id,
         category_id=cat_id,
         reward_product_id=reward_prod_id,
-        reward_qty=int(payload.reward_qty or 1),
+        reward_qty=float(payload.reward_qty or 1.0),
         discount_percent=float(payload.discount_percent or 0),
         discount_amount=float(payload.discount_amount or 0),
-        min_purchase_qty=int(payload.min_purchase_qty or 1),
+        min_purchase_qty=float(payload.min_purchase_qty or 1.0),
         min_purchase_amount=float(payload.min_purchase_amount or 0),
         is_stackable=bool(payload.is_stackable or False),
         floor_price_protection=bool(payload.floor_price_protection if payload.floor_price_protection is not None else True),
@@ -721,8 +721,11 @@ def update_promotion(
     if "promo_type" in data and data["promo_type"]:
         try:
             pr.promo_type = PromotionTypeEnum(data["promo_type"])
-        except Exception:
-            pass
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tipe promosi '{data['promo_type']}' tidak valid! Pilihan: {[e.value for e in PromotionTypeEnum]}"
+            )
     if "product_id" in data:
         pr.product_id = data["product_id"] or None
     if "category_id" in data:
@@ -730,13 +733,13 @@ def update_promotion(
     if "reward_product_id" in data:
         pr.reward_product_id = data["reward_product_id"] or None
     if "reward_qty" in data and data["reward_qty"] is not None:
-        pr.reward_qty = int(data["reward_qty"])
+        pr.reward_qty = float(data["reward_qty"])
     if "discount_percent" in data and data["discount_percent"] is not None:
         pr.discount_percent = float(data["discount_percent"])
     if "discount_amount" in data and data["discount_amount"] is not None:
         pr.discount_amount = float(data["discount_amount"])
     if "min_purchase_qty" in data and data["min_purchase_qty"] is not None:
-        pr.min_purchase_qty = int(data["min_purchase_qty"])
+        pr.min_purchase_qty = float(data["min_purchase_qty"])
     if "min_purchase_amount" in data and data["min_purchase_amount"] is not None:
         pr.min_purchase_amount = float(data["min_purchase_amount"])
     if "is_stackable" in data and data["is_stackable"] is not None:
@@ -1026,9 +1029,9 @@ def list_products(
     rows = query.all()
     results = []
     for r in rows:
-        disp_qty = int(r.total_display_stock)
-        wh_qty = int(r.total_warehouse_stock)
-        total_stk = wh_qty + disp_qty
+        disp_qty = round(float(r.total_display_stock or 0.0), 3)
+        wh_qty = round(float(r.total_warehouse_stock or 0.0), 3)
+        total_stk = round(wh_qty + disp_qty, 3)
         buy_p = float(r.buy_price or 0.0)
         sell_p = float(r.sell_price or 0.0)
         margin_amt = round(sell_p - buy_p, 2)
@@ -1703,7 +1706,7 @@ def bulk_import_products(
                     max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
                     min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
                     max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
-                    initial_stock = int(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+                    initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
 
                     order_fraction = max(1, int(row.get("order_fraction") or 1))
                     min_order_qty = max(1, int(row.get("min_order_qty") or 1))

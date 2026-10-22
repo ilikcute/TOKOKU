@@ -26,6 +26,7 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.button_helper import create_btn_primary, create_btn_secondary
+from desktop.views.modal_helper import setup_modal_window
 
 logger = get_logger("tokoku.gui.accounting_opening_balance")
 
@@ -38,13 +39,7 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
         self.parent = parent
         self.on_saved_callback = on_saved_callback
 
-        self.title("Inisialisasi Saldo Awal & Modal Usaha")
-        w, h = scale_dpi(940), scale_dpi(680)
-        center_window(self, w, h, parent)
-        self.minsize(scale_dpi(840), scale_dpi(580))
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        set_window_icon(self)
+        setup_modal_window(self, parent, width=940, height=680, title="Inisialisasi Saldo Awal & Modal Usaha")
 
         self.accounts_list = []
         self.existing_entry = None

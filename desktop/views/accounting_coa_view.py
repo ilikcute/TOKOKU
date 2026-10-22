@@ -30,6 +30,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
+from desktop.views.modal_helper import setup_modal_window
 
 
 class AccountFormModal(tk.Toplevel):
@@ -42,17 +43,11 @@ class AccountFormModal(tk.Toplevel):
         self.on_saved = on_saved
         self.is_edit = account_data is not None
 
-        self.title("Ubah Akun CoA" if self.is_edit else "Tambah Akun Baru")
-        w, h = scale_dpi(540), scale_dpi(600)
-        center_window(self, w, h, parent)
-        self.resizable(False, False)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-        set_window_icon(self)
+        setup_modal_window(
+            self, parent, width=540, height=600,
+            title="Ubah Akun CoA" if self.is_edit else "Tambah Akun Baru",
+            resizable=False
+        )
 
         self._build_ui()
         if self.is_edit:

@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 @router.get("/summary")
 def get_dashboard_summary(
     store_id: Optional[int] = None,
-    period: Optional[str] = Query("today", regex="^(today|week|month)$"),
+    period: Optional[str] = Query("today", pattern="^(today|week|month)$"),
     current_user: User = Depends(require_permission("dashboard_analytics")),
     db: Session = Depends(get_db)
 ):

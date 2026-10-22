@@ -316,10 +316,10 @@ class Promotion(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # None = Diskon Seluruh Item / Kategori
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True) # Promo per Kategori
     reward_product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # Hadiah Item Gratis (BUY_X_GET_Y)
-    reward_qty = Column(Integer, default=1) # Qty Hadiah
+    reward_qty = Column(Numeric(12, 3), default=1.000) # Qty Hadiah
     discount_percent = Column(Float, default=0.0) # misal 10%
     discount_amount = Column(Numeric(15, 2), default=0.00) # misal Rp 2.000
-    min_purchase_qty = Column(Integer, default=1)
+    min_purchase_qty = Column(Numeric(12, 3), default=1.000)
     min_purchase_amount = Column(Numeric(15, 2), default=0.00)
     is_stackable = Column(Boolean, default=False) # True = Bisa digabung diskon member tier, False = Best Value Only
     floor_price_protection = Column(Boolean, default=True) # True = Harga promo tidak boleh di bawah HPP modal

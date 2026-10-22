@@ -649,13 +649,14 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
             ent_item_reason.grid(row=1, column=1, pady=SP_4, sticky="w")
 
             def _save_qty():
-                val = ent_new_q.get().strip()
-                if not val.isdigit():
-                    messagebox.showerror("Error", "Kuantitas retur harus berupa angka bulat positif!", parent=eq_dlg)
+                val = ent_new_q.get().strip().replace(",", ".")
+                try:
+                    nq = float(val)
+                except ValueError:
+                    messagebox.showerror("Error", "Kuantitas retur harus berupa angka positif valid!", parent=eq_dlg)
                     return
-                nq = int(val)
                 if nq <= 0:
-                    messagebox.showerror("Error", "Kuantitas retur minimal 1!", parent=eq_dlg)
+                    messagebox.showerror("Error", "Kuantitas retur harus lebih besar dari 0!", parent=eq_dlg)
                     return
                 if nq > it['received_qty']:
                     messagebox.showerror(

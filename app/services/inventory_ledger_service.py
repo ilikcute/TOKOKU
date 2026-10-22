@@ -10,6 +10,7 @@ from app.models import (
     DailyStockBalance, MonthlyStockBalance, WarehouseStore, User,
     ProductAvgCost
 )
+from app.utils.money import to_decimal, format_qty
 
 logger = logging.getLogger(__name__)
 
@@ -941,7 +942,7 @@ def get_stock_card_report(
         in_b = agg_before.in_qty if agg_before else 0
         out_b = agg_before.out_qty if agg_before else 0
         adj_b = agg_before.adj_qty if agg_before else 0
-        opening_balance = int(base_qty + in_b - out_b + adj_b)
+        opening_balance = to_decimal(base_qty) + to_decimal(in_b) - to_decimal(out_b) + to_decimal(adj_b)
 
     # 2. Ambil mutasi dalam rentang tanggal
     # SQL-003: Eager load user to eliminate N+1 lazy loading queries in chronological loop
@@ -954,9 +955,9 @@ def get_stock_card_report(
         StockMovement.created_at <= end_dt
     ).order_by(StockMovement.created_at.asc()).all()
 
-    running_qty = opening_balance
-    total_in = 0
-    total_out = 0
+    running_qty = to_decimal(opening_balance)
+    total_in = Decimal("0.000")
+    total_out = Decimal("0.000")
     entries = []
 
     type_label_map = {
@@ -970,26 +971,28 @@ def get_stock_card_report(
         MovementTypeEnum.INITIAL_BALANCE: "Saldo Awal Sistem"
     }
 
+    p_unit = product.unit or "PCS"
     for m in movements:
-        qty_in = 0
-        qty_out = 0
+        qty_in = Decimal("0.000")
+        qty_out = Decimal("0.000")
 
+        m_qty_dec = to_decimal(m.qty)
         if m.movement_type == MovementTypeEnum.STOCK_OPNAME:
-            if m.qty >= 0:
-                qty_in = m.qty
+            if m_qty_dec >= 0:
+                qty_in = m_qty_dec
                 running_qty += qty_in
                 total_in += qty_in
             else:
-                qty_out = abs(m.qty)
+                qty_out = abs(m_qty_dec)
                 running_qty -= qty_out
                 total_out += qty_out
         else:
             if m.to_store_id == store_id:
-                qty_in = abs(m.qty)
+                qty_in = abs(m_qty_dec)
                 running_qty += qty_in
                 total_in += qty_in
             if m.from_store_id == store_id:
-                qty_out = abs(m.qty)
+                qty_out = abs(m_qty_dec)
                 running_qty -= qty_out
                 total_out += qty_out
 
@@ -1002,9 +1005,9 @@ def get_stock_card_report(
             "reference_no": m.reference_no or "-",
             "movement_type": m.movement_type.value,
             "type_label": t_label,
-            "qty_in": qty_in,
-            "qty_out": qty_out,
-            "running_balance": running_qty,
+            "qty_in": format_qty(qty_in, p_unit),
+            "qty_out": format_qty(qty_out, p_unit),
+            "running_balance": format_qty(running_qty, p_unit),
             "notes": m.notes or "-",
             "user_name": user_name
         })
@@ -1015,16 +1018,16 @@ def get_stock_card_report(
             "id": product.id,
             "barcode": product.barcode,
             "name": product.name,
-            "unit": product.unit or "PCS",
+            "unit": p_unit,
             "buy_price": float(product.buy_price or 0.0),
             "sell_price": float(product.sell_price or 0.0),
             "category_name": product.category.name if product.category else "-"
         },
         "period": {"start_date": str(start_date), "end_date": str(end_date)},
-        "opening_balance": opening_balance,
-        "total_in": total_in,
-        "total_out": total_out,
-        "closing_balance": running_qty,
+        "opening_balance": format_qty(opening_balance, p_unit),
+        "total_in": format_qty(total_in, p_unit),
+        "total_out": format_qty(total_out, p_unit),
+        "closing_balance": format_qty(running_qty, p_unit),
         "total_cost_value": float(max(0, running_qty)) * float(
             (db.query(ProductAvgCost.avg_cost).filter(
                 ProductAvgCost.store_id == store_id,

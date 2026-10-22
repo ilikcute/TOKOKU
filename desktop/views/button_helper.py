@@ -309,6 +309,12 @@ def format_action_text(icon: str = "", text: str = "", default_verb: str = "") -
         if t.startswith(sym):
             t = t[len(sym):].strip()
 
+    t_clean = t.lower()
+    if t_clean in ("segarkan data", "refresh"):
+        t = LABEL_REFRESH
+    elif t_clean in ("export excel", "export", "ekspor"):
+        t = LABEL_EXPORT
+
     if default_verb:
         # Jika teks belum diawali kata kerja bawaan (misal "Produk" -> "Simpan Produk")
         if not t.lower().startswith(default_verb.lower()):
@@ -412,14 +418,18 @@ def create_btn_edit(parent, text="Edit", command=None, size="md", **kwargs):
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_refresh(parent, text="Segarkan", command=None, size="md", **kwargs):
+def create_btn_refresh(parent, text=LABEL_REFRESH, command=None, size="md", **kwargs):
     """
     Tombol Segarkan / Refresh Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 🔄
+    - Menyeragamkan label refresh menjadi "Segarkan"
     - Menggunakan varian 'secondary' (Slate)
     - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
-    final_text = format_action_text(ACTION_ICON_REFRESH, text, default_verb="")
+    clean_text = (text or "").strip()
+    if clean_text.lower() in ("segarkan", "segarkan data", "refresh"):
+        clean_text = LABEL_REFRESH
+    final_text = format_action_text(ACTION_ICON_REFRESH, clean_text, default_verb="")
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
@@ -434,14 +444,18 @@ def create_btn_print(parent, text="Cetak", command=None, size="md", **kwargs):
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_export(parent, text="Ekspor", command=None, size="md", **kwargs):
+def create_btn_export(parent, text=LABEL_EXPORT, command=None, size="md", **kwargs):
     """
     Tombol Ekspor Standar Resmi TOKOKU:
     - Otomatis menyisipkan ikon resmi 📥
+    - Menyeragamkan label ekspor menjadi "Ekspor Excel"
     - Menggunakan varian 'outline'
     - Ukuran default 'md' selaras dengan tombol toolbar & view utama
     """
-    final_text = format_action_text(ACTION_ICON_EXPORT, text, default_verb="")
+    clean_text = (text or "").strip()
+    if clean_text.lower() in ("ekspor", "export", "ekspor excel", "export excel"):
+        clean_text = LABEL_EXPORT
+    final_text = format_action_text(ACTION_ICON_EXPORT, clean_text, default_verb="")
     variant = kwargs.pop("variant", "outline")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 

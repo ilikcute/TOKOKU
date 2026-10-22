@@ -1557,11 +1557,12 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             ent_new_q.select_range(0, "end")
 
             def _save_qty():
-                val = ent_new_q.get().strip()
-                if not val.isdigit():
-                    messagebox.showerror("Error", "Kuantitas diterima harus berupa angka bulat positif!", parent=eq_dlg)
+                val = ent_new_q.get().strip().replace(",", ".")
+                try:
+                    nq = float(val)
+                except ValueError:
+                    messagebox.showerror("Error", "Kuantitas diterima harus berupa angka positif valid!", parent=eq_dlg)
                     return
-                nq = int(val)
                 if nq < 0:
                     messagebox.showerror("Error", "Kuantitas tidak boleh negatif!", parent=eq_dlg)
                     return

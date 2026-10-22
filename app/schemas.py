@@ -164,8 +164,8 @@ class RackPlanogramItem(BaseModel):
     sell_price: float = 0.0
     min_display_stock: int = 5
     max_display_stock: int = 50
-    display_stock_qty: int = 0
-    warehouse_stock_qty: int = 0
+    display_stock_qty: float = 0.0
+    warehouse_stock_qty: float = 0.0
 
 class RackPlanogramOut(BaseModel):
     rack_id: int
@@ -258,9 +258,9 @@ class ProductCreate(BaseModel):
     lead_time_days: int = Field(3, ge=1)
     safety_stock_days: int = Field(3, ge=1)
     target_coverage_days: int = Field(14, ge=1)
-    initial_warehouse_stock: int = Field(0, ge=0)
+    initial_warehouse_stock: float = Field(0.0, ge=0)
     initial_display_rack_id: Optional[int] = None
-    initial_display_stock: int = Field(0, ge=0)
+    initial_display_stock: float = Field(0.0, ge=0)
     store_id: Optional[int] = None
 
 class ProductUpdate(BaseModel):
@@ -386,9 +386,9 @@ class ProductOut(BaseModel):
     dynamic_max_stock: Optional[int] = 100
     suggested_order_qty: Optional[int] = 0
     max_stock: Optional[int] = 150
-    total_warehouse_stock: Optional[int] = 0
-    total_display_stock: Optional[int] = 0
-    total_stock: Optional[int] = 0
+    total_warehouse_stock: Optional[float] = 0.0
+    total_display_stock: Optional[float] = 0.0
+    total_stock: Optional[float] = 0.0
     display_rack_id: Optional[int] = None
     is_active: bool = True
 
@@ -423,7 +423,7 @@ class StockOpnameRequest(BaseModel):
     product_id: int
     store_id: int
     rack_id: Optional[int] = None
-    actual_qty: int = Field(..., ge=0)
+    actual_qty: float = Field(..., ge=0)
     notes: str
 
 class StockOpnameStartRequest(BaseModel):
@@ -434,8 +434,8 @@ class StockOpnameStartRequest(BaseModel):
 
 class StockOpnameCountItemInput(BaseModel):
     product_id: int
-    physical_qty_display: int = Field(0, ge=0)
-    physical_qty_warehouse: int = Field(0, ge=0)
+    physical_qty_display: float = Field(0.0, ge=0)
+    physical_qty_warehouse: float = Field(0.0, ge=0)
     notes: Optional[str] = None
 
 class StockOpnameCountBatchRequest(BaseModel):
@@ -454,17 +454,17 @@ class StockOpnameItemOut(BaseModel):
     product_barcode: Optional[str] = None
     category_name: Optional[str] = None
     unit: Optional[str] = "PCS"
-    captured_system_stock: int
-    initial_physical_qty_display: int = 0
-    initial_physical_qty_warehouse: int = 0
-    initial_total_physical_qty: int = 0
-    physical_qty_display: int
-    physical_qty_warehouse: int
-    total_physical_qty: int
-    sales_out_qty: int = 0
-    received_in_qty: int = 0
-    adjusted_system_stock: int = 0
-    difference_qty: int = 0
+    captured_system_stock: float
+    initial_physical_qty_display: float = 0.0
+    initial_physical_qty_warehouse: float = 0.0
+    initial_total_physical_qty: float = 0.0
+    physical_qty_display: float
+    physical_qty_warehouse: float
+    total_physical_qty: float
+    sales_out_qty: float = 0.0
+    received_in_qty: float = 0.0
+    adjusted_system_stock: float = 0.0
+    difference_qty: float = 0.0
     buy_price: float = 0.0
     difference_amount: float = 0.0
     is_counted: bool = False
@@ -477,8 +477,8 @@ class StockOpnameItemOut(BaseModel):
 
 class StockOpnameRevisionCreate(BaseModel):
     item_id: int
-    revised_display_qty: int
-    revised_warehouse_qty: int
+    revised_display_qty: float
+    revised_warehouse_qty: float
     revision_reason: str
 
 class StockOpnameRevisionOut(BaseModel):
@@ -488,15 +488,15 @@ class StockOpnameRevisionOut(BaseModel):
     product_id: int
     product_name: Optional[str] = None
     product_barcode: Optional[str] = None
-    initial_display_qty: int
-    initial_warehouse_qty: int
-    initial_total_qty: int
-    initial_variance_qty: int
+    initial_display_qty: float
+    initial_warehouse_qty: float
+    initial_total_qty: float
+    initial_variance_qty: float
     initial_variance_amount: float
-    revised_display_qty: int
-    revised_warehouse_qty: int
-    revised_total_qty: int
-    revised_variance_qty: int
+    revised_display_qty: float
+    revised_warehouse_qty: float
+    revised_total_qty: float
+    revised_variance_qty: float
     revised_variance_amount: float
     revision_reason: str
     revised_by_name: Optional[str] = None
@@ -1041,10 +1041,10 @@ class PromotionCreate(BaseModel):
     product_id: Optional[int] = None
     category_id: Optional[int] = None
     reward_product_id: Optional[int] = None
-    reward_qty: Optional[int] = Field(1, ge=1)
+    reward_qty: Optional[float] = Field(1.0, gt=0)
     discount_percent: Optional[float] = Field(0.0, ge=0, le=100.0)
     discount_amount: Optional[float] = Field(0.0, ge=0)
-    min_purchase_qty: Optional[int] = Field(1, ge=1)
+    min_purchase_qty: Optional[float] = Field(1.0, gt=0)
     min_purchase_amount: Optional[float] = Field(0.0, ge=0)
     is_stackable: Optional[bool] = False
     floor_price_protection: Optional[bool] = True
@@ -1076,10 +1076,10 @@ class PromotionUpdate(BaseModel):
     product_id: Optional[int] = None
     category_id: Optional[int] = None
     reward_product_id: Optional[int] = None
-    reward_qty: Optional[int] = Field(None, ge=1)
+    reward_qty: Optional[float] = Field(None, gt=0)
     discount_percent: Optional[float] = Field(None, ge=0, le=100.0)
     discount_amount: Optional[float] = Field(None, ge=0)
-    min_purchase_qty: Optional[int] = Field(None, ge=1)
+    min_purchase_qty: Optional[float] = Field(None, gt=0)
     min_purchase_amount: Optional[float] = Field(None, ge=0)
     is_stackable: Optional[bool] = None
     floor_price_protection: Optional[bool] = None
@@ -1118,10 +1118,10 @@ class PromotionOut(BaseModel):
     category_name: Optional[str] = None
     reward_product_id: Optional[int] = None
     reward_product_name: Optional[str] = None
-    reward_qty: int = 1
+    reward_qty: float = 1.0
     discount_percent: float = 0.0
     discount_amount: float = 0.0
-    min_purchase_qty: int = 1
+    min_purchase_qty: float = 1.0
     min_purchase_amount: float = 0.0
     is_stackable: bool = False
     floor_price_protection: bool = True
@@ -1142,9 +1142,9 @@ class PromoSimulationRequest(BaseModel):
     promo_type: str = "DIRECT_DISCOUNT"
     discount_percent: Optional[float] = Field(0.0, ge=0, le=100.0)
     discount_amount: Optional[float] = Field(0.0, ge=0)
-    min_purchase_qty: Optional[int] = Field(1, ge=1)
+    min_purchase_qty: Optional[float] = Field(1.0, gt=0)
     reward_product_id: Optional[int] = None
-    reward_qty: Optional[int] = Field(1, ge=1)
+    reward_qty: Optional[float] = Field(1.0, gt=0)
     is_stackable: Optional[bool] = False
     customer_tier: Optional[str] = "REGULAR" # REGULAR, SILVER, GOLD, PLATINUM
 

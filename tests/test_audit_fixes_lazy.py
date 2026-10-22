@@ -742,4 +742,101 @@ def test_offline_sync_eod_journal_path_integration():
     assert je is None
 
 
+def test_update_promotion_rejects_invalid_promo_type():
+    """Poin 1: Memastikan update_promotion menolak promo_type yang tidak valid dengan HTTP 400."""
+    from fastapi import HTTPException
+    from app.routers.product_router import update_promotion
+    from app.schemas import PromotionUpdate
+    from app.models import Promotion, PromotionTypeEnum
+
+    db = next(get_db())
+    promo = Promotion(
+        code="PRM-TEST-AUDIT",
+        name="Promo Uji Audit",
+        promo_type=PromotionTypeEnum.DIRECT_DISCOUNT,
+        is_active=True
+    )
+    db.add(promo)
+    db.commit()
+    db.refresh(promo)
+
+    class MockUser:
+        id = 1
+        username = "admin"
+        class role:
+            name = "Admin"
+
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            update_promotion(
+                promo_id=promo.id,
+                payload=PromotionUpdate(promo_type="TIPE_NGASAL"),
+                current_user=MockUser(),
+                db=db
+            )
+        assert exc_info.value.status_code == 400
+        assert "tidak valid" in exc_info.value.detail
+    finally:
+        db.delete(promo)
+        db.commit()
+
+
+def test_procurement_pr_and_bpb_reject_malformed_date():
+    """Poin 2: Memastikan PR dan BPB menolak format tanggal yang tidak sesuai YYYY-MM-DD dengan HTTP 400."""
+    from fastapi import HTTPException
+    from app.routers.procurement_router import create_purchase_request, create_goods_receipt
+    from app.schemas import PRCreateSchema, GoodsReceiptCreateSchema, PRItemSchema, ReceiptItemSchema
+
+    db = next(get_db())
+    class MockUser:
+        id = 1
+        username = "admin"
+        class role:
+            name = "Admin"
+
+    # 1. Test PR dengan tanggal salah format (misal format DD/MM/YYYY)
+    pr_payload = PRCreateSchema(
+        store_id=1,
+        required_date="22/10/2026",
+        items=[PRItemSchema(product_id=1, requested_qty=5.0)]
+    )
+    with pytest.raises(HTTPException) as exc_pr:
+        create_purchase_request(payload=pr_payload, current_user=MockUser(), db=db)
+    assert exc_pr.value.status_code == 400
+    assert "Format required_date tidak valid" in exc_pr.value.detail
+
+    # 2. Test BPB dengan tanggal salah format
+    bpb_payload = GoodsReceiptCreateSchema(
+        store_id=1,
+        supplier_id=1,
+        po_id=1,
+        receipt_date="22-10-2026",
+        items=[ReceiptItemSchema(product_id=1, received_qty=5.0, buy_price=10000.0)]
+    )
+    with pytest.raises(HTTPException) as exc_bpb:
+        create_goods_receipt(payload=bpb_payload, current_user=MockUser(), db=db)
+    assert exc_bpb.value.status_code == 400
+    assert "Format receipt_date tidak valid" in exc_bpb.value.detail
+
+
+def test_dashboard_summary_period_pattern():
+    """Poin 3: Memastikan period dashboard summary tervalidasi menggunakan regex/pattern tanpa deprecation."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+
+    client = TestClient(app)
+    token = create_access_token(data={"sub": "admin", "role": "Admin", "id": 1, "store_id": 1})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Nilai invalid harus 422 Unprocessable Entity karena pattern Pydantic/FastAPI
+    res_inv = client.get("/api/dashboard/summary?period=invalid_period", headers=headers)
+    assert res_inv.status_code == 422
+
+    # Nilai valid
+    res_val = client.get("/api/dashboard/summary?period=today", headers=headers)
+    assert res_val.status_code in (200, 403) # 200 jika permitted, 403 jika role checks
+
+
+
 

@@ -22,6 +22,7 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
 from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
+from desktop.views.modal_helper import setup_modal_window
 from desktop.api_client import api_client, run_in_background
 
 class SupervisorOverrideDialog(tk.Toplevel):
@@ -35,17 +36,7 @@ class SupervisorOverrideDialog(tk.Toplevel):
     """
     def __init__(self, parent, action_name="Void / Batal Transaksi", required_permission="pos_void", on_authorized=None):
         super().__init__(parent)
-        self.title("Otorisasi Supervisor - TOKOKU POS")
-        self.geometry("440x360")
-        self.resizable(False, False)
-        self.configure(bg=BG_MODAL_CANVAS)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
-        set_window_icon(self)
+        setup_modal_window(self, parent, width=440, height=360, title="Otorisasi Supervisor - TOKOKU POS", resizable=False)
 
         self.action_name = action_name
         self.required_permission = required_permission
@@ -53,7 +44,6 @@ class SupervisorOverrideDialog(tk.Toplevel):
         self.is_verifying = False
 
         self._build_ui()
-        center_window(self, 440, 360, parent)
 
     def _build_ui(self):
         # 1. Header (Emerald Teal Header with Shield / Key Icon)

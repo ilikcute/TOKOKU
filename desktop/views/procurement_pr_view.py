@@ -819,11 +819,11 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             if not item:
                 return
             try:
-                q = int(ent_edit_qty.get().strip())
+                q = float(ent_edit_qty.get().strip().replace(",", "."))
                 if q <= 0:
                     raise Exception()
             except Exception:
-                messagebox.showerror("Error", "Qty harus bilangan bulat > 0!", parent=dlg)
+                messagebox.showerror("Error", "Qty harus angka numerik > 0!", parent=dlg)
                 return
 
             frac = item["fraction"]

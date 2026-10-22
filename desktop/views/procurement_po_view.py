@@ -684,8 +684,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             prod = next((p for p in self.products if p["id"] == p_id), None)
             if not prod: return
             try:
-                q = int(ent_qty.get().strip())
-                prc = float(ent_price.get().strip())
+                q = float(ent_qty.get().strip().replace(",", "."))
+                prc = float(ent_price.get().strip().replace(",", "."))
                 if q <= 0 or prc < 0: raise Exception()
             except Exception:
                 messagebox.showerror("Error", "Qty harus > 0 dan Harga Beli valid!", parent=dlg)
@@ -841,10 +841,10 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
             def _save_edit():
                 try:
-                    new_q = int(ent_edit_qty.get().strip())
+                    new_q = float(ent_edit_qty.get().strip().replace(",", "."))
                     if new_q <= 0: raise Exception()
                 except Exception:
-                    messagebox.showerror("Error", "Qty order harus bilangan bulat > 0!", parent=edit_dlg)
+                    messagebox.showerror("Error", "Qty order harus angka numerik > 0!", parent=edit_dlg)
                     return
 
                 # 1. Validasi Batas Minimal (MOQ)

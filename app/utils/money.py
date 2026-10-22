@@ -4,7 +4,7 @@ Menyediakan kalkulasi presisi tinggi menggunakan decimal.Decimal
 untuk mencegah floating-point drift pada POS dan akuntansi keuangan toko.
 """
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
-from typing import Any, Union
+from typing import Any, Union, Optional
 
 # Konstanta umum
 ZERO_MONEY = Decimal("0.00")
@@ -47,3 +47,25 @@ def money_to_float(val: Any, default: float = 0.0) -> float:
         return float(val)
     except (ValueError, TypeError):
         return default
+
+
+DECIMAL_UNITS = {"KG", "LTR", "MTR", "LITER", "GRAM", "KILOGRAM", "METER"}
+
+
+def format_qty(val: Any, unit: Optional[str] = None) -> Union[int, float]:
+    """
+    Format kuantitas sesuai unit dan nilai:
+    - Unit desimal (KG, LTR, MTR) atau nilai pecahan tetap dipertahankan sebagai float (3 desimal).
+    - Unit hitungan diskrit bulat (PCS, DUS, BOX) dikembalikan sebagai int untuk efisiensi dan tampilan rapi.
+    """
+    if val is None:
+        return 0
+    try:
+        f = float(val)
+    except (ValueError, TypeError):
+        return 0
+    u = (unit or "").upper().strip()
+    if u in DECIMAL_UNITS or not f.is_integer():
+        return round(f, 3)
+    return int(f)
+

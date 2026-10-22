@@ -583,7 +583,10 @@ def create_purchase_request(
         try:
             req_due = datetime.strptime(payload.required_date, "%Y-%m-%d").date()
         except Exception:
-            pass
+            raise HTTPException(
+                status_code=400,
+                detail="Format required_date tidak valid. Gunakan format YYYY-MM-DD."
+            )
 
     from app.services.document_number_service import generate_procurement_number
     max_retries = 3
@@ -1162,6 +1165,16 @@ def create_goods_receipt(
                 "receipt_no": existing_gr.receipt_no
             }
 
+    rec_date = get_today_wib()
+    if payload.receipt_date:
+        try:
+            rec_date = datetime.strptime(payload.receipt_date, "%Y-%m-%d").date()
+        except Exception:
+            raise HTTPException(
+                status_code=400,
+                detail="Format receipt_date tidak valid. Gunakan format YYYY-MM-DD."
+            )
+
     if not payload.po_id:
         raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
 
@@ -1186,13 +1199,6 @@ def create_goods_receipt(
             receipt_no = generate_procurement_number(
                 db, "BPB", store_id=payload.store_id, with_salt=use_salt
             )
-
-            rec_date = get_today_wib()
-            if payload.receipt_date:
-                try:
-                    rec_date = datetime.strptime(payload.receipt_date, "%Y-%m-%d").date()
-                except Exception:
-                    pass
 
             product_ids = list({itm.product_id for itm in payload.items})
             products_map = {}

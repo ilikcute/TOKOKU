@@ -25,6 +25,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_outline, create_btn_save, create_btn_cancel
+from desktop.views.modal_helper import setup_modal_window
 from desktop.api_client import api_client, run_in_background
 
 
@@ -42,19 +43,12 @@ class InstallmentPaymentModal(tk.Toplevel):
         is_ap = (self.mode == "AP")
         title_prefix = "Pembayaran Utang Supplier" if is_ap else "Penerimaan Cicilan Piutang"
         code_no = target_data.get("payable_no" if is_ap else "receivable_no", "-")
-        self.title(f"{title_prefix} - {code_no}")
-        self.geometry("640x580")
-        self.minsize(580, 520)
-        self.resizable(False, False)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
+        setup_modal_window(
+            self, parent, width=640, height=580,
+            title=f"{title_prefix} - {code_no}", resizable=False
+        )
 
         self._build_ui()
-        center_window(self, 640, 580, parent)
 
     def _build_ui(self):
         is_ap = (self.mode == "AP")

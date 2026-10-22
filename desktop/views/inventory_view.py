@@ -58,6 +58,7 @@ from desktop.styles import (
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
+    scale_dpi,
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
@@ -175,7 +176,8 @@ class InventoryView(tk.Frame):
 
         # Right side actions on filter bar: KKSO & Koreksi Stok Satuan (PACK FIRST on right to guarantee space)
         self.btn_kkso_start = create_btn_primary(
-            filt_inner, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button
+            filt_inner, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button,
+            padx=scale_dpi(14)
         )
         self.btn_kkso_start.pack(side="right", padx=(SP_4, 0))
 
@@ -201,7 +203,7 @@ class InventoryView(tk.Frame):
         self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
         self.btn_reset_filter = create_btn_secondary(
-            filt_inner, text="↺ Reset" if self.compact else "↺ Reset Filter", size="sm",
+            filt_inner, text="Reset" if self.compact else "Reset Filter", size="sm",
             command=self._reset_filters
         )
         self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
@@ -596,12 +598,12 @@ class InventoryView(tk.Frame):
 
         def _submit_opname():
             try:
-                act_val = int(ent_act.get().strip())
+                act_val = float(ent_act.get().strip().replace(",", "."))
                 notes = ent_notes.get().strip()
                 if act_val < 0:
                     raise Exception("Jumlah fisik tidak boleh negatif!")
             except ValueError:
-                messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka bulat!", parent=dlg)
+                messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka numerik valid!", parent=dlg)
                 return
             except Exception as e:
                 show_error("Validasi Input", e, parent=dlg)
@@ -1444,12 +1446,12 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             return "break"
 
         try:
-            disp = int(self.ent_disp_qty.get().strip() or "0")
-            wh = int(self.ent_wh_qty.get().strip() or "0")
+            disp = float(self.ent_disp_qty.get().strip().replace(",", ".") or "0")
+            wh = float(self.ent_wh_qty.get().strip().replace(",", ".") or "0")
             if disp < 0 or wh < 0:
                 raise Exception("Jumlah fisik tidak boleh negatif!")
         except ValueError:
-            messagebox.showerror("Input Salah", "Jumlah fisik harus angka bulat!", parent=self)
+            messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka numerik valid!", parent=self)
             return "break"
         except Exception as e:
             show_error("Validasi Input", e, parent=self)
@@ -1663,24 +1665,25 @@ class KKSORevisionDialog(StandardModal):
 
     def _update_calc(self):
         try:
-            d = int(self.ent_disp.get().strip() or "0")
-            w = int(self.ent_wh.get().strip() or "0")
-            tot = d + w
+            d = float(self.ent_disp.get().strip().replace(",", ".") or "0")
+            w = float(self.ent_wh.get().strip().replace(",", ".") or "0")
+            tot = round(d + w, 3)
             unit_str = self.item_data.get("unit", "PCS")
+            tot_str = f"{tot:g}" if isinstance(tot, float) else str(tot)
             self.lbl_calc_preview.configure(
-                text=f"Total Hitungan Fisik Baru: {tot} {unit_str}"
+                text=f"Total Hitungan Fisik Baru: {tot_str} {unit_str}"
             )
         except Exception:
             pass
 
     def _submit_revision(self):
         try:
-            d = int(self.ent_disp.get().strip() or "0")
-            w = int(self.ent_wh.get().strip() or "0")
+            d = float(self.ent_disp.get().strip().replace(",", ".") or "0")
+            w = float(self.ent_wh.get().strip().replace(",", ".") or "0")
             if d < 0 or w < 0:
                 raise Exception("Jumlah fisik tidak boleh negatif!")
         except ValueError:
-            messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka bulat!", parent=self)
+            messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka numerik valid!", parent=self)
             return
         except Exception as e:
             show_error("Validasi Input", e, parent=self)

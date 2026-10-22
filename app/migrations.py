@@ -895,6 +895,16 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="mysql"
         ),
+        MigrationStep(
+            "MIG-176",
+            "Modify promotions.min_purchase_qty and reward_qty to DECIMAL(12, 3)",
+            """
+            ALTER TABLE promotions
+                MODIFY COLUMN min_purchase_qty DECIMAL(12, 3) NOT NULL DEFAULT 1.000,
+                MODIFY COLUMN reward_qty DECIMAL(12, 3) NOT NULL DEFAULT 1.000;
+            """,
+            dialect="mysql"
+        ),
     ]
     return steps
 
