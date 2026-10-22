@@ -358,3 +358,102 @@ def test_button_label_standards_and_setup_modal_window():
     assert LABEL_SAVE == "Simpan"
     assert LABEL_CANCEL == "Batal"
     assert callable(setup_modal_window)
+
+
+def test_pos_scan_near_expiry_warning():
+    """Group 3 Point 8: Memastikan endpoint scan POS menghasilkan expiry_warning saat batch produk mendekati kedaluwarsa."""
+    from app.models import Product, GoodsReceipt, GoodsReceiptDetail, WarehouseStore, StoreTypeEnum, Supplier
+    from app.routers.pos_router import scan_product
+    from app.utils.timezone import get_today_wib
+    from datetime import timedelta
+
+    db = next(get_db())
+    today = get_today_wib()
+
+    store = db.query(WarehouseStore).first()
+    if not store:
+        store = WarehouseStore(code="WH-EXP", name="Toko Uji Expiry", type=StoreTypeEnum.STORE)
+        db.add(store)
+        db.commit()
+
+    supp = db.query(Supplier).first()
+    if not supp:
+        supp = Supplier(code="SUP-EXP", name="Supplier Expiry", phone="0811111111")
+        db.add(supp)
+        db.commit()
+
+    prod = Product(
+        code=f"PRD-EXP-{int(datetime.now().timestamp())}",
+        sku=f"SKU-EXP-{int(datetime.now().timestamp())}",
+        barcode=f"BC-EXP-{int(datetime.now().timestamp())}",
+        name="Produk Susu Kedaluwarsa Dekat",
+        buy_price=Decimal("5000.00"),
+        sell_price=Decimal("8000.00"),
+        unit="PCS",
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    gr = GoodsReceipt(
+        receipt_no=f"BPB-EXP-{int(datetime.now().timestamp())}",
+        supplier_id=supp.id,
+        store_id=store.id,
+        receipt_date=today,
+        user_id=1
+    )
+    db.add(gr)
+    db.commit()
+    db.refresh(gr)
+
+    # Tambahkan batch dengan sisa waktu 5 hari (kategori KRITIS <= 7 hari)
+    exp_date_test = today + timedelta(days=5)
+    grd = GoodsReceiptDetail(
+        receipt_id=gr.id,
+        product_id=prod.id,
+        received_qty=10,
+        buy_price=Decimal("5000.00"),
+        subtotal=Decimal("50000.00"),
+        batch_no="BATCH-EXP-001",
+        expiry_date=exp_date_test
+    )
+    db.add(grd)
+    db.commit()
+
+    class MockUser:
+        id = 1
+        username = "kasir1"
+
+    # Jalankan scan
+    res = scan_product(code=prod.barcode, store_id=store.id, current_user=MockUser(), db=db)
+    assert res["id"] == prod.id
+    assert res["expiry_warning"] is not None
+    warn = res["expiry_warning"]
+    assert warn["batch_no"] == "BATCH-EXP-001"
+    assert warn["days_left"] == 5
+    assert warn["is_near_expiry"] is True
+    assert warn["is_expired"] is False
+    assert "BATCH-EXP-001" in warn["message"]
+
+    # Cleanup
+    db.delete(grd)
+    db.delete(gr)
+    db.delete(prod)
+    db.commit()
+
+
+def test_delta_sync_mode_and_router():
+    """Group 3 Point 9: Memastikan sync_mysql_to_sqlite_mirror mendukung mode delta dan endpoint delta sync terdaftar."""
+    from app.sync_service import sync_mysql_to_sqlite_mirror
+    from app.routers.sync_router import router
+
+    assert callable(sync_mysql_to_sqlite_mirror)
+    import inspect
+    sig = inspect.signature(sync_mysql_to_sqlite_mirror)
+    assert "mode" in sig.parameters
+    assert sig.parameters["mode"].default == "full"
+
+    routes = [r.path for r in router.routes]
+    assert "/api/sync/delta-to-sqlite" in routes
+

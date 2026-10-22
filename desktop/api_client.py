@@ -1390,6 +1390,9 @@ class APIClient:
     def trigger_offline_mirror(self):
         return self.request("POST", "/api/sync/mirror-to-sqlite")
 
+    def trigger_delta_sync(self):
+        return self.request("POST", "/api/sync/delta-to-sqlite")
+
     def upload_offline_transactions(self):
         return self.request("POST", "/api/sync/upload-offline-trxs")
 

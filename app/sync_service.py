@@ -159,9 +159,13 @@ def ensure_sqlite_schema_migrations(sqlite_engine):
     except Exception as e:
         logger.warning(f"Error ensuring SQLite schema migrations: {e}")
 
-def sync_mysql_to_sqlite_mirror(mysql_session=None):
+def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None):
     """
-    Menyalin seluruh Master Data dari MySQL Server ke Database SQLite Lokal (tokoku.db).
+    Menyalin Master Data dari MySQL Server ke Database SQLite Lokal (tokoku.db).
+    Mode:
+      - 'full': Membersihkan dan menyalin seluruh tabel master dari awal.
+      - 'delta': Hanya memperbarui baris data yang mengalami perubahan sejak last_sync_time
+                 (atau since_time) menggunakan INSERT OR REPLACE INTO di SQLite.
     Sehingga saat koneksi MySQL terputus, seluruh data user, produk, harga, dan stok
     sudah tersedia secara offline.
     Dilengkapi thread lock agar proses tidak pernah berjalan ganda/bentrok.
@@ -229,30 +233,70 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
             (PriceTagQueue, "price_tag_queues"),
         ]
 
-        # 3. Bersihkan tabel SQLite lama dengan urutan TERBALIK (Reverse Dependency Order: child dulu baru parent)
-        for model_cls, table_name in reversed(master_models):
-            sqlite_db.query(model_cls).delete(synchronize_session=False)
-        sqlite_db.commit()
+        # Evaluasi mode sinkronisasi (full vs delta)
+        last_info = get_last_sync_info()
+        last_sync_time_str = since_time or last_info.get("last_sync_time")
+        since_dt = None
+        if mode == "delta":
+            if not last_sync_time_str or not os.path.exists(SQLITE_DB_PATH):
+                logger.info("Database SQLite belum ada atau belum pernah disinkronkan. Mengalihkan delta sync ke full sync.")
+                mode = "full"
+            else:
+                try:
+                    since_dt = datetime.strptime(str(last_sync_time_str)[:19], "%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    since_dt = None
+                    mode = "full"
+
+        # 3. Bersihkan tabel SQLite lama dengan urutan TERBALIK hanya jika mode == "full"
+        if mode == "full":
+            for model_cls, table_name in reversed(master_models):
+                sqlite_db.query(model_cls).delete(synchronize_session=False)
+            sqlite_db.commit()
 
         # 4. Masukkan data master baru dari MySQL ke SQLite secara Dependency Order (parent ke child)
         # ⚡ OPTIMASI 100K+ SKU: Streaming bertahap (yield_per) per 1.000 baris agar konsumsi RAM konstan O(1)
         CHUNK_SIZE = 1000
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
         for model_cls, table_name in master_models:
             col_names = [col.name for col in model_cls.__table__.columns]
             batch_dicts = []
             total_copied = 0
 
-            for row in mysql_db.query(model_cls).yield_per(CHUNK_SIZE):
+            # Jika mode delta dan model memiliki updated_at, filter hanya baris yang diperbarui
+            if mode == "delta" and since_dt is not None and hasattr(model_cls, "updated_at"):
+                query = mysql_db.query(model_cls).filter(model_cls.updated_at >= since_dt)
+            else:
+                query = mysql_db.query(model_cls)
+
+            for row in query.yield_per(CHUNK_SIZE):
                 row_dict = {col_name: getattr(row, col_name, None) for col_name in col_names}
                 batch_dicts.append(row_dict)
                 if len(batch_dicts) >= CHUNK_SIZE:
-                    sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
+                    if mode == "delta":
+                        stmt = sqlite_insert(model_cls).values(batch_dicts)
+                        stmt = stmt.on_conflict_do_update(
+                            index_elements=[model_cls.id],
+                            set_={c.name: c for c in stmt.excluded if c.name != "id"}
+                        )
+                        sqlite_db.execute(stmt)
+                    else:
+                        sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
                     sqlite_db.commit()
                     total_copied += len(batch_dicts)
                     batch_dicts.clear()
 
             if batch_dicts:
-                sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
+                if mode == "delta":
+                    stmt = sqlite_insert(model_cls).values(batch_dicts)
+                    stmt = stmt.on_conflict_do_update(
+                        index_elements=[model_cls.id],
+                        set_={c.name: c for c in stmt.excluded if c.name != "id"}
+                    )
+                    sqlite_db.execute(stmt)
+                else:
+                    sqlite_db.bulk_insert_mappings(model_cls, batch_dicts)
                 sqlite_db.commit()
                 total_copied += len(batch_dicts)
                 batch_dicts.clear()
@@ -260,7 +304,7 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
                 sqlite_db.commit()
 
             synced_counts[table_name] = total_copied
-            logger.info(f"Synced {total_copied} records into SQLite `{table_name}`.")
+            logger.info(f"Synced ({mode}) {total_copied} records into SQLite `{table_name}`.")
 
         # 5. Aktifkan kembali Foreign Key checks setelah seluruh data master terpasang
         sqlite_db.execute(text("PRAGMA foreign_keys = ON;"))
@@ -271,16 +315,22 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None):
 
         metadata = {
             "last_sync_time": now_str,
-            "status": "Sinkronisasi Berhasil",
+            "status": f"Sinkronisasi Berhasil ({'Delta' if mode == 'delta' else 'Penuh'})",
+            "mode": mode,
             "total_records": total_records,
             "tables_summary": synced_counts
         }
         save_last_sync_info(metadata)
-        logger.info(f"Mirror sync selesai: {total_records} record master data berhasil disalin ke SQLite lokal '{SQLITE_DB_PATH}'.")
+        logger.info(f"Mirror sync ({mode}) selesai: {total_records} record master data diproses ke SQLite lokal '{SQLITE_DB_PATH}'.")
 
         return {
             "success": True,
-            "message": f"Berhasil menyinkronkan {total_records} data master dari MySQL ke SQLite lokal.",
+            "mode": mode,
+            "message": (
+                f"Berhasil menyinkronkan {total_records} data master secara delta (perubahan sejak {last_sync_time_str})."
+                if mode == "delta" else
+                f"Berhasil menyinkronkan {total_records} data master dari MySQL ke SQLite lokal."
+            ),
             "last_sync_time": now_str,
             "synced_tables": synced_counts
         }

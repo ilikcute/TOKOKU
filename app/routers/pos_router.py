@@ -111,6 +111,39 @@ def scan_product(
 
     p_code = prod.code or prod.sku or f"{prod.id:08d}"
 
+    # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Expiry Warning)
+    from app.models import GoodsReceiptDetail
+    from app.utils.timezone import get_today_wib
+    today_wib = get_today_wib()
+
+    near_batch = db.query(GoodsReceiptDetail.expiry_date, GoodsReceiptDetail.batch_no)\
+        .filter(
+            GoodsReceiptDetail.product_id == prod.id,
+            GoodsReceiptDetail.expiry_date.isnot(None),
+            GoodsReceiptDetail.expiry_date <= today_wib + timedelta(days=30)
+        )\
+        .order_by(GoodsReceiptDetail.expiry_date.asc())\
+        .first()
+
+    expiry_warning = None
+    if near_batch and near_batch.expiry_date:
+        exp_d = near_batch.expiry_date
+        days_left = (exp_d - today_wib).days
+        is_expired = days_left < 0
+        is_near_expiry = days_left <= 7
+        expiry_warning = {
+            "expiry_date": exp_d.strftime("%Y-%m-%d"),
+            "batch_no": near_batch.batch_no or "-",
+            "days_left": days_left,
+            "is_expired": is_expired,
+            "is_near_expiry": is_near_expiry,
+            "message": (
+                f"Batch '{near_batch.batch_no or '-'}' LEWAT KEDALUWARSA ({exp_d.strftime('%d/%m/%Y')}, lewat {abs(days_left)} hari)!"
+                if is_expired else
+                f"Batch '{near_batch.batch_no or '-'}' mendekati kedaluwarsa ({exp_d.strftime('%d/%m/%Y')}, sisa {days_left} hari)!"
+            )
+        }
+
     return {
         "id": prod.id,
         "code": p_code,
@@ -128,7 +161,8 @@ def scan_product(
         "display_stock_qty": total_qty,
         "warehouse_stock_qty": total_qty,
         "is_out_of_display_stock": total_qty <= 0,
-        "is_out_of_stock": total_qty <= 0
+        "is_out_of_stock": total_qty <= 0,
+        "expiry_warning": expiry_warning
     }
 
 # --- 2. POS PREVIEW & CHECKOUT TRANSAKSI ---

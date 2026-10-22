@@ -29,11 +29,27 @@ def api_trigger_mirror_sync(
     Trigger manual / otomatis untuk menyinkronkan seluruh Master Data
     dari MySQL Server ke Database SQLite Lokal (tokoku.db).
     """
-    result = sync_mysql_to_sqlite_mirror()
+    result = sync_mysql_to_sqlite_mirror(mode="full")
     if not result.get("success"):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=result.get("message", "Gagal melakukan sinkronisasi ke SQLite lokal.")
+        )
+    return result
+
+@router.post("/delta-to-sqlite")
+def api_trigger_delta_sync(
+    current_user: User = Depends(require_permission("settings_db"))
+):
+    """
+    Trigger sinkronisasi delta ringkas: Hanya menarik data master yang
+    mengalami perubahan sejak last_sync_time menggunakan INSERT OR REPLACE INTO di SQLite.
+    """
+    result = sync_mysql_to_sqlite_mirror(mode="delta")
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=result.get("message", "Gagal melakukan delta sync ke SQLite lokal.")
         )
     return result
 

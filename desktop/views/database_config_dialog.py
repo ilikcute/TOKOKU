@@ -366,7 +366,7 @@ class DatabaseConfigDialog(StandardModal):
         sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 
         self.btn_mirror_sync = create_btn_dark(
-            sync_btn_bar, text="Sinkron Master Data (MySQL ➔ SQLite)", size="sm",
+            sync_btn_bar, text="Sinkron Master Penuh (MySQL ➔ SQLite)", size="sm",
             command=self._do_mirror_sync
         )
         self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=2)
@@ -376,6 +376,12 @@ class DatabaseConfigDialog(StandardModal):
             command=self._do_upload_offline_trxs
         )
         self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0), ipady=2)
+
+        self.btn_delta_sync = create_btn_secondary(
+            sync_btn_bar, text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)", size="sm",
+            command=self._do_delta_sync
+        )
+        self.btn_delta_sync.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_6, SP_0), ipady=2)
 
         self._apply_mode_ui()
 
@@ -510,6 +516,35 @@ class DatabaseConfigDialog(StandardModal):
                 return
             self.btn_mirror_sync.configure(state="normal", text="Sinkronkan Master Data (MySQL SQLite)")
             messagebox.showerror("Sinkronisasi Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
+
+    def _do_delta_sync(self):
+        self.btn_delta_sync.configure(state="disabled", text="Menyinkronkan Delta...")
+
+        def _worker():
+            return api_client.trigger_delta_sync()
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.btn_delta_sync.configure(state="normal", text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)")
+            if res and res.get("success"):
+                messagebox.showinfo(
+                    "Delta Sync Berhasil",
+                    f"Master data berhasil disinkronkan secara delta!\n\n{res.get('message', '')}",
+                    parent=self
+                )
+                self.load_sync_status()
+            else:
+                err_msg = res.get("message") if res else "Terjadi kesalahan koneksi server."
+                messagebox.showerror("Delta Sync Gagal", err_msg, parent=self)
+
+        def _on_sync_error(err):
+            if not self.winfo_exists():
+                return
+            self.btn_delta_sync.configure(state="normal", text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)")
+            messagebox.showerror("Delta Sync Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
 

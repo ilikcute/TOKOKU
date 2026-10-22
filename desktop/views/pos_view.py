@@ -1553,22 +1553,30 @@ class POSView(tk.Frame):
         else:
             self.close_pos()
 
-    def show_scan_alert(self, message, is_error=True):
+    def show_scan_alert(self, message, is_error=True, is_warning=False):
         """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
-        bg_col = BG_ERROR if is_error else BG_SUCCESS
-        fg_col = COLOR_RED if is_error else COLOR_GREEN
+        if is_warning:
+            bg_col = BG_WARNING
+            fg_col = COLOR_YELLOW_HOVER
+        elif is_error:
+            bg_col = BG_ERROR
+            fg_col = COLOR_RED
+        else:
+            bg_col = BG_SUCCESS
+            fg_col = COLOR_GREEN
         self.scan_alert_banner.configure(bg=bg_col, highlightbackground=fg_col)
         self.lbl_scan_alert.configure(text=message, bg=bg_col, fg=fg_col)
         self.btn_close_alert.configure(bg=bg_col, fg=fg_col)
         self.scan_alert_banner.pack(fill="x", padx=8, pady=(4, 0), before=self.row_input)
-        if is_error:
+        if is_error or is_warning:
             self.bell()
         if hasattr(self, "_alert_timer") and self._alert_timer:
             try:
                 self.after_cancel(self._alert_timer)
             except Exception:
                 pass
-        self._alert_timer = self.after(3500, self._hide_scan_alert)
+        timeout_ms = 4500 if is_warning else 3500
+        self._alert_timer = self.after(timeout_ms, self._hide_scan_alert)
 
     def _hide_scan_alert(self):
         if hasattr(self, "scan_alert_banner") and self.scan_alert_banner.winfo_ismapped():
@@ -1731,8 +1739,15 @@ class POSView(tk.Frame):
                 self.ent_qty.delete(0, "end")
                 self.ent_qty.insert(0, "1")
                 if added is not False:
-                    self._hide_scan_alert()
-                    self.lbl_catalog_status.configure(text=f"Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
+                    # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
+                    exp_warn = item.get("expiry_warning")
+                    if exp_warn and (exp_warn.get("is_near_expiry") or exp_warn.get("is_expired")):
+                        warn_msg = f"⚠️ {exp_warn.get('message', 'Batch produk mendekati kedaluwarsa!')}"
+                        self.show_scan_alert(warn_msg, is_error=False, is_warning=True)
+                        self.lbl_catalog_status.configure(text=warn_msg)
+                    else:
+                        self._hide_scan_alert()
+                        self.lbl_catalog_status.configure(text=f"Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
                 self.focus_scanner()
             else:
                 self._handle_scan_not_found(val)
