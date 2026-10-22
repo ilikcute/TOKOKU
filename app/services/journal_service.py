@@ -1809,11 +1809,11 @@ def export_eod_journal_archive(
         start_row = 5
         for idx, line in enumerate(lines, 1):
             cur_row = start_row + idx - 1
-            acct = accounts_map.get(line.account_id)
-            code_str = line.account_code or (acct.code if acct else "")
-            name_str = acct.name if acct else "-"
-            deb_val = to_decimal(line.debit or 0)
-            cred_val = to_decimal(line.credit or 0)
+            acct = accounts_map.get(getattr(line, "account_id", None)) or getattr(line, "account", None)
+            code_str = (acct.code if acct else "") or getattr(line, "account_code", "")
+            name_str = (acct.name if acct else "") or getattr(line, "account_name", "-")
+            deb_val = to_decimal(getattr(line, "debit", 0) or 0)
+            cred_val = to_decimal(getattr(line, "credit", 0) or 0)
             total_debit += deb_val
             total_credit += cred_val
 
@@ -1821,7 +1821,7 @@ def export_eod_journal_archive(
                 idx,
                 code_str,
                 name_str,
-                line.description or "-",
+                getattr(line, "description", "-") or "-",
                 float(deb_val),
                 float(cred_val)
             ])
