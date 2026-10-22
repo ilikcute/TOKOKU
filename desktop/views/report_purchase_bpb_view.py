@@ -60,6 +60,7 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
@@ -493,7 +494,7 @@ padx=SP_16, pady=SP_8
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class ReportPurchaseBPBView(tk.Frame):
+class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
     """
     Halaman Laporan Pembelian & Penerimaan Barang (BPB / LPB)
     Sifat: READ-ONLY (Tanpa fungsi ubah/hapus)
@@ -746,17 +747,7 @@ class ReportPurchaseBPBView(tk.Frame):
         if hasattr(self, "btn_detail") and self.btn_detail.winfo_exists():
             self.btn_detail.configure(state=st)
 
-    def _create_kpi_card(self, parent, col_idx, title, default_val, text_col, bg_col):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="nsew", padx=(SP_0 if col_idx == 0 else SP_6, SP_0))
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-        inner.pack(fill="both", expand=True)
-
-        tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
-        return lbl_val
 
     def load_data(self, reset_page=True):
         """Memuat data supplier dan data BPB dari backend API secara asinkron dengan server-side pagination"""

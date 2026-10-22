@@ -1604,7 +1604,7 @@ class MasterProductView(tk.Frame):
                     "min_order_qty": moq_val
                 }
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
+                show_error("Validasi Input", e, parent=dlg)
                 return
 
             btn_save.configure(state="disabled", text="Menyimpan...")
@@ -1657,7 +1657,7 @@ class MasterProductView(tk.Frame):
                 messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan.", parent=self)
                 self.load_data()
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+                show_error("Gagal Menonaktifkan Produk", e, parent=self)
 
     # =========================================================================
     # EXPORT PRODUCTS TO EXCEL / CSV
@@ -2397,7 +2397,7 @@ class MasterProductView(tk.Frame):
                 lbl_loading.configure(text="")
                 btn_exec.configure(state="normal", text=f"Eksekusi Import ({len(parsed_data)} Produk)")
                 btn_pick.configure(state="normal")
-                messagebox.showerror("Gagal Import", str(err), parent=dlg)
+                show_error("Gagal Import", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 

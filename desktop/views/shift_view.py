@@ -39,7 +39,7 @@ from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_24, SP_4,
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, format_cash_voucher_text
-from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag
+from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag, show_error
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save
@@ -567,7 +567,7 @@ class ShiftView(tk.Frame):
                 cb_shift.configure(state="readonly")
                 ent_reg.configure(state="normal")
                 ent_float.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Buka Shift", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -834,7 +834,7 @@ class ShiftView(tk.Frame):
                 cb_cat.configure(state="normal")
                 ent_person.configure(state="normal")
                 ent_notes.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Mutasi Kas", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -1426,7 +1426,7 @@ class ShiftView(tk.Frame):
                     ent_sup_user.configure(state="normal")
                 if ent_sup_pwd:
                     ent_sup_pwd.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Tutup Shift", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -1446,7 +1446,7 @@ class ShiftView(tk.Frame):
             x_txt = format_x_report_text(x_data)
             ReceiptDialog(self, f"X-Report Shift #{shift_id}", x_txt)
         except Exception as e:
-            messagebox.showerror("Error", str(e), parent=self)
+            show_error("Gagal Memuat X-Report", e, parent=self)
 
     def _reconcile_selected_shift(self):
         selected = self.tree_history.selection()
@@ -1603,7 +1603,7 @@ class ShiftView(tk.Frame):
                 btn_save.configure(state="normal", text="Simpan Rekonsiliasi Kas")
                 btn_cancel.configure(state="normal")
                 lbl_status.configure(text=f"Gagal: {err}", fg=COLOR_DANGER)
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Rekonsiliasi Kas", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_success, on_error=_on_failure, root=dlg)
 

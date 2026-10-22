@@ -72,7 +72,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline,
     create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete
 )
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.pagination_helper import TablePaginator
 
 class InventoryView(tk.Frame):
@@ -503,7 +503,7 @@ class InventoryView(tk.Frame):
             self.load_data()
 
         def _on_err(err):
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal Membatalkan Sesi", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -604,7 +604,7 @@ class InventoryView(tk.Frame):
                 messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka bulat!", parent=dlg)
                 return
             except Exception as e:
-                messagebox.showerror("Error", str(e), parent=dlg)
+                show_error("Validasi Input", e, parent=dlg)
                 return
 
             btn_save.configure(state="disabled", text="Menyimpan...")
@@ -631,7 +631,7 @@ class InventoryView(tk.Frame):
                 btn_save.configure(state="normal", text="Simpan Hasil Opname")
                 ent_act.configure(state="normal")
                 ent_notes.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Simpan Penyesuaian", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -761,7 +761,7 @@ class StartKKSODialog(StandardModal):
                 return
             self.lbl_loading.configure(text="")
             self.btn_submit.configure(state="normal", text="Mulai & Capture Saldo KKSO")
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -1166,7 +1166,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -1365,7 +1365,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Menambahkan", str(err), parent=self)
+            show_error("Gagal Menambahkan", err, parent=self)
             self.ent_scan.focus_set()
             self.ent_scan.select_range(0, "end")
 
@@ -1452,7 +1452,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             messagebox.showerror("Input Salah", "Jumlah fisik harus angka bulat!", parent=self)
             return "break"
         except Exception as e:
-            messagebox.showerror("Error", str(e), parent=self)
+            show_error("Validasi Input", e, parent=self)
             return "break"
 
         self._is_saving = True
@@ -1496,7 +1496,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self.btn_save_item.configure(state="normal")
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         return "break"
@@ -1526,7 +1526,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 def _on_err(err):
                     if not self.winfo_exists():
                         return
-                    messagebox.showerror("Gagal Mengunci Draft", str(err), parent=self)
+                    show_error("Gagal Mengunci Draft", err, parent=self)
 
                 run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         else:
@@ -1683,7 +1683,7 @@ class KKSORevisionDialog(StandardModal):
             messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka bulat!", parent=self)
             return
         except Exception as e:
-            messagebox.showerror("Error", str(e), parent=self)
+            show_error("Validasi Input", e, parent=self)
             return
 
         reason = self.ent_reason_custom.get().strip() or self.cb_reason.get()
@@ -1714,7 +1714,7 @@ class KKSORevisionDialog(StandardModal):
             if not self.winfo_exists():
                 return
             self.btn_save.configure(state="normal", text="Simpan Koreksi Revisi")
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -1837,7 +1837,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -2038,7 +2038,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal", str(err), parent=self)
+            show_error("Gagal", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -2199,7 +2199,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self.btn_finalize.configure(state="normal", text="Posting & Finalisasi Penyesuaian Stok")
-            messagebox.showerror("Gagal Finalisasi", str(err), parent=self)
+            show_error("Gagal Finalisasi", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -2661,7 +2661,7 @@ class KKSOReportDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Memuat Laporan", str(err), parent=self)
+            show_error("Gagal Memuat Laporan", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -2786,7 +2786,7 @@ class KKSOReportDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Memuat Detail", str(err), parent=self)
+            show_error("Gagal Memuat Detail", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -3069,7 +3069,7 @@ class StockCardDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Memuat Kartu Stok", str(err), parent=self)
+            show_error("Gagal Memuat Kartu Stok", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -3455,7 +3455,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Memuat Rekap Mutasi", str(err), parent=self)
+            show_error("Gagal Memuat Rekap Mutasi", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 

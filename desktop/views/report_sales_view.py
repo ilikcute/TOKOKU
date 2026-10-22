@@ -69,6 +69,7 @@ from desktop.logger import get_logger
 logger = get_logger("tokoku.gui.report_sales")
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton
 )
@@ -542,7 +543,7 @@ REPORT_MODES = {
 }
 
 
-class ReportSalesView(ctk.CTkFrame):
+class ReportSalesView(KPICardMixin, ctk.CTkFrame):
     """
     Halaman Laporan Penjualan & Transaksi Kasir Toko
     Mendukung 3 Mode Laporan:
@@ -875,24 +876,7 @@ class ReportSalesView(ctk.CTkFrame):
             self.tree.heading(col_name, text=hdr_text, anchor=anch, command=lambda c=col_name: self._sort_by(c))
             self.tree.column(col_name, width=w, anchor=anch)
 
-    def _create_kpi_card(self, parent, col_idx, title, default_val, fg_color, bg_pill):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_6, pady=SP_6)
-        inner.pack(fill="both", expand=True)
-
-        lbl_title = tk.Label(
-            inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        )
-        lbl_title.pack(anchor="w")
-
-        lbl_val = tk.Label(
-            inner, text=default_val, font=(FONT_NAME, 11, "bold"), fg=fg_color, bg=BG_SURFACE_CARD
-        )
-        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
-        lbl_val.title_label = lbl_title
-        return lbl_val
 
     def _set_filter_today(self):
         t = str(get_today_wib())

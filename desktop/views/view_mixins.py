@@ -25,7 +25,9 @@ class KPICardMixin:
         default_val: str = "0",
         text_color: str = COLOR_PRIMARY,
         bg_pill: Optional[str] = None,
-        border_color: Optional[str] = None
+        border_color: Optional[str] = None,
+        *args,
+        **kwargs
     ) -> tk.Label:
         card = ctk.CTkFrame(
             parent,

@@ -43,6 +43,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_cancel
 )
+from desktop.views.modal_helper import show_error
 
 
 class ProcurementPRView(tk.Frame):
@@ -939,7 +940,7 @@ class ProcurementPRView(tk.Frame):
                     lbl_loading.configure(text="")
                 if btn_submit.winfo_exists():
                     btn_submit.configure(state="normal", text="Kirim Pengajuan (PR)")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Mengirim Pengajuan", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -978,7 +979,7 @@ class ProcurementPRView(tk.Frame):
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+                show_error("Gagal Menyetujui PR", e, parent=self)
 
     def reject_selected_pr(self):
         if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_request_approval"]):
@@ -1013,7 +1014,7 @@ class ProcurementPRView(tk.Frame):
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+                show_error("Gagal Menolak PR", e, parent=self)
 
     def view_selected_pr_details(self):
         sel = self.tree_pr.selection()

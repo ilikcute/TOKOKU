@@ -55,9 +55,10 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import KPICardMixin
 
 
-class ReportStockCardView(tk.Frame):
+class ReportStockCardView(KPICardMixin, tk.Frame):
     """
     📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)
     Terbuka di kanvas utama (bukan dialog modal), memuat pergerakan saldo awal,
@@ -282,17 +283,7 @@ class ReportStockCardView(tk.Frame):
         )
         self.paginator.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
-    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, border_color):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-        inner.pack(fill="both", expand=True)
-
-        tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
-        return lbl_val
 
     def _update_action_buttons_state(self):
         has_prod = bool(getattr(self, "_selected_product", None) or getattr(self, "selected_product", None))

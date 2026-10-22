@@ -234,7 +234,7 @@ def open_shift(
         register_no=payload.register_no,
         store_id=payload.store_id,
         user_id=current_user.id,
-        start_time=datetime.now(),
+        start_time=get_now_wib_naive(),
         initial_cash_float=payload.initial_cash_float,
         status=ShiftStatusEnum.OPEN
     )
@@ -305,7 +305,7 @@ def record_cash_movement(
         CashMovementEnum.FLOAT_ADD: "FA"
     }
     prefix = prefix_map.get(payload.movement_type, "KM")
-    today_str = datetime.now().strftime("%Y%m%d")
+    today_str = get_today_wib().strftime("%Y%m%d")
 
     from app.services.document_number_service import generate_voucher_number
 
@@ -661,7 +661,7 @@ def close_shift(
     discrepancy = actual_counted - expected_cash
 
     # ⚡ Penyesuaian tanggal dan waktu penutupan shift sesuai pilihan / hari shift berjalan
-    now = datetime.now()
+    now = get_now_wib_naive()
     closing_time = now
     if payload.closing_date and payload.closing_date.strip():
         date_str = payload.closing_date.strip()
@@ -795,7 +795,7 @@ def reconcile_shift(
     shift.discrepancy_amount = quantize_money(discrepancy)
     shift.is_reconciled = True
     shift.reconciled_by = current_user.id
-    shift.reconciled_at = datetime.now()
+    shift.reconciled_at = get_now_wib_naive()
     shift.reconciliation_note = payload.notes or ""
     shift.discrepancy_note = (
         f"[REKONSILIASI SUPERVISOR - {current_user.full_name or current_user.username}]: "

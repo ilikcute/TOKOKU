@@ -41,7 +41,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, show_error
 
 class MasterSupplierView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -520,7 +520,7 @@ class MasterSupplierView(tk.Frame):
                 }
 
             except Exception as e:
-                messagebox.showerror("Validasi Gagal", str(e), parent=dlg)
+                show_error("Validasi Gagal", e, parent=dlg)
                 return
 
             lbl_loading.configure(text="Menyimpan supplier ke server...")
@@ -541,7 +541,7 @@ class MasterSupplierView(tk.Frame):
                     return
                 lbl_loading.configure(text="")
                 btn_save.configure(state="normal", text="Simpan Supplier")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Simpan Supplier", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -738,7 +738,7 @@ class MasterSupplierView(tk.Frame):
                 }
 
             except Exception as e:
-                messagebox.showerror("Validasi Gagal", str(e), parent=dlg)
+                show_error("Validasi Gagal", e, parent=dlg)
                 return
 
             lbl_loading.configure(text="Menyimpan perubahan ke server...")
@@ -759,7 +759,7 @@ class MasterSupplierView(tk.Frame):
                     return
                 lbl_loading.configure(text="")
                 btn_save.configure(state="normal", text="Simpan Perubahan")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Simpan Perubahan", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
@@ -789,7 +789,7 @@ class MasterSupplierView(tk.Frame):
             self.load_data()
 
         def _on_err(err):
-            messagebox.showerror("Gagal Hapus", str(err), parent=self)
+            show_error("Gagal Nonaktifkan Supplier", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 

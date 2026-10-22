@@ -45,7 +45,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, show_error
 
 class MasterPromoView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -406,7 +406,7 @@ class MasterPromoView(tk.Frame):
                 if pos_v and hasattr(pos_v, "load_active_promotions"):
                     pos_v.load_active_promotions()
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=self)
+                show_error("Gagal Menonaktifkan Promosi", e, parent=self)
 
     def _edit_selected_promo(self):
         selected = self.tree.selection()
@@ -1477,7 +1477,7 @@ class MasterPromoView(tk.Frame):
                     "is_active": True
                 }
             except Exception as e:
-                messagebox.showerror("Gagal", str(e), parent=dlg)
+                show_error("Validasi Input", e, parent=dlg)
                 return
 
             btn_save.configure(state="disabled", text="Menyimpan...")
@@ -1504,7 +1504,7 @@ class MasterPromoView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 btn_save.configure(state="normal", text="Simpan Perubahan" if is_edit else "Simpan Promosi")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                show_error("Gagal Simpan Promosi", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 

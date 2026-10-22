@@ -17,7 +17,7 @@ from app.models import (
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_eod_batch, post_eom_closing
-from app.utils.timezone import get_today_wib
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 router = APIRouter(prefix="/api/eod", tags=["End of Day (EOD), End of Month (EOM) & Closing Center"])
@@ -1104,7 +1104,7 @@ def close_the_month(
         store_name = store.name if store else "-"
         closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
         m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
-        created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
 
         db.commit()
 

@@ -256,3 +256,62 @@ def test_product_price_change_records_history():
     db.commit()
 
 
+def test_open_shift_uses_wib_naive_datetime():
+    """Finding 1: Memastikan datetime naive WIB digunakan untuk shift dan EOD."""
+    from app.utils.timezone import get_now_wib_naive, get_today_wib
+    now_wib = get_now_wib_naive()
+    today_wib = get_today_wib()
+    assert now_wib.tzinfo is None, "MySQL DATETIME memerlukan naive datetime WIB"
+    assert now_wib.date() == today_wib
+
+
+def test_user_friendly_error_mapping():
+    """Finding 2: Memastikan map_user_friendly_error memetakan exception teknis ke kalimat ramah pengguna."""
+    from desktop.views.modal_helper import map_user_friendly_error
+
+    # Test error koneksi
+    err_conn = map_user_friendly_error("Connection refused: [WinError 10061]")
+    assert "Gagal terhubung ke Server Toko" in err_conn
+
+    # Test error timeout
+    err_timeout = map_user_friendly_error("Read timed out after 30 seconds")
+    assert "batas waktu (timeout)" in err_timeout
+
+    # Test duplicate constraint
+    err_dup = map_user_friendly_error("IntegrityError: 1062 Duplicate entry 'PRD001'")
+    assert "Data sudah terdaftar sebelumnya" in err_dup
+
+    # Test foreign key constraint
+    err_fk = map_user_friendly_error("IntegrityError: Cannot delete or update a parent row: a foreign key constraint fails")
+    assert "terkait dengan catatan transaksi lain" in err_fk
+
+    # Test pembersihan prefix python
+    err_clean = map_user_friendly_error("ValueError: Nominal tidak valid")
+    assert err_clean == "Nominal tidak valid"
+
+
+def test_report_views_inherit_kpi_card_mixin():
+    """Finding 3: Memastikan seluruh report view mewarisi KPICardMixin terpadu tanpa duplikasi."""
+    from desktop.views.view_mixins import KPICardMixin
+    from desktop.views.report_stock_card_view import ReportStockCardView
+    from desktop.views.report_sales_view import ReportSalesView
+    from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
+    from desktop.views.report_movement_summary_view import ReportMovementSummaryView
+    from desktop.views.report_kkso_view import ReportKKSOView
+
+    views = [
+        ReportStockCardView,
+        ReportSalesView,
+        ReportPurchaseBPBView,
+        ReportMovementSummaryView,
+        ReportKKSOView
+    ]
+    for view_cls in views:
+        assert issubclass(view_cls, KPICardMixin), f"{view_cls.__name__} harus mewarisi KPICardMixin"
+        # Memastikan tidak ada duplikasi lokal _create_kpi_card di dalam class dict sendiri
+        assert "_create_kpi_card" not in view_cls.__dict__, (
+            f"{view_cls.__name__} masih mendefinisikan _create_kpi_card lokal secara redundan!"
+        )
+
+
+

@@ -39,13 +39,14 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.inventory_view import (
     generate_berita_acara_text, KKSODocumentPreviewDialog,
     KKSOReconciliationDialog, KKSORevisionHistoryDialog
 )
 
 
-class ReportKKSOView(tk.Frame):
+class ReportKKSOView(KPICardMixin, tk.Frame):
     """
     📑 View Laporan Hasil Stock Opname (KKSO)
     Halaman Tab Utama untuk Arsip & Riwayat Seluruh Sesi Audit Fisik Toko, Penyesuaian Saldo,
@@ -217,17 +218,7 @@ class ReportKKSOView(tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self._open_selected_recon())
 
-    def _create_kpi_card(self, parent, col_idx, title, default_val, text_color):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-        inner.pack(fill="both", expand=True)
-
-        tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 12, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
-        lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
-        return lbl_val
 
     def load_data(self):
         """Standardized lifecycle contract (gemini.md Bab 7.1)."""
