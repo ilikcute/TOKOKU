@@ -162,3 +162,13 @@ def require_permission(permission_keys: Union[str, List[str]]):
         return current_user
 
     return perm_checker
+
+
+def has_permission(user: User, perm_key: str) -> bool:
+    """Memeriksa apakah objek user memiliki permission key tertentu (Admin selalu True)."""
+    if not user:
+        return False
+    if user.role and user.role.name == "Admin":
+        return True
+    return perm_key in get_user_permissions(user)
+

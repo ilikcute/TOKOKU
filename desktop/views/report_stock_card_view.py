@@ -105,7 +105,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="Refresh Data", command=self.load_products_and_card, size="sm"
+            head_row, text="Segarkan Data", command=self.load_products_and_card, size="sm"
         )
         btn_refresh.pack(side="right")
 

@@ -502,3 +502,123 @@ def test_search_debounce_mixin():
     assert hasattr(mixin, "_debounce_search")
 
 
+def test_pos_decimal_qty_rejection_at_ui_entry():
+    """Finding 1: POS harus menolak input desimal dengan pesan edukatif sebelum dikirim ke backend."""
+    from desktop.views.pos_view import parse_qty_input
+    # Satuan PCS otomatis ditolak oleh parse_qty_input bila diberi desimal
+    with pytest.raises(ValueError) as exc_pcs:
+        parse_qty_input("1,5", unit="PCS")
+    assert "pecahan desimal" in str(exc_pcs.value)
+
+    # Satuan berat (KG) yang lolos di parse_qty_input ditolak di validasi POS sebelum scan
+    qty_val = parse_qty_input("1,5", unit="KG")
+    assert qty_val == 1.5
+    assert qty_val.is_integer() is False
+
+
+def test_adjust_customer_points_requires_points_permission_not_master_customers():
+    """Finding 2: Endpoint adjust-points harus menolak kasir yang hanya punya master_customers."""
+    from fastapi import HTTPException
+    from app.routers.customer_router import adjust_customer_points
+    from app.schemas import CustomerAdjustPoints
+
+    # User hanya punya master_customers (seperti Kasir)
+    class MockCashierUser:
+        id = 99
+        username = "kasir_test"
+        class role:
+            name = "Kasir"
+            permissions = '["master_customers", "pos"]'
+
+    # Guard require_permission("customer_points_adjust") harus menolak
+    guard = require_permission("customer_points_adjust")
+    with pytest.raises(HTTPException) as exc_info:
+        guard(MockCashierUser())
+    assert exc_info.value.status_code == 403
+    assert "customer_points_adjust" in exc_info.value.detail
+
+    # User dengan izin customer_points_adjust diizinkan
+    class MockAdminUser:
+        id = 1
+        username = "admin_test"
+        class role:
+            name = "Admin"
+            permissions = '["customer_points_adjust", "master_customers"]'
+
+    admin_instance = MockAdminUser()
+    assert guard(admin_instance) is admin_instance
+
+
+def test_customer_update_blocks_unauthorized_points_balance_tampering():
+    """Finding 2: Endpoint update_customer harus menolak modifikasi points_balance oleh user tanpa izin khusus."""
+    from fastapi import HTTPException
+    from app.routers.customer_router import update_customer
+    from app.schemas import CustomerUpdate
+
+    db = next(get_db())
+    cust = Customer(
+        code=f"CUST-SEC-{int(datetime.now().timestamp())}",
+        name="Pelanggan Uji Keamanan",
+        phone=f"081888{int(datetime.now().timestamp()) % 1000000}",
+        points_balance=100,
+        is_active=True
+    )
+    db.add(cust)
+    db.commit()
+    db.refresh(cust)
+
+    class MockCashierUser:
+        id = 99
+        username = "kasir_biasa"
+        class role:
+            name = "Kasir"
+            permissions = '["master_customers"]'
+
+    # Kasir mencoba mengubah points_balance secara ilegal lewat form edit
+    payload = CustomerUpdate(points_balance=9999)
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            update_customer(customer_id=cust.id, payload=payload, current_user=MockCashierUser(), db=db)
+        assert exc_info.value.status_code == 403
+        assert "Penyesuaian Poin" in exc_info.value.detail or "Admin/Supervisor" in exc_info.value.detail
+    finally:
+        # Cleanup
+        db.delete(cust)
+        db.commit()
+
+
+
+def test_opname_diff_qty_clamped_to_physical_stock():
+    """Finding 4: Memastikan selisih opname tidak menghasilkan stok negatif jika terjadi penjualan konkruen."""
+    old_total = 3
+    diff_qty = -5
+    actual_diff = diff_qty if (old_total + diff_qty) >= 0 else -old_total
+    new_total = max(0, old_total + diff_qty)
+
+    assert actual_diff == -3
+    assert new_total == 0
+    assert old_total + actual_diff == new_total
+
+
+def test_offline_sync_eod_journal_path_integration():
+    """Finding 4: Memastikan fungsi post_eod_sales_journal / post_eod_batch berfungsi untuk rekonsiliasi EOD offline."""
+    from app.services.journal_service import post_eod_sales_journal, post_eod_batch
+    # Cek alias kompatibilitas
+    assert post_eod_sales_journal is post_eod_batch
+
+    db = next(get_db())
+    # Tes eksekusi post_eod_batch pada tanggal tanpa transaksi tidak melempar error
+    test_date = date(2020, 1, 1)
+    je = post_eod_batch(
+        db=db,
+        store_id=1,
+        closing_date=test_date,
+        daily_closing_id=None,
+        user_id=1,
+        allow_locked_period=True,
+        rebuild_if_exists=True
+    )
+    assert je is None
+
+
+

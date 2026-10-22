@@ -1698,8 +1698,15 @@ class POSView(tk.Frame):
 
         store_id = client_config.get("store_id", 1)
         raw_q = self.ent_qty.get().strip() or "1"
+        # shortcut: Penjualan kuantitas desimal/pecahan belum didukung schema database (ProductStock & TransactionDetail masih Integer), upgrade saat migrasi schema ke Numeric/Decimal.
         try:
-            qty_val = parse_qty_input(raw_q, allow_decimal=True, min_value=0.001)
+            parsed_raw = parse_qty_input(raw_q, min_value=0.001)
+            if not float(parsed_raw).is_integer():
+                raise ValueError(
+                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_raw}). "
+                    f"Untuk penjualan barang curah/timbangan pecahan, gunakan satuan terkecil (misal GRAM alih-alih KG)."
+                )
+            qty_val = int(parsed_raw)
         except ValueError as e:
             self.show_scan_alert(str(e), is_error=True)
             self.ent_qty.focus()

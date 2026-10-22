@@ -1057,7 +1057,9 @@ def finalize_stock_opname_session(
             ).order_by(ProductStock.id.asc()).with_for_update().all()
 
             old_total = sum((r.stock_qty or 0) for r in stock_rows)
-            new_total = max(0, old_total + diff_qty)
+            # shortcut: cegah selisih semu jika transaksi keluar terjadi saat opname; mutasi efektif diselaraskan dengan batas fisik 0
+            actual_diff = diff_qty if (old_total + diff_qty) >= 0 else -old_total
+            new_total = old_total + actual_diff
 
             if not stock_rows:
                 stock_items = [ProductStock(
@@ -1090,13 +1092,15 @@ def finalize_stock_opname_session(
                     r.stock_qty = sh
 
             # Update moving average costing persediaan
-            if diff_qty > 0:
+            if actual_diff > 0:
                 opname_cost = get_avg_cost(db, session.store_id, p_id)
                 if opname_cost <= Decimal("0"):
                     opname_cost = Decimal(str(buy_price))
-                receive_cost(db, session.store_id, p_id, diff_qty, opname_cost)
+                receive_cost(db, session.store_id, p_id, actual_diff, opname_cost)
+            elif actual_diff < 0:
+                opname_cost = relieve_cost(db, session.store_id, p_id, abs(actual_diff))
             else:
-                opname_cost = relieve_cost(db, session.store_id, p_id, abs(diff_qty))
+                opname_cost = Decimal("0")
 
             # Catat mutasi audit STOCK_OPNAME
             mov_no = f"SO-{session.opname_no}-{p_id}-{now_time.strftime('%H%M%S%f')[:8]}"
@@ -1105,11 +1109,11 @@ def finalize_stock_opname_session(
                 product_id=p_id,
                 to_store_id=session.store_id,
                 to_rack_id=session.target_rack_id,
-                qty=diff_qty,
+                qty=actual_diff,
                 unit_cost=opname_cost,
                 movement_type=MovementTypeEnum.STOCK_OPNAME,
                 reference_no=session.opname_no,
-                notes=f"KKSO {session.opname_no}: Fisik Toko={it.physical_qty_display}, Fisik Gudang={it.physical_qty_warehouse}, Total={it.total_physical_qty}, Sistem Terhitung={adjusted_system}, Selisih={diff_qty}",
+                notes=f"KKSO {session.opname_no}: Fisik Toko={it.physical_qty_display}, Fisik Gudang={it.physical_qty_warehouse}, Total={it.total_physical_qty}, Sistem Terhitung={adjusted_system}, Selisih={actual_diff}",
                 created_by=current_user.id if current_user else (session.created_by or 1),
                 created_at=now_time
             )

@@ -396,7 +396,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
         ).pack(anchor="w", pady=(2, 0))
 
-        create_btn_secondary(head_row, text="🔄 Refresh Data", command=self.load_data, size="sm").pack(side="right", padx=(SP_6, 0))
+        create_btn_secondary(head_row, text="Segarkan Data", command=self.load_data, size="sm").pack(side="right", padx=(SP_6, 0))
 
         # 2. KPI Summary Bar
         kpi_bar = tk.Frame(self, bg=BG_MAIN)

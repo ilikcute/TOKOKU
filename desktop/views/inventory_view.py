@@ -3253,7 +3253,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         btn_print.pack(side="right", padx=(0, 8))
 
         btn_export = create_btn_success(
-            bottom_bar, text="Export ke Excel (.xlsx)", size="md",
+            bottom_bar, text="Export Excel", size="md",
             command=self._export_to_excel
         )
         btn_export.pack(side="right", padx=(0, 8))

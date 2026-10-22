@@ -614,6 +614,7 @@ class CashMovementOut(BaseModel):
 class CartItemSchema(BaseModel):
     product_id: int
     rack_shelf_id: Optional[int] = None
+    # shortcut: qty bertipe int karena ProductStock.stock_qty & TransactionDetail.qty di DB bertipe Integer; upgrade ke float/Numeric saat migrasi timbangan ritel didukung.
     qty: int = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0)")
     sell_price: float = Field(..., ge=0, description="Harga jual satuan (wajib >= 0)")
     discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")

@@ -13,7 +13,7 @@ from app.models import Customer, CustomerTierEnum, Transaction, User
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, has_permission
 from app.utils.timezone import get_today_wib
 from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
 
@@ -352,6 +352,11 @@ def update_customer(
         cust.discount_percent = float(payload.discount_percent)
 
     if payload.points_balance is not None:
+        if not has_permission(current_user, "customer_points_adjust"):
+            raise HTTPException(
+                status_code=403,
+                detail="Perubahan saldo poin manual hanya dapat dilakukan oleh Admin/Supervisor melalui fitur Penyesuaian Poin!"
+            )
         cust.points_balance = int(payload.points_balance)
 
     if payload.notes is not None:
@@ -398,7 +403,7 @@ def delete_customer(
 def adjust_customer_points(
     customer_id: int,
     payload: CustomerAdjustPoints,
-    current_user: User = Depends(require_permission(["customer_points_adjust", "master_customers"])),
+    current_user: User = Depends(require_permission("customer_points_adjust")),
     db: Session = Depends(get_db)
 ):
     """Adjust customer loyalty points balance with structured audit mutation."""

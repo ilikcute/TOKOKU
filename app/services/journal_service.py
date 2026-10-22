@@ -1875,3 +1875,8 @@ def export_eod_journal_archive(
     except Exception as ex:
         logger.error(f"[EOD-ARCHIVE] Gagal membuat arsip jurnal fisik harian ({closing_date}): {ex}", exc_info=True)
         return None
+
+
+# Alias untuk kompatibilitas pemanggilan modul sinkronisasi & EOD
+post_eod_sales_journal = post_eod_batch
+

@@ -118,7 +118,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="Refresh Data", command=self.load_data
+            head_row, text="Segarkan Data", command=self.load_data
         )
         btn_refresh.pack(side="right")
 

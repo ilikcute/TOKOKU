@@ -108,7 +108,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         ).pack(anchor="w")
 
         btn_refresh = create_btn_secondary(
-            head_row, text="Refresh Data", command=self.load_summary_data, size="sm"
+            head_row, text="Segarkan Data", command=self.load_summary_data, size="sm"
         )
         btn_refresh.pack(side="right")
 

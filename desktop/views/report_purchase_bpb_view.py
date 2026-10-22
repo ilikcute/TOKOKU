@@ -113,7 +113,7 @@ class BPBDetailModal(tk.Toplevel):
         btn_close.pack(side="right")
 
         btn_export = create_btn_outline(
-            bottom_bar, text="Export ke Excel",
+            bottom_bar, text="Export Excel",
             command=self._export_detail_excel, padx=SP_16, pady=SP_6
         )
         btn_export.pack(side="right", padx=(SP_0, SP_10))
@@ -562,7 +562,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.btn_detail.configure(state="disabled")
 
         btn_export = create_btn_success(
-            btn_box, text="Export ke Excel",
+            btn_box, text="Export Excel",
             command=self._export_summary_excel, padx=SP_12, pady=SP_6
         )
         btn_export.pack(side="right")

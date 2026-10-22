@@ -539,9 +539,20 @@ def sync_offline_trxs_to_mysql():
                 DailyClosing.closing_date == t_date
             ).first()
             if dc:
+                # Kaitkan transaksi offline yang baru di-sync ke closing record tanggal tersebut
+                start_dt = datetime.combine(t_date, datetime.min.time())
+                end_dt = datetime.combine(t_date, datetime.max.time())
+                mysql_db.query(Transaction).filter(
+                    Transaction.store_id == s_id,
+                    Transaction.created_at >= start_dt,
+                    Transaction.created_at <= end_dt,
+                    Transaction.daily_closing_id.is_(None)
+                ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
+                mysql_db.flush()
+
                 try:
-                    from app.services.journal_service import post_eod_sales_journal
-                    post_eod_sales_journal(
+                    from app.services.journal_service import post_eod_batch
+                    post_eod_batch(
                         mysql_db,
                         store_id=s_id,
                         closing_date=t_date,
@@ -552,6 +563,7 @@ def sync_offline_trxs_to_mysql():
                     )
                 except Exception as e_jr:
                     logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
+
 
         mysql_db.commit()
         sqlite_db.commit()
