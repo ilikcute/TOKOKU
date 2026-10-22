@@ -29,6 +29,7 @@ from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import KPICardMixin
 
 
 class AccountFormModal(tk.Toplevel):
@@ -210,7 +211,7 @@ class AccountFormModal(tk.Toplevel):
         run_in_background(_do_save, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class AccountingCoAView(tk.Frame):
+class AccountingCoAView(KPICardMixin, tk.Frame):
     """Tampilan Layar Utama Bagan Akun (Chart of Accounts)."""
 
     def __init__(self, parent, main_window):
@@ -326,19 +327,7 @@ class AccountingCoAView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda _: self._on_edit())
 
-    def _create_kpi_card(self, parent, title, value, color):
-        card = ctk.CTkFrame(
-            parent, fg_color=BG_SURFACE_CARD, corner_radius=8,
-            border_width=1, border_color=BORDER_DEFAULT,
-            width=scale_dpi(200), height=scale_dpi(58)
-        )
-        card.pack(side="left", fill="both", expand=True, padx=SP_4)
-        card.pack_propagate(False)
 
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_12, pady=(SP_6, 0))
-        val_lbl = tk.Label(card, text=value, font=(FONT_NAME, 13, "bold"), fg=color, bg=BG_SURFACE_CARD)
-        val_lbl.pack(anchor="w", padx=SP_12, pady=(0, SP_6))
-        return val_lbl
 
     def _reset_filters(self):
         self.cb_filter_type.set("Semua Tipe")

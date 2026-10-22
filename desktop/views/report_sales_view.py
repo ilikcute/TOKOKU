@@ -70,8 +70,10 @@ logger = get_logger("tokoku.gui.report_sales")
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
+from desktop.views.modal_helper import setup_modal_window
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton,
+    create_btn_refresh, create_btn_export
 )
 
 
@@ -83,33 +85,9 @@ class SalesDetailModal(tk.Toplevel):
     def __init__(self, parent, trx_data):
         super().__init__(parent)
         self.trx_data = trx_data
-        self.title(f"Rincian Struk Transaksi: {trx_data.get('transaction_no', '-')}")
-
-        # Terapkan High-DPI scaling & batas aman layar (ukuran lega agar tabel muat nyaman tanpa scroll)
-        w = scale_dpi(1180)
-        h = scale_dpi(720)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(600), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(450), sh - scale_dpi(60))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        self.geometry(f"{w}x{h}")
-        self.minsize(min(w, scale_dpi(950)), min(h, scale_dpi(550)))
-        self.resizable(True, True)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
+        trx_no = trx_data.get("transaction_no", "-")
+        setup_modal_window(self, parent, width=1180, height=720, title=f"Rincian Struk Transaksi: {trx_no}")
         self._build_ui()
-        center_window(self, w, h, parent)
 
         # Cek jika data item belum memuat rincian pajak (misal modal dibuka dari dataset ringkas)
         trx_no = self.trx_data.get("transaction_no")
@@ -601,14 +579,14 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         act_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
         act_box.pack(side="right")
 
-        self.btn_refresh = create_btn_secondary(
-            act_box, text="Segarkan Data", size="md",
+        self.btn_refresh = create_btn_refresh(
+            act_box, size="md",
             command=self.load_data
         )
         self.btn_refresh.pack(side="left", padx=(SP_0, SP_8))
 
-        self.btn_excel = create_btn_success(
-            act_box, text="Export ke Excel", size="md",
+        self.btn_excel = create_btn_export(
+            act_box, size="md",
             command=self.export_excel
         )
         self.btn_excel.pack(side="left")

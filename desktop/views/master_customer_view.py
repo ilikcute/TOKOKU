@@ -35,6 +35,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
+    set_entry_state,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -44,7 +45,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
+    create_btn_refresh, create_btn_export
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
@@ -97,13 +99,13 @@ class MasterCustomerView(tk.Frame):
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
+        btn_refresh = create_btn_refresh(r1, command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
         btn_sync = create_btn_outline(r1, text="Sinkron Belanja & Poin", command=self._recalculate_all_stats)
         btn_sync.pack(side="right", padx=2)
 
-        btn_export = create_btn_outline(r1, text="Export", command=self.export_customers)
+        btn_export = create_btn_export(r1, command=self.export_customers)
         btn_export.pack(side="right", padx=2)
 
         self.btn_points = create_btn_warning(r1, text="Sesuaikan Poin", command=self.open_adjust_points_dialog)
@@ -539,13 +541,22 @@ class MasterCustomerView(tk.Frame):
             name = ent_name.get().strip()
             phone = ent_phone.get().strip()
 
+            has_err = False
             if not name:
-                messagebox.showerror("Validasi", "Nama pelanggan wajib diisi!", parent=dlg)
-                ent_name.focus_set()
-                return
+                set_entry_state(ent_name, "error")
+                has_err = True
+            else:
+                set_entry_state(ent_name, "normal")
+
             if not phone:
-                messagebox.showerror("Validasi", "Nomor HP/WhatsApp pelanggan wajib diisi!", parent=dlg)
-                ent_phone.focus_set()
+                set_entry_state(ent_phone, "error")
+                has_err = True
+            else:
+                set_entry_state(ent_phone, "normal")
+
+            if has_err:
+                lbl_loading.configure(text="⚠ Nama dan Nomor HP pelanggan wajib diisi!", fg=COLOR_DANGER)
+                (ent_name if not name else ent_phone).focus_set()
                 return
 
             try:
@@ -765,11 +776,22 @@ class MasterCustomerView(tk.Frame):
             name = ent_name.get().strip()
             phone = ent_phone.get().strip()
 
+            has_err = False
             if not name:
-                messagebox.showerror("Validasi", "Nama pelanggan wajib diisi!", parent=dlg)
-                return
+                set_entry_state(ent_name, "error")
+                has_err = True
+            else:
+                set_entry_state(ent_name, "normal")
+
             if not phone:
-                messagebox.showerror("Validasi", "Nomor HP/WhatsApp pelanggan wajib diisi!", parent=dlg)
+                set_entry_state(ent_phone, "error")
+                has_err = True
+            else:
+                set_entry_state(ent_phone, "normal")
+
+            if has_err:
+                lbl_loading.configure(text="⚠ Nama dan Nomor HP pelanggan wajib diisi!", fg=COLOR_DANGER)
+                (ent_name if not name else ent_phone).focus_set()
                 return
 
             try:

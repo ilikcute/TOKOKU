@@ -36,6 +36,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
+    set_entry_state,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -46,7 +47,8 @@ from desktop.config import client_config
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
+    create_btn_refresh, create_btn_export
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error, show_warning, show_info
@@ -102,13 +104,13 @@ class MasterProductView(tk.Frame):
 
         tk.Label(r1, text="MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
+        btn_refresh = create_btn_refresh(r1, command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
         btn_import = create_btn_warning(r1, text="Import", command=self.open_import_dialog)
         btn_import.pack(side="right", padx=2)
 
-        self.btn_export = create_btn_outline(r1, text="Export", command=self.export_products)
+        self.btn_export = create_btn_export(r1, command=self.export_products)
         self.btn_export.pack(side="right", padx=2)
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_product)
@@ -988,8 +990,23 @@ class MasterProductView(tk.Frame):
                 code = ent_sku.get().strip()
                 barcode = ent_bc.get().strip()
                 name = ent_name.get().strip()
-                if not barcode or not name:
-                    raise Exception("Barcode dan Nama Produk wajib diisi!")
+                has_err = False
+                if not barcode:
+                    set_entry_state(ent_bc, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_bc, "normal")
+
+                if not name:
+                    set_entry_state(ent_name, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_name, "normal")
+
+                if has_err:
+                    lbl_loading.configure(text="⚠ Barcode dan Nama Produk wajib diisi!", fg=COLOR_RED)
+                    (ent_bc if not barcode else ent_name).focus_set()
+                    return
 
                 cat_id = int(cb_cat.get().split()[0]) if cb_cat.get() else None
                 supp_id = None
@@ -1529,8 +1546,23 @@ class MasterProductView(tk.Frame):
                 sku = ent_sku.get().strip()
                 barcode = ent_bc.get().strip()
                 name = ent_name.get().strip()
-                if not barcode or not name:
-                    raise Exception("Barcode dan Nama Produk wajib diisi!")
+                has_err = False
+                if not barcode:
+                    set_entry_state(ent_bc, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_bc, "normal")
+
+                if not name:
+                    set_entry_state(ent_name, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_name, "normal")
+
+                if has_err:
+                    lbl_loading.configure(text="⚠ Barcode dan Nama Produk wajib diisi!", fg=COLOR_RED)
+                    (ent_bc if not barcode else ent_name).focus_set()
+                    return
 
                 cat_id = None
                 if cb_cat.get():

@@ -44,9 +44,10 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline, create_btn_cancel
 )
 from desktop.views.modal_helper import show_error
+from desktop.views.view_mixins import SupplierResolverMixin
 
 
-class ProcurementPRView(tk.Frame):
+class ProcurementPRView(SupplierResolverMixin, tk.Frame):
     """
     Halaman Terpisah: Pengajuan Permintaan Pembelian (Purchase Request / PR)
     Fitur:
@@ -272,14 +273,7 @@ class ProcurementPRView(tk.Frame):
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
 
-    def _resolve_supplier_id(self, supplier_label):
-        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier')."""
-        if not supplier_label or supplier_label == "Semua Supplier":
-            return None
-        head = str(supplier_label).split("-", 1)[0].strip()
-        if head.isdigit():
-            return int(head)
-        return next((s["id"] for s in self.suppliers if s.get("name") == supplier_label), None)
+
 
     def load_data(self, reset_page=True):
         """Memuat halaman PR dari backend (server-side pagination) + data pendukung dialog"""

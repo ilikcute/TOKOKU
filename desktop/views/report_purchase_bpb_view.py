@@ -61,9 +61,7 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
-)
+from desktop.views.modal_helper import setup_modal_window
 from desktop.design_system import auto_wrap_label
 
 
@@ -75,33 +73,9 @@ class BPBDetailModal(tk.Toplevel):
     def __init__(self, parent, gr_data):
         super().__init__(parent)
         self.gr_data = gr_data
-        self.title(f"Rincian BPB: {gr_data.get('receipt_no', '-')}")
-
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(980)
-        h = scale_dpi(620)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        self.geometry(f"{w}x{h}")
-        self.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        self.resizable(True, True)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
+        rcpt_no = gr_data.get("receipt_no", "-")
+        setup_modal_window(self, parent, width=980, height=620, title=f"Rincian BPB: {rcpt_no}")
         self._build_ui()
-        center_window(self, w, h, parent)
 
     def _build_ui(self):
         # 1. Header Bar

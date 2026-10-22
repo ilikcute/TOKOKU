@@ -167,6 +167,61 @@ class StandardModal(tk.Toplevel):
         return self
 
 
+def setup_modal_window(
+    window: tk.Toplevel,
+    parent=None,
+    width: int = 600,
+    height: int = 500,
+    title: Optional[str] = None,
+    on_close=None,
+    resizable: bool = True
+) -> None:
+    """
+    Standardize any Toplevel modal dialog with TOKOKU window icons, DPI scaling,
+    centering, transient grab, and Escape shortcut.
+    """
+    width = scale_dpi(width)
+    height = scale_dpi(height)
+    try:
+        sw = window.winfo_screenwidth()
+        sh = window.winfo_screenheight()
+        max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
+        max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
+        width = min(width, max_safe_w)
+        height = min(height, max_safe_h)
+    except Exception:
+        pass
+
+    if title:
+        window.title(title)
+    window.geometry(f"{width}x{height}")
+    window.resizable(resizable, resizable)
+    window.configure(bg=BG_MODAL_CANVAS)
+    if parent:
+        window.transient(parent)
+    try:
+        window.grab_set()
+    except Exception:
+        pass
+    set_window_icon(window)
+    center_window(window, width, height, parent)
+
+    def _on_escape(e=None):
+        try:
+            window.grab_release()
+        except Exception:
+            pass
+        window.destroy()
+        if on_close:
+            try:
+                on_close()
+            except Exception:
+                pass
+
+    window.bind("<Escape>", _on_escape)
+
+
+
 # =============================================================================
 # STANDAR PESAN & ERROR USER-FRIENDLY (RAMAH KASIR & PENGGUNA)
 # =============================================================================

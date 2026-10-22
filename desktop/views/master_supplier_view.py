@@ -30,6 +30,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
+    set_entry_state,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -38,7 +39,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
+    create_btn_refresh, create_btn_export
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error
@@ -87,10 +89,10 @@ class MasterSupplierView(tk.Frame):
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
+        btn_refresh = create_btn_refresh(r1, command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_export = create_btn_outline(r1, text="Export", command=self.export_suppliers)
+        btn_export = create_btn_export(r1, command=self.export_suppliers)
         btn_export.pack(side="right", padx=2)
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_supplier)
@@ -483,8 +485,23 @@ class MasterSupplierView(tk.Frame):
             try:
                 code = ent_code.get().strip().upper()
                 name = ent_name.get().strip()
-                if not code or not name:
-                    raise Exception("Kode Supplier dan Nama Supplier wajib diisi!")
+                has_err = False
+                if not code:
+                    set_entry_state(ent_code, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_code, "normal")
+
+                if not name:
+                    set_entry_state(ent_name, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_name, "normal")
+
+                if has_err:
+                    lbl_loading.configure(text="⚠ Kode Supplier dan Nama Supplier wajib diisi!", fg=COLOR_DANGER)
+                    (ent_code if not code else ent_name).focus_set()
+                    return
 
                 phone = ent_phone.get().strip()
                 pic = ent_pic.get().strip()
@@ -701,8 +718,23 @@ class MasterSupplierView(tk.Frame):
             try:
                 code = ent_code.get().strip().upper()
                 name = ent_name.get().strip()
-                if not code or not name:
-                    raise Exception("Kode Supplier dan Nama Supplier wajib diisi!")
+                has_err = False
+                if not code:
+                    set_entry_state(ent_code, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_code, "normal")
+
+                if not name:
+                    set_entry_state(ent_name, "error")
+                    has_err = True
+                else:
+                    set_entry_state(ent_name, "normal")
+
+                if has_err:
+                    lbl_loading.configure(text="⚠ Kode Supplier dan Nama Supplier wajib diisi!", fg=COLOR_DANGER)
+                    (ent_code if not code else ent_name).focus_set()
+                    return
 
                 phone = ent_phone.get().strip()
                 pic = ent_pic.get().strip()

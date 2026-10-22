@@ -40,6 +40,7 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
     create_btn_cancel, create_btn_danger
@@ -363,7 +364,7 @@ class ManualJournalModal(tk.Toplevel):
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class AccountingJournalView(tk.Frame):
+class AccountingJournalView(KPICardMixin, tk.Frame):
     """Tampilan Layar Buku Besar & Jurnal Umum (General Ledger)."""
 
     def __init__(self, parent, main_window):
@@ -547,19 +548,7 @@ class AccountingJournalView(tk.Frame):
         self.tree_detail.pack(side="left", fill="both", expand=True)
         d_scroll.pack(side="right", fill="y")
 
-    def _create_kpi_card(self, parent, title, value, color):
-        card = ctk.CTkFrame(
-            parent, fg_color=BG_SURFACE_CARD, corner_radius=8,
-            border_width=1, border_color=BORDER_DEFAULT,
-            width=scale_dpi(200), height=scale_dpi(58)
-        )
-        card.pack(side="left", fill="both", expand=True, padx=SP_4)
-        card.pack_propagate(False)
 
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_12, pady=(SP_6, 0))
-        val_lbl = tk.Label(card, text=value, font=(FONT_NAME, 13, "bold"), fg=color, bg=BG_SURFACE_CARD)
-        val_lbl.pack(anchor="w", padx=SP_12, pady=(0, SP_6))
-        return val_lbl
 
     def _reset_filters(self):
         today = today_wib()

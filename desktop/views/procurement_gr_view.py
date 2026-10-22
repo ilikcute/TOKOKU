@@ -52,9 +52,10 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel, UIButton
 )
+from desktop.views.view_mixins import SupplierResolverMixin
 
 
-class ProcurementGRView(tk.Frame):
+class ProcurementGRView(SupplierResolverMixin, tk.Frame):
     """
     Halaman Penerimaan Barang Supplier (BPB / LPB)
     Fitur:
@@ -1103,14 +1104,7 @@ class ProcurementGRView(tk.Frame):
     # -------------------------------------------------------------------------
     # COMMON LOAD & RESOLVERS
     # -------------------------------------------------------------------------
-    def _resolve_supplier_id(self, supplier_label):
-        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier')."""
-        if not supplier_label or supplier_label == "Semua Supplier":
-            return None
-        head = str(supplier_label).split("-", 1)[0].strip()
-        if head.isdigit():
-            return int(head)
-        return next((s["id"] for s in self.suppliers if s.get("name") == supplier_label), None)
+
 
     def load_data(self, reset_page=True):
         """Entry point umum: memuat tab yang sedang aktif"""

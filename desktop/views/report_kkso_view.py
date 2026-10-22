@@ -36,7 +36,8 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_refresh
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
@@ -94,8 +95,8 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             bg=BG_SURFACE
         ).pack(anchor="w")
 
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_sessions, size="sm"
+        btn_refresh = create_btn_refresh(
+            head_row, command=self.load_sessions, size="sm"
         )
         btn_refresh.pack(side="right")
 

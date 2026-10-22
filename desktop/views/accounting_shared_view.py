@@ -43,6 +43,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
 
 
@@ -177,7 +178,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         InstallmentPaymentModal(self, self.data, mode=self.CONFIG["mode"], on_success_callback=_on_success)
 
 
-class AccountingLedgerView(tk.Frame):
+class AccountingLedgerView(KPICardMixin, tk.Frame):
     """Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG."""
     CONFIG = {}
     EXPORT_CHUNK_SIZE = 500
@@ -192,14 +193,7 @@ class AccountingLedgerView(tk.Frame):
 
         self._build_ui()
 
-    def _create_kpi_card(self, parent, title: str, default_val: str, color: str):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT, width=140, height=48)
-        card.pack(side="left", padx=SP_4)
-        card.pack_propagate(False)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", padx=SP_6, pady=(SP_2, SP_0))
-        lbl_v = tk.Label(card, text=default_val, font=FONT_EMPHASIS, fg=color, bg=BG_SURFACE_CARD)
-        lbl_v.pack(anchor="w", padx=SP_6, pady=(SP_0, SP_2))
-        return lbl_v
+
 
     def _build_ui(self):
         cfg = self.CONFIG

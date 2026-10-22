@@ -74,7 +74,8 @@ from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel,
+    create_btn_refresh
 )
 
 # --- M4: Persist pending sales ke disk ---
@@ -1073,8 +1074,8 @@ class POSView(tk.Frame):
         p_header.pack(fill="x")
         tk.Label(p_header, text="MEKANISME PROMO", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(side="left", padx=6, pady=4)
 
-        btn_refresh_p = create_btn_secondary(
-            p_header, text="Refresh", size="sm",
+        btn_refresh_p = create_btn_refresh(
+            p_header, size="sm",
             command=self.load_active_promotions
         )
         btn_refresh_p.pack(side="right", padx=4, pady=2)

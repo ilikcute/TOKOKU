@@ -291,27 +291,70 @@ def test_user_friendly_error_mapping():
 
 
 def test_report_views_inherit_kpi_card_mixin():
-    """Finding 3: Memastikan seluruh report view mewarisi KPICardMixin terpadu tanpa duplikasi."""
+    """Group 2 Point 3: Memastikan seluruh report & accounting view mewarisi KPICardMixin terpadu tanpa duplikasi."""
     from desktop.views.view_mixins import KPICardMixin
     from desktop.views.report_stock_card_view import ReportStockCardView
     from desktop.views.report_sales_view import ReportSalesView
     from desktop.views.report_purchase_bpb_view import ReportPurchaseBPBView
     from desktop.views.report_movement_summary_view import ReportMovementSummaryView
     from desktop.views.report_kkso_view import ReportKKSOView
+    from desktop.views.accounting_journal_view import AccountingJournalView
+    from desktop.views.accounting_coa_view import AccountingCoAView
+    from desktop.views.accounting_shared_view import AccountingLedgerView
+    from desktop.views.recalculation_dialog import InventoryRecalculationDialog
 
     views = [
         ReportStockCardView,
         ReportSalesView,
         ReportPurchaseBPBView,
         ReportMovementSummaryView,
-        ReportKKSOView
+        ReportKKSOView,
+        AccountingJournalView,
+        AccountingCoAView,
+        AccountingLedgerView,
+        InventoryRecalculationDialog
     ]
     for view_cls in views:
         assert issubclass(view_cls, KPICardMixin), f"{view_cls.__name__} harus mewarisi KPICardMixin"
-        # Memastikan tidak ada duplikasi lokal _create_kpi_card di dalam class dict sendiri
         assert "_create_kpi_card" not in view_cls.__dict__, (
             f"{view_cls.__name__} masih mendefinisikan _create_kpi_card lokal secara redundan!"
         )
 
 
+def test_procurement_views_inherit_supplier_resolver_mixin():
+    """Group 2 Point 4: Memastikan seluruh view pengadaan mewarisi SupplierResolverMixin tanpa duplikasi."""
+    from desktop.views.view_mixins import SupplierResolverMixin
+    from desktop.views.procurement_pr_view import ProcurementPRView
+    from desktop.views.procurement_po_view import ProcurementPOView
+    from desktop.views.procurement_gr_view import ProcurementGRView
+    from desktop.views.procurement_return_view import ProcurementReturnView
 
+    p_views = [
+        ProcurementPRView,
+        ProcurementPOView,
+        ProcurementGRView,
+        ProcurementReturnView
+    ]
+    for view_cls in p_views:
+        assert issubclass(view_cls, SupplierResolverMixin), f"{view_cls.__name__} harus mewarisi SupplierResolverMixin"
+        assert "_resolve_supplier_id" not in view_cls.__dict__, (
+            f"{view_cls.__name__} masih mendefinisikan _resolve_supplier_id lokal secara redundan!"
+        )
+
+    # Test resolver logic
+    resolver = SupplierResolverMixin()
+    resolver.suppliers = [{"id": 12, "name": "PT Sumber Rejeki"}]
+    assert resolver._resolve_supplier_id("12 - PT Sumber Rejeki") == 12
+    assert resolver._resolve_supplier_id("Semua Supplier") is None
+    assert resolver._resolve_supplier_id("PT Sumber Rejeki") == 12
+
+
+def test_button_label_standards_and_setup_modal_window():
+    """Group 2 Point 5 & 6: Standar label tombol kanonik dan ketersediaan setup_modal_window."""
+    from desktop.views.button_helper import LABEL_REFRESH, LABEL_EXPORT, LABEL_SAVE, LABEL_CANCEL
+    from desktop.views.modal_helper import setup_modal_window
+    assert LABEL_REFRESH == "Segarkan"
+    assert LABEL_EXPORT == "Ekspor Excel"
+    assert LABEL_SAVE == "Simpan"
+    assert LABEL_CANCEL == "Batal"
+    assert callable(setup_modal_window)

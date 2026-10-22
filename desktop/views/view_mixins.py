@@ -20,7 +20,7 @@ class KPICardMixin:
     def _create_kpi_card(
         self,
         parent,
-        col_idx: int = 0,
+        col_idx: Union[int, str] = 0,
         title: str = "",
         default_val: str = "0",
         text_color: str = COLOR_PRIMARY,
@@ -29,6 +29,13 @@ class KPICardMixin:
         *args,
         **kwargs
     ) -> tk.Label:
+        # Alternatif signature: (self, parent, title, value, color)
+        if isinstance(col_idx, str):
+            text_color = default_val if (isinstance(default_val, str) and default_val.startswith("#")) else (bg_pill or COLOR_PRIMARY)
+            default_val = title
+            title = col_idx
+            col_idx = 0
+
         card = ctk.CTkFrame(
             parent,
             fg_color=BG_SURFACE_CARD,
@@ -36,7 +43,17 @@ class KPICardMixin:
             border_width=1,
             border_color=border_color or BORDER_DEFAULT
         )
-        card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
+        use_pack = False
+        try:
+            if hasattr(parent, "pack_slaves") and parent.pack_slaves():
+                use_pack = True
+        except Exception:
+            pass
+
+        if use_pack:
+            card.pack(side="left", fill="both", expand=True, padx=SP_4)
+        else:
+            card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
 
         inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_6)
         inner.pack(fill="both", expand=True)

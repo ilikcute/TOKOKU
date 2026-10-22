@@ -47,10 +47,11 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background, post_to_ui
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
+from desktop.views.view_mixins import KPICardMixin
 from desktop.views.button_helper import create_btn_danger, create_btn_secondary
 
 
-class InventoryRecalculationDialog(StandardModal):
+class InventoryRecalculationDialog(KPICardMixin, StandardModal):
     """
     ⚡ Modern StandardModal: Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Persediaan:
     Disaster Recovery & Ledger Self-Healing dengan tampilan standar seragam,
@@ -209,13 +210,7 @@ class InventoryRecalculationDialog(StandardModal):
 
         self._log("Siap. Pilih cakupan audit dan klik 'Mulai Rekalkulasi & Sinkronisasi'.")
 
-    def _create_kpi_card(self, parent, col, title, value, fg_color, bg_color):
-        f = tk.Frame(parent, bg=bg_color, padx=SP_12, pady=SP_8, relief="solid", bd=1)
-        f.grid(row=0, column=col, sticky="nsew", padx=SP_4)
-        tk.Label(f, text=title.upper(), font=(FONT_NAME, 8, "bold"), fg=TEXT_PLACEHOLDER, bg=bg_color).pack(anchor="w")
-        lbl = tk.Label(f, text=value, font=FONT_SECTION, fg=fg_color, bg=bg_color)
-        lbl.pack(anchor="w", pady=(SP_2, SP_0))
-        return lbl
+
 
     def _on_scope_change(self):
         mode = self.scope_var.get()

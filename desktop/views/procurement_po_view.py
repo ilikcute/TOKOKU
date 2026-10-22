@@ -58,9 +58,10 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline,
     create_btn_save, create_btn_cancel
 )
+from desktop.views.view_mixins import SupplierResolverMixin
 
 
-class ProcurementPOView(tk.Frame):
+class ProcurementPOView(SupplierResolverMixin, tk.Frame):
     """View Manajemen Purchase Order (PO) Supplier dengan Filter, Pagination, & Quick Actions."""
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
@@ -243,14 +244,7 @@ class ProcurementPOView(tk.Frame):
         self.paginator_po.update_pagination(getattr(self, "po_total_count", len(self.po_list)))
         self._update_po_action_buttons()
 
-    def _resolve_supplier_id(self, supplier_label):
-        """Ubah label combobox supplier menjadi ID numerik (None bila 'Semua Supplier')."""
-        if not supplier_label or supplier_label == "Semua Supplier":
-            return None
-        head = str(supplier_label).split("-", 1)[0].strip()
-        if head.isdigit():
-            return int(head)
-        return next((s["id"] for s in self.suppliers if s.get("name") == supplier_label), None)
+
 
     def load_data(self, reset_page=True):
         """Memuat halaman PO dari backend (server-side pagination) + data pendukung dialog"""

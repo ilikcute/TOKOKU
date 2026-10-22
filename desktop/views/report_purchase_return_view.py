@@ -62,6 +62,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
+from desktop.views.modal_helper import setup_modal_window
 
 
 class PurchaseReturnDetailModal(tk.Toplevel):
@@ -72,18 +73,9 @@ class PurchaseReturnDetailModal(tk.Toplevel):
     def __init__(self, parent, ret_data):
         super().__init__(parent)
         self.ret_data = ret_data
-        self.title(f"Rincian Retur Pembelian: {ret_data.get('return_no', '-')}")
-        self.geometry("960x620")
-        self.minsize(850, 520)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
+        ret_no = ret_data.get("return_no", "-")
+        setup_modal_window(self, parent, width=960, height=620, title=f"Rincian Retur Pembelian: {ret_no}")
         self._build_ui()
-        center_window(self, 960, 620, parent)
 
     def _build_ui(self):
         # 1. Header Bar

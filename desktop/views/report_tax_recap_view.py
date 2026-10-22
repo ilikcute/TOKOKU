@@ -56,6 +56,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel
 )
+from desktop.views.modal_helper import setup_modal_window
 
 
 class TaxInvoiceStandardModal(tk.Toplevel):
@@ -70,18 +71,8 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         self.store_profile = store_profile or {}
         
         trx_no = invoice_data.get("transaction_no", "-")
-        self.title(f"Dokumen Faktur Pajak Standar: {trx_no}")
-        self.geometry("860x680")
-        self.minsize(780, 560)
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
+        setup_modal_window(self, parent, width=860, height=680, title=f"Dokumen Faktur Pajak Standar: {trx_no}")
         self._build_ui()
-        center_window(self, 860, 680, parent)
 
     def _build_ui(self):
         # 1. Header Bar
