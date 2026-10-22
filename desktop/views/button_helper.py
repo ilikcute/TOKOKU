@@ -113,12 +113,12 @@ BUTTON_SIZES = {
     "sm": {
         "font": (FONT_NAME, 9, "bold"),
         "padx": scale_dpi(10),
-        "pady": scale_dpi(5)
+        "pady": scale_dpi(6)
     },
     "md": {
         "font": (FONT_NAME, 10, "bold"),
         "padx": scale_dpi(14),
-        "pady": scale_dpi(8)
+        "pady": scale_dpi(9)
     },
     "lg": {
         "font": (FONT_NAME, 11, "bold"),

@@ -398,10 +398,10 @@ def delete_customer(
 def adjust_customer_points(
     customer_id: int,
     payload: CustomerAdjustPoints,
-    current_user: User = Depends(require_permission("master_customers")),
+    current_user: User = Depends(require_permission(["customer_points_adjust", "master_customers"])),
     db: Session = Depends(get_db)
 ):
-    """Adjust customer loyalty points balance with audit reason."""
+    """Adjust customer loyalty points balance with structured audit mutation."""
     cust = db.query(Customer).filter(Customer.id == customer_id).with_for_update().first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
@@ -425,6 +425,17 @@ def adjust_customer_points(
     log_note = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] Penyesuaian poin ({'+' if delta > 0 else ''}{delta}) oleh {current_user.username}: {payload.reason}"
     cust.notes = (cust.notes or "") + log_note
     cust.updated_at = datetime.now()
+
+    # ⚡ Catat mutasi poin terstruktur
+    from app.models import CustomerPointMutation
+    db.add(CustomerPointMutation(
+        customer_id=cust.id,
+        points_delta=delta,
+        balance_after=new_balance,
+        reason=reason_clean,
+        user_id=current_user.id if current_user else None,
+        created_at=datetime.now()
+    ))
 
     db.commit()
     db.refresh(cust)

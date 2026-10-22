@@ -77,6 +77,12 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor", "Cashier"]
     },
     {
+        "key": "customer_points_adjust",
+        "label": "Penyesuaian Poin Loyalty Pelanggan",
+        "group": "Master Data",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
         "key": "master_suppliers",
         "label": "Master Data Supplier & Pemasok",
         "group": "Master Data",

@@ -290,6 +290,23 @@ def _auto_set_product_code(mapper, connection, target):
     if not target.code or not str(target.code).strip():
         target.code = target.sku or (f"{target.id:08d}" if target.id else "00000001")
 
+
+class ProductPriceHistory(Base):
+    __tablename__ = "product_price_histories"
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    old_buy_price = Column(Numeric(15, 2), default=0.00)
+    new_buy_price = Column(Numeric(15, 2), default=0.00)
+    old_sell_price = Column(Numeric(15, 2), default=0.00)
+    new_sell_price = Column(Numeric(15, 2), default=0.00)
+    reason = Column(String(255), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    product = relationship("Product")
+    user = relationship("User")
+
+
 class Promotion(Base):
     __tablename__ = "promotions"
     id = Column(Integer, primary_key=True, index=True)
@@ -351,6 +368,21 @@ class Customer(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     transactions = relationship("Transaction", back_populates="customer")
+
+
+class CustomerPointMutation(Base):
+    __tablename__ = "customer_point_mutations"
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    points_delta = Column(Integer, nullable=False)
+    balance_after = Column(Integer, nullable=False)
+    reason = Column(String(255), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    customer = relationship("Customer")
+    user = relationship("User")
+
 
 # -----------------------------------------------------------------------------
 # INVENTORY & MOVEMENT MODELS

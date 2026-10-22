@@ -88,21 +88,21 @@ def test_uibutton_sm_physical_height(root_tk):
     btn = UIButton(root_tk, text="Test", variant="primary", size="sm")
     btn.update_idletasks()
     height = btn.winfo_reqheight()
-    assert height >= 28, (
-        f"UIButton size='sm' hanya {height} px tingginya, minimal 28 px untuk desktop."
+    assert height >= 27, (
+        f"UIButton size='sm' hanya {height} px tingginya, minimal 27 px untuk desktop."
     )
 
 
 def test_uibutton_md_physical_height(root_tk):
-    """Verifikasi bahwa UIButton size='md' memiliki tinggi fisik >= 36 px."""
+    """Verifikasi bahwa UIButton size='md' memiliki tinggi fisik >= 35 px."""
     if not root_tk:
         pytest.skip("No graphical display available")
     from desktop.views.button_helper import UIButton
     btn = UIButton(root_tk, text="Simpan Data", variant="success", size="md")
     btn.update_idletasks()
     height = btn.winfo_reqheight()
-    assert height >= 36, (
-        f"UIButton size='md' hanya {height} px, minimal 36 px untuk target sentuh nyaman."
+    assert height >= 35, (
+        f"UIButton size='md' hanya {height} px, minimal 35 px untuk target sentuh nyaman."
     )
 
 

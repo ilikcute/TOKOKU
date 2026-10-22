@@ -40,7 +40,10 @@ class SupervisorOverrideDialog(tk.Toplevel):
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
-        self.grab_set()
+        try:
+            self.grab_set()
+        except Exception:
+            pass
 
         set_window_icon(self)
 

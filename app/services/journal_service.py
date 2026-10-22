@@ -1317,8 +1317,9 @@ def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, tou
     ).all()
     if old_eoms:
         for oe in old_eoms:
-            db.query(JournalLine).filter(JournalLine.journal_entry_id == oe.id).delete(synchronize_session=False)
-            db.delete(oe)
+            oe.status = JournalEntryStatusEnum.REVERSED
+            oe.source_ref = f"{oe.source_ref}-REV-{oe.id}"
+            oe.description = (oe.description or "") + f" [UNLOCKED-REVERSED-FOR-RECALC]"
         db.flush()
     touched_months.add(pair)
 

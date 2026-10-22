@@ -136,3 +136,123 @@ def test_export_eod_journal_archive_handles_journal_line_objects(tmp_path):
         pass
     db.rollback()
 
+
+def test_unlock_eom_marks_reversed_and_does_not_delete():
+    """Memastikan _unlock_eom_if_needed menandai status REVERSED dan tidak menghapus fisik rekaman jurnal."""
+    from app.models import JournalEntry, JournalSourceTypeEnum, JournalEntryStatusEnum
+    from app.services.journal_service import _unlock_eom_if_needed
+
+    db = next(get_db())
+    eom_je = JournalEntry(
+        entry_no=f"JE-EOM-TEST-{int(datetime.now().timestamp())}",
+        store_id=1,
+        entry_date=date.today(),
+        period_year=2026,
+        period_month=1,
+        source_type=JournalSourceTypeEnum.EOM_CLOSING,
+        source_ref="EOM-1-202601-TEST",
+        description="Jurnal Penutup Bulanan EOM",
+        total_debit=Decimal("1000000.00"),
+        total_credit=Decimal("1000000.00"),
+        status=JournalEntryStatusEnum.POSTED,
+        created_by=1
+    )
+    db.add(eom_je)
+    db.flush()
+
+    touched = set()
+    _unlock_eom_if_needed(db, store_id=1, year=2026, month=1, touched_months=touched)
+
+    # Verifikasi bahwa baris jurnal TIDAK terhapus, melainkan statusnya berubah menjadi REVERSED
+    refreshed = db.query(JournalEntry).filter(JournalEntry.id == eom_je.id).first()
+    assert refreshed is not None, "Jurnal EOM tidak boleh dihapus secara fisik!"
+    assert refreshed.status == JournalEntryStatusEnum.REVERSED
+    assert "-REV-" in refreshed.source_ref
+    assert (2026, 1) in touched
+    db.rollback()
+
+
+def test_adjust_customer_points_records_structured_mutation():
+    """Memastikan adjust_customer_points mencatat baris mutasi terstruktur ke CustomerPointMutation."""
+    from app.models import CustomerPointMutation
+    from app.routers.customer_router import adjust_customer_points
+    from app.schemas import CustomerAdjustPoints
+
+    db = next(get_db())
+    cust = Customer(
+        code=f"CUST-MUT-{int(datetime.now().timestamp())}",
+        name="Pelanggan Mutasi Poin",
+        phone=f"081999{int(datetime.now().timestamp()) % 1000000}",
+        points_balance=100,
+        lifetime_points=100,
+        is_active=True
+    )
+    db.add(cust)
+    db.commit()
+    db.refresh(cust)
+
+    class MockUser:
+        id = 1
+        username = "admin"
+
+    payload = CustomerAdjustPoints(points_delta=-30, reason="Klaim voucher belanja Rp 30.000")
+    res = adjust_customer_points(customer_id=cust.id, payload=payload, current_user=MockUser(), db=db)
+    assert res.points_balance == 70
+
+    mutation = db.query(CustomerPointMutation).filter(CustomerPointMutation.customer_id == cust.id).first()
+    assert mutation is not None
+    assert mutation.points_delta == -30
+    assert mutation.balance_after == 70
+    assert "Klaim voucher" in mutation.reason
+    assert mutation.user_id == 1
+
+    # Cleanup
+    db.delete(mutation)
+    db.delete(cust)
+    db.commit()
+
+
+def test_product_price_change_records_history():
+    """Memastikan ProductPriceHistory tercatat saat harga beli atau jual produk diperbarui."""
+    from app.models import Product, ProductPriceHistory
+    from app.routers.product_router import update_product
+    from app.schemas import ProductUpdate
+
+    db = next(get_db())
+    prod = Product(
+        code=f"PRD-P-{int(datetime.now().timestamp())}",
+        sku=f"SKU-P-{int(datetime.now().timestamp())}",
+        barcode=f"BC-P-{int(datetime.now().timestamp())}",
+        name="Produk Cek Riwayat Harga",
+        buy_price=Decimal("10000.00"),
+        sell_price=Decimal("15000.00"),
+        unit="PCS",
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    class MockUser:
+        id = 1
+        username = "admin"
+
+    payload = ProductUpdate(buy_price=12000.0, sell_price=18000.0)
+    update_product(product_id=prod.id, payload=payload, current_user=MockUser(), db=db)
+
+    hist = db.query(ProductPriceHistory).filter(ProductPriceHistory.product_id == prod.id).first()
+    assert hist is not None
+    assert float(hist.old_buy_price) == 10000.0
+    assert float(hist.new_buy_price) == 12000.0
+    assert float(hist.old_sell_price) == 15000.0
+    assert float(hist.new_sell_price) == 18000.0
+    assert hist.user_id == 1
+
+    # Cleanup
+    from app.models import PriceTagQueue
+    db.query(PriceTagQueue).filter(PriceTagQueue.product_id == prod.id).delete()
+    db.delete(hist)
+    db.delete(prod)
+    db.commit()
+
+

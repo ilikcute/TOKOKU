@@ -303,7 +303,13 @@ class ProductSearchModal(tk.Toplevel):
 
         unit_str = prod.get("unit") or "PCS"
         try:
-            qty_val = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
+            parsed_q = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
+            if not float(parsed_q).is_integer():
+                raise ValueError(
+                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
+                    f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
+                )
+            qty_val = int(parsed_q)
         except ValueError as e:
             messagebox.showwarning("Kuantitas Tidak Valid", str(e), parent=self)
             self.ent_qty.focus()
@@ -1708,7 +1714,13 @@ class POSView(tk.Frame):
             if item and item.get("id"):
                 unit_str = item.get("unit") or "PCS"
                 try:
-                    exact_qty = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
+                    parsed_q = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
+                    if not float(parsed_q).is_integer():
+                        raise ValueError(
+                            f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
+                            f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
+                        )
+                    exact_qty = int(parsed_q)
                 except ValueError as e:
                     self.show_scan_alert(str(e), is_error=True)
                     self.ent_qty.focus()
@@ -1796,7 +1808,13 @@ class POSView(tk.Frame):
 
         unit_str = product.get("unit") or "PCS"
         try:
-            add_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
+            parsed_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
+            if not float(parsed_q).is_integer():
+                raise ValueError(
+                    f"Kuantitas kasir harus berupa bilangan bulat ({parsed_q}). "
+                    f"Untuk penjualan barang curah/timbangan pecahan, daftarkan produk dalam satuan terkecil (misal GRAM alih-alih KG)."
+                )
+            add_q = int(parsed_q)
         except ValueError as e:
             self.show_scan_alert(str(e), is_error=True)
             return False

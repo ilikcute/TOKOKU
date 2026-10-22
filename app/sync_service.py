@@ -404,6 +404,7 @@ def sync_offline_trxs_to_mysql():
 
         # 3. Sync Transaksi Kasir Offline
         offline_trxs = sqlite_db.query(Transaction).filter(Transaction.is_synced == False).all()
+        affected_days = set()
         for trx in offline_trxs:
             exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx.transaction_no).first()
             if not exist:
@@ -417,6 +418,7 @@ def sync_offline_trxs_to_mysql():
 
                 # Sync details & potong stok di MySQL
                 trx_date = (trx.created_at or datetime.now()).date()
+                affected_days.add((trx.store_id, trx_date, trx.user_id or 1))
                 for d in trx.details:
                     d_dict = {col.name: getattr(d, col.name) for col in TransactionDetail.__table__.columns if col.name != "id"}
                     d_dict["transaction_id"] = new_trx.id
@@ -438,6 +440,13 @@ def sync_offline_trxs_to_mysql():
 
                     if stk:
                         stk.stock_qty -= d.qty
+
+                    # ⚡ Update HPP Rata-rata (ProductAvgCost) di MySQL
+                    try:
+                        from app.services.moving_average_service import relieve_cost
+                        relieve_cost(mysql_db, trx.store_id, d.product_id, d.qty)
+                    except Exception as e_cost:
+                        logger.warning(f"[SYNC-OFFLINE] Gagal relieve_cost prod {d.product_id}: {e_cost}")
 
                     # Catat StockMovement agar riwayat mutasi di server lengkap
                     mov_no = f"SALE-OFFLINE-{d.id}-{trx.transaction_no}"
@@ -470,6 +479,27 @@ def sync_offline_trxs_to_mysql():
 
             trx.is_synced = True
             synced_trxs += 1
+
+        # ⚡ Rekonsiliasi & posting ulang jurnal EOD_SALES untuk tanggal yang sudah ditutup
+        for s_id, t_date, u_id in affected_days:
+            dc = mysql_db.query(DailyClosing).filter(
+                DailyClosing.store_id == s_id,
+                DailyClosing.closing_date == t_date
+            ).first()
+            if dc:
+                try:
+                    from app.services.journal_service import post_eod_sales_journal
+                    post_eod_sales_journal(
+                        mysql_db,
+                        store_id=s_id,
+                        closing_date=t_date,
+                        daily_closing_id=dc.id,
+                        user_id=u_id,
+                        rebuild_if_exists=True,
+                        allow_locked_period=True
+                    )
+                except Exception as e_jr:
+                    logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
 
         mysql_db.commit()
         sqlite_db.commit()

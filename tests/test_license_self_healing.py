@@ -1,6 +1,11 @@
 import pytest
 import os
+import sys
 import json
+
+if sys.platform != "win32":
+    pytest.skip("winreg is only available on Windows", allow_module_level=True)
+
 import winreg
 from desktop.views.activation_dialog import (
     get_machine_hardware_id,

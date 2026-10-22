@@ -70,7 +70,18 @@ def test_pos_checkout_credit_creates_accounts_receivable_atomically(client_and_t
         assert user is not None
         assert prod is not None
 
-        if cust:
+        if not cust:
+            cust = Customer(
+                code="CUST-AR-001",
+                name="Budi Kredit",
+                phone="081234567890",
+                payment_terms_days=21,
+                is_active=True
+            )
+            db.add(cust)
+            db.commit()
+            db.refresh(cust)
+        else:
             cust.payment_terms_days = 21
             db.commit()
 

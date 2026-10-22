@@ -1394,6 +1394,7 @@ def update_product(
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
 
     old_sell_price = prod.sell_price
+    old_buy_price = prod.buy_price
 
     if payload.category_id is not None:
         prod.category_id = payload.category_id
@@ -1450,6 +1451,21 @@ def update_product(
             )
             db.add(queue_item)
         prod.sell_price = new_price
+
+    # ⚡ Audit Trail: Catat riwayat perubahan harga (buy_price & sell_price)
+    if (payload.sell_price is not None and payload.sell_price != old_sell_price) or \
+       (payload.buy_price is not None and payload.buy_price != old_buy_price):
+        from app.models import ProductPriceHistory
+        db.add(ProductPriceHistory(
+            product_id=prod.id,
+            old_buy_price=old_buy_price or 0.0,
+            new_buy_price=prod.buy_price or 0.0,
+            old_sell_price=old_sell_price or 0.0,
+            new_sell_price=prod.sell_price or 0.0,
+            reason="Perubahan harga via master produk",
+            user_id=current_user.id if current_user else None,
+            created_at=datetime.now()
+        ))
     if payload.is_taxable is not None:
         prod.is_taxable = bool(payload.is_taxable)
     if payload.min_warehouse_stock is not None:
