@@ -5,6 +5,9 @@ from datetime import timedelta
 from desktop.locale_id import get_today_wib
 import math
 from concurrent.futures import ThreadPoolExecutor
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.desktop.procurement_po")
 
 from desktop.styles import (
     BG_ERROR,

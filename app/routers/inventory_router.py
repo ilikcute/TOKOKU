@@ -1449,7 +1449,7 @@ def get_daily_stock_balances_api(
             sync_today_daily_stock_balances(db, store_id)
             db.commit()
         except Exception as e:
-            logger.warning(f"[DAILY BALANCES] Gagal auto-sync live balance hari ini: {e}")
+            logger.exception(f"[DAILY BALANCES] Gagal auto-sync live balance hari ini: {e}")
             db.rollback()
 
     if summary:
@@ -1659,7 +1659,7 @@ def get_monthly_stock_balances_api(
             sync_today_daily_stock_balances(db, store_id)
             db.commit()
         except Exception as e:
-            logger.warning(f"[MONTHLY BALANCES] Gagal auto-sync live balance hari ini: {e}")
+            logger.exception(f"[MONTHLY BALANCES] Gagal auto-sync live balance hari ini: {e}")
             db.rollback()
 
     records = db.query(MonthlyStockBalance).options(

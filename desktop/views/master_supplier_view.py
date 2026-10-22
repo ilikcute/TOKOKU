@@ -20,6 +20,7 @@ from desktop.styles import (
     BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_CYAN,
+    COLOR_DANGER,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_SUCCESS,

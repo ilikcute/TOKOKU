@@ -4,6 +4,7 @@ from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Dict
 from datetime import datetime, date, timedelta
+import logging
 import time
 import uuid
 
@@ -25,6 +26,7 @@ from app.services.moving_average_service import relieve_cost, receive_cost, get_
 from app.services.journal_service import post_from_sales_return
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
+logger = logging.getLogger("tokoku.pos")
 
 # In-memory thread-safe cache for active promotions snapshot (POS-004)
 _ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
@@ -1209,7 +1211,7 @@ def pos_checkout(
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
                 except Exception as sync_err:
-                    logger.debug(f"[POS SYNC] Incremental snapshot skipped: {sync_err}")
+                    logger.exception(f"[POS SYNC] Incremental snapshot error: {sync_err}")
 
                 item_name = f"🎁 [HADIAH] {prod.name}" if item.get("is_reward") else prod.name
                 detail_records.append({
@@ -2688,7 +2690,7 @@ def pos_sales_return(
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
                 except Exception as sync_err:
-                    logger.debug(f"[POS SYNC] Incremental return snapshot skipped: {sync_err}")
+                    logger.exception(f"[POS SYNC] Incremental return snapshot error: {sync_err}")
 
                 returned_records.append({
                     "product_id": itm.product_id,

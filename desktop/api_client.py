@@ -1,6 +1,8 @@
 import json
 import threading
 import uuid
+import urllib.request
+import urllib.error
 from desktop.cache import TTLCache, MISS
 from desktop.config import client_config
 from desktop.logger import get_logger

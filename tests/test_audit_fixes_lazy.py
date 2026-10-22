@@ -819,6 +819,7 @@ def test_procurement_pr_and_bpb_reject_malformed_date():
     assert "Format receipt_date tidak valid" in exc_bpb.value.detail
 
 
+
 def test_dashboard_summary_period_pattern():
     """Poin 3: Memastikan period dashboard summary tervalidasi menggunakan regex/pattern tanpa deprecation."""
     from fastapi.testclient import TestClient
@@ -837,6 +838,93 @@ def test_dashboard_summary_period_pattern():
     res_val = client.get("/api/dashboard/summary?period=today", headers=headers)
     assert res_val.status_code in (200, 403) # 200 jika permitted, 403 jika role checks
 
+
+def test_pos_router_and_desktop_logger_defined():
+    """Memastikan logger terdefinisi di pos_router dan procurement_po_view sehingga snapshot failure tidak melempar NameError."""
+    import logging
+    from app.routers import pos_router
+    from desktop.views import procurement_po_view
+
+    assert hasattr(pos_router, "logger")
+    assert isinstance(pos_router.logger, logging.Logger)
+    # Verifikasi pemanggilan debug tidak raise NameError
+    pos_router.logger.debug("[TEST] Snapshot error handled safely")
+
+    assert hasattr(procurement_po_view, "logger")
+    assert isinstance(procurement_po_view.logger, logging.Logger)
+    procurement_po_view.logger.warning("[TEST] PR error handled safely")
+
+
+def test_eod_router_payment_method_enum_defined():
+    """Memastikan PaymentMethodEnum terdefinisi di eod_router sehingga tutup hari (EOD) dengan transaksi SPLIT tidak crash."""
+    from app.routers import eod_router
+    from app.models import PaymentMethodEnum, TransactionPayment
+
+    assert hasattr(eod_router, "PaymentMethodEnum")
+    assert eod_router.PaymentMethodEnum == PaymentMethodEnum
+    assert hasattr(eod_router, "TransactionPayment")
+    assert eod_router.TransactionPayment == TransactionPayment
+    assert eod_router.PaymentMethodEnum.SPLIT.value == "SPLIT"
+
+
+def test_journal_service_text_defined_for_cost_backfill():
+    """Memastikan text diimport dari sqlalchemy di journal_service sehingga backfill HPP tidak crash NameError."""
+    from app.services import journal_service
+    from sqlalchemy.sql.elements import TextClause
+
+    assert hasattr(journal_service, "text")
+    clause = journal_service.text("SELECT 1")
+    assert isinstance(clause, TextClause)
+
+
+def test_master_supplier_view_color_danger_defined():
+    """Memastikan COLOR_DANGER terdefinisi di master_supplier_view sehingga validasi field kosong tidak crash."""
+    from desktop.views import master_supplier_view
+    from desktop.styles import COLOR_DANGER
+
+    assert hasattr(master_supplier_view, "COLOR_DANGER")
+    assert master_supplier_view.COLOR_DANGER == COLOR_DANGER
+    assert master_supplier_view.COLOR_DANGER == "#dc2626"
+
+
+def test_api_client_urllib_fallback_no_name_error():
+    """Memastikan urllib diimport di api_client sehingga fallback tanpa library requests tidak melempar NameError."""
+    import desktop.api_client as ac
+
+    assert hasattr(ac, "urllib")
+    assert hasattr(ac.urllib, "request")
+    assert hasattr(ac.urllib, "error")
+
+    client = ac.APIClient(base_url="http://127.0.0.1:99999")
+    orig_has_requests = ac.HAS_REQUESTS
+    ac.HAS_REQUESTS = False
+    try:
+        try:
+            client.request("GET", "/test-health", timeout=0.05)
+        except ac.APIError as e:
+            assert "Tidak dapat terhubung ke Server" in str(e)
+            assert e.status_code == 503
+    finally:
+        ac.HAS_REQUESTS = orig_has_requests
+
+
+def test_inventory_view_export_excel_no_unbound_local_error():
+    """Memastikan _bg_task pada _export_to_excel di inventory_view mendeklarasikan nonlocal filepath sehingga tidak UnboundLocalError."""
+    import ast
+
+    with open("desktop/views/inventory_view.py", "r", encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+
+    found_nonlocal = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_export_to_excel":
+            for child in ast.walk(node):
+                if isinstance(child, ast.FunctionDef) and child.name == "_bg_task":
+                    for sub in child.body:
+                        if isinstance(sub, ast.Nonlocal) and "filepath" in sub.names:
+                            found_nonlocal = True
+                            break
+    assert found_nonlocal is True, "nonlocal filepath harus ada di _bg_task"
 
 
 

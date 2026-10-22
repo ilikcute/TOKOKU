@@ -20,7 +20,7 @@ from decimal import Decimal
 from typing import List, Dict, Any, Optional
 
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, or_, case
+from sqlalchemy import func, and_, or_, case, text
 from sqlalchemy.exc import IntegrityError
 from app.utils.timezone import get_today_wib
 
@@ -1402,7 +1402,7 @@ def recalculate_and_heal_financial_journals(
             backfilled_cost_lines += int(getattr(res_upd, "rowcount", 0) or 0)
             db.flush()
         except Exception as ex_bf:
-            logger.debug(f"[GL RECALC] Set-based cost backfill fallback: {ex_bf}")
+            logger.exception(f"[GL RECALC] Set-based cost backfill fallback: {ex_bf}")
 
         # Ambil set source_ref yang sudah ada per source_type di toko ini (1 query ringan)
         existing_refs_rows = db.query(JournalEntry.source_type, JournalEntry.source_ref).filter(
@@ -1428,7 +1428,7 @@ def recalculate_and_heal_financial_journals(
                         if healed_doc_journals % 200 == 0:
                             db.commit()
                 except Exception as ex_gr:
-                    logger.warning(f"[GL RECALC] Skip BPB {gr.receipt_no}: {ex_gr}")
+                    logger.exception(f"[GL RECALC] Skip BPB {gr.receipt_no}: {ex_gr}")
 
         # 2B. Backfill PurchaseReturn
         pr_q = db.query(PurchaseReturn).filter(PurchaseReturn.store_id == sid)
@@ -1445,7 +1445,7 @@ def recalculate_and_heal_financial_journals(
                         existing_refs.add((JournalSourceTypeEnum.PURCHASE_RETURN, pr.return_no))
                         healed_doc_journals += 1
                 except Exception as ex_pr:
-                    logger.warning(f"[GL RECALC] Skip PurchaseReturn {pr.return_no}: {ex_pr}")
+                    logger.exception(f"[GL RECALC] Skip PurchaseReturn {pr.return_no}: {ex_pr}")
 
         # 2C. Backfill SalesReturn
         sr_q = db.query(SalesReturn).filter(SalesReturn.store_id == sid)
@@ -1462,7 +1462,7 @@ def recalculate_and_heal_financial_journals(
                         existing_refs.add((JournalSourceTypeEnum.SALES_RETURN, sr.return_no))
                         healed_doc_journals += 1
                 except Exception as ex_sr:
-                    logger.warning(f"[GL RECALC] Skip SalesReturn {sr.return_no}: {ex_sr}")
+                    logger.exception(f"[GL RECALC] Skip SalesReturn {sr.return_no}: {ex_sr}")
 
         # 2D. Backfill PayableInstallment (AP Payments)
         ap_inst_q = db.query(PayableInstallment).join(
@@ -1483,7 +1483,7 @@ def recalculate_and_heal_financial_journals(
                         existing_refs.add((JournalSourceTypeEnum.AP_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
                 except Exception as ex_ap:
-                    logger.warning(f"[GL RECALC] Skip AP Installment {inst.installment_no}: {ex_ap}")
+                    logger.exception(f"[GL RECALC] Skip AP Installment {inst.installment_no}: {ex_ap}")
 
         # 2E. Backfill ReceivableInstallment (AR Payments)
         ar_inst_q = db.query(ReceivableInstallment).join(
@@ -1504,7 +1504,7 @@ def recalculate_and_heal_financial_journals(
                         existing_refs.add((JournalSourceTypeEnum.AR_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
                 except Exception as ex_ar:
-                    logger.warning(f"[GL RECALC] Skip AR Installment {inst.installment_no}: {ex_ar}")
+                    logger.exception(f"[GL RECALC] Skip AR Installment {inst.installment_no}: {ex_ar}")
 
         # 2F. Backfill StockOpnameSession (FINALIZED)
         op_q = db.query(StockOpnameSession).filter(
@@ -1539,7 +1539,7 @@ def recalculate_and_heal_financial_journals(
                             existing_refs.add((JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no))
                             healed_doc_journals += 1
                 except Exception as ex_op:
-                    logger.warning(f"[GL RECALC] Skip StockOpname {sess.opname_no}: {ex_op}")
+                    logger.exception(f"[GL RECALC] Skip StockOpname {sess.opname_no}: {ex_op}")
 
         db.commit()
 
@@ -1646,7 +1646,7 @@ def recalculate_and_heal_financial_journals(
                         if healed_eod_journals % 30 == 0:
                             db.commit()
                 except Exception as ex_eod:
-                    logger.warning(f"[GL RECALC] Gagal post EOD batch {op_date} (store #{sid}): {ex_eod}")
+                    logger.exception(f"[GL RECALC] Gagal post EOD batch {op_date} (store #{sid}): {ex_eod}")
 
         db.commit()
 
@@ -1670,7 +1670,7 @@ def recalculate_and_heal_financial_journals(
                 if je_eom:
                     refreshed_eom_journals += 1
             except Exception as ex_eom:
-                logger.warning(f"[GL RECALC] Gagal refresh EOM {yr}-{mo:02d} (store #{sid}): {ex_eom}")
+                logger.exception(f"[GL RECALC] Gagal refresh EOM {yr}-{mo:02d} (store #{sid}): {ex_eom}")
 
         db.commit()
 

@@ -52,7 +52,8 @@ def record_stock_movement(
             target_s = from_store_id or to_store_id
             if target_s:
                 unit_cost = get_avg_cost(db, target_s, product_id)
-        except Exception:
+        except Exception as e:
+            logger.exception(f"[STOCK MOVEMENT] Gagal resolusi avg_cost untuk produk #{product_id}: {e}")
             unit_cost = None
 
     movement = StockMovement(
@@ -868,7 +869,7 @@ def recalculate_and_heal_inventory_ledger(
             start_from_date=None
         )
     except Exception as gl_err:
-        logger.warning(f"[RECALC GL] Warning saat sinkronisasi jurnal keuangan: {gl_err}")
+        logger.exception(f"[RECALC GL] Error saat sinkronisasi jurnal keuangan: {gl_err}")
 
     db.commit()
 

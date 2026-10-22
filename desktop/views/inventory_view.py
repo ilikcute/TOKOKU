@@ -3662,6 +3662,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         now_export_str = datetime.now().strftime('%d-%m-%Y %H:%M:%S')
 
         def _bg_task():
+            nonlocal filepath
             if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 wb = openpyxl.Workbook()
                 ws = wb.active

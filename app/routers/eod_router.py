@@ -12,7 +12,8 @@ from app.database import get_db
 from app.models import (
     DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
     ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum,
-    TransactionDetail, SalesReturn, Product, SalesReturnDetail
+    TransactionDetail, SalesReturn, Product, SalesReturnDetail,
+    PaymentMethodEnum, TransactionPayment
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
 from app.auth import get_current_user, require_permission
@@ -32,17 +33,6 @@ def _get_eod_financial_metrics(
     total_other_income: Decimal,
     closed_shifts: Optional[List[ShiftLog]] = None
 ) -> dict:
-    """
-    Kalkulasi komprehensif metrik penjualan & laba harian untuk Z-Report:
-    - total_gross_sales (Nilai Penjualan Gross)
-    - total_discount (Total Diskon Item & Promo)
-    - total_net_sales (Total Penjualan Net)
-    - total_cogs (Penjualan HPP)
-    - gross_margin & gross_margin_pct (Gross Margin Rp dan %)
-    - net_margin & net_margin_pct (Net Margin Rp dan %)
-    - apc (Sales Rata-rata per Struk / APC)
-    - station_breakdown / per_station (Detail Penjualan per Station/Register POS)
-    """
     tot_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0 if shift_ids else 0
 
     agg = db.query(
@@ -291,7 +281,6 @@ def close_the_day(
                     elif pm_str == "CREDIT":
                         c_credit += Decimal(str(pay_val or 0))
                     elif pm_str == "SPLIT":
-                        from app.models import TransactionPayment
                         sp_rows = (
                             db.query(TransactionPayment.payment_method, func.coalesce(func.sum(TransactionPayment.amount), 0))
                             .join(Transaction, Transaction.id == TransactionPayment.transaction_id)
@@ -1019,8 +1008,7 @@ def close_the_month(
         from app.services.inventory_ledger_service import generate_monthly_stock_snapshot
         generate_monthly_stock_snapshot(db, payload.store_id, payload.period_year, payload.period_month, current_user.id)
     except Exception as snap_err:
-        import logging
-        logging.getLogger(__name__).error(f"[EOM SNAPSHOT ERROR] Gagal mengkompilasi snapshot persediaan bulanan: {snap_err}")
+        logger.exception(f"[EOM SNAPSHOT ERROR] Gagal mengkompilasi snapshot persediaan bulanan: {snap_err}")
 
     # 6. Hitung Total Nilai Aset Persediaan dari MonthlyStockBalance
     inv_stats = db.query(
