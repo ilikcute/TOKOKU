@@ -1820,6 +1820,13 @@ def recalculate_inventory(
     """
     Menjalankan Engine Rekalkulasi & Pemulihan Integritas Saldo Inventori (Self-Healing).
     """
+    s_date = None
+    if start_date:
+        try:
+            s_date = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+
     # ⚡ S3: Validasi shift terbuka di level endpoint sebelum memulai transaksi rekalkulasi
     from app.models import ShiftLog, ShiftStatusEnum
     open_shifts = db.query(ShiftLog).filter(
@@ -1834,12 +1841,6 @@ def recalculate_inventory(
         )
 
     from app.services.inventory_ledger_service import recalculate_and_heal_inventory_ledger
-    s_date = None
-    if start_date:
-        try:
-            s_date = datetime.strptime(start_date, "%Y-%m-%d").date()
-        except ValueError:
-            pass
 
     try:
         res = recalculate_and_heal_inventory_ledger(db, store_id=store_id, start_from_date=s_date)

@@ -239,14 +239,14 @@ def list_journals(
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
             query = query.filter(JournalEntry.entry_date >= sd)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
             query = query.filter(JournalEntry.entry_date <= ed)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q:
         kw = f"%{q.strip()}%"

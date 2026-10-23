@@ -781,40 +781,9 @@ class MasterPromoView(tk.Frame):
             except Exception:
                 return ""
 
-        def _apply_product_search(auto_select=False, preserve_id=None, prods_list=None):
-            """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
+        def _render_product_matches(matches, q, auto_select):
             if not dlg.winfo_exists():
                 return
-            prods = list(prods_list if prods_list is not None else getattr(self, "products", []) or [])
-            q = _get_prod_search_query()
-            current_pid = preserve_id or _get_combo_id(cb_product)
-
-            if not q:
-                p_list = ["-- Pilih Produk --"] + [
-                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
-                    for p in prods
-                ] if prods else ["-- Memuat produk dari server... --"]
-                cb_product.configure(values=p_list)
-                sel_p_idx = 0
-                if current_pid:
-                    for idx, p in enumerate(prods):
-                        if p["id"] == current_pid:
-                            sel_p_idx = idx + 1
-                            break
-                cb_product.current(sel_p_idx)
-                return
-
-            matches = _match_products_filter(prods, q)
-            if not matches and q and len(q.strip()) >= 2:
-                try:
-                    server_matches = api_client.search_products_light(query=q.strip(), limit=30) or []
-                    if server_matches:
-                        for sm in server_matches:
-                            if not any(p["id"] == sm["id"] for p in prods):
-                                prods.append(sm)
-                        matches = server_matches
-                except Exception:
-                    pass
             if matches:
                 p_list = [f"-- {len(matches)} Produk Cocok (Pilih) --"] + [
                     f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
@@ -842,6 +811,85 @@ class MasterPromoView(tk.Frame):
             else:
                 cb_product.configure(values=["-- Tidak ada produk yang cocok --"])
                 cb_product.current(0)
+
+        def _apply_product_search(auto_select=False, preserve_id=None, prods_list=None):
+            """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
+            if not dlg.winfo_exists():
+                return
+            prods = list(prods_list if prods_list is not None else getattr(self, "products", []) or [])
+            q = _get_prod_search_query()
+            current_pid = preserve_id or _get_combo_id(cb_product)
+
+            if not q:
+                p_list = ["-- Pilih Produk --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in prods
+                ] if prods else ["-- Memuat produk dari server... --"]
+                cb_product.configure(values=p_list)
+                sel_p_idx = 0
+                if current_pid:
+                    for idx, p in enumerate(prods):
+                        if p["id"] == current_pid:
+                            sel_p_idx = idx + 1
+                            break
+                cb_product.current(sel_p_idx)
+                return
+
+            matches = _match_products_filter(prods, q)
+            if matches:
+                _render_product_matches(matches, q, auto_select)
+                return
+
+            if q and len(q.strip()) >= 2:
+                cb_product.configure(values=["-- Mencari di server... --"])
+                cb_product.current(0)
+                search_q = q.strip()
+                dlg._latest_prod_search_q = search_q
+
+                def _on_server_done(server_matches):
+                    if not dlg.winfo_exists() or getattr(dlg, "_latest_prod_search_q", None) != search_q:
+                        return
+                    all_prods = getattr(self, "products", []) or []
+                    if server_matches:
+                        for sm in server_matches:
+                            if not any(p["id"] == sm["id"] for p in all_prods):
+                                all_prods.append(sm)
+                    _render_product_matches(server_matches or [], search_q, auto_select)
+
+                run_in_background(
+                    lambda: api_client.search_products_light(query=search_q, limit=30) or [],
+                    on_done=_on_server_done,
+                    on_error=lambda err: _render_product_matches([], search_q, auto_select),
+                    root=dlg
+                )
+            else:
+                _render_product_matches([], q, auto_select)
+
+        def _render_reward_matches(matches, q, auto_select):
+            if not dlg.winfo_exists():
+                return
+            if matches:
+                val_list = [f"-- {len(matches)} Item Hadiah Cocok --"] + [
+                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
+                    for p in matches
+                ]
+                cb_reward_prod.configure(values=val_list)
+
+                first_p = matches[0]
+                first_bc = str(first_p.get("barcode") or "").strip().lower()
+                first_sku = str(first_p.get("sku") or "").strip().lower()
+                first_code = str(first_p.get("code") or "").strip().lower()
+                first_id = str(first_p.get("id") or "").strip().lower()
+                is_exact = q.lower() in (first_bc, first_sku, first_code, first_id)
+
+                if auto_select or len(matches) == 1 or is_exact:
+                    cb_reward_prod.current(1)
+                    _sync_form_state("reward")
+                else:
+                    cb_reward_prod.current(0)
+            else:
+                cb_reward_prod.configure(values=["-- Tidak ada item hadiah cocok --"])
+                cb_reward_prod.current(0)
 
         def _apply_reward_search(auto_select=False, preserve_product_id=None):
             """Memfilter item hadiah di cb_reward_prod berdasarkan kategori dan kata kunci cari."""
@@ -874,40 +922,36 @@ class MasterPromoView(tk.Frame):
                 return
 
             matches = _match_products_filter(candidates, q)
-            if not matches and q and len(q.strip()) >= 2:
-                try:
-                    server_matches = api_client.search_products_light(query=q.strip(), limit=30) or []
+            if matches:
+                _render_reward_matches(matches, q, auto_select)
+                return
+
+            if q and len(q.strip()) >= 2:
+                cb_reward_prod.configure(values=["-- Mencari di server... --"])
+                cb_reward_prod.current(0)
+                search_q = q.strip()
+                dlg._latest_rew_search_q = search_q
+
+                def _on_rew_server_done(server_matches):
+                    if not dlg.winfo_exists() or getattr(dlg, "_latest_rew_search_q", None) != search_q:
+                        return
+                    all_prods = getattr(self, "products", []) or []
                     if server_matches:
                         for sm in server_matches:
-                            if not any(p["id"] == sm["id"] for p in prods):
-                                prods.append(sm)
+                            if not any(p["id"] == sm["id"] for p in all_prods):
+                                all_prods.append(sm)
                         if selected_cat_id is not None:
                             server_matches = [p for p in server_matches if p.get("category_id") == selected_cat_id]
-                        matches = server_matches
-                except Exception:
-                    pass
-            if matches:
-                val_list = [f"-- {len(matches)} Item Hadiah Cocok --"] + [
-                    f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
-                    for p in matches
-                ]
-                cb_reward_prod.configure(values=val_list)
+                    _render_reward_matches(server_matches or [], search_q, auto_select)
 
-                first_p = matches[0]
-                first_bc = str(first_p.get("barcode") or "").strip().lower()
-                first_sku = str(first_p.get("sku") or "").strip().lower()
-                first_code = str(first_p.get("code") or "").strip().lower()
-                first_id = str(first_p.get("id") or "").strip().lower()
-                is_exact = q.lower() in (first_bc, first_sku, first_code, first_id)
-
-                if auto_select or len(matches) == 1 or is_exact:
-                    cb_reward_prod.current(1)
-                    _sync_form_state("reward")
-                else:
-                    cb_reward_prod.current(0)
+                run_in_background(
+                    lambda: api_client.search_products_light(query=search_q, limit=30) or [],
+                    on_done=_on_rew_server_done,
+                    on_error=lambda err: _render_reward_matches([], search_q, auto_select),
+                    root=dlg
+                )
             else:
-                cb_reward_prod.configure(values=["-- Tidak ada item hadiah cocok --"])
-                cb_reward_prod.current(0)
+                _render_reward_matches([], q, auto_select)
 
         def _filter_reward_products(selected_cat_id=None, preserve_product_id=None):
             _apply_reward_search(auto_select=False, preserve_product_id=preserve_product_id)
@@ -968,7 +1012,7 @@ class MasterPromoView(tk.Frame):
                     dlg.after_cancel(dlg._prod_search_timer)
                 except Exception:
                     pass
-            dlg._prod_search_timer = dlg.after(150, lambda: _apply_product_search(auto_select=False))
+            dlg._prod_search_timer = dlg.after(250, lambda: _apply_product_search(auto_select=False))
 
         def _on_search_prod_return(event=None):
             if getattr(dlg, "_prod_search_timer", None):
@@ -986,7 +1030,7 @@ class MasterPromoView(tk.Frame):
                     dlg.after_cancel(dlg._rew_search_timer)
                 except Exception:
                     pass
-            dlg._rew_search_timer = dlg.after(150, lambda: _apply_reward_search(auto_select=False))
+            dlg._rew_search_timer = dlg.after(250, lambda: _apply_reward_search(auto_select=False))
 
         def _on_search_rew_return(event=None):
             if getattr(dlg, "_rew_search_timer", None):

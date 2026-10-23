@@ -1044,14 +1044,14 @@ def list_goods_receipts(
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
             query = query.filter(GoodsReceipt.receipt_date >= sd)
-        except Exception:
-            pass
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
             query = query.filter(GoodsReceipt.receipt_date <= ed)
-        except Exception:
-            pass
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
     if q and q.strip():
         search_fmt = f"%{q.strip()}%"
         query = query.filter(
@@ -1520,14 +1520,14 @@ def list_purchase_returns(
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
             query = query.filter(PurchaseReturn.return_date >= sd)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
             query = query.filter(PurchaseReturn.return_date <= ed)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"

@@ -1498,14 +1498,14 @@ def list_transactions(
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -1665,24 +1665,24 @@ def get_transactions_summary(
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-            if end_date:
-                try:
-                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-                    query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-                    period_days = max(1, (ed.date() - sd.date()).days + 1)
-                except ValueError:
-                    period_days = 1
-            else:
-                period_days = max(1, (date.today() - sd.date()).days + 1)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+        query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            period_days = max(1, (ed.date() - sd.date()).days + 1)
+        else:
+            period_days = max(1, (date.today() - sd.date()).days + 1)
     elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+        query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -1835,14 +1835,14 @@ def list_transaction_details(
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -1979,24 +1979,24 @@ def get_sales_by_items_summary(
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            sub_query = sub_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-            if end_date:
-                try:
-                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-                    sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-                    period_days = max(1, (ed.date() - sd.date()).days + 1)
-                except ValueError:
-                    period_days = 1
-            else:
-                period_days = max(1, (date.today() - sd.date()).days + 1)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+        sub_query = sub_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+            sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            period_days = max(1, (ed.date() - sd.date()).days + 1)
+        else:
+            period_days = max(1, (date.today() - sd.date()).days + 1)
     elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+        sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     # Buat subquery agregasi (CTE style)
     item_sales = sub_query.group_by(TransactionDetail.product_id).subquery("item_sales")
@@ -2213,21 +2213,21 @@ def get_sales_by_items_summary(
     if start_date:
         try:
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            tx_base = tx_base.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-            if end_date:
-                try:
-                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-                    tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-                except ValueError:
-                    pass
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+        tx_base = tx_base.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+            tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
     elif end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+        tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     if category_id or (category_name and category_name != "Semua Kategori") or (q and q.strip()):
         tx_base = tx_base.join(
@@ -2813,14 +2813,14 @@ def list_sales_returns(
             sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
             query = query.filter(SalesReturn.return_date >= sd.date())
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
 
     if end_date:
         try:
             ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             query = query.filter(SalesReturn.return_date <= ed.date())
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"

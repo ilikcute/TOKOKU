@@ -927,4 +927,147 @@ def test_inventory_view_export_excel_no_unbound_local_error():
     assert found_nonlocal is True, "nonlocal filepath harus ada di _bg_task"
 
 
+def test_master_promo_view_search_products_light_uses_run_in_background():
+    """Memastikan pemanggilan search_products_light pada master_promo_view berada di dalam run_in_background."""
+    import ast
+
+    with open("desktop/views/master_promo_view.py", "r", encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+
+    search_calls = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            call_repr = ast.unparse(node)
+            if "search_products_light" in call_repr and not call_repr.startswith("api_client.search_products_light"):
+                # It's inside a lambda/call
+                pass
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "search_products_light":
+                search_calls.append(node.lineno)
+
+    assert len(search_calls) == 2, f"Harus ada 2 pemanggilan search_products_light, ditemukan {len(search_calls)}"
+
+    # Pastikan kedua call dibungkus dalam run_in_background
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_in_background":
+            fn_arg = ast.unparse(node.args[0]) if node.args else ""
+            if "search_products_light" in fn_arg:
+                search_calls = [l for l in search_calls if True]
+
+    # Cek bahwa tidak ada pemanggilan search_products_light langsung sebagai statement sekuensial
+    with open("desktop/views/master_promo_view.py", "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    for l in search_calls:
+        # baris harus berupa lambda di dalam run_in_background
+        assert "lambda:" in lines[l - 1] and "run_in_background" in "".join(lines[max(0, l - 5):l + 5])
+
+
+def test_procurement_goods_receipt_invalid_date_format_raises_400():
+    """Memastikan filter start_date/end_date dengan format salah pada list_goods_receipts melempar HTTP 400."""
+    from fastapi import HTTPException
+    from app.routers.procurement_router import list_goods_receipts
+
+    db = next(get_db())
+    class MockUser:
+        id = 1
+        username = "admin"
+        class role:
+            name = "Admin"
+
+    with pytest.raises(HTTPException) as exc_start:
+        list_goods_receipts(start_date="23-10-2026", current_user=MockUser(), db=db)
+    assert exc_start.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc_start.value.detail
+
+    with pytest.raises(HTTPException) as exc_end:
+        list_goods_receipts(end_date="invalid-date", current_user=MockUser(), db=db)
+    assert exc_end.value.status_code == 400
+    assert "Format end_date harus YYYY-MM-DD" in exc_end.value.detail
+
+
+def test_pos_and_other_routers_invalid_date_format_raises_400():
+    """Memastikan filter start_date/end_date dengan format salah pada pos_router, procurement, accounting, financial, dan inventory melempar HTTP 400."""
+    from fastapi import HTTPException
+    from app.routers.pos_router import list_transactions, list_sales_returns
+    from app.routers.procurement_router import list_purchase_returns
+    from app.routers.accounting_router import list_journal_entries
+    from app.routers.financial_router import list_journals
+    from app.routers.inventory_router import recalculate_inventory
+
+    db = next(get_db())
+    class MockUser:
+        id = 1
+        username = "admin"
+        class role:
+            name = "Admin"
+
+    # 1. pos_router.list_transactions
+    with pytest.raises(HTTPException) as exc:
+        list_transactions(start_date="2026/10/23", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc.value.detail
+
+    with pytest.raises(HTTPException) as exc:
+        list_transactions(end_date="23-10-2026", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format end_date harus YYYY-MM-DD" in exc.value.detail
+
+    # 2. pos_router.list_sales_returns
+    with pytest.raises(HTTPException) as exc:
+        list_sales_returns(start_date="invalid", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc.value.detail
+
+    # 3. procurement_router.list_purchase_returns
+    with pytest.raises(HTTPException) as exc:
+        list_purchase_returns(start_date="2026.10.23", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc.value.detail
+
+    # 4. accounting_router.list_journal_entries
+    with pytest.raises(HTTPException) as exc:
+        list_journal_entries(end_date="wrong-date", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format end_date harus YYYY-MM-DD" in exc.value.detail
+
+    # 5. financial_router.list_journals
+    with pytest.raises(HTTPException) as exc:
+        list_journals(start_date="10-23-2026", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc.value.detail
+
+    # 6. inventory_router.recalculate_inventory
+    with pytest.raises(HTTPException) as exc:
+        recalculate_inventory(start_date="bad-date", current_user=MockUser(), db=db)
+    assert exc.value.status_code == 400
+    assert "Format start_date harus YYYY-MM-DD" in exc.value.detail
+
+
+def test_db_retry_rollback_failure_logs_warning(caplog):
+    """Memastikan db_retry mencatat warning log jika db.rollback() gagal saat menangani deadlock."""
+    import logging
+    from app.utils.db_retry import retry_on_db_deadlock
+
+    attempts = {"count": 0}
+
+    class MockFailingDB:
+        def commit(self): pass
+        def rollback(self):
+            raise RuntimeError("Database connection broken during rollback")
+
+    @retry_on_db_deadlock(max_retries=1, base_delay=0.01)
+    def dummy_deadlock_op(db=None):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise Exception("Deadlock found when trying to get lock; try restarting transaction")
+        return "SUCCESS"
+
+    with caplog.at_level(logging.WARNING):
+        res = dummy_deadlock_op(db=MockFailingDB())
+
+    assert res == "SUCCESS"
+    assert attempts["count"] == 2
+    assert any("Rollback sebelum retry gagal pada 'dummy_deadlock_op'" in record.message for record in caplog.records)
+
+
+
 
