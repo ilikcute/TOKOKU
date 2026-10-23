@@ -389,7 +389,7 @@ class DashboardView(tk.Frame):
         # Card 6: Sesi Kasir & Operasional
         c6 = self._create_metric_card(
             grid, "OPERASIONAL", "active_shifts", "0 Shift Aktif", COLOR_WARNING,
-            sub_key="shift_sub", sub_default="Station: POS-01"
+            sub_key="shift_sub", sub_default=f"Station: {client_config.get('station_id', 'POS-01')}"
         )
         c6.grid(row=0, column=5, padx=SP_2, pady=SP_2, sticky="nsew")
 
@@ -709,7 +709,6 @@ class DashboardView(tk.Frame):
         # TTL Cache 30 Detik: Jika baru dimuat < 30 detik lalu dan bukan force refresh, lewati fetch agar instan
         if not force and getattr(self, "_last_fetch_time", 0) and (now - self._last_fetch_time < 30):
             return
-        self._last_fetch_time = now
 
         store_id = client_config.get("store_id", 1)
         period = getattr(self, "current_period", "today")
@@ -721,7 +720,10 @@ class DashboardView(tk.Frame):
             if not data or not self.winfo_exists():
                 return
 
-            now_str = datetime.now().strftime("%H:%M:%S")
+            # Set cache timestamp hanya setelah data berhasil diambil
+            self._last_fetch_time = time.time()
+
+            now_str = data.get("server_time") or datetime.now().strftime("%H:%M:%S")
             self.lbl_last_sync.configure(text=f"Diperbarui: {now_str} WIB")
 
             period_lbl = data.get("period_label", "Hari Ini").upper()
@@ -759,12 +761,15 @@ class DashboardView(tk.Frame):
                 text=f"{today_return_cnt} Kasus Retur"
             )
 
-            # 4. Update Card 4: Payment
+            # 4. Update Card 4: Payment (Tunai & Rincian Non-Tunai)
             cash_val = data.get("today_cash", 0)
             qris_val = data.get("today_qris", 0)
+            debit_val = data.get("today_debit", 0)
+            credit_val = data.get("today_credit", 0)
+            non_cash_val = qris_val + debit_val + credit_val
             self.cards["pay_breakdown_title"].configure(text=f"Tunai: {format_rupiah(cash_val)}")
             self.cards["pay_breakdown_sub"].configure(
-                text=f"QRIS: {format_rupiah(qris_val)}"
+                text=f"Non-Tunai: {format_rupiah(non_cash_val)}"
             )
 
             # 5. Update Card 5: Stock & Expiry
@@ -779,8 +784,9 @@ class DashboardView(tk.Frame):
 
             # 6. Update Card 6: Shifts
             act_shifts = data.get("active_shifts", 0)
+            station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             self.cards["active_shifts"].configure(text=f"{act_shifts} Sesi Shift")
-            self.cards["shift_sub"].configure(text="Station: POS-01 (Online)")
+            self.cards["shift_sub"].configure(text=f"Station: {station_id} (Online)")
 
             # 7. Draw Linear Hourly Chart
             hourly_list = data.get("hourly_sales", [])

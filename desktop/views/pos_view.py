@@ -1996,6 +1996,43 @@ class POSView(tk.Frame):
                 parent=self
             )
 
+    def has_active_cart(self) -> bool:
+        """Memeriksa apakah terdapat item di keranjang belanja aktif."""
+        return bool(self.cart)
+
+    def reset_for_logout(self):
+        """Mereset penuh keranjang, diskon, pelanggan, dan input bayar saat kasir logout."""
+        if hasattr(self, "stock_warnings"):
+            self.stock_warnings.clear()
+        self.cart.clear()
+        self._sync_bogo_rewards()
+        self._recalculate_promos()
+        self.render_cart()
+        if hasattr(self, "ent_cash_paid"):
+            self.ent_cash_paid.delete(0, "end")
+        if hasattr(self, "lbl_change"):
+            self.lbl_change.configure(text="Rp 0", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
+        if hasattr(self, "ent_customer"):
+            self.ent_customer.delete(0, "end")
+            self.ent_customer.insert(0, "Umum")
+            self._on_customer_change()
+        if hasattr(self, "split_entries"):
+            for ent_sp in self.split_entries.values():
+                try:
+                    ent_sp.delete(0, "end")
+                except Exception:
+                    pass
+        if hasattr(self, "ent_ref_code") and self.ent_ref_code:
+            try:
+                self.ent_ref_code.delete(0, "end")
+            except Exception:
+                pass
+        if hasattr(self, "ent_split_ref") and self.ent_split_ref:
+            try:
+                self.ent_split_ref.delete(0, "end")
+            except Exception:
+                pass
+
     def _toggle_pending_sales(self):
         """M4: Push cart ke pending (jika ada isi), atau recall pending via dialog pilih."""
         if self.cart:

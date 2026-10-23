@@ -118,7 +118,8 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
         "id": user.id,
         "role": role_name,
         "store_id": user.warehouse_store_id,
-        "permissions": user_perms
+        "permissions": user_perms,
+        "v": user.token_version or 1
     }
     token = create_access_token(token_data)
 
@@ -140,6 +141,17 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
 @router.post("/token", response_model=Token)
 def login_form(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     return login(LoginSchema(username=form_data.username, password=form_data.password), db)
+
+@router.post("/logout")
+def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Mencabut sesi token aktif dengan menaikkan token_version pengguna,
+    serta mencatat jejak audit logout.
+    """
+    current_user.token_version = (current_user.token_version or 1) + 1
+    db.commit()
+    logger.info(f"[AUDIT-AUTH] User '{current_user.username}' (ID: {current_user.id}) berhasil logout dari server. Token lama dicabut.")
+    return {"status": "success", "message": "Sesi berhasil ditutup"}
 
 @router.get("/me")
 def get_me(current_user: User = Depends(get_current_user)):

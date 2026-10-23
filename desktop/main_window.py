@@ -130,6 +130,8 @@ class MainWindow(tk.Tk):
         self.last_activity_time = time.time()
         self.is_standby_active = False
         self._open_report_windows = {}
+        self._is_logging_out = False
+        api_client.set_session_expired_handler(lambda: self.after_idle(self._handle_session_expired))
 
         self._build_menu_bar()
         self._build_header()
@@ -1016,8 +1018,21 @@ class MainWindow(tk.Tk):
     def _toggle_login_action(self):
         if self.current_user:
             u_disp = self.current_user.get("full_name") or self.current_user.get("username", "Pengguna")
-            if messagebox.askyesno("Logout", f"Keluar dari sesi {u_disp}?", parent=self):
-                self._do_logout()
+            pos_view = self.views.get("pos")
+            if pos_view and hasattr(pos_view, "has_active_cart") and pos_view.has_active_cart():
+                cart_len = len(pos_view.cart)
+                if not messagebox.askyesno(
+                    "Peringatan Keranjang Kasir Aktif",
+                    f"Masih terdapat {cart_len} barang di keranjang belanja kasir!\n\n"
+                    "Keluar sesi sekarang akan mengosongkan keranjang belanja agar tidak terbawa ke kasir berikutnya.\n\n"
+                    "Apakah Anda yakin ingin mengosongkan keranjang dan melanjutkan logout?",
+                    icon="warning",
+                    parent=self
+                ):
+                    return
+            elif not messagebox.askyesno("Logout", f"Keluar dari sesi {u_disp}?", parent=self):
+                return
+            self._do_logout(force=True)
         else:
             self._open_login_modal()
 
@@ -1248,25 +1263,82 @@ class MainWindow(tk.Tk):
         else:
             self.switch_to_tab("pos")
 
-    def _do_logout(self):
-        prev_user = self.current_user.get("username", "unknown") if self.current_user else "none"
-        logger.info(f"User logout: username='{prev_user}'")
-        self.current_user = None
-        self.active_shift = None
-        self.is_standby_active = False
-        api_client.set_token(None, None)
-        # Tutup seluruh jendela laporan standalone yang masih aktif demi keamanan data
-        if hasattr(self, "_open_report_windows"):
-            for win in list(self._open_report_windows.values()):
-                if is_widget_alive(win):
-                    try:
-                        win.destroy()
-                    except Exception:
-                        pass
-            self._open_report_windows.clear()
-        self._update_auth_ui_state()
-        self.close_active_view()
-        self.after(200, self._open_login_modal)
+    def _handle_session_expired(self):
+        """Dipanggil saat API Client menerima status 401 Unauthorized (token kedaluwarsa)."""
+        if getattr(self, "_is_logging_out", False) or not self.current_user:
+            return
+        logger.warning("[AUTH] Sesi login telah kedaluwarsa (401 Unauthorized). Mengalihkan ke login modal.")
+        messagebox.showwarning(
+            "Sesi Berakhir",
+            "Sesi login Anda telah kedaluwarsa atau tidak valid.\nSilakan login kembali untuk melanjutkan transaksi.",
+            parent=self
+        )
+        self._do_logout(force=True)
+
+    def _do_logout(self, force=False):
+        if getattr(self, "_is_logging_out", False):
+            return
+        self._is_logging_out = True
+        try:
+            pos_view = self.views.get("pos")
+            if not force and pos_view and hasattr(pos_view, "has_active_cart") and pos_view.has_active_cart():
+                cart_len = len(pos_view.cart)
+                if not messagebox.askyesno(
+                    "Peringatan Keranjang Kasir Aktif",
+                    f"Masih terdapat {cart_len} barang di keranjang belanja kasir!\n\n"
+                    "Keluar sesi sekarang akan mengosongkan keranjang belanja agar tidak terbawa ke kasir berikutnya.\n\n"
+                    "Apakah Anda yakin ingin mengosongkan keranjang dan melanjutkan logout?",
+                    icon="warning",
+                    parent=self
+                ):
+                    return
+
+            prev_user = self.current_user.get("username", "unknown") if self.current_user else "none"
+            logger.info(f"User logout: username='{prev_user}'")
+
+            # 1. Matikan Mode Kiosk TERLEBIH DAHULU sebelum menutup view agar header & statusbar dipulihkan
+            if getattr(self, "is_kiosk_mode", False):
+                try:
+                    self.exit_kiosk_mode()
+                except Exception:
+                    pass
+
+            # 2. Reset keranjang belanja POS agar tidak terbawa ke kasir berikutnya
+            if pos_view and hasattr(pos_view, "reset_for_logout"):
+                try:
+                    pos_view.reset_for_logout()
+                except Exception:
+                    pass
+
+            # 3. Cabut token sesi di server (POST /api/auth/logout)
+            try:
+                api_client.logout()
+            except Exception:
+                pass
+
+            # 4. Tutup view aktif selagi kredensial masih utuh untuk teardown UI yang bersih
+            self.close_active_view()
+
+            # 5. Kosongkan sesi klien
+            self.current_user = None
+            self.active_shift = None
+            self.is_standby_active = False
+            api_client.set_token(None, None)
+
+            # 6. Tutup seluruh jendela laporan standalone yang masih aktif demi keamanan data
+            if hasattr(self, "_open_report_windows"):
+                for win in list(self._open_report_windows.values()):
+                    if is_widget_alive(win):
+                        try:
+                            win.destroy()
+                        except Exception:
+                            pass
+                self._open_report_windows.clear()
+
+            self._update_auth_ui_state()
+            self.after(200, self._open_login_modal)
+        finally:
+            self._is_logging_out = False
 
 
     def _update_statusbar_user(self):

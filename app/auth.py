@@ -84,6 +84,10 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
         raise credentials_exception
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Pengguna ini sedang nonaktif")
+    token_v = payload.get("v")
+    if token_v is not None and getattr(user, "token_version", None) is not None:
+        if token_v != user.token_version:
+            raise credentials_exception
     return user
 
 def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:

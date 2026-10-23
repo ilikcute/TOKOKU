@@ -905,6 +905,14 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="mysql"
         ),
+        MigrationStep(
+            "MIG-177",
+            "Add token_version to users table for server-side token revocation on logout",
+            """
+            ALTER TABLE users ADD COLUMN token_version INT NOT NULL DEFAULT 1;
+            """,
+            dialect="mysql"
+        ),
     ]
     return steps
 

@@ -299,6 +299,16 @@ class APIClient:
             else:
                 self.session.headers.pop("Authorization", None)
 
+    def logout(self):
+        """Memberitahu server untuk mencabut token JWT sesi aktif."""
+        if not self.token:
+            return None
+        try:
+            return self.request("POST", "/api/auth/logout", timeout=3)
+        except Exception as exc:
+            logger.debug(f"[API] Server logout notice failed (offline/network): {exc}")
+            return None
+
     def _headers(self):
         headers = {"Content-Type": "application/json"}
         if self.token:

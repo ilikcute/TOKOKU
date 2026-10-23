@@ -477,7 +477,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "header_title": "TERMINAL KASIR PENJUALAN (POS)",
             "module": "desktop.views.pos_view",
             "class_name": "POSView",
-            "loader": "load_pos",
+            "loader": "load_catalog",
             "aliases": []
         }
     },
@@ -768,7 +768,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "report_dead_stock": {
         "title": "Laporan Barang Mati & Slow-Moving (Modal Tertahan)",
         "icon": "",
-        "perm": ["report_stock_card", "inventory_stock_view", "dashboard_analytics"],
+        "perm": ["report_stock_card", "inventory_opname", "dashboard_analytics"],
         "category": "Laporan-laporan",
         "tab": "report_dead_stock",
         "action": "_open_report_dead_stock"

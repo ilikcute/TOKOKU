@@ -7,8 +7,8 @@ from datetime import datetime, date
 
 from app.database import Base, get_db
 from app.models import (
-    User, Role, WarehouseStore, StoreTypeEnum, Transaction, TransactionDetail,
-    Product, PaymentMethodEnum, ShiftLog, ShiftStatusEnum
+    User, Role, WarehouseStore, StoreTypeEnum, Transaction, TransactionDetail, TransactionPayment,
+    Product, Category, PaymentMethodEnum, ShiftLog, ShiftStatusEnum
 )
 from app.auth import get_current_user
 from main import app
@@ -152,3 +152,135 @@ def test_get_dashboard_summary_endpoint():
     assert len(data["recent_transactions"]) == 1
     assert data["recent_transactions"][0]["transaction_no"] == "TRX-20260825-0001"
     assert data["recent_transactions"][0]["discount"] == 0.0
+
+
+def test_dashboard_audit_scenario_five_transactions():
+    """
+    Menguji skenario 5 transaksi audit user:
+    1. CASH 100rb (10 pcs)
+    2. QRIS 50rb (5 pcs)
+    3. CREDIT 30rb (3 pcs)
+    4. SPLIT 20rb (2 pcs: CASH 10rb + QRIS 10rb via TransactionPayment)
+    5. VOID 200rb (20 pcs)
+    Memastikan:
+    - today_sales == 200.000 (VOID diabaikan)
+    - Kategori distribution == 200.000 (VOID diabaikan)
+    - Top selling revenue == 200.000, qty == 20, pct == 100.0% (VOID diabaikan)
+    - Rincian metode bayar: CASH 110rb, QRIS 60rb, CREDIT 30rb, total == 200.000 (100%)
+    - today_return_count == 0, today_return_amount == 0.0 (VOID tidak dianggap retur)
+    - total_cogs menggunakan buy_price fallback saat line_cost == 0 (20 pcs * 8000 = 160.000)
+    - gross_profit == 200.000 - 160.000 = 40.000 (margin 20%)
+    - server_time ada di response
+    """
+    db = TestingSessionLocal()
+    # Buat kategori
+    cat = db.query(Category).filter(Category.name == "Minuman").first()
+    if not cat:
+        cat = Category(id=1, name="Minuman")
+        db.add(cat)
+        db.commit()
+
+    prd = db.query(Product).filter(Product.id == 1).first()
+    prd.category_id = cat.id
+    prd.buy_price = 8000
+    prd.sell_price = 10000
+    db.commit()
+
+    # Bersihkan transaksi lama
+    db.query(TransactionPayment).delete()
+    db.query(TransactionDetail).delete()
+    db.query(Transaction).delete()
+    db.commit()
+
+    now = datetime.now()
+
+    # 1. CASH 100rb
+    t1 = Transaction(id=101, transaction_no="TRX-CASH-100K", shift_id=1, store_id=1, user_id=1,
+                     subtotal=100000, discount_promo=0, tax=0, grand_total=100000,
+                     payment_method=PaymentMethodEnum.CASH, pay_amount=100000, change_amount=0,
+                     status="COMPLETED", created_at=now)
+    db.add(t1)
+    db.add(TransactionDetail(transaction_id=101, product_id=1, qty=10, sell_price=10000, discount_amount=0, subtotal=100000, line_cost=0.0))
+
+    # 2. QRIS 50rb
+    t2 = Transaction(id=102, transaction_no="TRX-QRIS-50K", shift_id=1, store_id=1, user_id=1,
+                     subtotal=50000, discount_promo=0, tax=0, grand_total=50000,
+                     payment_method=PaymentMethodEnum.QRIS, pay_amount=50000, change_amount=0,
+                     status="COMPLETED", created_at=now)
+    db.add(t2)
+    db.add(TransactionDetail(transaction_id=102, product_id=1, qty=5, sell_price=10000, discount_amount=0, subtotal=50000, line_cost=0.0))
+
+    # 3. CREDIT 30rb (Piutang)
+    t3 = Transaction(id=103, transaction_no="TRX-CREDIT-30K", shift_id=1, store_id=1, user_id=1,
+                     subtotal=30000, discount_promo=0, tax=0, grand_total=30000,
+                     payment_method=PaymentMethodEnum.CREDIT, pay_amount=30000, change_amount=0,
+                     status="COMPLETED", created_at=now)
+    db.add(t3)
+    db.add(TransactionDetail(transaction_id=103, product_id=1, qty=3, sell_price=10000, discount_amount=0, subtotal=30000, line_cost=0.0))
+
+    # 4. SPLIT 20rb (CASH 10rb + QRIS 10rb)
+    t4 = Transaction(id=104, transaction_no="TRX-SPLIT-20K", shift_id=1, store_id=1, user_id=1,
+                     subtotal=20000, discount_promo=0, tax=0, grand_total=20000,
+                     payment_method=PaymentMethodEnum.SPLIT, pay_amount=20000, change_amount=0,
+                     status="COMPLETED", created_at=now)
+    db.add(t4)
+    db.add(TransactionDetail(transaction_id=104, product_id=1, qty=2, sell_price=10000, discount_amount=0, subtotal=20000, line_cost=0.0))
+    db.add(TransactionPayment(transaction_id=104, payment_method=PaymentMethodEnum.CASH, amount=10000, pay_amount=10000))
+    db.add(TransactionPayment(transaction_id=104, payment_method=PaymentMethodEnum.QRIS, amount=10000, pay_amount=10000))
+
+    # 5. VOID 200rb (20 pcs)
+    t5 = Transaction(id=105, transaction_no="TRX-VOID-200K", shift_id=1, store_id=1, user_id=1,
+                     subtotal=200000, discount_promo=0, tax=0, grand_total=200000,
+                     payment_method=PaymentMethodEnum.CASH, pay_amount=200000, change_amount=0,
+                     status="VOID", created_at=now)
+    db.add(t5)
+    db.add(TransactionDetail(transaction_id=105, product_id=1, qty=20, sell_price=10000, discount_amount=0, subtotal=200000, line_cost=0.0))
+
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+    res = client.get("/api/dashboard/summary?store_id=1")
+    assert res.status_code == 200, res.text
+    d = res.json()
+
+    # 1. Omzet
+    assert d["today_sales"] == 200000.0
+    assert d["today_transactions"] == 4
+
+    # 2. Distribusi Kategori (VOID harus diabaikan, bukan 400.000)
+    assert len(d["category_sales"]) == 1
+    assert d["category_sales"][0]["category"] == "Minuman"
+    assert d["category_sales"][0]["revenue"] == 200000.0
+
+    # 3. Top Produk (VOID harus diabaikan: qty 20, revenue 200.000, pct 100.0%)
+    assert len(d["top_selling_products"]) == 1
+    top_p = d["top_selling_products"][0]
+    assert top_p["total_sold"] == 20
+    assert top_p["revenue"] == 200000.0
+    assert top_p["pct"] == 100.0
+
+    # 4. Rincian Pembayaran (CASH 110rb, QRIS 60rb, CREDIT 30rb, total 200.000)
+    assert d["today_cash"] == 110000.0
+    assert d["today_qris"] == 60000.0
+    assert d["today_credit"] == 30000.0
+    pay_map = {p["code"]: p["total"] for p in d["payment_breakdown"]}
+    assert pay_map["CASH"] == 110000.0
+    assert pay_map["QRIS"] == 60000.0
+    assert pay_map["CREDIT"] == 30000.0
+    total_breakdown = sum(p["total"] for p in d["payment_breakdown"])
+    assert total_breakdown == 200000.0
+
+    # 5. Retur vs VOID (VOID bukan retur)
+    assert d["today_return_count"] == 0
+    assert d["today_return_amount"] == 0.0
+    assert d["today_void_count"] == 1
+    assert d["today_void_amount"] == 200000.0
+
+    # 6. HPP Fallback buy_price saat line_cost == 0 (20 pcs * 8000 = 160.000)
+    assert d["total_cogs"] == 160000.0
+    assert d["gross_profit"] == 40000.0
+    assert d["gross_margin_pct"] == 20.0
+
+    # 7. Metadata
+    assert "server_time" in d

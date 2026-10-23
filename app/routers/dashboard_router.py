@@ -6,13 +6,13 @@ from datetime import datetime, date, timedelta
 
 from app.database import get_db
 from app.models import (
-    Transaction, TransactionDetail, Product, ShiftLog, ShiftStatusEnum,
+    Transaction, TransactionDetail, TransactionPayment, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
     PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, CashMovement, CashMovementEnum,
     GoodsReceiptDetail
 )
 from app.auth import require_permission
-from app.utils.timezone import get_today_wib
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 
@@ -39,8 +39,13 @@ def get_dashboard_summary(
         period_end = tomorrow_start
         period_label = "Bulan Ini"
         days_so_far = max(1, (today - period_start.date()).days + 1)
-        prior_end = period_start
-        prior_start = prior_end - timedelta(days=days_so_far)
+        # Apple-to-apple perbandingan MTD tanggal 1 s.d. N bulan lalu
+        if period_start.month > 1:
+            last_m_start = period_start.replace(month=period_start.month - 1)
+        else:
+            last_m_start = period_start.replace(year=period_start.year - 1, month=12)
+        prior_start = last_m_start
+        prior_end = prior_start + timedelta(days=days_so_far)
         prior_label = "Bulan Lalu"
     else:
         period = "today"
@@ -60,7 +65,7 @@ def get_dashboard_summary(
         base_filter.append(Transaction.store_id == store_id)
 
     aggreg_stats = db.query(
-        # Normal (non-retur)
+        # Normal (non-retur & non-void)
         func.coalesce(func.sum(
             case(
                 (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
@@ -68,6 +73,15 @@ def get_dashboard_summary(
                 else_=0
             )
         ), 0).label("tot_sales"),
+        # Revenue sebelum PPN (untuk laba kotor yang akurat saat PPN_RATE > 0)
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0),
+                 Transaction.subtotal - func.coalesce(Transaction.discount_promo, 0)),
+                else_=0
+            )
+        ), 0).label("tot_net_revenue"),
         func.coalesce(func.sum(
             case(
                 (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
@@ -75,22 +89,29 @@ def get_dashboard_summary(
                 else_=0
             )
         ), 0).label("tot_count"),
-        # Retur
+        # Retur murni (bukan pembatalan kasir VOID)
         func.coalesce(func.sum(
             case(
-                (or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]),
+                (or_(Transaction.status.in_(["REFUNDED", "RETUR"]),
                      Transaction.grand_total < 0), func.abs(Transaction.grand_total)),
                 else_=0
             )
         ), 0).label("tot_retur"),
         func.coalesce(func.sum(
             case(
-                (or_(Transaction.status.in_(["REFUNDED", "RETUR", "VOID"]),
+                (or_(Transaction.status.in_(["REFUNDED", "RETUR"]),
                      Transaction.grand_total < 0), 1),
                 else_=0
             )
         ), 0).label("retur_count"),
-        # Payment method breakdown (CASH / QRIS / DEBIT / CREDIT)
+        # Pembatalan kasir (VOID)
+        func.coalesce(func.sum(
+            case((Transaction.status == "VOID", func.abs(Transaction.grand_total)), else_=0)
+        ), 0).label("tot_void"),
+        func.coalesce(func.sum(
+            case((Transaction.status == "VOID", 1), else_=0)
+        ), 0).label("void_count"),
+        # Payment method breakdown non-SPLIT (CASH / QRIS / DEBIT / CREDIT)
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.CASH,
                   Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
@@ -104,20 +125,59 @@ def get_dashboard_summary(
             else_=0
         )), 0).label("qris_tot"),
         func.coalesce(func.sum(case(
-            (and_(Transaction.payment_method.in_([PaymentMethodEnum.DEBIT, PaymentMethodEnum.CREDIT]),
+            (and_(Transaction.payment_method == PaymentMethodEnum.DEBIT,
                   Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
-        )), 0).label("edc_tot"),
+        )), 0).label("debit_tot"),
+        func.coalesce(func.sum(case(
+            (and_(Transaction.payment_method == PaymentMethodEnum.CREDIT,
+                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  Transaction.grand_total >= 0), Transaction.grand_total),
+            else_=0
+        )), 0).label("credit_tot"),
     ).filter(*base_filter).first()
 
     today_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
+    today_net_revenue = float(aggreg_stats.tot_net_revenue) if aggreg_stats and aggreg_stats.tot_net_revenue else today_sales
     normal_trxs_count = int(aggreg_stats.tot_count) if aggreg_stats else 0
     today_return_amount = float(aggreg_stats.tot_retur) if aggreg_stats else 0.0
     today_return_count = int(aggreg_stats.retur_count) if aggreg_stats else 0
+    today_void_amount = float(aggreg_stats.tot_void) if aggreg_stats else 0.0
+    today_void_count = int(aggreg_stats.void_count) if aggreg_stats else 0
+
     today_cash = float(aggreg_stats.cash_tot) if aggreg_stats else 0.0
     today_qris = float(aggreg_stats.qris_tot) if aggreg_stats else 0.0
-    today_edc = float(aggreg_stats.edc_tot) if aggreg_stats else 0.0
+    today_debit = float(aggreg_stats.debit_tot) if aggreg_stats else 0.0
+    today_credit = float(aggreg_stats.credit_tot) if aggreg_stats else 0.0
+
+    # Ambil rincian multi-metode bayar dari transaksi SPLIT via TransactionPayment
+    split_rows = db.query(
+        TransactionPayment.payment_method,
+        func.coalesce(func.sum(TransactionPayment.amount), 0)
+    ).join(Transaction, Transaction.id == TransactionPayment.transaction_id)\
+     .filter(
+         *base_filter,
+         Transaction.payment_method == PaymentMethodEnum.SPLIT,
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         Transaction.grand_total >= 0
+     ).group_by(TransactionPayment.payment_method).all()
+
+    for sp_m, sp_v in split_rows:
+        sp_str = getattr(sp_m, "value", str(sp_m or "")).upper()
+        v_flt = float(sp_v or 0.0)
+        if sp_str == "CASH":
+            today_cash += v_flt
+        elif sp_str == "QRIS":
+            today_qris += v_flt
+        elif sp_str == "DEBIT":
+            today_debit += v_flt
+        elif sp_str == "CREDIT":
+            today_credit += v_flt
+        else:
+            today_cash += v_flt
+
+    today_edc = today_debit  # Alias backward-compatible untuk EDC / Debit
 
     # 2. Hourly Sales Distribution (Hanya jika periode == 'today')
     hourly_sales = []
@@ -159,28 +219,34 @@ def get_dashboard_summary(
         func.count(Transaction.id).label("total_count")
     ).filter(
         Transaction.created_at >= trend_start,
-        Transaction.created_at < tomorrow_start
+        Transaction.created_at < tomorrow_start,
+        Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+        Transaction.grand_total >= 0
     )
     if store_id:
         trend_query = trend_query.filter(Transaction.store_id == store_id)
     trend_rows = trend_query.group_by(day_key).all()
-    trend_data = {
-        r.d: (float(r.total_sales or 0), int(r.total_count or 0))
-        for r in trend_rows if r.d is not None
-    }
+    # Normalisasi kunci tanggal string (YYYY-MM-DD) agar konsisten antara MySQL dan SQLite
+    trend_data = {}
+    for r in trend_rows:
+        if r.d is not None:
+            k = r.d if isinstance(r.d, str) else r.d.strftime("%Y-%m-%d")
+            trend_data[k] = (float(r.total_sales or 0), int(r.total_count or 0))
 
     daily_trend = []
     for i in range(trend_days):
         d = trend_start.date() + timedelta(days=i)
         d_lbl = d.strftime("%d/%m")
-        s_val, c_val = trend_data.get(d, (0.0, 0))
-        daily_trend.append({"date": d_lbl, "full_date": d.strftime("%Y-%m-%d"), "sales": s_val, "count": c_val})
+        d_str = d.strftime("%Y-%m-%d")
+        s_val, c_val = trend_data.get(d_str, (0.0, 0))
+        daily_trend.append({"date": d_lbl, "full_date": d_str, "sales": s_val, "count": c_val})
 
-    # 4. Breakdown Metode Pembayaran
+    # 4. Breakdown Metode Pembayaran (CASH / QRIS / DEBIT / CREDIT)
     payment_breakdown = [
         {"method": "CASH (Tunai)", "code": "CASH", "total": today_cash, "pct": round(today_cash / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#059669"},
         {"method": "QRIS Dinamis", "code": "QRIS", "total": today_qris, "pct": round(today_qris / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#0284c7"},
-        {"method": "Debit / EDC", "code": "EDC", "total": today_edc, "pct": round(today_edc / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#d97706"},
+        {"method": "Debit / EDC", "code": "DEBIT", "total": today_debit, "pct": round(today_debit / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#d97706"},
+        {"method": "Piutang / Bon", "code": "CREDIT", "total": today_credit, "pct": round(today_credit / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#7c3aed"},
     ]
 
     # 5. Distribusi Penjualan Kategori
@@ -193,7 +259,9 @@ def get_dashboard_summary(
      .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .filter(
          Transaction.created_at >= period_start,
-         Transaction.created_at < period_end
+         Transaction.created_at < period_end,
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         Transaction.grand_total >= 0
      )
     if store_id:
         cat_query = cat_query.filter(Transaction.store_id == store_id)
@@ -248,7 +316,9 @@ def get_dashboard_summary(
      .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .filter(
          Transaction.created_at >= period_start,
-         Transaction.created_at < period_end
+         Transaction.created_at < period_end,
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         Transaction.grand_total >= 0
      )
     if store_id:
         top_selling = top_selling.filter(Transaction.store_id == store_id)
@@ -332,7 +402,10 @@ def get_dashboard_summary(
     # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih
     cogs_query = db.query(
         func.coalesce(func.sum(
-            func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))
+            case(
+                (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
+                else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)
+            )
         ), 0)
     ).select_from(TransactionDetail)\
      .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
@@ -340,7 +413,8 @@ def get_dashboard_summary(
      .filter(
          Transaction.created_at >= period_start,
          Transaction.created_at < period_end,
-         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"])
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         Transaction.grand_total >= 0
      )
     if store_id:
         cogs_query = cogs_query.filter(Transaction.store_id == store_id)
@@ -359,21 +433,29 @@ def get_dashboard_summary(
         exp_query = exp_query.filter(ShiftLog.store_id == store_id)
     operating_expenses = float(exp_query.scalar() or 0.0)
 
-    gross_profit = max(0.0, today_sales - total_cogs)
-    gross_margin_pct = round((gross_profit / today_sales * 100), 1) if today_sales > 0 else 0.0
+    # Laba kotor riil berbasis omzet sebelum PPN (tanpa max() agar kerugian tidak tersembunyi)
+    gross_revenue = today_net_revenue
+    gross_profit = gross_revenue - total_cogs
+    gross_margin_pct = round((gross_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
     net_profit = gross_profit - operating_expenses
-    net_margin_pct = round((net_profit / today_sales * 100), 1) if today_sales > 0 else 0.0
+    net_margin_pct = round((net_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
 
-    # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari)
-    expiring_soon_count = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
+    # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari) dengan Sisa Stok > 0
+    exp_q = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
+        .join(ProductStock, ProductStock.product_id == GoodsReceiptDetail.product_id)\
         .filter(
             GoodsReceiptDetail.expiry_date.isnot(None),
             GoodsReceiptDetail.expiry_date >= today,
-            GoodsReceiptDetail.expiry_date <= today + timedelta(days=30)
-        ).scalar() or 0
+            GoodsReceiptDetail.expiry_date <= today + timedelta(days=30),
+            ProductStock.stock_qty > 0
+        )
+    if store_id:
+        exp_q = exp_q.filter(ProductStock.warehouse_store_id == store_id)
+    expiring_soon_count = exp_q.scalar() or 0
 
     return {
         "today_date": today.strftime("%d %B %Y"),
+        "server_time": get_now_wib_naive().strftime("%H:%M:%S"),
         "period": period,
         "period_label": period_label,
         "prior_period_label": prior_label,
@@ -389,12 +471,17 @@ def get_dashboard_summary(
         "net_margin_pct": net_margin_pct,
         "expiring_soon_count": int(expiring_soon_count),
         "today_sales": today_sales,
+        "today_net_revenue": today_net_revenue,
         "today_return_amount": today_return_amount,
         "today_return_count": today_return_count,
+        "today_void_amount": today_void_amount,
+        "today_void_count": today_void_count,
         "today_transactions": normal_trxs_count,
         "avg_basket_size": round(today_sales / normal_trxs_count, 0) if normal_trxs_count > 0 else 0.0,
         "today_cash": today_cash,
         "today_qris": today_qris,
+        "today_debit": today_debit,
+        "today_credit": today_credit,
         "today_edc": today_edc,
         "hourly_sales": hourly_sales,
         "daily_trend": daily_trend,

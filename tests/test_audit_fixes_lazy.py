@@ -1069,5 +1069,88 @@ def test_db_retry_rollback_failure_logs_warning(caplog):
     assert any("Rollback sebelum retry gagal pada 'dummy_deadlock_op'" in record.message for record in caplog.records)
 
 
+def test_auth_logout_token_version_revocation():
+    """
+    Memastikan endpoint /api/auth/logout menaikkan token_version pengguna di database
+    sehingga token JWT lama langsung dicabut di server dan ditolak 401 Unauthorized.
+    """
+    from app.database import get_db
+    db_session = next(get_db())
+    from app.models import User, Role
+    from app.auth import create_access_token, get_current_user
+    from fastapi import HTTPException
+    import pytest
+
+    role = db_session.query(Role).filter(Role.name == "Cashier").first()
+    if not role:
+        role = Role(name="Cashier", permissions="[]")
+        db_session.add(role)
+        db_session.commit()
+
+    user = db_session.query(User).filter(User.username == "test_logout_user").first()
+    if not user:
+        user = User(
+            username="test_logout_user",
+            password_hash="xxx",
+            full_name="Kasir Uji Logout",
+            role_id=role.id,
+            is_active=True,
+            token_version=1
+        )
+        db_session.add(user)
+        db_session.commit()
+    else:
+        user.token_version = 1
+        db_session.commit()
+
+    # 1. Buat token dengan version v=1
+    token_v1 = create_access_token({"sub": user.username, "v": 1})
+    curr = get_current_user(token=token_v1, db=db_session)
+    assert curr.username == "test_logout_user"
+
+    # 2. Panggil logout
+    from app.routers.auth_router import logout
+    res = logout(current_user=curr, db=db_session)
+    assert res["status"] == "success"
+    assert curr.token_version == 2
+
+    # 3. Token lama (v=1) ditolak 401 Unauthorized
+    with pytest.raises(HTTPException) as exc:
+        get_current_user(token=token_v1, db=db_session)
+    assert exc.value.status_code == 401
+    assert "Sesi telah berakhir" in exc.value.detail
+
+    # 4. Token baru (v=2) diterima
+    token_v2 = create_access_token({"sub": user.username, "v": 2})
+    curr2 = get_current_user(token=token_v2, db=db_session)
+    assert curr2.username == "test_logout_user"
+
+
+def test_pos_view_cart_reset_methods():
+    """Memastikan POSView memiliki has_active_cart dan reset_for_logout yang mengosongkan keranjang."""
+    from desktop.views.pos_view import POSView
+
+    class DummyPOS:
+        def __init__(self):
+            self.cart = [{"id": 1, "qty": 2, "name": "Barang A"}]
+            self.stock_warnings = {"1": "stok tipis"}
+        def _sync_bogo_rewards(self): pass
+        def _recalculate_promos(self): pass
+        def render_cart(self): pass
+
+    DummyPOS.has_active_cart = POSView.has_active_cart
+    DummyPOS.reset_for_logout = POSView.reset_for_logout
+
+    pos = DummyPOS()
+    assert pos.has_active_cart() is True
+    assert len(pos.cart) == 1
+    assert len(pos.stock_warnings) == 1
+
+    pos.reset_for_logout()
+    assert pos.has_active_cart() is False
+    assert len(pos.cart) == 0
+    assert len(pos.stock_warnings) == 0
+
+
 
 
