@@ -39,6 +39,7 @@ class DatabaseResetDialog(StandardModal):
     """
     def __init__(self, parent, main_app=None):
         self.main_app = main_app
+        self.is_running = False
 
         super().__init__(
             parent,
@@ -50,6 +51,7 @@ class DatabaseResetDialog(StandardModal):
             resizable=False
         )
 
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._build_content()
 
     def _build_content(self):
@@ -194,7 +196,9 @@ class DatabaseResetDialog(StandardModal):
         if not messagebox.askyesno("Konfirmasi Mutlak", confirm_msg, parent=self, icon="warning"):
             return
 
+        self.is_running = True
         self.btn_submit.configure(state="disabled", text="Sedang Mereset Database...")
+        self.btn_cancel.configure(state="disabled")
 
         def _task():
             return api_client.factory_reset_database(
@@ -204,6 +208,7 @@ class DatabaseResetDialog(StandardModal):
             )
 
         def _on_done(res):
+            self.is_running = False
             if not self.winfo_exists():
                 return
             messagebox.showinfo(
@@ -220,9 +225,21 @@ class DatabaseResetDialog(StandardModal):
                 self.main_app._do_logout()
 
         def _on_err(err):
+            self.is_running = False
             if not self.winfo_exists():
                 return
             self.btn_submit.configure(state="normal", text="LAKUKAN RESET DATABASE SEKARANG")
+            self.btn_cancel.configure(state="normal")
             messagebox.showerror("Gagal Reset Database", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _on_close(self):
+        if self.is_running:
+            messagebox.showwarning(
+                "Proses Sedang Berjalan",
+                "Proses reset database sedang berjalan di server. Harap tunggu hingga selesai demi menjaga konsistensi.",
+                parent=self
+            )
+            return
+        self.close_modal()

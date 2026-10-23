@@ -219,8 +219,14 @@ class StoreProfileDialog(StandardModal):
             if self.stores_list:
                 vals = [f"{s['id']} - {s['name']} ({s['code']})" for s in self.stores_list]
                 self.cb_store_select["values"] = vals
-                self.cb_store_select.current(0)
-                self._fill_store_form(self.stores_list[0])
+                station_store_id = int(client_config.get("store_id", 1) or 1)
+                default_idx = 0
+                for i, s in enumerate(self.stores_list):
+                    if s.get("id") == station_store_id:
+                        default_idx = i
+                        break
+                self.cb_store_select.current(default_idx)
+                self._fill_store_form(self.stores_list[default_idx])
             else:
                 self._reset_to_new_store()
 
@@ -300,11 +306,20 @@ class StoreProfileDialog(StandardModal):
             "is_active": is_active
         }
 
-        # Update local config
-        client_config["store_name"] = name
-        client_config["store_address"] = addr
-        client_config["store_phone"] = phone
-        save_client_config(client_config)
+        station_store_id = int(client_config.get("store_id", 1) or 1)
+        is_station_store = bool(self.selected_store and self.selected_store.get("id") == station_store_id)
+
+        # 🛡️ Temuan 1: Jika mengedit cabang lain, konfirmasi eksplisit agar pengguna sadar
+        if self.selected_store and not is_station_store:
+            if not messagebox.askyesno(
+                "Konfirmasi Edit Cabang Lain",
+                f"Perhatian: Anda sedang mengubah profil cabang '{self.selected_store.get('name')}' (ID: {self.selected_store.get('id')}), "
+                f"bukan cabang stasiun POS ini (ID: {station_store_id}).\n\n"
+                f"Perubahan akan disimpan ke server, namun identitas stasiun lokal ini tidak akan diubah.\n\n"
+                f"Lanjutkan simpan ke database server?",
+                parent=self
+            ):
+                return
 
         self._is_saving = True
         if hasattr(self, "btn_save"):
@@ -320,9 +335,18 @@ class StoreProfileDialog(StandardModal):
 
             def _on_done(res):
                 self._is_saving = False
+                # 🛡️ Temuan 1 & 3: Tulis client_config HANYA jika server sukses dan cabang sama dengan stasiun
+                if is_station_store:
+                    client_config["store_name"] = name
+                    client_config["store_address"] = addr
+                    client_config["store_phone"] = phone
+                    save_client_config(client_config)
+
                 messagebox.showinfo("Sukses", f"Profil Toko '{name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved(payload)
+                    cb_payload = dict(payload)
+                    cb_payload["is_station_store"] = is_station_store
+                    self.on_saved(cb_payload)
                 self.close_modal()
 
             def _on_err(e):
@@ -344,7 +368,9 @@ class StoreProfileDialog(StandardModal):
                 self._is_saving = False
                 messagebox.showinfo("Sukses", f"Cabang Toko baru '{name}' ({code}) berhasil ditambahkan!", parent=self.master)
                 if self.on_saved:
-                    self.on_saved(payload)
+                    cb_payload = dict(payload)
+                    cb_payload["is_station_store"] = False
+                    self.on_saved(cb_payload)
                 self.close_modal()
 
             def _on_err(e):

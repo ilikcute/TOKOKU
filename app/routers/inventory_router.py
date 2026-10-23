@@ -1820,12 +1820,29 @@ def recalculate_inventory(
     """
     Menjalankan Engine Rekalkulasi & Pemulihan Integritas Saldo Inventori (Self-Healing).
     """
+    # 🛡️ Validasi keberadaan dan status toko + Lock baris toko dengan with_for_update
+    # untuk mencegah pembukaan sesi shift kasir baru saat rekalkulasi sedang berlangsung
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).with_for_update().first()
+    if not store:
+        raise HTTPException(status_code=404, detail=f"Cabang Toko dengan ID {store_id} tidak ditemukan!")
+    if not store.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cabang Toko '{store.name}' berstatus nonaktif! Rekalkulasi hanya dapat dijalankan pada cabang aktif."
+        )
+
     s_date = None
     if start_date:
         try:
             s_date = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
         except ValueError:
             raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+
+        if s_date > date.today():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tanggal awal audit ({s_date}) tidak boleh berada di masa depan!"
+            )
 
     # ⚡ S3: Validasi shift terbuka di level endpoint sebelum memulai transaksi rekalkulasi
     from app.models import ShiftLog, ShiftStatusEnum
@@ -1842,13 +1859,25 @@ def recalculate_inventory(
 
     from app.services.inventory_ledger_service import recalculate_and_heal_inventory_ledger
 
+    range_desc = s_date.strftime("%Y-%m-%d") if s_date else "Awal Inception"
+    logger.info(
+        f"[INVENTORY RECALCULATE START] Dijalankan oleh user '{current_user.username}' "
+        f"untuk Toko #{store_id} ('{store.name}'), cakupan: {range_desc}"
+    )
+
     try:
         res = recalculate_and_heal_inventory_ledger(db, store_id=store_id, start_from_date=s_date)
+        logger.info(
+            f"[INVENTORY RECALCULATE FINISHED] Sukses untuk Toko #{store_id}: "
+            f"{res.get('days_rebuilt', 0)} hari direkonstruksi, {res.get('discrepancies_healed', 0)} selisih stok dipulihkan."
+        )
         return res
     except ValueError as ve:
         db.rollback()
+        logger.warning(f"[INVENTORY RECALCULATE REJECTED] Toko #{store_id}: {ve}")
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         db.rollback()
+        logger.exception(f"[INVENTORY RECALCULATE ERROR] Toko #{store_id} gagal diproses: {e}")
         raise HTTPException(status_code=500, detail=f"Gagal melakukan rekalkulasi inventori: {str(e)}")
 

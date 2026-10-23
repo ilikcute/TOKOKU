@@ -3,10 +3,12 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 
 from app.database import get_db
-from app.models import POSTerminal, WarehouseStore, User
+from app.models import POSTerminal, WarehouseStore, User, ShiftLog, ShiftStatusEnum
 from app.schemas import TerminalCreateSchema, TerminalUpdateSchema, TerminalOut
 from app.auth import get_current_user, require_permission
+from app.logger import get_logger
 
+logger = get_logger("tokoku.server.terminal")
 router = APIRouter(prefix="/api/terminals", tags=["POS Terminals & Hardware Configuration"])
 
 @router.get("", response_model=List[TerminalOut])
@@ -78,10 +80,11 @@ def create_terminal(
     db: Session = Depends(get_db)
 ):
     """Mendaftarkan station POS / hardware baru ke sistem database."""
+    clean_code = payload.code.strip().upper()
     # Cek duplikasi kode station
-    exist = db.query(POSTerminal).filter(POSTerminal.code == payload.code.upper()).first()
+    exist = db.query(POSTerminal).filter(POSTerminal.code == clean_code).first()
     if exist:
-        raise HTTPException(status_code=400, detail=f"Station dengan kode '{payload.code.upper()}' sudah terdaftar!")
+        raise HTTPException(status_code=400, detail=f"Station dengan kode '{clean_code}' sudah terdaftar!")
 
     # Cek store_id
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).first()
@@ -89,8 +92,8 @@ def create_terminal(
         raise HTTPException(status_code=404, detail="Cabang Toko tujuan tidak ditemukan!")
 
     terminal = POSTerminal(
-        code=payload.code.upper(),
-        name=payload.name,
+        code=clean_code,
+        name=payload.name.strip(),
         store_id=payload.store_id,
         type=payload.type or "KASIR_STANDALONE",
         hostname=payload.hostname,
@@ -105,6 +108,8 @@ def create_terminal(
     db.add(terminal)
     db.commit()
     db.refresh(terminal)
+
+    logger.info(f"[CREATE TERMINAL] Station '{clean_code}' created by user '{current_user.username}' for store ID {payload.store_id}")
 
     return {
         "id": terminal.id,
@@ -136,14 +141,33 @@ def update_terminal(
     if not terminal:
         raise HTTPException(status_code=404, detail=f"Station POS dengan ID {id} tidak ditemukan.")
 
+    # 🛡️ Temuan 3: Guard perubahan kode stasiun jika ada shift aktif
     if payload.code:
-        exist = db.query(POSTerminal).filter(POSTerminal.code == payload.code.upper(), POSTerminal.id != id).first()
-        if exist:
-            raise HTTPException(status_code=400, detail=f"Kode Station '{payload.code.upper()}' sudah digunakan oleh station lain!")
-        terminal.code = payload.code.upper()
+        clean_code = payload.code.strip().upper()
+        if clean_code != terminal.code:
+            active_shift = db.query(ShiftLog).filter(
+                ShiftLog.register_no == terminal.code,
+                ShiftLog.status == ShiftStatusEnum.OPEN
+            ).first()
+            if active_shift:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Tidak dapat mengubah kode terminal '{terminal.code}' karena masih ada sesi shift kasir aktif (terbuka). Tutup shift kasir terlebih dahulu!"
+                )
 
-    if payload.name is not None: terminal.name = payload.name
-    if payload.store_id is not None: terminal.store_id = payload.store_id
+            exist = db.query(POSTerminal).filter(POSTerminal.code == clean_code, POSTerminal.id != id).first()
+            if exist:
+                raise HTTPException(status_code=400, detail=f"Kode Station '{clean_code}' sudah digunakan oleh station lain!")
+            terminal.code = clean_code
+
+    # 🛡️ Temuan 6: Validasi keberadaan store_id di database
+    if payload.store_id is not None:
+        store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).first()
+        if not store:
+            raise HTTPException(status_code=404, detail=f"Cabang Toko tujuan dengan ID {payload.store_id} tidak ditemukan!")
+        terminal.store_id = payload.store_id
+
+    if payload.name is not None: terminal.name = payload.name.strip()
     if payload.type is not None: terminal.type = payload.type
     if payload.hostname is not None: terminal.hostname = payload.hostname
     if payload.mac_address is not None: terminal.mac_address = payload.mac_address
@@ -156,6 +180,8 @@ def update_terminal(
 
     db.commit()
     db.refresh(terminal)
+
+    logger.info(f"[UPDATE TERMINAL] Station ID {id} ('{terminal.code}') updated by user '{current_user.username}'")
 
     store = db.query(WarehouseStore).filter(WarehouseStore.id == terminal.store_id).first()
 
@@ -183,12 +209,31 @@ def delete_terminal(
     current_user: User = Depends(require_permission("settings_station")),
     db: Session = Depends(get_db)
 ):
-    """Menghapus data station POS."""
+    """Menghapus data station POS (Hanya Administrator)."""
+    # 🛡️ Temuan 7: Pembatasan hak akses hapus hanya untuk Administrator
+    is_admin = (current_user.role and current_user.role.name == "Admin") or getattr(current_user, "is_superuser", False)
+    if not is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Akses Ditolak: Hanya Administrator yang diizinkan menghapus data Station POS!"
+        )
+
     terminal = db.query(POSTerminal).filter(POSTerminal.id == id).first()
     if not terminal:
         raise HTTPException(status_code=404, detail=f"Station POS dengan ID {id} tidak ditemukan.")
 
+    # 🛡️ Temuan 2: Tolak penghapusan jika terminal memiliki riwayat operasional shift
+    has_shift = db.query(ShiftLog).filter(ShiftLog.register_no == terminal.code).first()
+    if has_shift:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Station POS '{terminal.code}' tidak dapat dihapus karena memiliki riwayat shift operasional kasir. Nonaktifkan status station jika sudah tidak digunakan!"
+        )
+
     code = terminal.code
     db.delete(terminal)
     db.commit()
+
+    logger.info(f"[DELETE TERMINAL] Station ID {id} ('{code}') deleted by user '{current_user.username}'")
+
     return {"message": f"Station POS '{code}' berhasil dihapus dari database."}

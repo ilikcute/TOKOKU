@@ -27,16 +27,30 @@ DEFAULT_CONFIG = {
 
 def load_client_config():
     cfg = {**DEFAULT_CONFIG}
+    has_legacy_token = False
+    disk_cfg = {}
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 disk_cfg = json.load(f)
+                if "telegram_bot_token" in disk_cfg:
+                    has_legacy_token = True
                 for key in list(disk_cfg.keys()):
                     if key == "telegram_bot_token":
                         continue
                     cfg[key] = disk_cfg[key]
         except Exception:
             pass
+
+        # 🛡️ Temuan 3: Bersihkan token Telegram plaintext warisan dari station_config.json jika masih ada di disk
+        if has_legacy_token and disk_cfg:
+            try:
+                cleaned_disk = {k: v for k, v in disk_cfg.items() if k != "telegram_bot_token"}
+                with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                    json.dump(cleaned_disk, f, indent=2)
+                print("[SECURITY NOTICE] Token Telegram plaintext warisan berhasil dihapus dari station_config.json.")
+            except Exception as scrub_err:
+                print(f"[SECURITY NOTICE] Gagal membersihkan token warisan: {scrub_err}")
     if not cfg.get("telegram_bot_token"):
         token = load_encrypted_token()
         if token:
@@ -48,7 +62,7 @@ def load_client_config():
     cfg["register_no"] = station
     return cfg
 
-def save_client_config(config_dict):
+def save_client_config(config_dict) -> bool:
     try:
         # Sinkronkan kedua key station_id dan register_no saat konfigurasi station disimpan (gemini.md Bab 5.3)
         station = config_dict.get("station_id") or config_dict.get("register_no") or "POS-01"
@@ -60,8 +74,10 @@ def save_client_config(config_dict):
         data["register_no"] = station
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+        return True
     except Exception as e:
         print(f"Error saving station config: {e}")
+        return False
 
 def get_station_id(cfg=None) -> str:
     """Mengambil identifier station/register POS secara konsisten (gemini.md Bab 5.3)."""

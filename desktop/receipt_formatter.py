@@ -315,8 +315,8 @@ class ReceiptFormatter:
         Memformat data struk penjualan menjadi format teks monospaced presisi
         yang 100% konsisten dengan template dan tampilan live preview nota.
         """
+        from desktop.config import client_config
         if template is None:
-            from desktop.config import client_config
             template = client_config.get("active_receipt_template") or {}
 
         if width is None:
@@ -326,23 +326,23 @@ class ReceiptFormatter:
         sep_line = "=" * width
         dash_line = "-" * width
 
-        # 1. Header Toko
-        store_name = template.get("store_name") or receipt_data.get("store_name") or "TOKOKU RETAIL"
+        # 1. Header Toko (SSOT: Prioritaskan data transaksi resmi > template > client_config)
+        store_name = receipt_data.get("store_name") or template.get("store_name") or client_config.get("store_name") or "TOKOKU RETAIL"
         for chunk in textwrap.wrap(store_name, width=width):
             lines.append(chunk.center(width))
 
-        addr = template.get("header_address") or receipt_data.get("store_address")
+        addr = receipt_data.get("store_address") or template.get("header_address") or client_config.get("store_address")
         if addr:
             for chunk in textwrap.wrap(addr, width=width):
                 lines.append(chunk.center(width))
 
-        phone = template.get("header_phone") or receipt_data.get("store_phone")
+        phone = receipt_data.get("store_phone") or template.get("header_phone") or client_config.get("store_phone")
         if phone:
             for chunk in textwrap.wrap(phone, width=width):
                 lines.append(chunk.center(width))
 
         # ⚡ PPN-001 (FASE 3): NPWP toko — syarat struk untuk Pengusaha Kena Pajak.
-        npwp = template.get("header_npwp") or receipt_data.get("store_npwp")
+        npwp = receipt_data.get("store_npwp") or template.get("header_npwp") or client_config.get("store_npwp")
         if npwp:
             for chunk in textwrap.wrap(f"NPWP: {npwp}", width=width):
                 lines.append(chunk.center(width))

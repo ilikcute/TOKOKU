@@ -252,6 +252,7 @@ def generate_daily_stock_snapshot(
             ).filter(
                 StockMovement.product_id.in_(id_chunk),
                 StockMovement.to_store_id == store_id,
+                StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
                 StockMovement.created_at < start_dt
             ).group_by(StockMovement.product_id).all()
             in_before_map.update(dict(in_before_rows))
@@ -263,6 +264,7 @@ def generate_daily_stock_snapshot(
             ).filter(
                 StockMovement.product_id.in_(id_chunk),
                 StockMovement.from_store_id == store_id,
+                StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
                 StockMovement.created_at < start_dt
             ).group_by(StockMovement.product_id).all()
             out_before_map.update(dict(out_before_rows))
@@ -279,10 +281,10 @@ def generate_daily_stock_snapshot(
             adj_before_map.update(dict(adj_before_rows))
 
         for mid in missing_prev_ids:
-            in_b = in_before_map.get(mid, 0)
-            out_b = out_before_map.get(mid, 0)
-            adj_b = adj_before_map.get(mid, 0)
-            opening_calc_map[mid] = int(in_b - out_b + adj_b)
+            in_b = to_decimal(in_before_map.get(mid, 0))
+            out_b = to_decimal(out_before_map.get(mid, 0))
+            adj_b = to_decimal(adj_before_map.get(mid, 0))
+            opening_calc_map[mid] = in_b - out_b + adj_b
 
     # APP-001 OPTIMIZATION: Single batch lookup for existing daily balances on closing_date
     existing_records = db.query(DailyStockBalance).filter(
@@ -654,23 +656,23 @@ def generate_monthly_stock_snapshot(
         last_day_bal = last_day_map.get(p_id)
         daily_stats = daily_stats_map.get(p_id)
 
-        opening_qty = first_day_bal.opening_qty if first_day_bal else prev_closing_map.get(p_id, 0)
-        p_qty = int(daily_stats.tot_purchase) if daily_stats else 0
-        s_ret_qty = int(daily_stats.tot_sales_return) if daily_stats else 0
-        op_surplus = int(daily_stats.tot_opname_surplus) if daily_stats else 0
-        tf_in = int(daily_stats.tot_transfer_in) if daily_stats else 0
-        oth_in = int(daily_stats.tot_other_in) if daily_stats else 0
-        tot_in = int(daily_stats.tot_in) if daily_stats else 0
+        opening_qty = to_decimal(first_day_bal.opening_qty if first_day_bal else prev_closing_map.get(p_id, Decimal("0.000")))
+        p_qty = to_decimal(daily_stats.tot_purchase) if daily_stats else Decimal("0.000")
+        s_ret_qty = to_decimal(daily_stats.tot_sales_return) if daily_stats else Decimal("0.000")
+        op_surplus = to_decimal(daily_stats.tot_opname_surplus) if daily_stats else Decimal("0.000")
+        tf_in = to_decimal(daily_stats.tot_transfer_in) if daily_stats else Decimal("0.000")
+        oth_in = to_decimal(daily_stats.tot_other_in) if daily_stats else Decimal("0.000")
+        tot_in = to_decimal(daily_stats.tot_in) if daily_stats else Decimal("0.000")
 
-        s_qty = int(daily_stats.tot_sales) if daily_stats else 0
-        p_ret_qty = int(daily_stats.tot_purchase_return) if daily_stats else 0
-        dmg_qty = int(daily_stats.tot_damage_loss) if daily_stats else 0
-        op_deficit = int(daily_stats.tot_opname_deficit) if daily_stats else 0
-        tf_out = int(daily_stats.tot_transfer_out) if daily_stats else 0
-        oth_out = int(daily_stats.tot_other_out) if daily_stats else 0
-        tot_out = int(daily_stats.tot_out) if daily_stats else 0
+        s_qty = to_decimal(daily_stats.tot_sales) if daily_stats else Decimal("0.000")
+        p_ret_qty = to_decimal(daily_stats.tot_purchase_return) if daily_stats else Decimal("0.000")
+        dmg_qty = to_decimal(daily_stats.tot_damage_loss) if daily_stats else Decimal("0.000")
+        op_deficit = to_decimal(daily_stats.tot_opname_deficit) if daily_stats else Decimal("0.000")
+        tf_out = to_decimal(daily_stats.tot_transfer_out) if daily_stats else Decimal("0.000")
+        oth_out = to_decimal(daily_stats.tot_other_out) if daily_stats else Decimal("0.000")
+        tot_out = to_decimal(daily_stats.tot_out) if daily_stats else Decimal("0.000")
 
-        closing_qty = last_day_bal.closing_qty if last_day_bal else max(0, opening_qty + tot_in - tot_out)
+        closing_qty = to_decimal(last_day_bal.closing_qty if last_day_bal else max(Decimal("0.000"), opening_qty + tot_in - tot_out))
         cost_val = float(closing_qty) * buy_p
 
         # Upsert monthly balance (O(1) memory lookup)
@@ -841,7 +843,8 @@ def recalculate_and_heal_inventory_ledger(
     for b in latest_balances:
         p_stock = db.query(ProductStock).filter(
             ProductStock.product_id == b.product_id,
-            ProductStock.warehouse_store_id == store_id
+            ProductStock.warehouse_store_id == store_id,
+            ProductStock.rack_shelf_id.is_(None)
         ).with_for_update().first()
 
         if p_stock:
@@ -853,11 +856,24 @@ def recalculate_and_heal_inventory_ledger(
             new_stk = ProductStock(
                 product_id=b.product_id,
                 warehouse_store_id=store_id,
+                rack_shelf_id=None,
                 stock_qty=b.closing_qty,
                 updated_at=now
             )
             db.add(new_stk)
             discrepancies_fixed += 1
+
+        # 🛡️ Sinkronkan saldo akun Moving Average (ProductAvgCost) agar kuantitas berjalan 100% klop
+        pac = db.query(ProductAvgCost).filter(
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id == b.product_id
+        ).with_for_update().first()
+        if pac:
+            b_closing_dec = to_decimal(b.closing_qty)
+            if pac.qty_on_hand != b_closing_dec:
+                pac.qty_on_hand = b_closing_dec
+                pac.total_value = (b_closing_dec * to_decimal(pac.avg_cost or 0)).quantize(Decimal("0.01"))
+                pac.updated_at = now
 
     # 4. Rekalkulasi & Backfill Jurnal Buku Besar (GL) untuk seluruh bulan yang terlewat (inception)
     gl_recalc_stats = {}

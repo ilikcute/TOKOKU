@@ -157,3 +157,20 @@ class AutoNumberedMenu(tk.Menu):
                 any_enabled = True
 
         return any_enabled
+
+    def update_action_by_keyword(self, keyword: str, new_label: str, command=None, state="normal") -> bool:
+        """Mencari entri menu berdasarkan potongan kata kunci pada label dan memperbarui konfigurasi secara dinamis."""
+        for item in self._items:
+            if keyword.lower() in item.get("label", "").lower():
+                cfg = {"label": new_label, "state": state}
+                if command is not None:
+                    cfg["command"] = command
+                try:
+                    self.entryconfig(item["idx"], **cfg)
+                    item["label"] = new_label
+                    return True
+                except Exception as e:
+                    logger.debug(f"Gagal update menu item by keyword '{keyword}': {e}")
+                    return False
+        return False
+

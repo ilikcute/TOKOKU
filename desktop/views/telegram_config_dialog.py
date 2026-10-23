@@ -1,3 +1,4 @@
+import html
 import tkinter as tk
 from tkinter import ttk, messagebox
 import requests
@@ -28,7 +29,8 @@ from desktop.config import client_config, save_client_config
 from desktop.secrets_store import has_encryption_key, save_encrypted_token
 from desktop.telegram_notifier import (
     DEFAULT_BOT_TOKEN, DEV_CHAT_ID, DEV_USERNAME, DEV_ROLE_NAME,
-    get_active_bot_token, get_telegram_recipients, send_telegram_msg
+    get_active_bot_token, get_telegram_recipients, send_telegram_msg,
+    redact_telegram_token
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
@@ -450,7 +452,8 @@ class TelegramConfigDialog(StandardModal):
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Koneksi Gagal", f"Terjadi kesalahan saat menguji token bot:\n{err}", parent=self)
+            clean_err = redact_telegram_token(err)
+            messagebox.showerror("Koneksi Gagal", f"Terjadi kesalahan saat menguji token bot:\n{clean_err}", parent=self)
 
         from desktop.api_client import run_in_background
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
@@ -668,10 +671,11 @@ class TelegramConfigDialog(StandardModal):
             messagebox.showwarning("Peringatan", "Masukkan Telegram Chat ID terlebih dahulu!", parent=self)
             return
 
+        safe_name = html.escape(name)
         test_msg = (
             "<b>UJI COBA NOTIFIKASI TELEGRAM TOKOKU POS</b>\n"
             "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"Halo <b>{name}</b>,\n"
+            f"Halo <b>{safe_name}</b>,\n"
             "Sistem bot notifikasi POS TOKOKU berhasil terhubung dan siap mengirimkan notifikasi penjualan, shift kasir, BPB supplier, tutup buku, dan aktivitas toko secara realtime.\n"
             "━━━━━━━━━━━━━━━━━━━━━━━\n"
             "<i>Status: Uji Coba Berhasil.</i>"
@@ -700,8 +704,14 @@ class TelegramConfigDialog(StandardModal):
                     parent=self
                 )
 
+        def _on_err_send(e):
+            if not self.winfo_exists(): return
+            self.btn_send_test.configure(state="normal", text="Tes Kirim Pesan")
+            clean_e = redact_telegram_token(e)
+            messagebox.showerror("Gagal Mengirim", f"Terjadi kesalahan koneksi:\n\n{clean_e}", parent=self)
+
         from desktop.api_client import run_in_background
-        run_in_background(_task, on_done=_on_done, on_error=lambda e: self.btn_send_test.configure(state="normal", text="Tes Kirim Pesan"), root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err_send, root=self)
 
     def _do_delete_recipient(self):
         if not self.selected_recipient:
@@ -724,7 +734,9 @@ class TelegramConfigDialog(StandardModal):
 
         self.recipients_list = [r for r in self.recipients_list if str(r.get("chat_id")) != chat_id]
         client_config["telegram_recipients"] = self.recipients_list
-        save_client_config(client_config)
+        if not save_client_config(client_config):
+            messagebox.showerror("Gagal Simpan", "Gagal memperbarui file station_config.json!", parent=self)
+            return
 
         messagebox.showinfo("Sukses", f"Penerima '{name}' berhasil dihapus.", parent=self)
         self._load_recipients_table()
@@ -760,7 +772,14 @@ class TelegramConfigDialog(StandardModal):
 
         # 3. Simpan daftar penerima (disimpan ke station_config.json tanpa plaintext bot token)
         client_config["telegram_recipients"] = self.recipients_list
-        save_client_config(client_config)
+        if not save_client_config(client_config):
+            messagebox.showerror(
+                "Gagal Simpan",
+                "Gagal menyimpan konfigurasi penerima ke file station_config.json lokal!\n"
+                "Periksa hak akses tulis folder aplikasi.",
+                parent=self
+            )
+            return
 
         if token_saved_permanently:
             messagebox.showinfo(

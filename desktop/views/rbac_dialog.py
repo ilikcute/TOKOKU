@@ -430,19 +430,36 @@ class UserFormDialog(StandardModal):
         self.cb_role = ttk.Combobox(card, state="readonly", font=FONT_BODY)
         self.cb_role.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=2)
 
-        role_names = [r["name"] for r in self.roles] if self.roles else ["Admin", "Supervisor", "Cashier", "Warehouse"]
+        # 🛡️ PENCEGAHAN ESKALASI DI UI: Saring role 'Admin' jika user aktif bukan Administrator
+        app_master = getattr(self.master, "main_app", None) or self.master
+        cur_u = getattr(app_master, "current_user", None) or {}
+        actor_role = (cur_u.get("role") or cur_u.get("role_name") or "").lower()
+        actor_is_admin = "admin" in actor_role
+
+        if not actor_is_admin:
+            filtered = [r for r in self.roles if r.get("name", "").lower() != "admin"]
+            role_names = [r["name"] for r in filtered] if filtered else ["Supervisor", "Cashier", "Warehouse"]
+        else:
+            role_names = [r["name"] for r in self.roles] if self.roles else ["Admin", "Supervisor", "Cashier", "Warehouse"]
+
         self.cb_role["values"] = role_names
         if is_edit:
             curr_role = self.user.get("role_name", "")
             if curr_role in role_names:
                 self.cb_role.set(curr_role)
             else:
-                self.cb_role.current(0)
+                self.cb_role.set(curr_role or (role_names[0] if role_names else ""))
 
-            # Proteksi Super Admin Utama: Role tidak dapat diubah ke role lain
-            if self.user.get("username", "").lower() == "admin":
-                self.cb_role.set("Admin")
-                self.cb_role.configure(state="disabled")
+            # Proteksi Super Admin Utama & Role Admin bagi non-admin
+            target_is_admin = bool(self.user.get("username", "").lower() == "admin" or self.user.get("role_name", "").lower() == "admin")
+            if target_is_admin:
+                if not actor_is_admin:
+                    self.cb_role.configure(state="disabled")
+                    self.ent_password.configure(state="disabled")
+                    self.btn_save.configure(state="disabled")
+                elif self.user.get("username", "").lower() == "admin":
+                    self.cb_role.set("Admin")
+                    self.cb_role.configure(state="disabled")
         else:
             self.cb_role.current(2 if len(role_names) > 2 else 0)
         curr_row += 1

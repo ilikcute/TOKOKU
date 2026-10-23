@@ -814,13 +814,15 @@ class MainWindow(tk.Tk):
             except Exception as e:
                 logger.error(f"Error updating menubar permissions: {e}")
 
-        # Update login/logout button on menu_app
-        if hasattr(self, "menu_app"):
+        # Update login/logout button on menu_app secara dinamis tanpa indeks tetap
+        if hasattr(self, "menu_app") and hasattr(self.menu_app, "update_action_by_keyword"):
             try:
                 if is_logged_in:
-                    self.menu_app.entryconfig(1, label="2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
+                    if not self.menu_app.update_action_by_keyword("login", "2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal"):
+                        self.menu_app.update_action_by_keyword("ganti kasir", "2. Ganti Kasir / Logout Sesi", command=self._do_logout, state="normal")
                 else:
-                    self.menu_app.entryconfig(1, label="2. Login ke Sistem", command=self._open_login_modal, state="normal")
+                    if not self.menu_app.update_action_by_keyword("ganti kasir", "2. Login ke Sistem", command=self._open_login_modal, state="normal"):
+                        self.menu_app.update_action_by_keyword("login", "2. Login ke Sistem", command=self._open_login_modal, state="normal")
             except Exception as e:
                 logger.debug(f"Gagal update auth label menu_app: {e}")
 
@@ -1040,8 +1042,64 @@ class MainWindow(tk.Tk):
         LoginDialog(self, on_success_callback=self._on_login_success)
 
     def _do_exit_app(self):
-        if messagebox.askyesno("Keluar", "Anda yakin ingin menutup aplikasi POS?", parent=self):
-            self.destroy()
+        # 1. Cegah keluar jika proses checkout pembayaran kasir sedang dikirim ke server (Temuan 5)
+        pos_view = self.views.get("pos")
+        if pos_view and getattr(pos_view, "is_checking_out", False):
+            messagebox.showwarning(
+                "Transaksi Sedang Diproses",
+                "Transaksi pembayaran kasir sedang diproses oleh server!\n"
+                "Mohon tunggu hingga proses selesai sebelum menutup aplikasi demi mencegah transaksi ganda.",
+                parent=self
+            )
+            return
+
+        # 2. Periksa kondisi kontekstual: keranjang aktif dan shift terbuka (Temuan 2, 3, 8)
+        warning_lines = []
+        if pos_view and hasattr(pos_view, "has_active_cart") and pos_view.has_active_cart():
+            cart_len = len(pos_view.cart)
+            warning_lines.append(f"• Keranjang Belanja: Masih ada {cart_len} barang aktif (transaksi akan dibatalkan).")
+
+        has_open_shift = bool(self.active_shift and self.active_shift.get("status") == "OPEN")
+        if has_open_shift:
+            sh_num = self.active_shift.get("shift_number", "-")
+            warning_lines.append(f"• Sesi Kasir: Shift #{sh_num} masih BUKA (kas laci belum dihitung / tutup shift).")
+
+        # 3. Tampilkan dialog konfirmasi dengan detail kondisi aktual
+        if warning_lines:
+            msg = (
+                "PERHATIAN SEBELUM MENUTUP APLIKASI:\n\n"
+                + "\n".join(warning_lines) + "\n\n"
+                "Apakah Anda yakin ingin tetap menutup aplikasi TOKOKU POS?"
+            )
+            if not messagebox.askyesno("Konfirmasi Keluar Aplikasi", msg, icon="warning", parent=self):
+                return
+        else:
+            if not messagebox.askyesno("Konfirmasi Keluar", "Anda yakin ingin menutup aplikasi TOKOKU POS?", parent=self):
+                return
+
+        # 4. Jika kasir biasa mencoba keluar saat shift masih terbuka, minta otorisasi supervisor (Temuan 4)
+        if has_open_shift and self.current_user:
+            u_role = (self.current_user.get("role") or "").lower()
+            if u_role not in ("admin", "supervisor") and not self.has_permission(["shift_close"]):
+                from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
+                SupervisorOverrideDialog(
+                    self,
+                    action_name="Keluar Aplikasi Saat Shift Masih Aktif",
+                    required_permission="shift_close",
+                    on_authorized=lambda spv: self._execute_exit()
+                )
+                return
+
+        self._execute_exit()
+
+    def _execute_exit(self):
+        """Mengeksekusi penutupan aplikasi: mencabut token sesi di server dan menghancurkan jendela."""
+        if getattr(self, "current_user", None) and getattr(api_client, "token", None):
+            try:
+                api_client.logout()
+            except Exception:
+                pass
+        self.destroy()
 
     def destroy(self):
         if sys.platform == "win32" and hasattr(self, "_old_wndproc_ptr") and hasattr(self, "_hwnd"):
@@ -1373,7 +1431,9 @@ class MainWindow(tk.Tk):
         ActivationDialog(self, is_mandatory=is_mandatory, on_success_callback=_on_activated)
 
     def _open_database_config_dialog(self):
-        if not self._guard(feature_key="settings_db", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
+        # Jalur pemulihan darurat: Jika belum ada pengguna login (misalnya database mati atau URL salah),
+        # izinkan membuka dialog konfigurasi agar pengguna dapat memperbaiki koneksi tanpa terjebak.
+        if self.current_user and not self._guard(feature_key="settings_db", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
             return
         from desktop.views.database_config_dialog import DatabaseConfigDialog
         DatabaseConfigDialog(self)
@@ -1381,6 +1441,7 @@ class MainWindow(tk.Tk):
     def _open_database_reset_dialog(self):
         if not self._guard(
             feature_key="settings_database_reset",
+            admin_only=True,
             deny_msg="Menu Reset Database hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!"
         ):
             return
@@ -1399,12 +1460,13 @@ class MainWindow(tk.Tk):
             return
 
         def _on_profile_saved(updated_data):
-            if "name" in updated_data and hasattr(self, "lbl_store_title"):
-                self.lbl_store_title.configure(text=updated_data["name"])
-            if "address" in updated_data and hasattr(self, "lbl_store_addr"):
-                self.lbl_store_addr.configure(text=f"Alamat: {updated_data.get('address') or '-'}")
-            if "phone" in updated_data and hasattr(self, "lbl_store_phone"):
-                self.lbl_store_phone.configure(text=f"Telp: {updated_data.get('phone') or '-'}")
+            if updated_data.get("is_station_store", True):
+                if "name" in updated_data and hasattr(self, "lbl_store_title"):
+                    self.lbl_store_title.configure(text=updated_data["name"])
+                if "address" in updated_data and hasattr(self, "lbl_store_addr"):
+                    self.lbl_store_addr.configure(text=f"Alamat: {updated_data.get('address') or '-'}")
+                if "phone" in updated_data and hasattr(self, "lbl_store_phone"):
+                    self.lbl_store_phone.configure(text=f"Telp: {updated_data.get('phone') or '-'}")
             self._load_stores()
 
         from desktop.views.store_profile_dialog import StoreProfileDialog
@@ -1413,8 +1475,16 @@ class MainWindow(tk.Tk):
     def _open_receipt_template_dialog(self):
         if not self._guard(feature_key="settings_receipt", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
             return
+        def _on_receipt_template_saved(saved_data):
+            if hasattr(self, "lbl_store_title") and saved_data.get("store_name"):
+                self.lbl_store_title.configure(text=saved_data["store_name"])
+            if hasattr(self, "lbl_store_addr") and saved_data.get("header_address"):
+                self.lbl_store_addr.configure(text=f"Alamat: {saved_data['header_address']}")
+            if hasattr(self, "lbl_store_phone") and saved_data.get("header_phone"):
+                self.lbl_store_phone.configure(text=f"Telp: {saved_data['header_phone']}")
+
         from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
-        ReceiptTemplateDialog(self)
+        ReceiptTemplateDialog(self, on_saved=_on_receipt_template_saved)
 
     def _open_station_config_dialog(self):
         if not self._guard(feature_key="settings_station", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!"):

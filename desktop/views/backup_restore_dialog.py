@@ -643,6 +643,36 @@ class BackupRestoreDialog(StandardModal):
         sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz / 1024):.2f} MB"
         is_sql = fpath.lower().endswith(".sql")
 
+        # 1. Pengecekan antrean transaksi offline belum terunggah
+        try:
+            sync_stat = api_client.get_sync_status()
+            pending_trxs = sync_stat.get("pending_offline_trxs", 0) if sync_stat else 0
+            if pending_trxs > 0:
+                warn_offline = (
+                    f"PERINGATAN TRANSAKSI OFFLINE BELUM TERUNGGAH\n\n"
+                    f"Terdapat {pending_trxs} transaksi kasir di database SQLite lokal yang belum diunggah ke server MySQL!\n\n"
+                    f"Menjalankan restore sekarang akan menimpa master data dan berisiko menghilangkan data transaksi offline.\n\n"
+                    f"Disarankan mengunggah transaksi offline terlebih dahulu di menu Pengaturan Database.\n\n"
+                    f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan restore?"
+                )
+                if not messagebox.askyesno("Peringatan Antrian Offline", warn_offline, parent=self, icon="warning"):
+                    return
+        except Exception:
+            pass
+
+        # 2. Pengecekan file checksum .sha256
+        sha_path = fpath + ".sha256"
+        if not os.path.exists(sha_path):
+            sha_warn = (
+                f"PERINGATAN INTEGRITAS CHECKSUM\n\n"
+                f"File sidecar verifikasi integritas '{fname}.sha256' TIDAK DITEMUKAN!\n\n"
+                f"Tanpa file checksum, integritas data backup tidak dapat dipastikan 100% aman dan utuh.\n\n"
+                f"Apakah Anda yakin ingin tetap melanjutkan restore tanpa verifikasi checksum?"
+            )
+            if not messagebox.askyesno("Checksum Tidak Ditemukan", sha_warn, parent=self, icon="warning"):
+                return
+
+        # 3. Pengecekan disparitas ukuran file
         if is_sql and sz < 2048:
             disparity_warn = (
                 f"PERINGATAN DISPARITAS UKURAN BACKUP\n\n"
@@ -731,21 +761,15 @@ class BackupRestoreDialog(StandardModal):
                     f"• Safety Net    : {safety_f}\n\n"
                     "Data operasional telah diperbarui sesuai file backup.\n"
                     "Notifikasi hasil restore telah dikirim ke Telegram.\n\n"
-                    "REKOMENDASI KONSISTENSI:\n"
-                    "Sistem perlu menyinkronkan database lokal (SQLite tokoku.db) dan memuat ulang sesi aplikasi.\n\n"
-                    "Apakah Anda ingin menyinkronkan data lokal dan logout sekarang agar sesi langsung diperbarui?"
+                    "Silakan logout dan restart aplikasi agar sesi dan koneksi baru aktif sepenuhnya."
                 )
-                if messagebox.askyesno("Restore Sukses - Sinkronisasi & Refresh", msg, parent=self):
-                    try:
-                        api_client.trigger_offline_mirror()
-                    except Exception as sync_ex:
-                        print(f"[Sync Notice] Trigger offline mirror: {sync_ex}")
-                    try:
-                        self.destroy()
-                    except Exception:
-                        pass
-                    if self.main_app and hasattr(self.main_app, "_do_logout"):
-                        self.main_app._do_logout()
+                messagebox.showinfo("Restore Sukses", msg, parent=self)
+                try:
+                    self.destroy()
+                except Exception:
+                    pass
+                if self.main_app and hasattr(self.main_app, "_do_logout"):
+                    self.main_app._do_logout()
             else:
                 self.lbl_restore_status.config(text=f"Status Restore: {st}", fg=COLOR_YELLOW)
                 messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
@@ -761,7 +785,16 @@ class BackupRestoreDialog(StandardModal):
             except Exception as ex:
                 print(f"[Telegram Notice] Gagal kirim notifikasi restore gagal: {ex}")
 
-            messagebox.showerror("Restore Gagal", f"Terjadi kesalahan saat restore:\n{err}", parent=self)
+            err_text = str(err)
+            messagebox.showerror(
+                "Restore Gagal",
+                f"Terjadi kesalahan saat restore database:\n\n{err_text}\n\n"
+                f"INFORMASI PENYELAMATAN DATA:\n"
+                f"Sistem telah membuat cadangan keselamatan (Safety Net) sebelum restore di folder:\n"
+                f"backups/pre_restore_safety/\n\n"
+                f"Jika database target kosong, Anda dapat memulihkan kembali menggunakan file Safety Net tersebut.",
+                parent=self
+            )
 
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 

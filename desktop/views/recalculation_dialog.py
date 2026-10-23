@@ -262,6 +262,10 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         if self.is_running:
             return
 
+        if not self.stores_list:
+            messagebox.showerror("Error", "Belum ada Cabang Toko yang terdaftar di database!", parent=self)
+            return
+
         selected_store_str = self.cb_store.get()
         target_store_id = self.store_id
         if selected_store_str and " - " in selected_store_str:
@@ -284,6 +288,14 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
                 start_date = datetime.strptime(val, "%Y-%m-%d").date()
             except ValueError:
                 messagebox.showerror("Format Salah", "Format Tanggal Mulai harus YYYY-MM-DD!", parent=self)
+                return
+
+            if start_date > today:
+                messagebox.showwarning(
+                    "Tanggal Tidak Valid",
+                    f"Tanggal Mulai ({start_date.strftime('%Y-%m-%d')}) tidak boleh berada di masa depan!",
+                    parent=self
+                )
                 return
 
         start_date_str = start_date.strftime("%Y-%m-%d") if start_date else "Awal Transaksi (Full Inception)"
@@ -393,6 +405,11 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
 
     def _on_close(self):
         if self.is_running:
-            if not messagebox.askyesno("Proses Sedang Berjalan", "Proses rekalkulasi sedang berjalan di latar belakang. Yakin ingin menutup jendela ini?", parent=self):
-                return
+            messagebox.showwarning(
+                "Proses Sedang Berjalan",
+                "Proses rekalkulasi dan pemulihan saldo persediaan sedang berjalan di server database.\n\n"
+                "Jendela tidak dapat ditutup sampai proses selesai demi menjaga integritas koneksi dan tampilan log audit.",
+                parent=self
+            )
+            return
         self.close_modal()

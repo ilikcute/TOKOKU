@@ -242,12 +242,14 @@ class LoginDialog(tk.Toplevel):
             if "Tidak dapat terhubung ke Server" in err_str or "10061" in err_str or "Connection" in err_str:
                 msg = (
                     "Tidak dapat terhubung ke Server Backend TOKOKU:\n\n"
-                    "• Jika aplikasi baru dibuka, server backend sedang memuat migrasi data. Silakan tunggu 5-10 detik lalu tekan tombol Masuk lagi.\n"
                     "• Pastikan database MySQL aktif (sudah di-Start di Laragon/XAMPP).\n"
-                    "• Di komputer server utama, Anda juga dapat menjalankan 'START_SERVER.bat'.\n"
-                    "• Jika ini komputer Kasir Client terpisah, pastikan IP Komputer Server di Pengaturan Stasiun sudah benar."
+                    "• Jika aplikasi baru dibuka, tunggu 5-10 detik lalu coba lagi.\n"
+                    "• Jika ini komputer Kasir Client terpisah, pastikan IP Server di Pengaturan Stasiun sudah benar.\n\n"
+                    "Apakah Anda ingin membuka Pengaturan Database MySQL sekarang untuk memeriksa koneksi?"
                 )
-                messagebox.showerror("Server Belum Siap / Offline", msg, parent=self)
+                if messagebox.askyesno("Server Belum Siap / Offline", msg, icon="warning", parent=self):
+                    from desktop.views.database_config_dialog import DatabaseConfigDialog
+                    DatabaseConfigDialog(self)
             else:
                 messagebox.showerror("Gagal Masuk", f"Autentikasi Gagal:\n{err}", parent=self)
             self.ent_password.delete(0, "end")

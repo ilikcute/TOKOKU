@@ -108,18 +108,19 @@ class UserOut(BaseModel):
 # MASTER STORE & RACK SCHEMAS
 # -----------------------------------------------------------------------------
 class StoreCreate(BaseModel):
-    code: str
-    name: str
+    code: str = Field(..., min_length=2, max_length=50)
+    name: str = Field(..., min_length=2, max_length=150)
     type: StoreTypeEnum = StoreTypeEnum.STORE
-    address: Optional[str] = None
-    phone: Optional[str] = None
+    address: Optional[str] = Field(None, max_length=500)
+    phone: Optional[str] = Field(None, max_length=50)
+    is_active: Optional[bool] = True
 
 class StoreUpdate(BaseModel):
-    code: Optional[str] = None
-    name: Optional[str] = None
+    code: Optional[str] = Field(None, min_length=2, max_length=50)
+    name: Optional[str] = Field(None, min_length=2, max_length=150)
     type: Optional[StoreTypeEnum] = None
-    address: Optional[str] = None
-    phone: Optional[str] = None
+    address: Optional[str] = Field(None, max_length=500)
+    phone: Optional[str] = Field(None, max_length=50)
     is_active: Optional[bool] = None
 
 class StoreOut(BaseModel):

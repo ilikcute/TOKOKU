@@ -829,6 +829,8 @@ def pos_checkout(
                     "cashier_name": existing_trx.user.full_name if existing_trx.user else "-",
                     "register_no": existing_trx.shift.register_no if existing_trx.shift else "-",
                     "store_name": existing_trx.store.name if existing_trx.store else "TOKOKU Store",
+                    "store_address": existing_trx.store.address if existing_trx.store else None,
+                    "store_phone": existing_trx.store.phone if existing_trx.store else None,
                     "customer_name": existing_trx.customer_name,
                     "customer_id": existing_trx.customer_id,
                     "points_earned": existing_pts_earned,
@@ -971,6 +973,14 @@ def pos_checkout(
             if not shift:
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Transaksi ditolak: Sesi shift kasir ini tidak aktif atau sudah ditutup!")
+
+            # 🛡️ Temuan Kritis 2: Tolak checkout jika cabang toko nonaktif
+            if shift.store and not shift.store.is_active:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Transaksi ditolak: Cabang '{shift.store.name}' sedang nonaktif (tutup)!"
+                )
 
             today_dt = date.today()
             if shift.start_time and shift.start_time.date() != today_dt:
@@ -1353,6 +1363,8 @@ def pos_checkout(
                     "cashier_name": resp_cashier_name,
                     "register_no": resp_register_no,
                     "store_name": resp_store_name,
+                    "store_address": shift.store.address if shift.store else None,
+                    "store_phone": shift.store.phone if shift.store else None,
                     "customer_name": resp_customer_name,
                     "customer_id": cust_id,
                     "points_earned": resp_points_earned,
@@ -2497,13 +2509,21 @@ def pos_sales_return(
     for attempt in range(max_retries):
         try:
             # 2. Validasi & Lock shift kasir aktif
-            shift = db.query(ShiftLog).filter(
+            shift = db.query(ShiftLog).options(joinedload(ShiftLog.store)).filter(
                 ShiftLog.id == payload.shift_id,
                 ShiftLog.status == ShiftStatusEnum.OPEN
             ).with_for_update().first()
             if not shift:
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
+
+            # 🛡️ Temuan Kritis 2: Tolak retur jika cabang toko nonaktif
+            if shift.store and not shift.store.is_active:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Transaksi ditolak: Cabang '{shift.store.name}' sedang nonaktif (tutup)!"
+                )
 
             # ⚡ CONC / K1: Kunci baris transaksi asal agar retur konkuren tidak bisa balapan (race condition)
             locked_trx = db.query(Transaction).filter(Transaction.id == trx.id).with_for_update().first()

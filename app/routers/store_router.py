@@ -242,17 +242,20 @@ def create_store(
     current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(WarehouseStore).filter(WarehouseStore.code == payload.code).first()
+    code_clean = payload.code.strip().upper()
+    existing = db.query(WarehouseStore).filter(WarehouseStore.code.ilike(code_clean)).first()
     if existing:
-        raise HTTPException(status_code=400, detail=f"Kode toko/gudang '{payload.code}' sudah digunakan!")
+        raise HTTPException(status_code=400, detail=f"Kode toko/gudang '{code_clean}' sudah digunakan!")
+
+    st_type = payload.type.value if hasattr(payload.type, "value") else str(payload.type or "STORE")
 
     new_store = WarehouseStore(
-        code=payload.code,
-        name=payload.name,
-        type=payload.type,
-        address=payload.address,
-        phone=payload.phone,
-        is_active=True
+        code=code_clean,
+        name=payload.name.strip(),
+        type=st_type.upper(),
+        address=payload.address.strip() if payload.address else None,
+        phone=payload.phone.strip() if payload.phone else None,
+        is_active=payload.is_active if payload.is_active is not None else True
     )
     db.add(new_store)
     db.commit()
@@ -281,17 +284,28 @@ def update_store(
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan!")
 
+    # 🛡️ PROTEKSI CABANG TERAKHIR (Temuan Kritis 2):
+    # Tidak boleh menonaktifkan satu-satunya cabang toko yang aktif
+    if payload.is_active is False and store.is_active:
+        active_cnt = db.query(WarehouseStore).filter(WarehouseStore.is_active == True).count()
+        if active_cnt <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Operasi Ditolak: Sistem harus memiliki minimal satu cabang toko yang aktif!"
+            )
+
     if payload.code:
-        # Check duplicate code
-        existing = db.query(WarehouseStore).filter(WarehouseStore.code == payload.code, WarehouseStore.id != store_id).first()
+        code_clean = payload.code.strip().upper()
+        existing = db.query(WarehouseStore).filter(WarehouseStore.code.ilike(code_clean), WarehouseStore.id != store_id).first()
         if existing:
-            raise HTTPException(status_code=400, detail=f"Kode toko '{payload.code}' sudah digunakan oleh cabang lain!")
-        store.code = payload.code.strip()
+            raise HTTPException(status_code=400, detail=f"Kode toko '{code_clean}' sudah digunakan oleh cabang lain!")
+        store.code = code_clean
 
     if payload.name:
         store.name = payload.name.strip()
     if payload.type:
-        store.type = payload.type
+        st_type = payload.type.value if hasattr(payload.type, "value") else str(payload.type)
+        store.type = st_type.upper()
     if payload.address is not None:
         store.address = payload.address.strip()
     if payload.phone is not None:
@@ -312,8 +326,16 @@ def delete_store(
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan!")
-    
-    # Soft delete
+
+    # 🛡️ PROTEKSI CABANG TERAKHIR:
+    if store.is_active:
+        active_cnt = db.query(WarehouseStore).filter(WarehouseStore.is_active == True).count()
+        if active_cnt <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Operasi Ditolak: Sistem harus memiliki minimal satu cabang toko yang aktif!"
+            )
+
     store.is_active = False
     db.commit()
     return {"message": "Cabang toko berhasil dinonaktifkan"}

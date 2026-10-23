@@ -602,9 +602,24 @@ class StationConfigDialog(StandardModal):
             messagebox.showerror("Error", "Belum ada Cabang Toko terdaftar di database!", parent=self)
             return
 
+        # 🛡️ Temuan 4: Hilangkan fallback diam-diam ke cabang 0 / default
         sel_store_idx = self.cb_store.current()
-        store_id = self.stores_list[sel_store_idx]["id"] if 0 <= sel_store_idx < len(self.stores_list) else self.stores_list[0]["id"]
-        store_name = self.stores_list[sel_store_idx]["name"] if 0 <= sel_store_idx < len(self.stores_list) else "-"
+        if sel_store_idx < 0 or sel_store_idx >= len(self.stores_list):
+            messagebox.showwarning("Peringatan", "Silakan pilih Cabang Toko yang valid dari daftar!", parent=self)
+            return
+        store_id = self.stores_list[sel_store_idx]["id"]
+        store_name = self.stores_list[sel_store_idx]["name"]
+
+        # 🛡️ Temuan 3: Peringatan perubahan kode stasiun
+        if self.selected_terminal and code != self.selected_terminal.get("code"):
+            if not messagebox.askyesno(
+                "Konfirmasi Perubahan Kode",
+                f"Perhatian: Anda sedang mengubah Kode Station dari '{self.selected_terminal.get('code')}' menjadi '{code}'.\n\n"
+                "Pastikan tidak ada sesi kasir yang sedang aktif terbuka pada station ini.\n\n"
+                "Lanjutkan simpan perubahan?",
+                parent=self
+            ):
+                return
 
         type_raw = self.cb_type.get().split()[0]
         printer = self.cb_printer.get().strip()
@@ -612,15 +627,28 @@ class StationConfigDialog(StandardModal):
         is_active = "Aktif" in self.cb_status.get()
         notes = self.ent_notes.get().strip()
 
+        # 🛡️ Temuan 1: Jika mengedit terminal yang sudah ada dan bukan apply local ke PC ini,
+        # pertahankan identitas hardware asli terminal tersebut agar tidak tertimpa identitas PC ini
+        if self.selected_terminal and not self.var_apply_local.get():
+            hw_hostname = self.selected_terminal.get("hostname") or self.hardware_info["hostname"]
+            hw_mac = self.selected_terminal.get("mac_address") or self.hardware_info["mac_address"]
+            hw_ip = self.selected_terminal.get("ip_address") or self.hardware_info["ip_address"]
+            hw_os = self.selected_terminal.get("os_info") or self.hardware_info["os_info"]
+        else:
+            hw_hostname = self.hardware_info["hostname"]
+            hw_mac = self.hardware_info["mac_address"]
+            hw_ip = self.hardware_info["ip_address"]
+            hw_os = self.hardware_info["os_info"]
+
         payload = {
             "code": code,
             "name": name,
             "store_id": store_id,
             "type": type_raw,
-            "hostname": self.hardware_info["hostname"],
-            "mac_address": self.hardware_info["mac_address"],
-            "ip_address": self.hardware_info["ip_address"],
-            "os_info": self.hardware_info["os_info"],
+            "hostname": hw_hostname,
+            "mac_address": hw_mac,
+            "ip_address": hw_ip,
+            "os_info": hw_os,
             "printer_name": printer,
             "scanner_port": scanner,
             "is_active": is_active,
@@ -652,7 +680,7 @@ class StationConfigDialog(StandardModal):
             _reset_saving()
             if not self.winfo_exists(): return
 
-            # Jika opsi apply local aktif, simpan ke station_config.json
+            # 🛡️ Temuan 5: Jika opsi apply local aktif, simpan dan periksa status
             if self.var_apply_local.get():
                 client_config["station_id"] = code
                 client_config["register_no"] = code
@@ -661,13 +689,19 @@ class StationConfigDialog(StandardModal):
                 client_config["store_name"] = store_name
                 client_config["printer_name"] = printer
                 client_config["scanner_port"] = scanner
-                save_client_config(client_config)
+                if not save_client_config(client_config):
+                    messagebox.showerror(
+                        "Gagal Simpan Lokal",
+                        "Pengaturan berhasil disimpan di server, tetapi gagal ditulis ke file station_config.json lokal!\n\n"
+                        "Periksa izin penulisan disk.",
+                        parent=self
+                    )
 
             messagebox.showinfo(
                 "Sukses",
                 f"Konfigurasi Station POS '{name}' ({code}) berhasil disimpan ke database!\n\n"
-                f"• Hardware ID    : {self.hardware_info['mac_address']}\n"
-                f"• Host PC        : {self.hardware_info['hostname']}\n"
+                f"• Hardware ID    : {hw_mac}\n"
+                f"• Host PC        : {hw_hostname}\n"
                 f"• Default Printer: {printer}\n"
                 f"• Port Scanner   : {scanner}\n"
                 f"• Cabang Toko    : {store_name}",
@@ -691,9 +725,19 @@ class StationConfigDialog(StandardModal):
         name = self.ent_name.get().strip()
         printer = self.cb_printer.get().strip()
         scanner = self.cb_scanner.get().strip()
+
+        if not code or not name:
+            messagebox.showwarning("Peringatan", "Kode dan Nama Station tidak boleh kosong!", parent=self)
+            return
+
+        # 🛡️ Temuan 4: Tolak jika cabang tidak dipilih
         sel_store_idx = self.cb_store.current()
-        store_id = self.stores_list[sel_store_idx]["id"] if 0 <= sel_store_idx < len(self.stores_list) else 1
-        store_name = self.stores_list[sel_store_idx]["name"] if 0 <= sel_store_idx < len(self.stores_list) else "TOKOKU"
+        if sel_store_idx < 0 or sel_store_idx >= len(self.stores_list):
+            messagebox.showwarning("Peringatan", "Silakan pilih Cabang Toko yang valid terlebih dahulu!", parent=self)
+            return
+
+        store_id = self.stores_list[sel_store_idx]["id"]
+        store_name = self.stores_list[sel_store_idx]["name"]
 
         client_config["station_id"] = code
         client_config["register_no"] = code
@@ -702,7 +746,16 @@ class StationConfigDialog(StandardModal):
         client_config["store_name"] = store_name
         client_config["printer_name"] = printer
         client_config["scanner_port"] = scanner
-        save_client_config(client_config)
+
+        # 🛡️ Temuan 5: Cek hasil penulisan file konfigurasi
+        if not save_client_config(client_config):
+            messagebox.showerror(
+                "Gagal Simpan Lokal",
+                "Gagal menyimpan konfigurasi ke file lokal station_config.json!\n\n"
+                "Periksa hak akses tulis pada folder aplikasi.",
+                parent=self
+            )
+            return
 
         messagebox.showinfo(
             "Terminal Lokal Diaktifkan",
@@ -724,9 +777,21 @@ class StationConfigDialog(StandardModal):
         st_code = self.selected_terminal["code"]
         st_name = self.selected_terminal["name"]
 
+        # 🛡️ Temuan 2: Tolak penghapusan jika terminal adalah station aktif di komputer ini
+        local_station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+        if st_code == local_station:
+            messagebox.showerror(
+                "Dilarang Menghapus",
+                f"Station POS '{st_code}' tidak dapat dihapus karena sedang aktif digunakan sebagai identitas komputer ini (station_config.json)!\n\n"
+                "Ubah station aktif komputer ini terlebih dahulu sebelum menghapus.",
+                parent=self
+            )
+            return
+
         if not messagebox.askyesno(
             "Konfirmasi Hapus",
-            f"Apakah Anda yakin ingin menghapus Station POS '{st_name}' ({st_code}) dari database?",
+            f"Apakah Anda yakin ingin menghapus Station POS '{st_name}' ({st_code}) dari database?\n\n"
+            "Catatan: Hanya station tanpa riwayat shift kasir yang dapat dihapus.",
             parent=self
         ):
             return

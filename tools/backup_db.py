@@ -8,13 +8,27 @@ import tempfile
 import sqlite3
 import subprocess
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote, unquote
 from sqlalchemy import create_engine, text
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from app.config import settings
+
+def build_mysql_url(cfg: dict, db_name: str = "") -> str:
+    """Membentuk URL koneksi SQLAlchemy dengan encoding RFC 3986 pada kredensial user & password."""
+    user = quote(str(cfg.get("user", "root")), safe="")
+    raw_pw = cfg.get("password")
+    if raw_pw is not None and str(raw_pw) != "":
+        password = quote(str(raw_pw), safe="")
+        auth = f"{user}:{password}@"
+    else:
+        auth = f"{user}@"
+    host = cfg.get("host", "localhost")
+    port = cfg.get("port", 3306)
+    db_part = f"/{db_name}" if db_name else "/"
+    return f"mysql+pymysql://{auth}{host}:{port}{db_part}"
 
 def find_mysql_binary(binary_name: str = "mysqldump") -> str:
     """Mencari executable mysql atau mysqldump di PATH atau direktori umum Windows."""
@@ -44,21 +58,27 @@ def find_mysql_binary(binary_name: str = "mysqldump") -> str:
     return binary_name
 
 def parse_db_url(db_url: str):
-    """Mengurai komponen MySQL connection URL"""
-    clean_url = db_url.replace("mysql+pymysql://", "mysql://").replace("mysql+mysqldb://", "mysql://")
-    parsed = urlparse(clean_url)
-    user = parsed.username or "root"
-    password = parsed.password or ""
-    host = parsed.hostname or "localhost"
-    port = parsed.port or 3306
-    db_name = parsed.path.lstrip("/") or "pos_inventory_db"
-    return {
-        "user": user,
-        "password": password,
-        "host": host,
-        "port": port,
-        "db_name": db_name
-    }
+    """Mengurai komponen MySQL connection URL menggunakan make_url SQLAlchemy"""
+    try:
+        from sqlalchemy.engine.url import make_url
+        u = make_url(db_url)
+        return {
+            "user": u.username or "root",
+            "password": u.password or "",
+            "host": u.host or "localhost",
+            "port": int(u.port or 3306),
+            "db_name": u.database or "pos_inventory_db"
+        }
+    except Exception:
+        clean_url = db_url.replace("mysql+pymysql://", "mysql://").replace("mysql+mysqldb://", "mysql://")
+        parsed = urlparse(clean_url)
+        return {
+            "user": parsed.username or "root",
+            "password": parsed.password or "",
+            "host": parsed.hostname or "localhost",
+            "port": int(parsed.port or 3306),
+            "db_name": parsed.path.lstrip("/") or "pos_inventory_db"
+        }
 
 def create_temp_mysql_option_file(cfg: dict) -> str:
     """
@@ -142,7 +162,7 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
     if not re.match(r"^tokoku_restore_verify_[0-9]{8}_[0-9]{6}_[a-f0-9]{8}$", disposable_db):
         raise ValueError(f"Invalid disposable database naming pattern: {disposable_db}")
 
-    server_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/"
+    server_engine_url = build_mysql_url(cfg)
     server_engine = create_engine(server_engine_url, pool_pre_ping=True)
 
     try:
@@ -173,7 +193,7 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             raise RuntimeError(f"MySQL restore failed (code {proc.returncode}): {proc.stderr}")
 
         # 5. Comprehensive Structural & Integrity Verification
-        disposable_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/{disposable_db}"
+        disposable_engine_url = build_mysql_url(cfg, disposable_db)
         disp_engine = create_engine(disposable_engine_url, pool_pre_ping=True)
 
         # Pastikan migrasi terbaru diterapkan pada disposable DB jika dump berasal dari skema lama
@@ -632,11 +652,18 @@ def restore_mysql_database(
     if not os.path.exists(sql_filepath):
         raise FileNotFoundError(f"File backup SQL tidak ditemukan: {sql_filepath}")
 
-    # 1. Validasi format file dasar
+    # 1. Validasi format file dasar & filter perintah terlarang
     with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
         header_sample = f.read(512)
     if "MySQL dump" not in header_sample and "CREATE TABLE" not in header_sample and "--" not in header_sample:
         raise ValueError(f"File '{sql_filepath}' bukan format dump MySQL yang valid!")
+
+    dangerous_keywords = ["DROP DATABASE `mysql`", "DROP DATABASE `sys`", "DROP DATABASE `information_schema`", "GRANT ALL ON *.*"]
+    with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
+        head_64k = f.read(65536)
+        for dkw in dangerous_keywords:
+            if dkw.lower() in head_64k.lower():
+                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{dkw}'!")
 
     # 2. Verifikasi Checksum SHA-256
     if verify_checksum:
@@ -662,7 +689,7 @@ def restore_mysql_database(
     target_db = target_db_name or cfg["db_name"]
 
     # 3. Pastikan database target ada di MySQL server
-    server_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/"
+    server_engine_url = build_mysql_url(cfg)
     server_engine = create_engine(server_engine_url, pool_pre_ping=True)
     target_db_has_tables = False
     with server_engine.connect() as conn:
@@ -673,7 +700,7 @@ def restore_mysql_database(
             print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database `{target_db}` baru saja dibuat di server.")
         else:
             # Periksa apakah database target sudah memiliki tabel
-            check_engine = create_engine(f"{server_engine_url}{target_db}", pool_pre_ping=True)
+            check_engine = create_engine(build_mysql_url(cfg, target_db), pool_pre_ping=True)
             with check_engine.connect() as cconn:
                 ex_tables = cconn.execute(text("SHOW TABLES;")).fetchall()
                 target_db_has_tables = len(ex_tables) > 0
@@ -737,10 +764,31 @@ def restore_mysql_database(
             )
 
         if proc.returncode != 0:
-            raise RuntimeError(f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr}")
+            err_msg = f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr.strip()}"
+            rollback_msg = ""
+            if safety_backup and os.path.exists(safety_backup.get("backup_file", "")):
+                safety_file = safety_backup["backup_file"]
+                print(f"[{datetime.now().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
+                try:
+                    with open(safety_file, "r", encoding="utf-8") as rb_in:
+                        rb_proc = subprocess.run(
+                            mysql_cmd,
+                            stdin=rb_in,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            shell=False
+                        )
+                    if rb_proc.returncode == 0:
+                        rollback_msg = f"\n\n[ROLLBACK SUKSES] Database `{target_db}` berhasil dipulihkan kembali secara otomatis ke kondisi semula dari Safety Net:\n{safety_file}"
+                    else:
+                        rollback_msg = f"\n\n[PERINGATAN ROLLBACK] Pemulihan otomatis dari Safety Net gagal ({rb_proc.stderr.strip()}). File Safety Net tersimpan di:\n{safety_file}"
+                except Exception as rb_ex:
+                    rollback_msg = f"\n\n[PERINGATAN ROLLBACK] Gagal memulihkan dari Safety Net ({rb_ex}). File Safety Net tersimpan di:\n{safety_file}"
+            raise RuntimeError(f"{err_msg}{rollback_msg}")
 
         # 4.5. Sinkronisasi Migrasi Skema Pasca-Restore (agar backup versi lama kompatibel dengan fitur terbaru)
-        target_engine_url = f"mysql+pymysql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg['port']}/{target_db}"
+        target_engine_url = build_mysql_url(cfg, target_db)
         verify_engine = create_engine(target_engine_url, pool_pre_ping=True)
 
         try:

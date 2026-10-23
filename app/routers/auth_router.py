@@ -390,13 +390,24 @@ def create_role(
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Role).filter(Role.name == payload.name.strip()).first()
+    clean_name = payload.name.strip()
+    if clean_name.lower() == "admin":
+        raise HTTPException(status_code=400, detail="Nama role 'Admin' dicadangkan untuk Super Admin sistem dan tidak dapat dibuat ulang!")
+
+    existing = db.query(Role).filter(Role.name.ilike(clean_name)).first()
     if existing:
         raise HTTPException(status_code=400, detail=f"Role '{payload.name}' sudah ada!")
 
+    # Validasi kunci izin terhadap registry resmi
+    if payload.permissions:
+        valid_keys = {p["key"] for p in get_all_registered_permissions()}
+        invalid = [k for k in payload.permissions if k not in valid_keys]
+        if invalid:
+            raise HTTPException(status_code=400, detail=f"Daftar izin memuat kunci tidak valid: {', '.join(invalid)}")
+
     perms_json = json.dumps(payload.permissions or [])
     new_role = Role(
-        name=payload.name.strip(),
+        name=clean_name,
         description=payload.description.strip() if payload.description else "",
         permissions=perms_json
     )
@@ -416,12 +427,38 @@ def update_role(
     if not role:
         raise HTTPException(status_code=404, detail="Role tidak ditemukan!")
 
+    is_admin_role = bool(role.name.lower() == "admin")
+
     if payload.name:
-        role.name = payload.name.strip()
+        clean_name = payload.name.strip()
+        if is_admin_role and clean_name.lower() != "admin":
+            raise HTTPException(status_code=400, detail="Role 'Admin' sistem bersifat bawaan dan tidak dapat diganti namanya!")
+        if not is_admin_role and clean_name.lower() == "admin":
+            raise HTTPException(status_code=400, detail="Tidak dapat mengubah nama role lain menjadi 'Admin'!")
+
+        existing = db.query(Role).filter(Role.name.ilike(clean_name), Role.id != role_id).first()
+        if existing:
+            raise HTTPException(status_code=400, detail=f"Role dengan nama '{clean_name}' sudah ada!")
+        role.name = clean_name
+
     if payload.description is not None:
         role.description = payload.description.strip()
+
     if payload.permissions is not None:
-        role.permissions = json.dumps(payload.permissions)
+        if is_admin_role:
+            role.permissions = json.dumps([p["key"] for p in APP_MODULE_PERMISSIONS])
+        else:
+            valid_keys = {p["key"] for p in get_all_registered_permissions()}
+            invalid = [k for k in payload.permissions if k not in valid_keys]
+            if invalid:
+                raise HTTPException(status_code=400, detail=f"Daftar izin memuat kunci tidak valid: {', '.join(invalid)}")
+            role.permissions = json.dumps(payload.permissions)
+
+    # 🛡️ PENCABUTAN SESI: Naikkan token_version pengguna ber-role ini agar izin lama langsung gugur
+    db.query(User).filter(User.role_id == role_id).update(
+        {User.token_version: User.token_version + 1},
+        synchronize_session=False
+    )
 
     db.commit()
     return {"message": "Hak akses role berhasil disimpan", "role_id": role.id}
@@ -485,7 +522,7 @@ def create_user(
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(User).filter(User.username == payload.username).first()
+    existing = db.query(User).filter(User.username == payload.username.strip()).first()
     if existing:
         raise HTTPException(status_code=400, detail=f"Username '{payload.username}' sudah digunakan!")
 
@@ -494,6 +531,18 @@ def create_user(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
+        )
+
+    # 🛡️ PENCEGAHAN ESKALASI HAK AKSES (Temuan Kritis 1):
+    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
+    if role.name.lower() == "admin" and not actor_is_admin:
+        logger.warning(
+            f"[SECURITY ALERT] Percobaan eskalasi hak akses oleh '{current_user.username}': "
+            f"Mencoba membuat akun baru '{payload.username}' dengan Role Admin."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Eskalasi Hak Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak membuat akun dengan Role Admin!"
         )
 
     if payload.warehouse_store_id is not None:
@@ -511,7 +560,8 @@ def create_user(
         email=payload.email,
         role_id=payload.role_id,
         warehouse_store_id=payload.warehouse_store_id,
-        is_active=True
+        is_active=True,
+        token_version=1
     )
     db.add(new_user)
     db.commit()
@@ -530,12 +580,51 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
 
-    # S3: Proteksi diri agar admin tidak mengunci sistem secara tidak sengaja
+    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
+    target_user_is_admin = bool(user.username.lower() == "admin" or (user.role and user.role.name.lower() == "admin"))
+
+    # 🛡️ PENCEGAHAN PENGAMBILALIHAN AKUN ADMIN (Temuan Kritis 2):
+    # Non-admin tidak boleh mengubah akun Admin apapun (termasuk password, role, atau status)
+    if target_user_is_admin and not actor_is_admin:
+        logger.warning(
+            f"[SECURITY ALERT] Percobaan pengubahan akun Admin oleh non-admin '{current_user.username}' pada '{user.username}'."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah data akun Administrator!"
+        )
+
+    # Akun 'admin' utama hanya boleh diubah kata sandinya oleh akun 'admin' itu sendiri
+    if user.username.lower() == "admin" and current_user.username.lower() != "admin":
+        if payload.password and payload.password.strip():
+            logger.warning(
+                f"[SECURITY ALERT] Percobaan ubah password admin utama oleh '{current_user.username}'."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses Ditolak: Kata sandi akun Super Admin utama hanya dapat diubah oleh akun admin itu sendiri!"
+            )
+
+    # 🛡️ PROTEKSI ADMIN TERAKHIR (Temuan Tinggi 4):
+    def get_active_admin_count():
+        return db.query(User).join(Role).filter(Role.name.ilike("admin"), User.is_active == True).count()
+
+    # Cegah menonaktifkan diri sendiri
     if payload.is_active is False and user.id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Anda tidak dapat menonaktifkan akun Anda sendiri demi mencegah penguncian sistem!"
         )
+
+    # Cegah menonaktifkan Admin terakhir
+    if payload.is_active is False and target_user_is_admin and user.is_active:
+        if get_active_admin_count() <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Operasi Ditolak: Sistem harus memiliki minimal satu akun Administrator yang aktif!"
+            )
+
+    token_needs_bump = False
 
     if payload.role_id is not None:
         role = db.query(Role).filter(Role.id == payload.role_id).first()
@@ -544,19 +633,31 @@ def update_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
             )
-        if user.username.lower() == "admin":
-            admin_role = db.query(Role).filter(Role.name.ilike("admin")).first()
-            if admin_role and payload.role_id != admin_role.id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Role untuk akun Super Admin utama tidak dapat diubah menjadi non-Admin!"
-                )
-        if user.id == current_user.id and role.name.lower() != "admin" and current_user.role and current_user.role.name.lower() == "admin":
+
+        # 🛡️ PENCEGAHAN ESKALASI HAK AKSES (Temuan Kritis 1):
+        if role.name.lower() == "admin" and not actor_is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Eskalasi Hak Akses Ditolak: Hanya Administrator yang berhak menetapkan Role Admin!"
+            )
+
+        if user.username.lower() == "admin" and role.name.lower() != "admin":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Anda tidak dapat menurunkan hak akses Admin pada akun Anda sendiri!"
+                detail="Role untuk akun Super Admin utama tidak dapat diubah menjadi non-Admin!"
             )
-        user.role_id = payload.role_id
+
+        # Cegah demosi Admin terakhir ke non-admin
+        if target_user_is_admin and role.name.lower() != "admin":
+            if get_active_admin_count() <= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Operasi Ditolak: Sistem harus memiliki minimal satu akun Administrator yang aktif!"
+                )
+
+        if user.role_id != payload.role_id:
+            user.role_id = payload.role_id
+            token_needs_bump = True
 
     if payload.warehouse_store_id is not None:
         store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
@@ -571,10 +672,17 @@ def update_user(
         user.full_name = payload.full_name.strip()
     if payload.email is not None:
         user.email = payload.email
-    if payload.is_active is not None:
+    if payload.is_active is not None and user.is_active != payload.is_active:
         user.is_active = payload.is_active
+        token_needs_bump = True
     if payload.password and payload.password.strip():
         user.password_hash = get_password_hash(payload.password.strip())
+        token_needs_bump = True
+
+    # 🛡️ PENCABUTAN SESI AKTIF (Temuan Sedang 5):
+    # Jika role, status aktif, atau password berubah, naikkan token_version agar sesi lama gugur
+    if token_needs_bump:
+        user.token_version = (user.token_version or 1) + 1
 
     db.commit()
     return {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
@@ -605,8 +713,17 @@ def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
 
+    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
+    target_user_is_admin = bool(user.username.lower() == "admin" or (user.role and user.role.name.lower() == "admin"))
+
     if user.username.lower() == "admin":
         raise HTTPException(status_code=400, detail="Akun Super Admin utama tidak dapat dihapus!")
+
+    if target_user_is_admin and not actor_is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses Ditolak: Hanya Administrator yang berhak menghapus akun Administrator!"
+        )
 
     if user.id == current_user.id:
         raise HTTPException(
@@ -614,7 +731,15 @@ def delete_user(
             detail="Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif!"
         )
 
-    # S1: Tangani IntegrityError dengan pesan ramah agar tidak crash 500 saat user memiliki relasi data
+    # 🛡️ PROTEKSI ADMIN TERAKHIR:
+    if target_user_is_admin and user.is_active:
+        active_admin_count = db.query(User).join(Role).filter(Role.name.ilike("admin"), User.is_active == True).count()
+        if active_admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Operasi Ditolak: Tidak dapat menghapus satu-satunya akun Administrator yang aktif!"
+            )
+
     try:
         db.delete(user)
         db.commit()

@@ -169,6 +169,14 @@ def open_shift(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
 
+    # 🛡️ Temuan Kritis 2: Cabang nonaktif menolak pembukaan shift baru
+    if not store.is_active:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cabang '{store.name}' berstatus nonaktif (tutup). Tidak dapat membuka sesi shift kasir baru!"
+        )
+
     # ⚡ EOD-001: POST-EOD MUTATION LOCKOUT
     # Evaluasi status DailyClosing di bawah proteksi Store Lock
     locked_eod = db.query(DailyClosing).filter(

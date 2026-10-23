@@ -252,6 +252,35 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
 
         # 3. Bersihkan tabel SQLite lama dengan urutan TERBALIK hanya jika mode == "full"
         if mode == "full":
+            # 🛡️ PENCEGAHAN HILANG DATA: Cek apakah ada transaksi atau pelanggan offline yang belum diunggah
+            inspector = inspect(sqlite_engine)
+            table_names = set(inspector.get_table_names())
+            pending_trxs = 0
+            pending_custs = 0
+            if "transactions" in table_names:
+                try:
+                    pending_trxs = sqlite_db.execute(text("SELECT COUNT(*) FROM transactions WHERE is_synced = 0")).scalar() or 0
+                except Exception:
+                    pass
+            if "customers" in table_names:
+                try:
+                    pending_custs = sqlite_db.execute(text("SELECT COUNT(*) FROM customers WHERE is_synced = 0")).scalar() or 0
+                except Exception:
+                    pass
+
+            if pending_trxs > 0 or pending_custs > 0:
+                logger.warning(
+                    f"[SYNC] Mirror penuh ditolak: terdapat {pending_trxs} transaksi dan {pending_custs} pelanggan offline belum diunggah."
+                )
+                return {
+                    "success": False,
+                    "message": (
+                        f"Mirror Penuh Ditolak: Masih terdapat {pending_trxs} transaksi offline dan {pending_custs} pelanggan baru "
+                        f"di SQLite lokal yang belum diunggah ke MySQL Server!\n\n"
+                        f"Silakan jalankan 'Unggah Transaksi Offline' terlebih dahulu agar data penjualan kasir tidak terhapus."
+                    )
+                }
+
             for model_cls, table_name in reversed(master_models):
                 sqlite_db.query(model_cls).delete(synchronize_session=False)
             sqlite_db.commit()

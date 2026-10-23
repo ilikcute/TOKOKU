@@ -3400,11 +3400,13 @@ class POSView(tk.Frame):
                             sp.get("payment_method") == "CASH" and float(sp.get("amount", 0)) > 0
                             for sp in (split_payments or [])
                         )
+                        tmpl = client_config.get("active_receipt_template") or {}
                         print_receipt_silent(
                             receipt_txt,
                             printer_name=client_config.get("printer_name"),
                             open_drawer=has_cash_leg,
-                            auto_cut=True,
+                            auto_cut=tmpl.get("auto_cut", True),
+                            print_barcode=tmpl.get("show_barcode", True),
                             transaction_no=self.last_transaction_no
                         )
                     except Exception as print_err:

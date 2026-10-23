@@ -3,6 +3,7 @@ import re
 import tkinter as tk
 from tkinter import messagebox
 import pymysql
+from urllib.parse import quote, unquote
 
 from desktop.styles import (
     BG_INPUT_MUTED,
@@ -38,7 +39,7 @@ FLAG_FALLBACK = "ALLOW_SQLITE_FALLBACK"
 
 
 def parse_database_url():
-    """Membaca DATABASE_URL dari file .env"""
+    """Membaca DATABASE_URL dari file .env secara aman dengan URL-decoding"""
     cfg = {
         "host": "localhost",
         "port": "3306",
@@ -58,12 +59,22 @@ def parse_database_url():
             line = line.strip()
             if line.startswith("DATABASE_URL="):
                 val = line.split("=", 1)[1].strip().strip('"').strip("'")
-                # Format: mysql+pymysql://user:password@host:port/database
-                # Format: mysql+pymysql://user@host:port/database (tanpa password)
+                try:
+                    from sqlalchemy.engine.url import make_url
+                    u = make_url(val)
+                    if "mysql" in u.drivername:
+                        cfg["user"] = u.username or "root"
+                        cfg["password"] = u.password or ""
+                        cfg["host"] = u.host or "localhost"
+                        cfg["port"] = str(u.port or 3306)
+                        cfg["database"] = u.database or "pos_inventory_db"
+                        break
+                except Exception:
+                    pass
                 match = re.match(r"mysql\+pymysql://([^:@]+)(?::([^@]*)?)?@([^:/]+)(?::(\d+))?/([^?]+)", val)
                 if match:
-                    cfg["user"] = match.group(1) or "root"
-                    cfg["password"] = match.group(2) or ""
+                    cfg["user"] = unquote(match.group(1)) or "root"
+                    cfg["password"] = unquote(match.group(2) or "")
                     cfg["host"] = match.group(3) or "localhost"
                     cfg["port"] = match.group(4) or "3306"
                     cfg["database"] = match.group(5) or "pos_inventory_db"
@@ -123,19 +134,24 @@ def detect_current_mode():
 def write_database_config(host=None, database=None, user=None, password=None, port=None,
                           force_offline=False, fallback_allowed=False):
     """
-    Menulis konfigurasi DATABASE_URL dan ALLOW_SQLITE_FALLBACK ke file .env secara utuh.
-
-    - force_offline=True  : menulis DATABASE_URL=sqlite:///./tokoku.db + flag false (engine lokal murni).
-    - mode online         : menulis DATABASE_URL=mysql... dan ALLOW_SQLITE_FALLBACK=fallback_allowed
-                            (default false -> fail-fast aman; true -> fallback eksplisit diizinkan).
+    Menulis konfigurasi DATABASE_URL dan ALLOW_SQLITE_FALLBACK ke file .env secara atomik.
+    Menggunakan URL-encoding RFC 3986 (quote safe='') pada user dan password agar karakter khusus
+    seperti '@', ':', atau spasi tidak merusak parsing connection string SQLAlchemy.
     """
     if force_offline:
         db_url = SQLITE_URL_DEFAULT
     else:
+        raw_u = user if user is not None else "root"
+        raw_h = host if host is not None else "localhost"
+        raw_p = port if port is not None else "3306"
+        raw_d = database if database is not None else "pos_inventory_db"
+
+        enc_user = quote(str(raw_u), safe="")
         if password:
-            db_url = f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}"
+            enc_pass = quote(str(password), safe="")
+            db_url = f"mysql+pymysql://{enc_user}:{enc_pass}@{raw_h}:{raw_p}/{raw_d}"
         else:
-            db_url = f"mysql+pymysql://{user}@{host}:{port}/{database}"
+            db_url = f"mysql+pymysql://{enc_user}@{raw_h}:{raw_p}/{raw_d}"
 
     fallback_val = "true" if fallback_allowed else "false"
 
@@ -162,11 +178,18 @@ def write_database_config(host=None, database=None, user=None, password=None, po
     if not wrote_flag:
         new_lines.append(f"\n# Mode koneksi database (lihat app/database.py untuk fail-fast DB)\n{FLAG_FALLBACK}={fallback_val}\n")
 
+    tmp_env = f"{ENV_PATH}.tmp"
     try:
-        with open(ENV_PATH, "w", encoding="utf-8") as f:
+        with open(tmp_env, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
+        os.replace(tmp_env, ENV_PATH)
         return True
     except Exception:
+        if os.path.exists(tmp_env):
+            try:
+                os.remove(tmp_env)
+            except Exception:
+                pass
         return False
 
 
@@ -457,7 +480,8 @@ class DatabaseConfigDialog(StandardModal):
         def _update_ui(res):
             if not res or not self.winfo_exists():
                 return
-            
+            self._last_status_data = res
+
             is_offline = res.get("is_offline_mode", False)
             mysql_ok = res.get("mysql_connected", False)
             last_sync = res.get("last_sync_time") or "Belum pernah"
@@ -491,6 +515,27 @@ class DatabaseConfigDialog(StandardModal):
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _do_mirror_sync(self):
+        # 1. Peringatan antrean transaksi offline belum terunggah
+        if hasattr(self, "_last_status_data") and self._last_status_data:
+            pending = self._last_status_data.get("pending_offline_trxs", 0)
+            if pending > 0:
+                messagebox.showwarning(
+                    "Peringatan Antrian Offline",
+                    f"Terdapat {pending} transaksi offline yang belum diunggah!\n\n"
+                    "Silakan jalankan 'Unggah Transaksi Offline' terlebih dahulu sebelum melakukan Sinkronisasi Master Data Penuh demi mencegah hilangnya data penjualan lokal.",
+                    parent=self
+                )
+                return
+
+        # 2. Konfirmasi tindakan
+        if not messagebox.askyesno(
+            "Konfirmasi Sinkronisasi Penuh",
+            "Sinkronisasi Penuh akan menyalin ulang seluruh master data (produk, harga, stok, pelanggan) dari MySQL Server ke SQLite lokal.\n\n"
+            "Apakah Anda yakin ingin melanjutkan sinkronisasi?",
+            parent=self
+        ):
+            return
+
         self.btn_mirror_sync.configure(state="disabled", text="Menyinkronkan...")
 
         def _worker():
@@ -596,7 +641,7 @@ class DatabaseConfigDialog(StandardModal):
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
-        password = self.ent_password.get().strip()
+        password = self.ent_password.get()
         port = self.ent_port.get().strip() or "3306"
 
         ok, msg = test_mysql_connection(host, database, user, password, port)
@@ -621,17 +666,19 @@ class DatabaseConfigDialog(StandardModal):
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
-        password = self.ent_password.get().strip()
+        password = self.ent_password.get()
         port = self.ent_port.get().strip() or "3306"
 
         ok, msg = test_mysql_connection(host, database, user, password, port)
         if not ok:
-            if not messagebox.askyesno(
-                "Peringatan Koneksi Gagal",
-                f"Koneksi ke MySQL Server gagal diuji:\n{msg}\n\nApakah Anda tetap ingin menyimpan pengaturan ini?",
+            messagebox.showerror(
+                "Koneksi Gagal — Tidak Dapat Menyimpan",
+                f"Koneksi ke MySQL Server gagal diuji:\n\n{msg}\n\n"
+                "Pengaturan koneksi yang gagal TIDAK BOLEH disimpan karena akan menyebabkan aplikasi tidak dapat dibuka kembali.\n"
+                "Silakan periksa kembali Host, Port, Database, User, dan Password.",
                 parent=self
-            ):
-                return
+            )
+            return
 
         saved = write_database_config(host, database, user, password, port,
                                       force_offline=False, fallback_allowed=False)

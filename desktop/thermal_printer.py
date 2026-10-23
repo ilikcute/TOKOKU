@@ -198,8 +198,8 @@ def print_receipt_silent(
     receipt_text: str,
     printer_name: Optional[str] = None,
     open_drawer: bool = True,
-    auto_cut: bool = True,
-    print_barcode: bool = True,
+    auto_cut: Optional[bool] = None,
+    print_barcode: Optional[bool] = None,
     dark_mode: Optional[bool] = None,
     transaction_no: Optional[str] = None,
     paper_size: str = "58mm"  # TAMBAHAN: parameter paper_size
@@ -209,6 +209,17 @@ def print_receipt_silent(
     """
     if not receipt_text:
         return False, "Teks struk kosong"
+
+    # 🛡️ Temuan 2: Baca pengaturan default dari active_receipt_template jika tidak dioverride pemanggil
+    active_tmpl = client_config.get("active_receipt_template") or {}
+    if auto_cut is None:
+        auto_cut = active_tmpl.get("auto_cut", True)
+    if print_barcode is None:
+        print_barcode = active_tmpl.get("show_barcode", True)
+
+    # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32 kecuali \n, \r, \t)
+    # untuk mencegah injeksi sequence ESC/POS liar dari input bebas
+    receipt_text = "".join(c for c in receipt_text if ord(c) >= 32 or c in ('\n', '\r', '\t'))
 
     # Deteksi paper_size dari teks jika tidak diberikan
     if paper_size == "58mm":
@@ -221,7 +232,7 @@ def print_receipt_silent(
         barcode_height = 50
 
     if dark_mode is None:
-        dark_mode = client_config.get("active_receipt_template", {}).get("dark_mode", True)
+        dark_mode = active_tmpl.get("dark_mode", True)
 
     # 1. Simpan salinan struk dengan presisi mikrodetik dan ID station (mencegah bentrok jaringan antar-kasir)
     try:

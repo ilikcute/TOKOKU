@@ -1,5 +1,8 @@
 import os
+import re
+import html
 import threading
+from typing import Any
 import requests
 from desktop.config import client_config, save_client_config
 from desktop.locale_id import format_datetime_id, format_rupiah
@@ -11,6 +14,19 @@ DEFAULT_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_TELEGRAM_BOT_TOKEN_HER
 DEV_CHAT_ID = os.getenv("TELEGRAM_DEV_CHAT_ID", "000000000")
 DEV_USERNAME = os.getenv("TELEGRAM_DEV_USERNAME", "@developer")
 DEV_ROLE_NAME = "Developer & System Administrator"
+
+def redact_telegram_token(text: Any) -> str:
+    """Menyensor pola token bot Telegram (bot<digits>:<secret>) dari teks/URL agar tidak bocor di UI atau log."""
+    if not text:
+        return ""
+    # Masking bot123456:ABC-DEF... -> bot***
+    return re.sub(r'bot\d+:[A-Za-z0-9_-]+', 'bot***', str(text))
+
+def esc(val: Any) -> str:
+    """Escape teks pengguna/sistem agar aman diinterpolasi ke format HTML Telegram."""
+    if val is None:
+        return ""
+    return html.escape(str(val))
 
 DEFAULT_RECIPIENTS = [
     {
@@ -61,8 +77,8 @@ def get_telegram_recipients() -> list:
     return recipients
 
 def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -> str:
-    """Menerjemahkan pesan error teknis ke bahasa Indonesia yang jelas dan mudah dipahami."""
-    err_str = str(error_obj)
+    """Menerjemahkan pesan error teknis ke bahasa Indonesia yang jelas dan aman dari kebocoran token."""
+    err_str = redact_telegram_token(error_obj)
     err_lower = err_str.lower()
 
     if "expecting value" in err_lower or "line 1 column 1" in err_lower or "jsondecodeerror" in err_lower:
@@ -186,9 +202,9 @@ def _format_item_summary_lines(items: list, max_items: int = 6) -> str:
         return "<i>(Tidak ada rincian item)</i>"
     lines = []
     for it in items[:max_items]:
-        name = it.get("name") or it.get("product_name") or "-"
-        qty = it.get("qty") or it.get("return_qty") or it.get("received_qty") or 0
-        unit = it.get("unit") or "PCS"
+        name = esc(it.get("name") or it.get("product_name") or "-")
+        qty = esc(it.get("qty") or it.get("return_qty") or it.get("received_qty") or 0)
+        unit = esc(it.get("unit") or "PCS")
         subtotal = it.get("subtotal") or 0
         sub_str = f" ({format_rupiah(subtotal)})" if subtotal else ""
         lines.append(f"• {name}: <b>{qty} {unit}</b>{sub_str}")
@@ -205,10 +221,10 @@ def send_activation_notification(store_name: str, hardware_id: str, hostname: st
     msg = (
         "🔐 <b>NOTIFIKASI AKTIVASI APLIKASI POS (TOKOKU)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang / Toko</b> : {store_name}\n"
-        f"💻 <b>Nama Komputer</b> : {hostname}\n"
-        f"🆔 <b>Hardware ID</b>   : <code>{hardware_id}</code>\n"
-        f"🔑 <b>Serial Lisensi</b> : <code>{license_key}</code>\n"
+        f"🏢 <b>Cabang / Toko</b> : {esc(store_name)}\n"
+        f"💻 <b>Nama Komputer</b> : {esc(hostname)}\n"
+        f"🆔 <b>Hardware ID</b>   : <code>{esc(hardware_id)}</code>\n"
+        f"🔑 <b>Serial Lisensi</b> : <code>{esc(license_key)}</code>\n"
         f"⏱️ <b>Waktu Aktivasi</b> : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         "✅ <i>Status: Lisensi Resmi Enterprise Terverifikasi & Aktif.</i>"
@@ -222,11 +238,11 @@ def send_sale_notification(store_name: str, trx_no: str, cashier_name: str, tota
     msg = (
         "🛒 <b>TRANSAKSI PENJUALAN KASIR POS</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>    : {store_name}\n"
-        f"🧾 <b>No. Nota</b>  : <code>{trx_no}</code>\n"
-        f"👤 <b>Kasir</b>     : <b>{cashier_name}</b>\n"
+        f"🏢 <b>Cabang</b>    : {esc(store_name)}\n"
+        f"🧾 <b>No. Nota</b>  : <code>{esc(trx_no)}</code>\n"
+        f"👤 <b>Kasir</b>     : <b>{esc(cashier_name)}</b>\n"
         f"💰 <b>Total</b>     : <b>{total_str}</b>\n"
-        f"💳 <b>Metode</b>    : {payment_method}\n"
+        f"💳 <b>Metode</b>    : {esc(payment_method)}\n"
         f"⏱️ <b>Waktu</b>     : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━"
     )
@@ -239,9 +255,9 @@ def send_shift_open_notification(store_name: str, shift_number: str, register_no
     msg = (
         "⏰ <b>BUKA SESI SHIFT KASIR BARU</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>     : {store_name}\n"
-        f"🆔 <b>No. Shift</b>  : <code>{shift_number}</code> ({register_no})\n"
-        f"👤 <b>Kasir Aktif</b>: <b>{cashier_name}</b>\n"
+        f"🏢 <b>Cabang</b>     : {esc(store_name)}\n"
+        f"🆔 <b>No. Shift</b>  : <code>{esc(shift_number)}</code> ({esc(register_no)})\n"
+        f"👤 <b>Kasir Aktif</b>: <b>{esc(cashier_name)}</b>\n"
         f"💵 <b>Modal Awal</b> : <b>{float_str}</b>\n"
         f"⏱️ <b>Waktu Buka</b> : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -272,10 +288,10 @@ def send_shift_close_notification(
     msg = (
         "🔒 <b>TUTUP SESI SHIFT KASIR (X-REPORT)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>       : {store_name}\n"
-        f"🆔 <b>No. Shift</b>    : <code>{shift_number}</code> ({register_no})\n"
-        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
-        f"⏱️ <b>Durasi Sesi</b>  : {start_time} s/d {end_time}\n"
+        f"🏢 <b>Cabang</b>       : {esc(store_name)}\n"
+        f"🆔 <b>No. Shift</b>    : <code>{esc(shift_number)}</code> ({esc(register_no)})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{esc(cashier_name)}</b>\n"
+        f"⏱️ <b>Durasi Sesi</b>  : {esc(start_time)} s/d {esc(end_time)}\n"
         f"🧾 <b>Total Trx</b>    : {total_trx} Transaksi\n"
         f"💰 <b>Total Omset</b>  : <b>{sales_str}</b>\n"
         f"💵 <b>Fisik Kasir</b>  : {act_str} (Ekspektasi: {exp_str})\n"
@@ -299,10 +315,10 @@ def send_eod_notification(
     msg = (
         "📊 <b>LAPORAN TUTUP HARI / EOD (Z-REPORT)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>        : {store_name}\n"
-        f"📑 <b>No. Closing</b>   : <code>{closing_no}</code>\n"
-        f"📅 <b>Tanggal Buku</b>  : {closing_date}\n"
-        f"👤 <b>Diproses Oleh</b> : <b>{processed_by}</b>\n"
+        f"🏢 <b>Cabang</b>        : {esc(store_name)}\n"
+        f"📑 <b>No. Closing</b>   : <code>{esc(closing_no)}</code>\n"
+        f"📅 <b>Tanggal Buku</b>  : {esc(closing_date)}\n"
+        f"👤 <b>Diproses Oleh</b> : <b>{esc(processed_by)}</b>\n"
         f"🧾 <b>Aktivitas</b>     : {total_trx} Transaksi ({total_shifts} Shift)\n"
         f"💰 <b>Total Omset</b>   : <b>{sales_str}</b>\n"
         f"💵 <b>Kas Masuk</b>     : {cash_str} (Non-Tunai: {non_cash_str})\n"
@@ -325,16 +341,16 @@ def send_eom_notification(
     msg = (
         "📅 <b>LAPORAN TUTUP BUKU BULANAN (EOM)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>        : {store_name}\n"
-        f"📑 <b>No. Closing EOM</b>: <code>{closing_no}</code>\n"
-        f"🗓️ <b>Periode Bulan</b> : <b>{period}</b> ({total_days} Hari Aktif, {total_shifts} Shift)\n"
-        f"👤 <b>Diproses Oleh</b> : <b>{processed_by}</b>\n"
+        f"🏢 <b>Cabang</b>        : {esc(store_name)}\n"
+        f"📑 <b>No. Closing EOM</b>: <code>{esc(closing_no)}</code>\n"
+        f"🗓️ <b>Periode Bulan</b> : <b>{esc(period)}</b> ({total_days} Hari Aktif, {total_shifts} Shift)\n"
+        f"👤 <b>Diproses Oleh</b> : <b>{esc(processed_by)}</b>\n"
         f"🧾 <b>Total Trx</b>     : {total_transactions:,} Transaksi\n"
         f"💰 <b>Grand Omset</b>   : <b>{sales_str}</b>\n"
         f"📦 <b>Nilai Persediaan</b>: <b>{inv_str}</b>\n"
         f"⏱️ <b>Waktu Proses</b>  : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🔒 <i>Laporan keuangan dan saldo persediaan bulan {period} telah diarsipkan & dikunci.</i>"
+        f"🔒 <i>Laporan keuangan dan saldo persediaan bulan {esc(period)} telah diarsipkan & dikunci.</i>"
     )
     send_telegram_broadcast(msg, filter_category="notify_eom")
 
@@ -351,11 +367,11 @@ def send_goods_receipt_notification(
     msg = (
         "🚚 <b>PENERIMAAN BARANG SUPPLIER (BPB / LPB)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>       : {store_name}\n"
-        f"📄 <b>No. BPB</b>      : <code>{receipt_no}</code>\n"
-        f"📑 <b>Ref / PO</b>     : {po_no} (Surat Jalan: {delivery_note})\n"
-        f"🏭 <b>Supplier</b>     : <b>{supplier_name}</b>\n"
-        f"👤 <b>Penerima</b>     : <b>{received_by}</b>\n"
+        f"🏢 <b>Cabang</b>       : {esc(store_name)}\n"
+        f"📄 <b>No. BPB</b>      : <code>{esc(receipt_no)}</code>\n"
+        f"📑 <b>Ref / PO</b>     : {esc(po_no)} (Surat Jalan: {esc(delivery_note)})\n"
+        f"🏭 <b>Supplier</b>     : <b>{esc(supplier_name)}</b>\n"
+        f"👤 <b>Penerima</b>     : <b>{esc(received_by)}</b>\n"
         f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
         f"💰 <b>Total Nilai</b>  : <b>{tot_str}</b>\n"
         f"⏱️ <b>Waktu Terima</b> : {time_str}\n"
@@ -381,12 +397,12 @@ def send_purchase_return_notification(
     msg = (
         "📦 <b>RETUR PEMBELIAN KE SUPPLIER</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>       : {store_name}\n"
-        f"📄 <b>No. Retur</b>    : <code>{return_no}</code>\n"
-        f"📑 <b>Rujukan BPB</b>  : {receipt_ref}\n"
-        f"🏭 <b>Supplier</b>     : <b>{supplier_name}</b>\n"
-        f"👤 <b>Petugas</b>      : <b>{processed_by}</b>\n"
-        f"⚠️ <b>Alasan Retur</b> : {reason}\n"
+        f"🏢 <b>Cabang</b>       : {esc(store_name)}\n"
+        f"📄 <b>No. Retur</b>    : <code>{esc(return_no)}</code>\n"
+        f"📑 <b>Rujukan BPB</b>  : {esc(receipt_ref)}\n"
+        f"🏭 <b>Supplier</b>     : <b>{esc(supplier_name)}</b>\n"
+        f"👤 <b>Petugas</b>      : <b>{esc(processed_by)}</b>\n"
+        f"⚠️ <b>Alasan Retur</b> : {esc(reason)}\n"
         f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
         f"💰 <b>Total Retur</b>  : <b>{tot_str}</b>\n"
         f"⏱️ <b>Waktu Retur</b>  : {time_str}\n"
@@ -412,11 +428,11 @@ def send_sales_return_notification(
     msg = (
         "↩️ <b>RETUR PENJUALAN KONSUMEN (REFUND)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>       : {store_name}\n"
-        f"🧾 <b>No. Retur</b>    : <code>{return_no}</code> (Nota: {trx_ref})\n"
-        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
-        f"👤 <b>Pelanggan</b>    : {customer_name}\n"
-        f"⚠️ <b>Alasan Retur</b> : {reason}\n"
+        f"🏢 <b>Cabang</b>       : {esc(store_name)}\n"
+        f"🧾 <b>No. Retur</b>    : <code>{esc(return_no)}</code> (Nota: {esc(trx_ref)})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{esc(cashier_name)}</b>\n"
+        f"👤 <b>Pelanggan</b>    : {esc(customer_name)}\n"
+        f"⚠️ <b>Alasan Retur</b> : {esc(reason)}\n"
         f"📦 <b>Total Barang</b> : {len(items_summary)} SKU ({total_qty} Unit)\n"
         f"💵 <b>Total Refund</b> : <b>{refund_str}</b>\n"
         f"⏱️ <b>Waktu Retur</b>  : {time_str}\n"
@@ -433,8 +449,8 @@ def send_low_stock_notification(store_name: str, item_name: str, current_stock: 
     msg = (
         "⚠️ <b>ALERT: STOK PRODUK MENIPIS!</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>   : {store_name}\n"
-        f"📦 <b>Produk</b>   : <b>{item_name}</b>\n"
+        f"🏢 <b>Cabang</b>   : {esc(store_name)}\n"
+        f"📦 <b>Produk</b>   : <b>{esc(item_name)}</b>\n"
         f"📉 <b>Sisa Stok</b>: <b>{current_stock}</b> (Min: {min_stock})\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         "🔔 <i>Harap segera lakukan pemesanan (PO) ke supplier.</i>"
@@ -458,9 +474,11 @@ def send_backup_notification(backup_result: dict):
 
     extra_warnings = ""
     if my_status == "FAILED":
-        extra_warnings += f"\n\n🚨 <b>PERINGATAN MYSQL GAGAL:</b>\n<i>{my_error or 'Koneksi database terputus.'}</i>\n👉 <i>Harap periksa apakah server Laragon / MySQL aktif dan lakukan backup manual!</i>"
+        clean_my_err = esc(redact_telegram_token(my_error or 'Koneksi database terputus.'))
+        extra_warnings += f"\n\n🚨 <b>PERINGATAN MYSQL GAGAL:</b>\n<i>{clean_my_err}</i>\n👉 <i>Harap periksa apakah server Laragon / MySQL aktif dan lakukan backup manual!</i>"
     if sq_status == "FAILED":
-        extra_warnings += f"\n\n🚨 <b>PERINGATAN SQLITE GAGAL:</b>\n<i>{sq_error}</i>"
+        clean_sq_err = esc(redact_telegram_token(sq_error))
+        extra_warnings += f"\n\n🚨 <b>PERINGATAN SQLITE GAGAL:</b>\n<i>{clean_sq_err}</i>"
 
     msg = (
         f"{icon} <b>LAPORAN BACKUP DATABASE OTOMATIS</b>\n"
@@ -469,9 +487,9 @@ def send_backup_notification(backup_result: dict):
         f"⏱️ <b>Waktu Eksekusi</b>     : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🐬 <b>MySQL Backup</b>      : <b>{my_status}</b>\n"
-        f"📁 <i>File</i> : <code>{my_file}</code>\n\n"
+        f"📁 <i>File</i> : <code>{esc(my_file)}</code>\n\n"
         f"📦 <b>SQLite Backup</b>     : <b>{sq_status}</b>\n"
-        f"📁 <i>File</i> : <code>{sq_file}</code>\n"
+        f"📁 <i>File</i> : <code>{esc(sq_file)}</code>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━"
         f"{extra_warnings}\n\n"
         "🛡️ <i>Sistem TOKOKU menjamin keamanan & integritas data operasional Anda.</i>"
@@ -493,18 +511,18 @@ def send_cash_movement_notification(
     type_label = "Pemasukan Kas (+)" if is_income else "Pengeluaran Kas (-)"
     party_label = "Diterima Dari" if is_income else "Dibayarkan Ke"
 
-    v_line = f"📄 <b>No. Bukti</b>    : <code>{voucher_no}</code>\n" if voucher_no else ""
-    cat_line = f"🏷️ <b>Kategori</b>     : <b>{category}</b>\n" if category else ""
-    party_line = f"👤 <b>{party_label}</b>: <b>{person_in_charge}</b>\n" if person_in_charge else ""
-    note_line = f"📝 <b>Catatan</b>      : <i>{notes}</i>\n" if notes else ""
+    v_line = f"📄 <b>No. Bukti</b>    : <code>{esc(voucher_no)}</code>\n" if voucher_no else ""
+    cat_line = f"🏷️ <b>Kategori</b>     : <b>{esc(category)}</b>\n" if category else ""
+    party_line = f"👤 <b>{party_label}</b>: <b>{esc(person_in_charge)}</b>\n" if person_in_charge else ""
+    note_line = f"📝 <b>Catatan</b>      : <i>{esc(notes)}</i>\n" if notes else ""
 
     msg = (
         f"{icon} <b>{title}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏢 <b>Cabang</b>       : {store_name}\n"
+        f"🏢 <b>Cabang</b>       : {esc(store_name)}\n"
         f"{v_line}"
-        f"🆔 <b>Shift/Stn</b>    : {shift_number} ({register_no})\n"
-        f"👤 <b>Kasir Aktif</b>  : <b>{cashier_name}</b>\n"
+        f"🆔 <b>Shift/Stn</b>    : {esc(shift_number)} ({esc(register_no)})\n"
+        f"👤 <b>Kasir Aktif</b>  : <b>{esc(cashier_name)}</b>\n"
         f"📊 <b>Jenis Mutasi</b> : {type_label}\n"
         f"{cat_line}"
         f"{party_line}"
@@ -534,8 +552,8 @@ def send_restore_notification(
     title = "RESTORE DATABASE BERHASIL LENGKAP" if is_success else "RESTORE DATABASE GAGAL / PERINGATAN"
     status_str = "100% SUKSES DITERAPKAN" if is_success else f"GAGAL / MASALAH ({status})"
 
-    safety_str = f"<code>{os.path.basename(safety_backup_file)}</code>" if safety_backup_file and safety_backup_file != "-" else "<i>(Dilewati / Tidak Ada)</i>"
-    err_section = f"\n\n🚨 <b>DETAIL MASALAH:</b>\n<i>{error_message}</i>" if error_message else ""
+    safety_str = f"<code>{esc(os.path.basename(safety_backup_file))}</code>" if safety_backup_file and safety_backup_file != "-" else "<i>(Dilewati / Tidak Ada)</i>"
+    err_section = f"\n\n🚨 <b>DETAIL MASALAH:</b>\n<i>{esc(redact_telegram_token(error_message))}</i>" if error_message else ""
 
     stat_section = ""
     if is_success:
@@ -552,9 +570,9 @@ def send_restore_notification(
         f"{icon} <b>{title}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📊 <b>Status Restore</b> : <b>{status_str}</b>\n"
-        f"📁 <b>File Backup</b>    : <code>{os.path.basename(target_file)}</code>\n"
-        f"🐬 <b>Tipe Database</b>  : <b>{str(db_type).upper()}</b>\n"
-        f"👤 <b>Otorisasi Admin</b>: <b>{restored_by}</b>\n"
+        f"📁 <b>File Backup</b>    : <code>{esc(os.path.basename(target_file))}</code>\n"
+        f"🐬 <b>Tipe Database</b>  : <b>{esc(str(db_type).upper())}</b>\n"
+        f"👤 <b>Otorisasi Admin</b>: <b>{esc(restored_by)}</b>\n"
         f"⏱️ <b>Waktu Eksekusi</b> : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"{stat_section}"

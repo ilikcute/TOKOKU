@@ -1,3 +1,5 @@
+import re
+import copy
 import tkinter as tk
 from tkinter import ttk, messagebox
 from PIL import ImageTk
@@ -101,7 +103,7 @@ class ReceiptTemplateDialog(StandardModal):
         )
 
         # Load active config or default
-        self.saved_templates = client_config.get("receipt_templates", DEFAULT_RECEIPT_TEMPLATES)
+        self.saved_templates = copy.deepcopy(client_config.get("receipt_templates", DEFAULT_RECEIPT_TEMPLATES))
         active_size = client_config.get("receipt_paper_size", "58mm")
         self.current_template = client_config.get("active_receipt_template", self.saved_templates.get(active_size, DEFAULT_RECEIPT_TEMPLATES["58mm"]))
 
@@ -375,15 +377,21 @@ class ReceiptTemplateDialog(StandardModal):
         is_80mm = t.get("paper_size") == "80mm"
         self.cb_paper_size.current(0 if is_80mm else 1)
         
+        # 🛡️ Temuan 3: Prioritaskan profil toko stasiun dari client_config agar struk selaras
+        cur_store_name = client_config.get("store_name") or t.get("store_name", "TOKOKU MINIMARKET")
+        cur_store_addr = client_config.get("store_address") or t.get("header_address", "")
+        cur_store_phone = client_config.get("store_phone") or t.get("header_phone", "")
+        cur_store_npwp = client_config.get("store_npwp") or t.get("header_npwp", "")
+
         self.ent_store_name.delete(0, "end")
-        self.ent_store_name.insert(0, t.get("store_name", client_config.get("store_name", "EMS SOFT")))
+        self.ent_store_name.insert(0, cur_store_name)
         self.ent_address.delete(0, "end")
-        self.ent_address.insert(0, t.get("header_address", client_config.get("store_address", "Jl. Pemuda No. 88, Semarang")))
+        self.ent_address.insert(0, cur_store_addr)
         self.ent_phone.delete(0, "end")
-        self.ent_phone.insert(0, t.get("header_phone", client_config.get("store_phone", "0822-4331-1441")))
+        self.ent_phone.insert(0, cur_store_phone)
         # ⚡ PPN-001 (FASE 3): NPWP toko untuk struk (syarat PKP / PPN keluaran)
         self.ent_npwp.delete(0, "end")
-        self.ent_npwp.insert(0, t.get("header_npwp", client_config.get("store_npwp", "")) or "")
+        self.ent_npwp.insert(0, cur_store_npwp or "")
         
         self.var_trx_no.set(t.get("show_trx_no", True))
         self.var_datetime.set(t.get("show_datetime", True))
@@ -498,24 +506,27 @@ class ReceiptTemplateDialog(StandardModal):
             if col_w + val_margin > 42:
                 val_margin = max(0, 42 - col_w)
 
+        def _clean(val: str) -> str:
+            # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32)
+            return "".join(c for c in (val or "").strip() if ord(c) >= 32 or c in ('\n', '\t'))
+
         return {
             "name": f"Template {size_key}",
             "paper_size": size_key,
             "col_width": col_w,
-            "store_name": self.ent_store_name.get().strip(),
-            "header_address": self.ent_address.get().strip(),
-            "header_phone": self.ent_phone.get().strip(),
-            "header_npwp": self.ent_npwp.get().strip(),
+            "store_name": _clean(self.ent_store_name.get()),
+            "header_address": _clean(self.ent_address.get()),
+            "header_phone": _clean(self.ent_phone.get()),
+            "header_npwp": _clean(self.ent_npwp.get()),
             "show_trx_no": self.var_trx_no.get(),
             "show_datetime": self.var_datetime.get(),
             "show_cashier": self.var_cashier.get(),
             "show_customer": self.var_customer.get(),
-            "large_header": False,
             "show_item_code": self.var_item_code.get(),
             "show_item_discount": self.var_item_discount.get(),
-            "footer_1": self.ent_footer_1.get().strip(),
-            "footer_2": self.ent_footer_2.get().strip(),
-            "footer_3": self.ent_footer_3.get().strip(),
+            "footer_1": _clean(self.ent_footer_1.get()),
+            "footer_2": _clean(self.ent_footer_2.get()),
+            "footer_3": _clean(self.ent_footer_3.get()),
             "show_barcode": self.var_barcode.get(),
             "auto_cut": self.var_autocut.get(),
             "left_margin": val_margin
@@ -525,20 +536,55 @@ class ReceiptTemplateDialog(StandardModal):
         form_data = self._get_current_form_data()
         size_key = form_data["paper_size"]
 
+        # 🛡️ Temuan 5: Validasi nama toko wajib diisi
+        if not form_data["store_name"]:
+            messagebox.showwarning(
+                "Validasi Gagal",
+                "Nama Toko / Usaha pada nota wajib diisi!",
+                parent=self
+            )
+            return
+
+        # 🛡️ Temuan 5: Validasi format NPWP jika diisi
+        if form_data.get("header_npwp"):
+            digits_only = re.sub(r'\D', '', form_data["header_npwp"])
+            if len(digits_only) not in (15, 16):
+                messagebox.showwarning(
+                    "Format NPWP Tidak Valid",
+                    "Format NPWP Toko harus terdiri dari 15 atau 16 digit angka!\n"
+                    "(Contoh: 01.234.567.8-091.000)",
+                    parent=self
+                )
+                return
+
         if not hasattr(self, "saved_templates") or not isinstance(self.saved_templates, dict):
-            self.saved_templates = DEFAULT_RECEIPT_TEMPLATES.copy()
+            self.saved_templates = copy.deepcopy(DEFAULT_RECEIPT_TEMPLATES)
 
         self.saved_templates[size_key] = form_data
 
-        # Update client_config
+        # Update client_config (termasuk identitas stasiun agar tetap SSOT selaras)
         client_config["receipt_paper_size"] = size_key
         client_config["active_receipt_template"] = form_data
         client_config["receipt_templates"] = self.saved_templates
+        client_config["store_name"] = form_data["store_name"]
+        client_config["store_address"] = form_data["header_address"]
+        client_config["store_phone"] = form_data["header_phone"]
+        client_config["store_npwp"] = form_data["header_npwp"]
+
         if hasattr(self, "cb_printer_name"):
             selected_printer = self.cb_printer_name.get().strip()
             if selected_printer and selected_printer != "Default Windows Printer":
                 client_config["printer_name"] = selected_printer
-        save_client_config(client_config)
+
+        # 🛡️ Temuan 1: Verifikasi penulisan file config berhasil
+        if not save_client_config(client_config):
+            messagebox.showerror(
+                "Gagal Menyimpan",
+                "Gagal menyimpan konfigurasi template nota ke file station_config.json!\n\n"
+                "Periksa hak akses tulis (write permissions) atau ruang penyimpanan disk komputer ini.",
+                parent=self
+            )
+            return
 
         messagebox.showinfo(
             "Template Tersimpan",
@@ -569,7 +615,7 @@ class ReceiptTemplateDialog(StandardModal):
         success, msg = print_receipt_silent(
             receipt_text,
             printer_name=target_p,
-            open_drawer=True,
+            open_drawer=False,  # 🛡️ Temuan 4: Tes cetak TIDAK membuka laci kasir
             auto_cut=form_data.get("auto_cut", True),
             print_barcode=form_data.get("show_barcode", True)
         )
