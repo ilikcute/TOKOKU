@@ -952,6 +952,25 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="sqlite"
         ),
+        MigrationStep(
+            "MIG-179",
+            "Add buy_price and subtotal to purchase_request_details",
+            """
+            ALTER TABLE purchase_request_details
+                ADD COLUMN buy_price DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                ADD COLUMN subtotal DECIMAL(15,2) NOT NULL DEFAULT 0.00;
+            """
+        ),
+        MigrationStep(
+            "MIG-180",
+            "Modify purchase_request_details quantities to DECIMAL(12, 3)",
+            """
+            ALTER TABLE purchase_request_details
+                MODIFY COLUMN requested_qty DECIMAL(12, 3) NOT NULL,
+                MODIFY COLUMN approved_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;
+            """,
+            dialect="mysql"
+        ),
     ]
     return steps
 

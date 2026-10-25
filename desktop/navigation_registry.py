@@ -1,7 +1,7 @@
 """
 Navigation & Permission Registry (Single Source of Truth)
 Memusatkan seluruh konfigurasi hak akses (RBAC), judul header, menu cascade,
-routing view, dan navigasi sidebar untuk seluruh modul antarmuka TOKOKU POS Kasir Desktop.
+routing view, serta aturan pintasan Quick Action Dashboard (SSOT RBAC) untuk seluruh modul antarmuka TOKOKU POS Kasir Desktop.
 """
 
 import importlib
@@ -188,8 +188,8 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "tab": "inventory",
         "sidebar": {
             "order": 7,
-            "title": "STOK & INVENTORI",
-            "icon": "📦",
+            "title": "STOK OPNAME (KKSO)",
+            "icon": "📋",
             "action": "inventory"
         },
         "view": {
@@ -210,6 +210,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["master_products"],
         "category": "Master Data",
         "tab": "master_products",
+        "sidebar": {
+            "order": 5,
+            "title": "MASTER PRODUK",
+            "icon": "📦",
+            "action": "master_products"
+        },
         "view": {
             "header_title": "MASTER DATA PRODUK",
             "module": "desktop.views.master_product_view",
@@ -294,6 +300,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["master_promos"],
         "category": "Master Data",
         "tab": "master_promos",
+        "sidebar": {
+            "order": 8,
+            "title": "PEMBUATAN PROMOSI",
+            "icon": "🏷️",
+            "action": "master_promos"
+        },
         "view": {
             "header_title": "MASTER DATA PROMOSI & DISKON",
             "module": "desktop.views.master_promo_view",
@@ -368,6 +380,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
         "category": "Pembelian",
         "tab": "procurement",
+        "sidebar": {
+            "order": 6,
+            "title": "PEMBELIAN & PO",
+            "icon": "📥",
+            "action": "_open_procurement_po"
+        },
         "view": {
             "header_title": "PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "module": "desktop.views.procurement_view",
@@ -468,8 +486,8 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Penjualan",
         "tab": "pos",
         "sidebar": {
-            "order": 3,
-            "title": "PENJUALAN [F1]",
+            "order": 1,
+            "title": "KASIR PENJUALAN [F1]",
             "icon": "🛒",
             "action": "pos"
         },
@@ -487,6 +505,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["pos_return"],
         "category": "Penjualan",
         "tab": "sales_return",
+        "sidebar": {
+            "order": 2,
+            "title": "RETUR PENJUALAN",
+            "icon": "🔄",
+            "action": "open_pos_sales_return"
+        },
         "view": {
             "header_title": "RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "module": "desktop.views.pos_sales_return_view",
@@ -506,8 +530,8 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Tutup Periode",
         "tab": "shift",
         "sidebar": {
-            "order": 10,
-            "title": "SESI SHIFT",
+            "order": 3,
+            "title": "BUKA / TUTUP SHIFT",
             "icon": "⏱️",
             "action": "shift"
         },
@@ -540,8 +564,8 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Tutup Periode",
         "tab": "eod",
         "sidebar": {
-            "order": 11,
-            "title": "TUTUP HARI (EOD)",
+            "order": 4,
+            "title": "TUTUP HARIAN (EOD)",
             "icon": "📊",
             "action": "eod"
         },
@@ -816,7 +840,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 
     # -------------------------------------------------------------------------
-    # Sidebar-specific Composite Items
+    # Quick Action & Shortcut Composite Items
     # -------------------------------------------------------------------------
     "login": {
         "title": "Login / Logout",
@@ -965,13 +989,15 @@ MENU_CASCADES: List[Dict[str, Any]] = [
 
 
 # =============================================================================
-# URUTAN NAVIGASI SIDEBAR RESMI
+# URUTAN PINTASAN QUICK ACTION DASHBOARD RESMI (8 AKSI UTAMA)
 # =============================================================================
-SIDEBAR_ORDER: List[str] = [
-    "login", "dashboard", "pos", "retur_sales", "pembelian",
-    "retur_buy", "inventory", "master_data", "pricetag",
-    "shift", "eod", "keluar"
+DASHBOARD_QUICK_ACTIONS: List[str] = [
+    "pos", "sales_return", "shift", "eod",
+    "master_products", "procurement", "inventory", "master_promos"
 ]
+
+# Kompatibilitas ke belakang untuk test & kode eksisting
+SIDEBAR_ORDER: List[str] = DASHBOARD_QUICK_ACTIONS
 
 
 # =============================================================================
@@ -1010,7 +1036,7 @@ for canonical, defn in TAB_DEFINITIONS.items():
     for alias in defn.get("aliases", []):
         TAB_PERMISSION_MAP[alias] = perms
 
-# 4. SIDEBAR_RULES: Aturan izin tombol sidebar (diambil langsung dari FEATURE_REGISTRY)
+# 4. SIDEBAR_RULES: Aturan izin pintasan Quick Action (diambil langsung dari FEATURE_REGISTRY)
 SIDEBAR_RULES: Dict[str, Optional[List[str]]] = {
     item: FEATURE_REGISTRY[item].get("sidebar", {}).get("perm", FEATURE_REGISTRY[item].get("perm"))
     for item in SIDEBAR_ORDER

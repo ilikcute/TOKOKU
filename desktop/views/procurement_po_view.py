@@ -1,7 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import timedelta
+import uuid
+from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -62,6 +63,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel
 )
 from desktop.views.view_mixins import SupplierResolverMixin
+from desktop.views.modal_helper import show_error
 
 
 class ProcurementPOView(SupplierResolverMixin, tk.Frame):
@@ -133,6 +135,12 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
 
+        self.btn_cancel_po = create_btn_danger(
+            tb_r1, text="Batalkan PO", command=self.cancel_selected_po, size="sm"
+        )
+        self.btn_cancel_po.pack(side="left", padx=SP_4)
+        self.btn_cancel_po.configure(state="disabled")
+
         # Row 2: Filter Pencarian & Status
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
@@ -156,7 +164,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
         self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
+        self.ent_search_po.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search_po)
 
         btn_reset_po = create_btn_secondary(tb_r2, text="↺ Reset", command=self._reset_po_filters, size="sm")
@@ -213,6 +221,46 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             self.btn_view.configure(state=st)
         if hasattr(self, "btn_print") and self.btn_print.winfo_exists():
             self.btn_print.configure(state=st)
+        if hasattr(self, "btn_cancel_po") and self.btn_cancel_po.winfo_exists():
+            self.btn_cancel_po.configure(state=st)
+
+    def _on_search_key(self, event=None):
+        if hasattr(self, "_search_timer") and self._search_timer:
+            self.after_cancel(self._search_timer)
+        self._search_timer = self.after(300, lambda: self.load_data(reset_page=True))
+
+    def cancel_selected_po(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki hak akses membatalkan PO ('purchase_order').", parent=self)
+            return
+
+        sel = self.tree_po.selection()
+        if not sel:
+            messagebox.showinfo("Pilih PO", "Pilih baris Purchase Order yang ingin dibatalkan!", parent=self)
+            return
+        po_id = int(sel[0])
+        po = next((p for p in self.po_list if p["id"] == po_id), None)
+        if not po: return
+
+        if po.get("status") == "CANCELLED":
+            messagebox.showinfo("Informasi", f"PO '{po['po_no']}' sudah berstatus CANCELLED (Dibatalkan).", parent=self)
+            return
+        if po.get("status") not in ("ORDERED",):
+            messagebox.showwarning("Peringatan", f"PO '{po['po_no']}' berstatus '{po.get('status')}' dan tidak dapat dibatalkan!", parent=self)
+            return
+        if po.get("bpb_no") and po.get("bpb_no") != "-":
+            messagebox.showwarning("Peringatan", f"PO '{po['po_no']}' sudah memiliki dokumen penerimaan barang (BPB), tidak dapat dibatalkan!", parent=self)
+            return
+
+        if messagebox.askyesno("Konfirmasi Batalkan PO", f"Yakin ingin membatalkan Purchase Order '{po['po_no']}'?\n\nJika PO ini merujuk ke PR, status PR akan dipulihkan kembali ke APPROVED.", parent=self):
+            def _task():
+                return api_client.cancel_purchase_order(po_id, reason="Dibatalkan oleh operator via aplikasi")
+
+            def _on_done(res):
+                messagebox.showinfo("Sukses", res["message"], parent=self)
+                self.load_data()
+
+            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Membatalkan PO", err, parent=self), root=self)
 
     def _reset_po_filters(self):
         self.cb_po_filter.set("ALL")
@@ -269,15 +317,22 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         status_param = flt if flt and flt != "ALL" else None
 
         def _task():
-            # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                f_po = pool.submit(
-                    api_client.get_purchase_orders,
+            # Jika suppliers sudah dimuat sebelumnya, hindari request ganda ke server
+            if not self.suppliers:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f_po = pool.submit(
+                        api_client.get_purchase_orders,
+                        store_id=store_id, supplier_id=supp_id, status_filter=status_param,
+                        q=q or None, page=page, limit=eff_limit,
+                    )
+                    f_supp = pool.submit(api_client.get_suppliers)
+                    return f_po.result() or {}, f_supp.result() or []
+            else:
+                po_res = api_client.get_purchase_orders(
                     store_id=store_id, supplier_id=supp_id, status_filter=status_param,
                     q=q or None, page=page, limit=eff_limit,
                 )
-                f_supp = pool.submit(api_client.get_suppliers)
-                return f_po.result() or {}, f_supp.result() or []
+                return po_res or {}, self.suppliers
 
         def _on_done(result):
             self.is_loading = False
@@ -313,6 +368,10 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_po_dialog(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki izin (purchase_order) untuk menerbitkan PO!", parent=self)
+            return
+
         dlg = tk.Toplevel(self)
         dlg.title("Penerbitan Purchase Order (PO Supplier)")
 
@@ -406,7 +465,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         lbl_supp_info = tk.Label(r1, text="", font=(FONT_NAME, 8, "italic"), fg=TEXT_INFO, bg=BG_SURFACE_CARD)
         lbl_supp_info.pack(side="left")
 
-        # Row 2: Referensi PR & Estimasi Tgl Kirim (dengan DatePicker)
+        # Row 2: Referensi PR & Estimasi Tgl Kirim & Jatuh Tempo (dengan DatePicker)
         r2 = tk.Frame(card, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=(SP_0, SP_6))
 
@@ -427,8 +486,31 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         )
         btn_exp_cal.pack(side="left", padx=(SP_0, SP_10))
 
+        lbl_due_title = tk.Label(r2, text="Jatuh Tempo *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        ent_due_date = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
+        ent_due_date.insert(0, (get_today_wib() + timedelta(days=30)).strftime("%Y-%m-%d"))
+        btn_due_cal = create_btn_outline(
+            r2, text="Pilih Tgl", size="sm",
+            command=lambda: DatePickerModal(dlg, ent_due_date, ent_due_date.get(), title="Pilih Tanggal Jatuh Tempo")
+        )
+
+        def _on_term_change(e=None):
+            if cb_term.get() == "TEMPO":
+                lbl_due_title.pack(side="left", padx=(SP_6, SP_2))
+                ent_due_date.pack(side="left", padx=(SP_2, SP_2), ipady=3)
+                btn_due_cal.pack(side="left", padx=(SP_0, SP_6))
+            else:
+                lbl_due_title.pack_forget()
+                ent_due_date.pack_forget()
+                btn_due_cal.pack_forget()
+
+        cb_term.bind("<<ComboboxSelected>>", _on_term_change)
+        _on_term_change()
+
         cached_supp_prods = {}
         active_prod_tok = [0]
+        po_items_data = []
+        last_supp_idx = [cb_supp.current()]
 
         def _apply_supplier_products(filtered_prods):
             self.products = filtered_prods
@@ -462,11 +544,6 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 btn_add_itm.configure(state="disabled")
                 return
 
-            in_mem = [p for p in (self.products or []) if p.get("supplier_id") == selected_supp_id]
-            if in_mem:
-                _apply_supplier_products(in_mem)
-                return
-
             if selected_supp_id in cached_supp_prods:
                 _apply_supplier_products(cached_supp_prods[selected_supp_id])
                 return
@@ -480,7 +557,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
             def _fetch_p():
                 st_id = client_config.get("store_id", 1)
-                res = api_client.get_products(store_id=st_id, supplier_id=selected_supp_id, limit=500, include_forecasting=False)
+                res = api_client.get_products(store_id=st_id, supplier_id=selected_supp_id, limit=None, include_forecasting=False)
                 if isinstance(res, dict):
                     return res.get("items") or []
                 elif isinstance(res, list):
@@ -503,6 +580,14 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         _refresh_po_table = None
 
         def _on_supp_change(e=None, from_pr=False):
+            if not from_pr and po_items_data:
+                if not messagebox.askyesno("Ganti Supplier", "Mengubah supplier akan mengosongkan daftar barang PO yang sudah dipilih sebelumnya. Lanjutkan?", parent=dlg):
+                    if last_supp_idx[0] >= 0:
+                        cb_supp.current(last_supp_idx[0])
+                    return
+                po_items_data.clear()
+            last_supp_idx[0] = cb_supp.current()
+
             if cb_supp.get():
                 try:
                     s_id = int(cb_supp.get().split()[0])
@@ -551,7 +636,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
         def _load_approved_prs():
             st_id = client_config.get("store_id", 1)
-            prs = api_client.get_purchase_requests(store_id=st_id, status_filter="APPROVED", limit=100) or []
+            prs = api_client.get_purchase_requests(store_id=st_id, status_filter="APPROVED", limit=None) or []
             if isinstance(prs, dict):
                 return prs.get("items") or []
             elif isinstance(prs, list):
@@ -596,33 +681,34 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 ent_exp_date.delete(0, "end")
                 ent_exp_date.insert(0, req_due)
 
-            # 3. Otomatis muat detail item dan Qty PR ke tabel PO
+            # 3. Otomatis muat detail item dan Qty PR ke tabel PO (dukung desimal & fallback mandiri)
             pr_items = selected_pr.get("items", [])
             if pr_items:
                 po_items_data.clear()
                 for it in pr_items:
                     p_id = it["product_id"]
-                    prod = next((p for p in self.products if p["id"] == p_id), None)
-                    q = int(it.get("approved_qty") or it.get("requested_qty") or 1)
-                    prc = float(it.get("buy_price") or (prod.get("buy_price", 0) if prod else 0))
+                    prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
+                    raw_q = float(it.get("approved_qty") or it.get("requested_qty") or 1.0)
+                    prc = float(it.get("buy_price") or (prod.get("buy_price", 0.0) if prod else 0.0))
                     p_name = it.get("product_name") or (prod.get("name", "Produk") if prod else "Produk")
                     unit = it.get("unit") or (prod.get("unit", "PCS") if prod else "PCS")
-                    moq = int(prod.get("min_order_qty", 1) or 1) if prod else 1
-                    frac = int(prod.get("order_fraction", 1) or 1) if prod else 1
-                    is_taxable = bool(it.get("is_taxable", getattr(prod, "is_taxable", True) if prod else True))
+                    moq = int((prod.get("min_order_qty", 1) if prod else it.get("min_order_qty", 1)) or 1)
+                    frac = int((prod.get("order_fraction", 1) if prod else it.get("order_fraction", 1)) or 1)
+                    is_taxable = bool(it.get("is_taxable", prod.get("is_taxable", True) if prod else True))
 
                     po_items_data.append({
                         "product_id": p_id,
                         "name": p_name,
                         "unit": unit,
-                        "qty": q,
+                        "qty": raw_q,
                         "buy_price": prc,
-                        "subtotal": q * prc,
+                        "subtotal": raw_q * prc,
                         "min_order_qty": moq,
                         "order_fraction": frac,
                         "is_taxable": is_taxable
                     })
-                _refresh_po_table()
+                if _refresh_po_table is not None:
+                    _refresh_po_table()
 
         cb_pr_ref.bind("<<ComboboxSelected>>", _on_pr_ref_select)
 
@@ -675,8 +761,6 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                     ent_qty.delete(0, "end")
                     ent_qty.insert(0, str(max(1, moq)))
         cb_prod.bind("<<ComboboxSelected>>", _on_prod_select)
-
-        po_items_data = []
 
         def _add_po_item():
             if not cb_prod.get() or cb_prod.get().startswith("("): return
@@ -949,13 +1033,14 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 is_taxable = bool(it.get("is_taxable", True))
                 if is_pkp and is_taxable:
                     dpp += it_sub
-                    tax_amount += it_sub * (tax_rate / 100.0)
+                    tax_amount += round(it_sub * (tax_rate / 100.0), 2)
 
                 tax_badge = ""
                 if is_pkp:
                     tax_badge = " (PPN)" if is_taxable else " (Bebas PPN)"
+                q_disp = int(it["qty"]) if it["qty"] == int(it["qty"]) else it["qty"]
                 tree_po_items.insert("", "end", iid=str(idx), values=(
-                    idx + 1, f"{it['name']}{tax_badge}", f"{it['qty']} {it['unit']}",
+                    idx + 1, f"{it['name']}{tax_badge}", f"{q_disp} {it['unit']}",
                     format_rupiah(it["buy_price"]), format_rupiah(it["subtotal"])
                 ), tags=(get_zebra_tag(idx),))
 
@@ -975,6 +1060,35 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 messagebox.showerror("Error", "Pilih Supplier tujuan!", parent=dlg)
                 return
 
+            exp_d = ent_exp_date.get().strip()
+            if not exp_d:
+                messagebox.showerror("Error", "Tanggal estimasi pengiriman wajib diisi!", parent=dlg)
+                return
+            try:
+                exp_dt = datetime.strptime(exp_d, "%Y-%m-%d").date()
+                if exp_dt < get_today_wib():
+                    messagebox.showerror("Error", "Tanggal estimasi pengiriman tidak boleh di masa lampau!", parent=dlg)
+                    return
+            except ValueError:
+                messagebox.showerror("Error", "Format tanggal estimasi pengiriman tidak valid (harus YYYY-MM-DD)!", parent=dlg)
+                return
+
+            due_d = None
+            term_val = cb_term.get()
+            if term_val == "TEMPO":
+                due_d = ent_due_date.get().strip()
+                if not due_d:
+                    messagebox.showerror("Error", "Tanggal jatuh tempo wajib diisi untuk termin TEMPO!", parent=dlg)
+                    return
+                try:
+                    due_dt = datetime.strptime(due_d, "%Y-%m-%d").date()
+                    if due_dt < get_today_wib():
+                        messagebox.showerror("Error", "Tanggal jatuh tempo tidak boleh di masa lampau!", parent=dlg)
+                        return
+                except ValueError:
+                    messagebox.showerror("Error", "Format tanggal jatuh tempo tidak valid (harus YYYY-MM-DD)!", parent=dlg)
+                    return
+
             supp_id = int(cb_supp.get().split()[0])
             pr_id = int(cb_pr_ref.get().split()[0]) if cb_pr_ref.current() > 0 else None
 
@@ -989,10 +1103,12 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": supp_id,
                 "request_id": pr_id,
-                "expected_delivery_date": ent_exp_date.get().strip(),
-                "payment_term": cb_term.get(),
+                "expected_delivery_date": exp_d,
+                "payment_term": term_val,
+                "payment_due_date": due_d,
+                "idempotency_key": uuid.uuid4().hex,
                 "tax_percent": tax_rate,
-                "notes": f"PO Pengadaan Toko ({cb_term.get()})",
+                "notes": f"PO Pengadaan Toko ({term_val})",
                 "items": [{"product_id": it["product_id"], "ordered_qty": it["qty"], "buy_price": it["buy_price"]} for it in po_items_data]
             }
 
@@ -1050,7 +1166,9 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         txt += f"{'PRODUK':<22} {'QTY':>6} {'HARGA':>10} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"
         for it in po.get("items", []):
-            q_str = f"{it.get('ordered_qty', 0)} {it.get('unit', '')}".strip()
+            raw_q = float(it.get('ordered_qty', 0) or 0)
+            q_disp = int(raw_q) if raw_q == int(raw_q) else raw_q
+            q_str = f"{q_disp} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:20]:<22} {q_str:>6} {it.get('buy_price', 0):>10,.0f} {it.get('subtotal', 0):>10,.0f}\n"
         txt += "-" * 50 + "\n"
         txt += f"Subtotal      : {format_rupiah(subtotal):>34}\n"
@@ -1060,7 +1178,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         txt += f"GRAND TOTAL   : {format_rupiah(g_total):>34}\n"
         txt += "==================================================\n"
         txt += "Harap kirim barang sesuai spesifikasi di atas.\n"
-        ReceiptDialog(self, f"Surat Pesanan PO {po['po_no']}", txt)
+        ReceiptDialog(self, f"Surat Pesanan PO {po['po_no']}", txt, open_drawer=False)
 
     def view_selected_po_details(self):
         sel = self.tree_po.selection()
@@ -1224,12 +1342,14 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         # Rekapan Summary Box
         items = po.get("items", [])
         total_items_count = len(items)
-        total_qty = sum(int(it.get("ordered_qty", 0) or 0) for it in items)
+        total_qty = sum(float(it.get("ordered_qty", 0) or 0) for it in items)
+        total_qty_disp = int(total_qty) if total_qty == int(total_qty) else total_qty
         unit_counts = {}
         for it in items:
             u = it.get("unit", "PCS")
-            unit_counts[u] = unit_counts.get(u, 0) + int(it.get("ordered_qty", 0) or 0)
-        unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
+            raw_q = float(it.get("ordered_qty", 0) or 0)
+            unit_counts[u] = unit_counts.get(u, 0.0) + raw_q
+        unit_summary_str = ", ".join([f"{int(qty) if qty == int(qty) else qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty_disp} Unit"
 
         subtotal_val = float(po.get('subtotal') or sum(float(it.get('subtotal', 0) or 0) for it in items))
         dpp_val = float(po.get('dpp', 0) or 0)
@@ -1286,7 +1406,9 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         sb_dtl_y.pack(side="right", fill="y")
 
         for idx, it in enumerate(items):
-            qty_str = f"{it.get('ordered_qty', 0)} {it.get('unit', 'PCS')}"
+            raw_q = float(it.get('ordered_qty', 0) or 0)
+            q_disp = int(raw_q) if raw_q == int(raw_q) else raw_q
+            qty_str = f"{q_disp} {it.get('unit', 'PCS')}"
             tree_dtl.insert("", "end", values=(
                 idx + 1,
                 it.get("barcode", "-"),

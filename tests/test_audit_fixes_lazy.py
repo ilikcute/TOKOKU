@@ -3313,5 +3313,826 @@ def test_atomic_category_update_with_apply_to_products():
             db.rollback()
 
 
+def test_procurement_pr_audit_fixes():
+    """Memverifikasi perbaikan audit PR: desimal qty, snapshot harga, validasi tgl lampau, kalkulasi approval, dan proteksi PO."""
+    from fastapi import HTTPException
+    from app.models import Product, Supplier, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum, PurchaseOrder
+    from app.routers.procurement_router import create_purchase_request, approve_purchase_request, create_purchase_order
+    from app.schemas import PRCreateSchema, PRItemSchema, PRApprovalSchema, POCreateSchema, POItemSchema
+    from app.utils.timezone import get_today_wib
+    from datetime import timedelta
+
+    db = next(get_db())
+    today = get_today_wib()
+
+    class MockUser:
+        id = 1
+        username = "admin_procure"
+        full_name = "Admin Procure"
+        class role:
+            name = "Admin"
+            permissions = '["purchase_request", "purchase_request_approval", "purchase_order"]'
+
+    # Setup supplier dan produk
+    supp = Supplier(code=f"SUP-PR-{int(datetime.now().timestamp())}", name="Supplier PR Test", phone="081223344", is_pkp=True)
+    db.add(supp)
+    db.commit()
+    db.refresh(supp)
+
+    prod = Product(
+        code=f"PRD-PR-{int(datetime.now().timestamp())}",
+        sku=f"SKU-PR-{int(datetime.now().timestamp())}",
+        barcode=f"BC-PR-{int(datetime.now().timestamp())}",
+        name="Beras Curah Uji PR",
+        buy_price=Decimal("15000.00"),
+        sell_price=Decimal("18000.00"),
+        unit="KG",
+        supplier_id=supp.id,
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    pr_id = None
+    try:
+        # 1. Validasi penolakan tanggal lampau
+        past_date = (today - timedelta(days=2)).strftime("%Y-%m-%d")
+        payload_invalid_date = PRCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            required_date=past_date,
+            items=[PRItemSchema(product_id=prod.id, requested_qty=2.5, buy_price=15000.0)]
+        )
+        try:
+            create_purchase_request(payload=payload_invalid_date, current_user=MockUser(), db=db)
+            assert False, "PR harus menolak tanggal lampau!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "masa lampau" in exc.detail or "masa lalu" in exc.detail
+
+        # 2. Pembuatan PR dengan kuantitas desimal & snapshot harga beli
+        future_date = (today + timedelta(days=5)).strftime("%Y-%m-%d")
+        payload_valid = PRCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            required_date=future_date,
+            tax_percent=12.0,
+            items=[PRItemSchema(product_id=prod.id, requested_qty=2.5, buy_price=15000.0)]
+        )
+        res_create = create_purchase_request(payload=payload_valid, current_user=MockUser(), db=db)
+        pr_id = res_create["id"]
+        assert pr_id is not None
+
+        # Verifikasi persistensi detail desimal & snapshot subtotal
+        pr_obj = db.query(PurchaseRequest).filter(PurchaseRequest.id == pr_id).first()
+        assert pr_obj.status == PRStatusEnum.PENDING
+        assert len(pr_obj.details) == 1
+        det = pr_obj.details[0]
+        assert float(det.requested_qty) == 2.5
+        assert float(det.buy_price) == 15000.00
+        assert float(det.subtotal) == 37500.00 # 2.5 * 15.000
+        assert float(pr_obj.subtotal) == 37500.00
+
+        # 3. Proteksi PO: tidak boleh membuat PO dari PR yang belum APPROVED
+        po_payload = POCreateSchema(
+            request_id=pr_id,
+            store_id=1,
+            supplier_id=supp.id,
+            items=[POItemSchema(product_id=prod.id, ordered_qty=2.5, buy_price=15000.0)]
+        )
+        try:
+            create_purchase_order(payload=po_payload, current_user=MockUser(), db=db)
+            assert False, "PO harus menolak PR yang belum berstatus APPROVED!"
+        except HTTPException as exc_po:
+            assert exc_po.status_code == 400
+            assert "APPROVED" in exc_po.detail
+
+        # 4. Approval PR dengan penyesuaian kuantitas (disetujui 2.0 KG dari 2.5 KG)
+        approval_payload = PRApprovalSchema(
+            status="APPROVED",
+            approved_items=[{"product_id": prod.id, "approved_qty": 2.0}]
+        )
+        approve_purchase_request(request_id=pr_id, payload=approval_payload, current_user=MockUser(), db=db)
+
+        # Verifikasi rekalkulasi total pada PR setelah disetujui 2.0 KG
+        db.refresh(pr_obj)
+        db.refresh(det)
+        assert pr_obj.status == PRStatusEnum.APPROVED
+        assert float(det.approved_qty) == 2.0
+        assert float(det.subtotal) == 30000.00 # 2.0 * 15.000
+        assert float(pr_obj.subtotal) == 30000.00
+        assert float(pr_obj.dpp) == 30000.00
+        assert float(pr_obj.tax_amount) == 3600.00 # 12% dari 30.000
+        assert float(pr_obj.grand_total) == 33600.00
+
+    finally:
+        # Cleanup data uji
+        if pr_id:
+            db.query(PurchaseRequestDetail).filter(PurchaseRequestDetail.request_id == pr_id).delete()
+            db.query(PurchaseRequest).filter(PurchaseRequest.id == pr_id).delete()
+        db.delete(prod)
+        db.delete(supp)
+        db.commit()
+
+
+def test_procurement_po_audit_fixes():
+    """Memastikan seluruh perbaikan audit pada Purchase Order (PO):
+    1. Validasi tanggal kirim & jatuh tempo masa lampau.
+    2. Validasi kesesuaian produk dengan supplier terpilih.
+    3. Endpoint detail PO get_purchase_order_detail & format desimal.
+    4. Pembatalan PO cancel_purchase_order dan pengembalian status PR ke APPROVED.
+    """
+    from fastapi import HTTPException
+    from datetime import date, timedelta
+    from app.routers.procurement_router import (
+        create_purchase_order, get_purchase_order_detail, cancel_purchase_order,
+        create_purchase_request, approve_purchase_request
+    )
+    from app.schemas import POCreateSchema, POItemSchema, PRCreateSchema, PRItemSchema, PRApprovalSchema
+    from app.models import (
+        Supplier, Product, PurchaseOrder, PurchaseOrderDetail, POStatusEnum,
+        PurchaseRequest, PurchaseRequestDetail, PRStatusEnum
+    )
+
+    db = next(get_db())
+    today = date.today()
+
+    class MockUser:
+        id = 1
+        username = "admin"
+        full_name = "Admin Tester"
+        class role:
+            name = "Super Admin"
+            permissions = None
+
+    ts = int(datetime.now().timestamp())
+    supp_a = Supplier(code=f"SUPP-A-{ts}", name=f"Supplier A {ts}", is_pkp=True)
+    supp_b = Supplier(code=f"SUPP-B-{ts}", name=f"Supplier B {ts}", is_pkp=False)
+    db.add_all([supp_a, supp_b])
+    db.flush()
+
+    prod_a = Product(
+        barcode=f"BAR-A-{ts}",
+        name=f"Produk A {ts}",
+        sku=f"SKU-A-{ts}",
+        supplier_id=supp_a.id,
+        buy_price=20000.0,
+        sell_price=30000.0,
+        unit="KG"
+    )
+    prod_b = Product(
+        barcode=f"BAR-B-{ts}",
+        name=f"Produk B {ts}",
+        sku=f"SKU-B-{ts}",
+        supplier_id=supp_b.id,
+        buy_price=10000.0,
+        sell_price=15000.0,
+        unit="PCS"
+    )
+    db.add_all([prod_a, prod_b])
+    db.commit()
+
+    po_id = None
+    pr_id = None
+    try:
+        # Buat PR disetujui untuk diuji referensinya
+        pr_payload = PRCreateSchema(
+            store_id=1,
+            supplier_id=supp_a.id,
+            required_date=(today + timedelta(days=5)).strftime("%Y-%m-%d"),
+            tax_percent=12.0,
+            items=[PRItemSchema(product_id=prod_a.id, requested_qty=3.5, buy_price=20000.0)]
+        )
+        pr_res = create_purchase_request(payload=pr_payload, current_user=MockUser(), db=db)
+        pr_id = pr_res["id"]
+        approve_purchase_request(
+            request_id=pr_id,
+            payload=PRApprovalSchema(status="APPROVED", approved_items=[{"product_id": prod_a.id, "approved_qty": 3.5}]),
+            current_user=MockUser(),
+            db=db
+        )
+
+        # 1. Validasi tanggal kirim di masa lampau
+        past_date = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+        future_date = (today + timedelta(days=4)).strftime("%Y-%m-%d")
+        invalid_po_date = POCreateSchema(
+            store_id=1,
+            supplier_id=supp_a.id,
+            request_id=pr_id,
+            expected_delivery_date=past_date,
+            items=[POItemSchema(product_id=prod_a.id, ordered_qty=3.5, buy_price=20000.0)]
+        )
+        try:
+            create_purchase_order(payload=invalid_po_date, current_user=MockUser(), db=db)
+            assert False, "PO harus menolak tanggal pengiriman masa lampau!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "masa lampau" in exc.detail or "masa lalu" in exc.detail
+
+        # 2. Validasi tanggal jatuh tempo di masa lampau untuk TEMPO
+        invalid_po_due = POCreateSchema(
+            store_id=1,
+            supplier_id=supp_a.id,
+            request_id=pr_id,
+            expected_delivery_date=future_date,
+            payment_term="TEMPO",
+            payment_due_date=past_date,
+            items=[POItemSchema(product_id=prod_a.id, ordered_qty=3.5, buy_price=20000.0)]
+        )
+        try:
+            create_purchase_order(payload=invalid_po_due, current_user=MockUser(), db=db)
+            assert False, "PO harus menolak tanggal jatuh tempo masa lampau!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "masa lampau" in exc.detail or "masa lalu" in exc.detail
+
+        # 3. Validasi mismatch supplier produk (pesan produk supplier B ke supplier A)
+        invalid_po_supp = POCreateSchema(
+            store_id=1,
+            supplier_id=supp_a.id,
+            expected_delivery_date=future_date,
+            items=[POItemSchema(product_id=prod_b.id, ordered_qty=5.0, buy_price=10000.0)]
+        )
+        try:
+            create_purchase_order(payload=invalid_po_supp, current_user=MockUser(), db=db)
+            assert False, "PO harus menolak produk dari supplier lain!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "tidak cocok dengan Supplier" in exc.detail or "dipasok oleh" in exc.detail
+
+        # 4. Pembuatan PO valid dari PR dengan kuantitas desimal
+        valid_po = POCreateSchema(
+            store_id=1,
+            supplier_id=supp_a.id,
+            request_id=pr_id,
+            expected_delivery_date=future_date,
+            payment_term="TEMPO",
+            payment_due_date=(today + timedelta(days=30)).strftime("%Y-%m-%d"),
+            tax_percent=12.0,
+            idempotency_key=f"idemp-{ts}",
+            items=[POItemSchema(product_id=prod_a.id, ordered_qty=3.5, buy_price=20000.0)]
+        )
+        res_po = create_purchase_order(payload=valid_po, current_user=MockUser(), db=db)
+        po_id = res_po["id"]
+        assert po_id is not None
+
+        # Verifikasi PR status terupdate menjadi CONVERTED_TO_PO
+        pr_in_db = db.query(PurchaseRequest).filter(PurchaseRequest.id == pr_id).first()
+        assert pr_in_db.status == PRStatusEnum.CONVERTED_TO_PO
+
+        # 5. Uji Endpoint get_purchase_order_detail
+        po_detail = get_purchase_order_detail(order_id=po_id, current_user=MockUser(), db=db)
+        assert po_detail["id"] == po_id
+        assert po_detail["supplier_name"] == supp_a.name
+        assert len(po_detail["items"]) == 1
+        it_dtl = po_detail["items"][0]
+        assert it_dtl["ordered_qty"] == 3.5
+        assert it_dtl["buy_price"] == 20000.0
+        assert it_dtl["subtotal"] == 70000.0 # 3.5 * 20.000
+        assert po_detail["subtotal"] == 70000.0
+        assert po_detail["tax_amount"] == 8400.0 # 12% dari 70.000
+        assert po_detail["grand_total"] == 78400.0
+
+        # 6. Uji Pembatalan PO dan Rollback PR
+        cancel_res = cancel_purchase_order(order_id=po_id, payload={"reason": "Dibatalkan tes otomatis"}, current_user=MockUser(), db=db)
+        assert "berhasil dibatalkan" in cancel_res["message"]
+
+        po_cancelled = db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).first()
+        assert po_cancelled.status == POStatusEnum.CANCELLED
+
+        # Verifikasi PR otomatis dikembalikan ke status APPROVED
+        db.refresh(pr_in_db)
+        assert pr_in_db.status == PRStatusEnum.APPROVED
+
+        # 7. Membatalkan PO yang sudah CANCELLED mengembalikan respons idempoten
+        cancel_idemp = cancel_purchase_order(order_id=po_id, current_user=MockUser(), db=db)
+        assert "sudah berstatus DIBATALKAN" in cancel_idemp["message"]
+
+        # 8. Membatalkan PO dengan status selain ORDERED (misal RECEIVED) ditolak (HTTP 400)
+        po_cancelled.status = POStatusEnum.RECEIVED
+        db.flush()
+        try:
+            cancel_purchase_order(order_id=po_id, current_user=MockUser(), db=db)
+            assert False, "PO berstatus RECEIVED tidak boleh dibatalkan!"
+        except HTTPException as exc_cancel:
+            assert exc_cancel.status_code == 400
+            assert "ORDERED" in exc_cancel.detail or "RECEIVED" in exc_cancel.detail
+
+    finally:
+        # Cleanup
+        if po_id:
+            db.query(PurchaseOrderDetail).filter(PurchaseOrderDetail.po_id == po_id).delete()
+            db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).delete()
+        if pr_id:
+            db.query(PurchaseRequestDetail).filter(PurchaseRequestDetail.request_id == pr_id).delete()
+            db.query(PurchaseRequest).filter(PurchaseRequest.id == pr_id).delete()
+        db.delete(prod_a)
+        db.delete(prod_b)
+        db.delete(supp_a)
+        db.delete(supp_b)
+        db.commit()
+
+
+def test_procurement_gr_audit_fixes():
+    """Memastikan seluruh perbaikan audit pada alur BPB (Penerimaan Barang Supplier) berjalan dengan benar."""
+    import time
+    from datetime import timedelta
+    from decimal import Decimal
+    from fastapi import HTTPException
+    from app.routers.procurement_router import (
+        create_purchase_order, create_goods_receipt, get_goods_receipt_detail
+    )
+    from app.schemas import (
+        POCreateSchema, POItemSchema, GoodsReceiptCreateSchema, ReceiptItemSchema
+    )
+    from app.models import (
+        Supplier, Product, ProductStock, PurchaseOrder, PurchaseOrderDetail,
+        GoodsReceipt, GoodsReceiptDetail, AccountsPayable, StockMovement,
+        POStatusEnum, MovementTypeEnum, DebtStatusEnum
+    )
+    from app.database import get_db
+    from desktop.locale_id import get_today_wib
+
+    db = next(get_db())
+    class MockUser:
+        id = 1
+        username = "admin"
+        full_name = "Admin Tester"
+        class role:
+            name = "Admin"
+
+    ts = int(time.time())
+    today = get_today_wib()
+
+    supp = Supplier(
+        code=f"SUPP-BPB-{ts}",
+        name=f"Supplier BPB Test {ts}",
+        contact_person="Budi Supplier",
+        phone="08123456789",
+        address="Jl. Gudang No. 1",
+        is_pkp=1
+    )
+    db.add(supp)
+    db.flush()
+
+    prod = Product(
+        name=f"Produk BPB Test {ts}",
+        sku=f"SKU-BPB-{ts}",
+        barcode=f"BC-BPB-{ts}",
+        buy_price=Decimal("15000.00"),
+        sell_price=Decimal("20000.00"),
+        unit="PCS",
+        supplier_id=supp.id,
+        is_active=True
+    )
+    db.add(prod)
+    db.flush()
+
+    # Initial stock
+    p_stock = ProductStock(
+        product_id=prod.id,
+        warehouse_store_id=1,
+        rack_shelf_id=None,
+        stock_qty=Decimal("10.000")
+    )
+    db.add(p_stock)
+    db.flush()
+
+    # Create PO with ordered_qty = 10.0
+    po_payload = POCreateSchema(
+        store_id=1,
+        supplier_id=supp.id,
+        order_date=today.strftime("%Y-%m-%d"),
+        expected_delivery_date=(today + timedelta(days=3)).strftime("%Y-%m-%d"),
+        payment_term="TEMPO",
+        payment_due_date=(today + timedelta(days=30)).strftime("%Y-%m-%d"),
+        tax_percent=12.0,
+        items=[POItemSchema(product_id=prod.id, ordered_qty=10.0, buy_price=15000.0)]
+    )
+    po_res = create_purchase_order(payload=po_payload, current_user=MockUser(), db=db)
+    po_id = po_res["id"]
+
+    gr_id_1 = None
+    gr_id_2 = None
+    try:
+        # 1. Validasi tanggal di masa depan ditolak (HTTP 400)
+        tomorrow = (today + timedelta(days=1)).strftime("%Y-%m-%d")
+        inv_future_bpb = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=tomorrow,
+            delivery_note_no="SJ-FUTURE-01",
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=5.0, buy_price=15000.0)]
+        )
+        try:
+            create_goods_receipt(payload=inv_future_bpb, current_user=MockUser(), db=db)
+            assert False, "BPB dengan tanggal masa depan harus ditolak!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "tidak boleh di masa depan" in exc.detail
+
+        # 2. Validasi tanggal lebih awal dari tanggal order PO ditolak (HTTP 400)
+        yesterday = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+        inv_past_bpb = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=yesterday,
+            delivery_note_no="SJ-PAST-01",
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=5.0, buy_price=15000.0)]
+        )
+        try:
+            create_goods_receipt(payload=inv_past_bpb, current_user=MockUser(), db=db)
+            assert False, "BPB sebelum tanggal PO harus ditolak!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "tidak boleh mendahului tanggal PO" in exc.detail
+
+        # 3. Validasi nomor surat jalan kosong ditolak (HTTP 400)
+        inv_sj_bpb = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=today.strftime("%Y-%m-%d"),
+            delivery_note_no="   ",
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=5.0, buy_price=15000.0)]
+        )
+        try:
+            create_goods_receipt(payload=inv_sj_bpb, current_user=MockUser(), db=db)
+            assert False, "BPB tanpa surat jalan harus ditolak!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "Surat Jalan" in exc.detail
+
+        # 4. Validasi duplikat item line yang secara kumulatif melebihi sisa PO ditolak (HTTP 400)
+        # Sisa PO = 10, jika ada 2 baris masing-masing 6.0 (total 12.0) harus ditolak
+        dup_bpb = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=today.strftime("%Y-%m-%d"),
+            delivery_note_no="SJ-DUP-01",
+            items=[
+                ReceiptItemSchema(product_id=prod.id, received_qty=6.0, buy_price=15000.0),
+                ReceiptItemSchema(product_id=prod.id, received_qty=6.0, buy_price=15000.0),
+            ]
+        )
+        try:
+            create_goods_receipt(payload=dup_bpb, current_user=MockUser(), db=db)
+            assert False, "Baris duplikat melebihi sisa PO harus ditolak!"
+        except HTTPException as exc:
+            assert exc.status_code == 400
+            assert "melebihi sisa PO" in exc.detail
+
+        # 5. Penerimaan Parsial (BPB 1: terima 4.0 unit)
+        idemp_key_1 = f"idemp-bpb1-{ts}"
+        valid_bpb_1 = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=today.strftime("%Y-%m-%d"),
+            delivery_note_no="SJ-PARSIAL-01",
+            tax_percent=12.0,
+            idempotency_key=idemp_key_1,
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=4.0, buy_price=15000.0)]
+        )
+        res_bpb_1 = create_goods_receipt(payload=valid_bpb_1, current_user=MockUser(), db=db)
+        gr_id_1 = res_bpb_1["id"]
+        assert gr_id_1 is not None
+
+        # Idempotency check: submit ulang dengan key sama
+        res_bpb_1_dup = create_goods_receipt(payload=valid_bpb_1, current_user=MockUser(), db=db)
+        assert res_bpb_1_dup["id"] == gr_id_1
+
+        # Cek status PO setelah parsial (PARTIAL_RECEIVED)
+        po_db = db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).first()
+        assert po_db.status == POStatusEnum.PARTIAL_RECEIVED
+
+        # Cek stok bertambah dari 10.0 menjadi 14.0
+        db.refresh(p_stock)
+        assert float(p_stock.stock_qty) == 14.0
+
+        # Cek Akun Utang Usaha (AccountsPayable) terbuat untuk termin TEMPO
+        ap_1 = db.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr_id_1).first()
+        assert ap_1 is not None
+        assert ap_1.status == DebtStatusEnum.UNPAID
+        assert float(ap_1.total_amount) == 67200.0  # 4 * 15000 = 60000 + 12% PPN (7200) = 67200
+
+        # Cek StockMovement tercatat bertipe PURCHASE_RECEIPT
+        sm_1 = db.query(StockMovement).filter(
+            StockMovement.product_id == prod.id,
+            StockMovement.movement_type == MovementTypeEnum.PURCHASE_RECEIPT
+        ).first()
+        assert sm_1 is not None
+        assert float(sm_1.qty) == 4.0
+
+        # 6. Endpoint Detail BPB
+        gr_detail = get_goods_receipt_detail(receipt_id=gr_id_1, current_user=MockUser(), db=db)
+        assert gr_detail["id"] == gr_id_1
+        assert gr_detail["po_no"] == po_db.po_no
+        assert gr_detail["delivery_note_no"] == "SJ-PARSIAL-01"
+        assert len(gr_detail["items"]) == 1
+        it_bpb = gr_detail["items"][0]
+        assert it_bpb["received_qty"] == 4.0
+        assert it_bpb["buy_price"] == 15000.0
+        assert it_bpb["subtotal"] == 60000.0
+        assert gr_detail["tax_amount"] == 7200.0
+        assert gr_detail["grand_total"] == 67200.0
+
+        # 7. Penerimaan Sisa (BPB 2: terima sisa 6.0 unit sehingga PO tuntas RECEIVED)
+        valid_bpb_2 = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=today.strftime("%Y-%m-%d"),
+            delivery_note_no="SJ-SELESAI-02",
+            tax_percent=12.0,
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=6.0, buy_price=15000.0)]
+        )
+        res_bpb_2 = create_goods_receipt(payload=valid_bpb_2, current_user=MockUser(), db=db)
+        gr_id_2 = res_bpb_2["id"]
+        assert gr_id_2 is not None
+
+        # PO sekarang harus berstatus RECEIVED
+        db.refresh(po_db)
+        assert po_db.status == POStatusEnum.RECEIVED
+
+        # Total stok sekarang 20.0 (10 awal + 4 + 6)
+        db.refresh(p_stock)
+        assert float(p_stock.stock_qty) == 20.0
+
+    finally:
+        # Cleanup
+        if gr_id_2:
+            db.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr_id_2).delete()
+            db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr_id_2).delete()
+            db.query(GoodsReceipt).filter(GoodsReceipt.id == gr_id_2).delete()
+        if gr_id_1:
+            db.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr_id_1).delete()
+            db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr_id_1).delete()
+            db.query(GoodsReceipt).filter(GoodsReceipt.id == gr_id_1).delete()
+        if po_id:
+            db.query(PurchaseOrderDetail).filter(PurchaseOrderDetail.po_id == po_id).delete()
+            db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).delete()
+        db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete()
+        db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete()
+        db.delete(prod)
+        db.delete(supp)
+        db.commit()
+
+
+def test_purchase_return_audit_fixes():
+    """Memastikan seluruh temuan audit Retur Pembelian ke Supplier terlindungi:
+    1. Validasi tanggal retur tidak boleh di masa depan (HTTP 400).
+    2. Validasi tanggal retur tidak boleh mendahului tanggal BPB (HTTP 400).
+    3. create_purchase_return mengembalikan 'id' dan memotong ProductStock.
+    4. AccountsPayable dipotong (return_deduction_amount) via goods_receipt_id atau fallback purchase_order_id.
+    5. GET /api/procurement/returns/{return_id} mengembalikan detail dengan return_qty float.
+    6. Idempotency protection pada create_purchase_return.
+    """
+    from app.routers.procurement_router import (
+        create_purchase_order, create_goods_receipt,
+        create_purchase_return, get_purchase_return_detail, list_purchase_returns
+    )
+    from app.schemas import (
+        POCreateSchema, POItemSchema, GoodsReceiptCreateSchema, ReceiptItemSchema,
+        PurchaseReturnCreateSchema, ReturnItemSchema
+    )
+    from app.models import (
+        PurchaseReturn, PurchaseReturnDetail, GoodsReceipt, GoodsReceiptDetail,
+        PurchaseOrder, PurchaseOrderDetail, AccountsPayable, StockMovement, ProductStock,
+        Supplier, Product, MovementTypeEnum, POStatusEnum
+    )
+    from fastapi import HTTPException
+    from app.utils.timezone import get_today_wib
+    from datetime import timedelta
+    import uuid
+
+    db = next(get_db())
+    today = get_today_wib()
+
+    class MockUser:
+        id = 1
+        username = "admin"
+        full_name = "Admin Tester"
+        class role:
+            name = "Admin"
+
+    # Setup dummy supplier & product
+    supp = Supplier(code=f"SUPP-RET-{uuid.uuid4().hex[:6]}", name="Supplier Retur Test")
+    db.add(supp)
+    db.flush()
+
+    prod = Product(
+        barcode=f"RET-{uuid.uuid4().hex[:8]}",
+        sku=f"SKU-RET-{uuid.uuid4().hex[:8]}",
+        name="Produk Retur Audit Test",
+        unit="PCS",
+        buy_price=20000.0,
+        sell_price=25000.0
+    )
+    db.add(prod)
+    db.flush()
+
+    p_stock = ProductStock(
+        product_id=prod.id,
+        warehouse_store_id=1,
+        rack_shelf_id=None,
+        stock_qty=Decimal("10.000")
+    )
+    db.add(p_stock)
+    db.flush()
+
+    po_id = None
+    gr_id = None
+    ret_id = None
+    try:
+        # Create PO
+        po_payload = POCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            order_date=today.strftime("%Y-%m-%d"),
+            payment_term="TEMPO",
+            payment_due_date=(today + timedelta(days=30)).strftime("%Y-%m-%d"),
+            items=[POItemSchema(product_id=prod.id, ordered_qty=5.0, buy_price=20000.0)]
+        )
+        po_res = create_purchase_order(payload=po_payload, current_user=MockUser(), db=db)
+        po_id = po_res["id"]
+
+        # Create Goods Receipt (receipt_date = today)
+        gr_payload = GoodsReceiptCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            po_id=po_id,
+            receipt_date=today.strftime("%Y-%m-%d"),
+            delivery_note_no="SJ-RETUR-01",
+            items=[ReceiptItemSchema(product_id=prod.id, received_qty=5.0, buy_price=20000.0)]
+        )
+        gr_res = create_goods_receipt(payload=gr_payload, current_user=MockUser(), db=db)
+        gr_id = gr_res["id"]
+
+        # Stock is now 15.0 (10 + 5)
+        db.refresh(p_stock)
+        assert float(p_stock.stock_qty) == 15.0
+
+        # Check AP created
+        ap = db.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr_id).first()
+        assert ap is not None
+        assert float(ap.remaining_amount) == 100000.0
+
+        # 1. Test future return date -> HTTP 400
+        future_date = (today + timedelta(days=2)).strftime("%Y-%m-%d")
+        fut_ret = PurchaseReturnCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            receipt_id=gr_id,
+            return_date=future_date,
+            items=[ReturnItemSchema(product_id=prod.id, return_qty=2.0, buy_price=20000.0)]
+        )
+        try:
+            create_purchase_return(payload=fut_ret, current_user=MockUser(), db=db)
+            assert False, "Harusnya error: tanggal retur tidak boleh di masa depan!"
+        except HTTPException as he:
+            assert he.status_code == 400
+            assert "di masa depan" in he.detail
+
+        # 2. Test date before receipt_date -> HTTP 400
+        past_date = (today - timedelta(days=2)).strftime("%Y-%m-%d")
+        past_ret = PurchaseReturnCreateSchema(
+            store_id=1,
+            supplier_id=supp.id,
+            receipt_id=gr_id,
+            return_date=past_date,
+            items=[ReturnItemSchema(product_id=prod.id, return_qty=2.0, buy_price=20000.0)]
+        )
+        try:
+            create_purchase_return(payload=past_ret, current_user=MockUser(), db=db)
+            assert False, "Harusnya error: tanggal retur tidak boleh mendahului BPB!"
+        except HTTPException as he:
+            assert he.status_code == 400
+            assert "mendahului tanggal penerimaan" in he.detail
+
+        # 3. Valid return creation
+        idem_key = uuid.uuid4().hex
+        valid_ret = PurchaseReturnCreateSchema(
+            idempotency_key=idem_key,
+            store_id=1,
+            supplier_id=supp.id,
+            receipt_id=gr_id,
+            return_date=today.strftime("%Y-%m-%d"),
+            reason="Rusak dalam kemasan",
+            items=[ReturnItemSchema(product_id=prod.id, return_qty=2.0, buy_price=20000.0)]
+        )
+        ret_res = create_purchase_return(payload=valid_ret, current_user=MockUser(), db=db)
+        ret_id = ret_res.get("id")
+        assert ret_id is not None, "Response create_purchase_return wajib menyertakan 'id'!"
+        assert ret_res["return_no"].startswith("RET")
+
+        # Verify stock decreased: 15.0 - 2.0 = 13.0
+        db.refresh(p_stock)
+        assert float(p_stock.stock_qty) == 13.0
+
+        # Verify AP deduction
+        db.refresh(ap)
+        assert float(ap.return_deduction_amount) == 40000.0
+        assert float(ap.remaining_amount) == 60000.0
+
+        # 4. Test Idempotency replay
+        replay_res = create_purchase_return(payload=valid_ret, current_user=MockUser(), db=db)
+        assert replay_res["id"] == ret_id
+        db.refresh(p_stock)
+        assert float(p_stock.stock_qty) == 13.0, "Idempotent replay tidak boleh memotong stok ganda!"
+
+        # 5. Test get_purchase_return_detail
+        detail = get_purchase_return_detail(return_id=ret_id, current_user=MockUser(), db=db)
+        assert detail["id"] == ret_id
+        assert len(detail["items"]) == 1
+        assert isinstance(detail["items"][0]["return_qty"], float)
+        assert detail["items"][0]["return_qty"] == 2.0
+
+        # 6. Test list_purchase_returns
+        lst = list_purchase_returns(store_id=1, current_user=MockUser(), db=db)
+        items = lst.get("items") if isinstance(lst, dict) else lst
+        found = any(r["id"] == ret_id for r in items)
+        assert found, "Retur yang baru dibuat harus muncul di list_purchase_returns!"
+
+    finally:
+        # Cleanup
+        if ret_id:
+            db.query(PurchaseReturnDetail).filter(PurchaseReturnDetail.return_id == ret_id).delete()
+            db.query(PurchaseReturn).filter(PurchaseReturn.id == ret_id).delete()
+        if gr_id:
+            db.query(AccountsPayable).filter(AccountsPayable.goods_receipt_id == gr_id).delete()
+            db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr_id).delete()
+            db.query(GoodsReceipt).filter(GoodsReceipt.id == gr_id).delete()
+        if po_id:
+            db.query(PurchaseOrderDetail).filter(PurchaseOrderDetail.po_id == po_id).delete()
+            db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).delete()
+        db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete()
+        db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete()
+        db.delete(prod)
+        db.delete(supp)
+        db.commit()
+
+
+def test_procurement_view_audit_fixes():
+    """Memastikan perbaikan audit ProcurementView: RBAC tab permissions, lazy loading, dan suppliers fallback."""
+    import tkinter as tk
+    from desktop.views.procurement_view import ProcurementView
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        pytest.skip("Tkinter / Tcl display environment not available")
+
+    try:
+        # Mock main app dengan hak akses terbatas: hanya purchase_order
+        class LimitedApp:
+            def __init__(self):
+                self.user = {"id": 2, "username": "purchasing_staff", "role": "Purchasing"}
+            def has_permission(self, perm):
+                return perm == "purchase_order"
+
+        app_mock = LimitedApp()
+        view = ProcurementView(root, app_mock)
+
+        # 1. Test RBAC: Tab PR, GR, Retur disabled; Tab PO enabled
+        # apply_tab_permissions auto-selects tab 1 (PO) because tab 0 is disabled
+        assert view.notebook.tab(0, "state") == "disabled"
+        assert view.notebook.tab(1, "state") == "normal"
+        assert view.notebook.tab(2, "state") == "disabled"
+        assert view.notebook.tab(3, "state") == "disabled"
+        assert view.notebook.index(view.notebook.select()) == 1
+
+        # 2. Test suppliers fallback: when tab_pr is empty, falls back to other tabs
+        view.tab_pr.suppliers = []
+        view.tab_po.suppliers = [{"id": 10, "name": "PT Sumber Rejeki"}]
+        assert len(view.suppliers) == 1
+        assert view.suppliers[0]["name"] == "PT Sumber Rejeki"
+
+        # 3. Test Lazy loading: load_data() calls load_active_tab_data()
+        called_tabs = []
+        view.tab_pr.load_data = lambda **kw: called_tabs.append("pr")
+        view.tab_po.load_data = lambda **kw: called_tabs.append("po")
+        view.tab_gr.load_data = lambda **kw: called_tabs.append("gr")
+        view.tab_ret.load_data = lambda **kw: called_tabs.append("ret")
+
+        view.load_data()
+        # Only active tab (PO) should be loaded, NOT all 4 tabs!
+        assert called_tabs == ["po"], f"Expected only active tab ['po'], got {called_tabs}"
+
+        # 4. Test select_tab with string keys
+        view.select_tab("po")
+        assert view.notebook.index(view.notebook.select()) == 1
+
+        # Trying to select disabled tab should not switch to it
+        view.select_tab("gr")
+        assert view.notebook.index(view.notebook.select()) == 1
+
+    finally:
+        root.destroy()
+
 
 

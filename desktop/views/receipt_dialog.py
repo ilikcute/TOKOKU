@@ -16,7 +16,7 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary
 
 class ReceiptDialog(StandardModal):
-    def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None):
+    def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None, open_drawer=True):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
@@ -38,6 +38,7 @@ class ReceiptDialog(StandardModal):
         self._barcode_photo = None
         self.text_content = text_content
         self.transaction_no = transaction_no
+        self.open_drawer = open_drawer
         self._build_ui(text_content)
 
     def _build_ui(self, text_content):
@@ -91,29 +92,39 @@ class ReceiptDialog(StandardModal):
 
     def _do_print(self):
         from desktop.thermal_printer import print_receipt_silent
+        from desktop.api_client import run_in_background
         target_p = client_config.get("printer_name")
-        success, msg = print_receipt_silent(
-            self.text_content,
-            printer_name=target_p,
-            open_drawer=True,
-            auto_cut=True,
-            transaction_no=self.transaction_no
-        )
-        if success:
-            messagebox.showinfo(
-                "Cetak Berhasil",
-                f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
-                f"• Status: {msg}\n"
-                f"• Printer Tujuan: {target_p or 'Default Windows Printer'}",
-                parent=self
+
+        def _task():
+            return print_receipt_silent(
+                self.text_content,
+                printer_name=target_p,
+                open_drawer=self.open_drawer,
+                auto_cut=True,
+                transaction_no=self.transaction_no
             )
-            self.destroy()
-        else:
-            messagebox.showerror(
-                "Gagal Cetak",
-                f"Gagal mencetak struk ke printer:\n{msg}",
-                parent=self
-            )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            success, msg = res
+            if success:
+                messagebox.showinfo(
+                    "Cetak Berhasil",
+                    f"Perintah cetak telah berhasil dikirim ke printer!\n\n"
+                    f"• Status: {msg}\n"
+                    f"• Printer Tujuan: {target_p or 'Default Windows Printer'}",
+                    parent=self
+                )
+                self.destroy()
+            else:
+                messagebox.showerror(
+                    "Gagal Cetak",
+                    f"Gagal mencetak ke printer:\n{msg}",
+                    parent=self
+                )
+
+        run_in_background(_task, on_done=_on_done, root=self)
 
 
 def _get_active_template():

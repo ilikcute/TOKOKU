@@ -4,6 +4,7 @@ from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from datetime import datetime
+from app.utils.timezone import now_wib
 import logging
 
 logger = logging.getLogger("tokoku.products")
@@ -1089,13 +1090,18 @@ def list_products(
 
     # APP-004: Conditional 30-day sales history subquery for demand forecasting
     if include_forecasting:
-        thirty_days_ago = datetime.now() - timedelta(days=30)
-        sales_sub = db.query(
+        thirty_days_ago = now_wib().replace(tzinfo=None) - timedelta(days=30)
+        sales_sub_q = db.query(
             TransactionDetail.product_id,
             func.coalesce(func.sum(TransactionDetail.qty), 0).label("sold_30d")
         ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-         .filter(Transaction.created_at >= thirty_days_ago)\
-         .group_by(TransactionDetail.product_id).subquery()
+         .filter(
+             Transaction.created_at >= thirty_days_ago,
+             Transaction.status != "VOID"
+         )
+        if store_id:
+            sales_sub_q = sales_sub_q.filter(Transaction.store_id == store_id)
+        sales_sub = sales_sub_q.group_by(TransactionDetail.product_id).subquery()
         sold_expr = func.coalesce(sales_sub.c.sold_30d, 0).label("total_sold_30d")
     else:
         sales_sub = None

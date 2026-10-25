@@ -10,6 +10,7 @@ from decimal import Decimal
 import re
 from app.config import settings
 from app.utils.timezone import get_today_wib
+from app.utils.money import quantize_money
 
 from app.database import get_db
 from app.models import (
@@ -504,12 +505,12 @@ def calculate_procurement_tax(
         else:
             b_price = float(b_price)
 
-        line_sub = round(Decimal(str(qty)) * Decimal(str(b_price)), 2)
+        line_sub = quantize_money(Decimal(str(qty)) * Decimal(str(b_price)))
         tot_subtotal += line_sub
 
         if is_pkp and is_taxable and eff_rate > 0.0:
             item_dpp = line_sub
-            item_tax = round(item_dpp * (Decimal(str(eff_rate)) / Decimal("100")), 2)
+            item_tax = quantize_money(item_dpp * (Decimal(str(eff_rate)) / Decimal("100")))
         else:
             item_dpp = Decimal("0.00")
             item_tax = Decimal("0.00")
@@ -600,8 +601,12 @@ def list_purchase_requests(
             prod = d.product
             supp = prod.supplier if prod else None
             is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
-            b_price = float(prod.buy_price) if prod else 0.0
-            line_sub = float(d.requested_qty * b_price)
+            b_price = float(getattr(d, "buy_price", 0.0) or 0.0)
+            if b_price <= 0.0:
+                b_price = float(prod.buy_price) if prod else 0.0
+            line_sub = float(getattr(d, "subtotal", 0.0) or 0.0)
+            if line_sub <= 0.0:
+                line_sub = float(d.requested_qty * b_price)
             item_dpp = line_sub if (is_pkp and is_taxable and (float(getattr(r, "tax_amount", 0.0) or 0.0) > 0 or is_pkp)) else 0.0
             items.append({
                 "id": d.id,
@@ -711,6 +716,13 @@ def create_purchase_request(
     if payload.required_date:
         try:
             req_due = datetime.strptime(payload.required_date, "%Y-%m-%d").date()
+            if req_due < get_today_wib():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tanggal dibutuhkan (required_date) tidak boleh di masa lampau!"
+                )
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(
                 status_code=400,
@@ -722,7 +734,7 @@ def create_purchase_request(
 
     for attempt in range(max_retries):
         try:
-            req_no = generate_procurement_number(db, "PR")
+            req_no = generate_procurement_number(db, "PR", store_id=payload.store_id, with_salt=(attempt > 0))
 
             new_pr = PurchaseRequest(
                 request_no=req_no,
@@ -743,11 +755,19 @@ def create_purchase_request(
             db.flush()
 
             for itm in payload.items:
+                itm_bprice = float(itm.buy_price or 0.0)
+                if itm_bprice <= 0.0:
+                    prod_ref = db.query(Product.buy_price).filter(Product.id == itm.product_id).first()
+                    if prod_ref and prod_ref[0]:
+                        itm_bprice = float(prod_ref[0])
+                itm_subtotal = float(quantize_money(Decimal(str(itm.requested_qty)) * Decimal(str(itm_bprice))))
                 det = PurchaseRequestDetail(
                     request_id=new_pr.id,
                     product_id=itm.product_id,
                     requested_qty=itm.requested_qty,
-                    approved_qty=itm.requested_qty, # Default approved sama dengan request
+                    approved_qty=itm.requested_qty,
+                    buy_price=itm_bprice,
+                    subtotal=itm_subtotal,
                     notes=itm.notes
                 )
                 db.add(det)
@@ -836,15 +856,27 @@ def approve_purchase_request(
         pr.status = PRStatusEnum.APPROVED
         pr.approver_id = current_user.id
         if payload.approved_items:
-            for item in payload.approved_items:
-                p_id = item.get("product_id")
-                qty = item.get("approved_qty", 0)
-                det = db.query(PurchaseRequestDetail).filter(
-                    PurchaseRequestDetail.request_id == pr.id,
-                    PurchaseRequestDetail.product_id == p_id
-                ).first()
-                if det:
-                    det.approved_qty = qty
+            appr_map = {item.get("product_id"): item.get("approved_qty", 0) for item in payload.approved_items if item.get("product_id")}
+            for det in pr.details:
+                if det.product_id in appr_map:
+                    det.approved_qty = appr_map[det.product_id]
+                    det.subtotal = float(quantize_money(Decimal(str(det.approved_qty)) * Decimal(str(det.buy_price or 0.0))))
+            items_calc_input = [
+                {"product_id": det.product_id, "qty": det.approved_qty, "buy_price": float(det.buy_price or 0.0)}
+                for det in pr.details
+            ]
+            rate_override = round(float(pr.tax_amount) / float(pr.dpp) * 100.0, 2) if (pr.dpp and float(pr.dpp) > 0 and pr.tax_amount and float(pr.tax_amount) > 0) else None
+            calc = calculate_procurement_tax(
+                db=db,
+                supplier_id=pr.supplier_id,
+                items=items_calc_input,
+                requested_tax_percent=rate_override,
+                default_to_settings=True
+            )
+            pr.subtotal = calc["subtotal"]
+            pr.dpp = calc["dpp"]
+            pr.tax_amount = calc["tax_amount"]
+            pr.grand_total = calc["grand_total"]
     elif target_status == "REJECTED":
         pr.status = PRStatusEnum.REJECTED
         pr.approver_id = current_user.id
@@ -915,82 +947,87 @@ def list_purchase_orders(
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
 
     pos = query.all()
-    results = []
-    for po in pos:
-        is_pkp = bool(po.supplier.is_pkp if po.supplier else False)
-        tax_rate = float(getattr(po, "tax_percent", 0.0) or 0.0)
-        items = []
-        for d in po.details:
-            prod = d.product
-            is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
-            line_sub = float(d.subtotal or (d.ordered_qty * float(d.buy_price)))
-            item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
-            item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
-            items.append({
-                "id": d.id,
-                "product_id": d.product_id,
-                "product_name": prod.name if prod else "-",
-                "barcode": prod.barcode if prod else "-",
-                "unit": prod.unit if prod else "PCS",
-                "is_taxable": is_taxable,
-                "ordered_qty": d.ordered_qty,
-                "received_qty": d.received_qty,
-                "remaining_qty": max(0, d.ordered_qty - d.received_qty),
-                "buy_price": float(d.buy_price),
-                "subtotal": line_sub,
-                "dpp": item_dpp,
-                "tax_amount": item_tax
-            })
-        subtotal_val = float(po.subtotal or 0.0)
-        dpp_val = float(getattr(po, "dpp", 0.0) or 0.0)
-        tax_val = float(po.tax_amount or 0.0)
-        grand_val = float(po.grand_total or (subtotal_val + tax_val))
-        pr_number = po.pr_no or (po.purchase_request.request_no if po.purchase_request else "-")
-        receipt_nos = [gr.receipt_no for gr in po.goods_receipts] if getattr(po, "goods_receipts", None) else []
-        bpb_numbers_str = ", ".join(receipt_nos) if receipt_nos else "-"
-        tot_qty = sum(it["ordered_qty"] for it in items)
-        tot_rec_qty = sum(it["received_qty"] for it in items)
-        tot_rem_qty = sum(it["remaining_qty"] for it in items)
-
-        results.append({
-            "id": po.id,
-            "po_no": po.po_no,
-            "request_id": po.request_id,
-            "pr_no": pr_number,
-            "request_no": pr_number,
-            "store_id": po.store_id,
-            "store_name": po.store.name if po.store else "-",
-            "supplier_id": po.supplier_id,
-            "supplier_name": po.supplier.name if po.supplier else "-",
-            "supplier_phone": po.supplier.phone if po.supplier else "-",
-            "supplier_is_pkp": is_pkp,
-            "order_date": str(po.order_date),
-            "expected_delivery_date": str(po.expected_delivery_date) if po.expected_delivery_date else "-",
-            "payment_term": po.payment_term.value,
-            "payment_due_date": str(po.payment_due_date) if po.payment_due_date else "-",
-            "subtotal": subtotal_val,
-            "dpp": dpp_val,
-            "tax_percent": tax_rate,
-            "tax_amount": tax_val,
-            "grand_total": grand_val,
-            "status": po.status.value,
-            "notes": po.notes or "-",
-            "created_by": po.user.full_name if po.user else "-",
-            "items_count": len(items),
-            "total_qty": tot_qty,
-            "total_received_qty": tot_rec_qty,
-            "total_remaining_qty": tot_rem_qty,
-            "bpb_no": bpb_numbers_str,
-            "bpb_list": receipt_nos,
-            "receipt_status": (
-                "RECEIVED" if po.status == POStatusEnum.RECEIVED
-                else ("PARTIAL" if po.status == POStatusEnum.PARTIAL_RECEIVED
-                      else ("PENDING" if po.status == POStatusEnum.ORDERED else po.status.value))
-            ),
-            "is_received": po.status == POStatusEnum.RECEIVED,
-            "can_bpb": po.status in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED),
-            "items": items
+def _format_po_dict(po: PurchaseOrder) -> dict:
+    is_pkp = bool(po.supplier.is_pkp if po.supplier else False)
+    tax_rate = float(getattr(po, "tax_percent", 0.0) or 0.0)
+    items = []
+    for d in po.details:
+        prod = d.product
+        is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+        ord_q = float(d.ordered_qty or 0.0)
+        rec_q = float(d.received_qty or 0.0)
+        rem_q = max(0.0, ord_q - rec_q)
+        b_prc = float(d.buy_price or 0.0)
+        line_sub = float(d.subtotal if d.subtotal is not None else (ord_q * b_prc))
+        item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
+        item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
+        items.append({
+            "id": d.id,
+            "product_id": d.product_id,
+            "product_name": prod.name if prod else "-",
+            "barcode": prod.barcode if prod else "-",
+            "unit": prod.unit if prod else "PCS",
+            "is_taxable": is_taxable,
+            "ordered_qty": ord_q,
+            "received_qty": rec_q,
+            "remaining_qty": rem_q,
+            "buy_price": b_prc,
+            "subtotal": line_sub,
+            "dpp": item_dpp,
+            "tax_amount": item_tax
         })
+    subtotal_val = float(po.subtotal or 0.0)
+    dpp_val = float(getattr(po, "dpp", 0.0) or 0.0)
+    tax_val = float(po.tax_amount or 0.0)
+    grand_val = float(po.grand_total or (subtotal_val + tax_val))
+    pr_number = po.pr_no or (po.purchase_request.request_no if po.purchase_request else "-")
+    receipt_nos = [gr.receipt_no for gr in po.goods_receipts] if getattr(po, "goods_receipts", None) else []
+    bpb_numbers_str = ", ".join(receipt_nos) if receipt_nos else "-"
+    tot_qty = sum(it["ordered_qty"] for it in items)
+    tot_rec_qty = sum(it["received_qty"] for it in items)
+    tot_rem_qty = sum(it["remaining_qty"] for it in items)
+
+    return {
+        "id": po.id,
+        "po_no": po.po_no,
+        "request_id": po.request_id,
+        "pr_no": pr_number,
+        "request_no": pr_number,
+        "store_id": po.store_id,
+        "store_name": po.store.name if po.store else "-",
+        "supplier_id": po.supplier_id,
+        "supplier_name": po.supplier.name if po.supplier else "-",
+        "supplier_phone": po.supplier.phone if po.supplier else "-",
+        "supplier_is_pkp": is_pkp,
+        "order_date": str(po.order_date),
+        "expected_delivery_date": str(po.expected_delivery_date) if po.expected_delivery_date else "-",
+        "payment_term": po.payment_term.value if hasattr(po.payment_term, "value") else str(po.payment_term),
+        "payment_due_date": str(po.payment_due_date) if po.payment_due_date else "-",
+        "subtotal": subtotal_val,
+        "dpp": dpp_val,
+        "tax_percent": tax_rate,
+        "tax_amount": tax_val,
+        "grand_total": grand_val,
+        "status": po.status.value if hasattr(po.status, "value") else str(po.status),
+        "notes": po.notes or "-",
+        "created_by": po.user.full_name if po.user else "-",
+        "items_count": len(items),
+        "total_qty": tot_qty,
+        "total_received_qty": tot_rec_qty,
+        "total_remaining_qty": tot_rem_qty,
+        "bpb_no": bpb_numbers_str,
+        "bpb_list": receipt_nos,
+        "receipt_status": (
+            "RECEIVED" if po.status == POStatusEnum.RECEIVED
+            else ("PARTIAL" if po.status == POStatusEnum.PARTIAL_RECEIVED
+                  else ("PENDING" if po.status == POStatusEnum.ORDERED else (po.status.value if hasattr(po.status, "value") else str(po.status))))
+        ),
+        "is_received": po.status == POStatusEnum.RECEIVED,
+        "can_bpb": po.status in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED),
+        "items": items
+    }
+
+    results = [_format_po_dict(po) for po in pos]
     if is_paged:
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
@@ -1001,6 +1038,61 @@ def list_purchase_orders(
             "items": results
         }
     return results
+
+@router.get("/orders/{order_id}")
+def get_purchase_order_detail(
+    order_id: int,
+    current_user: User = Depends(require_permission(["purchase_order", "purchase_receipt"])),
+    db: Session = Depends(get_db)
+):
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == order_id).options(
+        selectinload(PurchaseOrder.details).joinedload(PurchaseOrderDetail.product),
+        joinedload(PurchaseOrder.store),
+        joinedload(PurchaseOrder.supplier),
+        joinedload(PurchaseOrder.user),
+        joinedload(PurchaseOrder.purchase_request),
+        selectinload(PurchaseOrder.goods_receipts)
+    ).first()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    return _format_po_dict(po)
+
+@router.put("/orders/{order_id}/cancel")
+def cancel_purchase_order(
+    order_id: int,
+    payload: Optional[dict] = None,
+    current_user: User = Depends(require_permission("purchase_order")),
+    db: Session = Depends(get_db)
+):
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == order_id).with_for_update().first()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    if po.status == POStatusEnum.CANCELLED:
+        return {"message": f"Purchase Order '{po.po_no}' sudah berstatus DIBATALKAN (CANCELLED)."}
+    if po.status != POStatusEnum.ORDERED:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Purchase Order '{po.po_no}' berstatus '{po.status.value}' dan tidak dapat dibatalkan!"
+        )
+    if po.goods_receipts:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Purchase Order '{po.po_no}' sudah memiliki dokumen penerimaan barang (BPB), tidak dapat dibatalkan!"
+        )
+
+    po.status = POStatusEnum.CANCELLED
+    cancel_reason = (payload or {}).get("reason", "").strip() if payload else ""
+    if cancel_reason:
+        po.notes = f"{po.notes or ''} [Dibatalkan: {cancel_reason}]"
+
+    # Jika PO berasal dari PR, pulihkan status PR kembali ke APPROVED agar bisa diproses ulang
+    if po.request_id:
+        ref_pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == po.request_id).with_for_update().first()
+        if ref_pr:
+            ref_pr.status = PRStatusEnum.APPROVED
+
+    db.commit()
+    return {"message": f"Purchase Order '{po.po_no}' berhasil dibatalkan."}
 
 @router.post("/orders")
 def create_purchase_order(
@@ -1025,10 +1117,50 @@ def create_purchase_order(
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
 
+    # Validasi bahwa produk yang dipesan terdaftar dan dipasok oleh supplier terkait
+    p_ids = [itm.product_id for itm in payload.items]
+    existing_prods = db.query(Product).filter(Product.id.in_(p_ids)).all()
+    if len(existing_prods) != len(set(p_ids)):
+        raise HTTPException(status_code=400, detail="Sebagian produk dalam pesanan tidak ditemukan di database!")
+    for p in existing_prods:
+        if p.supplier_id and p.supplier_id != payload.supplier_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk '{p.name}' dipasok oleh Supplier ID #{p.supplier_id}, tidak cocok dengan Supplier PO #{payload.supplier_id}!"
+            )
+
+    ref_pr = None
+    if payload.request_id:
+        ref_pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).with_for_update().first()
+        if not ref_pr:
+            raise HTTPException(status_code=404, detail="Purchase Request acuan tidak ditemukan")
+        if ref_pr.status != PRStatusEnum.APPROVED:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Purchase Request '{ref_pr.request_no}' berstatus '{ref_pr.status.value}'. Hanya PR berstatus APPROVED yang dapat diterbitkan menjadi PO!"
+            )
+        if ref_pr.supplier_id and ref_pr.supplier_id != payload.supplier_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Supplier PO tidak cocok dengan target supplier pada PR '{ref_pr.request_no}'!"
+            )
+        if ref_pr.store_id != payload.store_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Toko/Cabang PO tidak cocok dengan PR '{ref_pr.request_no}'!"
+            )
+
     exp_date = None
     if payload.expected_delivery_date:
         try:
             exp_date = datetime.strptime(payload.expected_delivery_date, "%Y-%m-%d").date()
+            if exp_date < get_today_wib():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tanggal estimasi kirim (expected_delivery_date) tidak boleh di masa lampau!"
+                )
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(
                 status_code=400,
@@ -1042,6 +1174,13 @@ def create_purchase_order(
         if payload.payment_due_date:
             try:
                 due_date = datetime.strptime(payload.payment_due_date, "%Y-%m-%d").date()
+                if due_date < get_today_wib():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Tanggal jatuh tempo (payment_due_date) tidak boleh di masa lampau!"
+                    )
+            except HTTPException:
+                raise
             except Exception:
                 raise HTTPException(
                     status_code=400,
@@ -1070,11 +1209,9 @@ def create_purchase_order(
             po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt > 0))
 
             pr_ref_no = None
-            if payload.request_id:
-                pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).first()
-                if pr:
-                    pr_ref_no = pr.request_no
-                    pr.status = PRStatusEnum.CONVERTED_TO_PO
+            if ref_pr:
+                pr_ref_no = ref_pr.request_no
+                ref_pr.status = PRStatusEnum.CONVERTED_TO_PO
 
             new_po = PurchaseOrder(
                 po_no=po_no,
@@ -1204,67 +1341,69 @@ def list_goods_receipts(
     elif limit is not None and limit > 0:
         query = query.limit(limit)
 
-    receipts = query.all()
-    results = []
-    for gr in receipts:
-        is_pkp = bool(gr.supplier.is_pkp if gr.supplier else False)
-        tax_rate = float(getattr(gr, "tax_percent", 0.0) or 0.0)
-        items = []
-        tot_qty = 0
-        for d in gr.details:
-            prod = d.product
-            tot_qty += (d.received_qty or 0)
-            is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
-            line_sub = float(d.subtotal or 0.0)
-            item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
-            item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
-            items.append({
-                "id": d.id,
-                "product_id": d.product_id,
-                "product_name": d.product.name if d.product else "-",
-                "barcode": d.product.barcode if d.product else "-",
-                "unit": d.product.unit if d.product else "PCS",
-                "is_taxable": is_taxable,
-                "rack_name": d.rack.name if d.rack else "Gudang Utama",
-                "received_qty": d.received_qty,
-                "buy_price": float(d.buy_price),
-                "subtotal": line_sub,
-                "dpp": item_dpp,
-                "tax_amount": item_tax,
-                "batch_no": d.batch_no or "-",
-                "expiry_date": d.expiry_date.strftime("%Y-%m-%d") if d.expiry_date else None,
-                "notes": d.notes or "-"
-            })
-        subtotal_val = float(gr.total_amount or 0.0)
-        dpp_val = float(getattr(gr, "dpp", 0.0) or 0.0)
-        tax_val = float(getattr(gr, "tax_amount", 0.0) or 0.0)
-        grand_val = round(subtotal_val + tax_val, 2)
-        results.append({
-            "id": gr.id,
-            "receipt_no": gr.receipt_no,
-            "po_id": gr.po_id,
-            "po_no": gr.po_no or (gr.purchase_order.po_no if gr.purchase_order else "-"),
-            "store_id": gr.store_id,
-            "store_name": gr.store.name if gr.store else "-",
-            "supplier_id": gr.supplier_id,
-            "supplier_code": gr.supplier.code if gr.supplier else "-",
-            "supplier_name": gr.supplier.name if gr.supplier else "-",
-            "supplier_phone": gr.supplier.phone if gr.supplier else "-",
-            "supplier_is_pkp": is_pkp,
-            "delivery_note_no": gr.delivery_note_no or "-",
-            "receipt_date": str(gr.receipt_date),
-            "total_qty": tot_qty,
-            "item_count": len(items),
-            "subtotal": subtotal_val,
-            "total_amount": subtotal_val,
-            "dpp": dpp_val,
-            "tax_percent": tax_rate,
-            "tax_amount": tax_val,
-            "grand_total": grand_val,
-            "received_by": gr.user.full_name if gr.user else "-",
-            "notes": gr.notes or "-",
-            "items": items
+def _format_gr_dict(gr: GoodsReceipt) -> Dict[str, Any]:
+    is_pkp = bool(gr.supplier.is_pkp if gr.supplier else False)
+    tax_rate = float(getattr(gr, "tax_percent", 0.0) or 0.0)
+    items = []
+    tot_qty = 0.0
+    for d in (gr.details or []):
+        prod = d.product
+        rec_q = float(d.received_qty or 0.0)
+        tot_qty += rec_q
+        is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+        line_sub = float(d.subtotal or 0.0)
+        item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
+        item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
+        items.append({
+            "id": d.id,
+            "product_id": d.product_id,
+            "product_name": d.product.name if d.product else "-",
+            "barcode": d.product.barcode if d.product else "-",
+            "unit": d.product.unit if d.product else "PCS",
+            "is_taxable": is_taxable,
+            "rack_name": d.rack.name if d.rack else "Gudang Utama",
+            "received_qty": rec_q,
+            "buy_price": float(d.buy_price or 0.0),
+            "subtotal": line_sub,
+            "dpp": item_dpp,
+            "tax_amount": item_tax,
+            "batch_no": d.batch_no or "-",
+            "expiry_date": d.expiry_date.strftime("%Y-%m-%d") if d.expiry_date else None,
+            "notes": d.notes or "-"
         })
+    subtotal_val = float(gr.total_amount or 0.0)
+    dpp_val = float(getattr(gr, "dpp", 0.0) or 0.0)
+    tax_val = float(getattr(gr, "tax_amount", 0.0) or 0.0)
+    grand_val = round(subtotal_val + tax_val, 2)
+    return {
+        "id": gr.id,
+        "receipt_no": gr.receipt_no,
+        "po_id": gr.po_id,
+        "po_no": gr.po_no or (gr.purchase_order.po_no if gr.purchase_order else "-"),
+        "store_id": gr.store_id,
+        "store_name": gr.store.name if gr.store else "-",
+        "supplier_id": gr.supplier_id,
+        "supplier_code": gr.supplier.code if gr.supplier else "-",
+        "supplier_name": gr.supplier.name if gr.supplier else "-",
+        "supplier_phone": gr.supplier.phone if gr.supplier else "-",
+        "supplier_is_pkp": is_pkp,
+        "delivery_note_no": gr.delivery_note_no or "-",
+        "receipt_date": str(gr.receipt_date),
+        "total_qty": tot_qty,
+        "item_count": len(items),
+        "subtotal": subtotal_val,
+        "total_amount": subtotal_val,
+        "dpp": dpp_val,
+        "tax_percent": tax_rate,
+        "tax_amount": tax_val,
+        "grand_total": grand_val,
+        "received_by": gr.user.full_name if gr.user else "-",
+        "notes": gr.notes or "-",
+        "items": items
+    }
+
+    receipts = query.all()
+    results = [_format_gr_dict(gr) for gr in receipts]
     if page is not None:
         eff_limit = limit or 50
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
@@ -1276,6 +1415,24 @@ def list_goods_receipts(
             "items": results
         }
     return results
+
+@router.get("/receipts/{receipt_id}")
+def get_goods_receipt_detail(
+    receipt_id: int,
+    current_user: User = Depends(require_permission(["purchase_receipt", "report_purchase_bpb"])),
+    db: Session = Depends(get_db)
+):
+    gr = db.query(GoodsReceipt).options(
+        selectinload(GoodsReceipt.details).joinedload(GoodsReceiptDetail.product),
+        selectinload(GoodsReceipt.details).joinedload(GoodsReceiptDetail.rack),
+        joinedload(GoodsReceipt.store),
+        joinedload(GoodsReceipt.supplier),
+        joinedload(GoodsReceipt.purchase_order),
+        joinedload(GoodsReceipt.user)
+    ).filter(GoodsReceipt.id == receipt_id).first()
+    if not gr:
+        raise HTTPException(status_code=404, detail=f"Bukti Penerimaan Barang (BPB) #{receipt_id} tidak ditemukan")
+    return _format_gr_dict(gr)
 
 @router.post("/receipts")
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
@@ -1303,6 +1460,11 @@ def create_goods_receipt(
                 status_code=400,
                 detail="Format receipt_date tidak valid. Gunakan format YYYY-MM-DD."
             )
+    if rec_date > get_today_wib():
+        raise HTTPException(status_code=400, detail="Tanggal penerimaan barang tidak boleh di masa depan!")
+
+    if not payload.delivery_note_no or not payload.delivery_note_no.strip():
+        raise HTTPException(status_code=400, detail="Nomor Surat Jalan supplier (delivery_note_no) wajib diisi!")
 
     if not payload.po_id:
         raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
@@ -1312,6 +1474,11 @@ def create_goods_receipt(
         raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
     if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
         raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
+    if po.order_date and rec_date < po.order_date:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tanggal penerimaan ({rec_date}) tidak boleh mendahului tanggal PO ({po.order_date})!"
+        )
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diterima tidak boleh kosong!")
@@ -1356,23 +1523,26 @@ def create_goods_receipt(
             else:
                 target_tax_percent = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
 
-            # Validasi Barang & Sisa PO (Mencegah kelebihan terima dan barang liar)
+            # Validasi Barang & Sisa PO (Agregasi total per produk untuk mencegah over-receive via baris duplikat)
             po_items_map = {det.product_id: det for det in po.details}
+            requested_totals: Dict[int, Decimal] = {}
             for itm in payload.items:
-                po_det = po_items_map.get(itm.product_id)
-                prod = products_map.get(itm.product_id)
-                prod_label = prod.name if prod else f"ID {itm.product_id}"
+                requested_totals[itm.product_id] = requested_totals.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.received_qty))
+
+            for p_id, total_rec_qty in requested_totals.items():
+                po_det = po_items_map.get(p_id)
+                prod = products_map.get(p_id)
+                prod_label = prod.name if prod else f"ID {p_id}"
                 if not po_det:
                     raise HTTPException(
                         status_code=400,
                         detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
                     )
                 rem_qty = max(Decimal("0.000"), po_det.ordered_qty - po_det.received_qty)
-                rec_qty_dec = Decimal(str(itm.received_qty))
-                if rec_qty_dec > rem_qty:
+                if total_rec_qty > rem_qty:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Jumlah penerimaan ({itm.received_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
+                        detail=f"Jumlah penerimaan ({total_rec_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
                     )
 
             items_calc_input = []
@@ -1617,9 +1787,45 @@ def create_goods_receipt(
             raise
 
 
-# =============================================================================
-# 5. RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN) -> MENGURANGI STOK
-# =============================================================================
+def _format_return_dict(ret: PurchaseReturn) -> dict:
+    items = []
+    for d in ret.details:
+        prod = d.product
+        items.append({
+            "id": d.id,
+            "product_id": d.product_id,
+            "product_name": prod.name if prod else "-",
+            "barcode": prod.barcode if prod else "-",
+            "unit": prod.unit if prod else "PCS",
+            "return_qty": float(d.return_qty),
+            "buy_price": float(d.buy_price),
+            "subtotal": float(d.subtotal),
+            "tax_amount": float(getattr(d, "tax_amount", 0.0) or 0.0),
+            "reason": d.reason or "-"
+        })
+    ret_tot = float(ret.total_amount or 0.0)
+    ret_tax = float(getattr(ret, "tax_amount", 0.0) or 0.0)
+    return {
+        "id": ret.id,
+        "return_no": ret.return_no,
+        "receipt_id": ret.receipt_id,
+        "receipt_no": ret.goods_receipt.receipt_no if ret.goods_receipt else "-",
+        "po_id": ret.po_id,
+        "supplier_id": ret.supplier_id,
+        "supplier_code": ret.supplier.code if ret.supplier else "-",
+        "supplier_name": ret.supplier.name if ret.supplier else "-",
+        "supplier_phone": ret.supplier.phone if ret.supplier else "-",
+        "return_date": str(ret.return_date),
+        "total_amount": ret_tot,
+        "tax_percent": float(getattr(ret, "tax_percent", 0.0) or 0.0),
+        "tax_amount": ret_tax,
+        "grand_total": round(ret_tot + ret_tax, 2),
+        "reason": ret.reason or "-",
+        "notes": ret.notes or "-",
+        "processed_by": ret.user.full_name if ret.user else "-",
+        "items": items
+    }
+
 @router.get("/returns")
 def list_purchase_returns(
     store_id: Optional[int] = None,
@@ -1694,64 +1900,44 @@ def list_purchase_returns(
 
     query = query.order_by(desc(PurchaseReturn.return_date), desc(PurchaseReturn.id))
     total_count = None
-    if page is not None:
+    page_val = page if isinstance(page, int) else None
+    limit_val = limit if isinstance(limit, int) else None
+    if page_val is not None:
         total_count = query.count()
-        eff_limit = limit or 50
-        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
-    elif limit is not None and limit > 0:
-        query = query.limit(limit)
+        eff_limit = limit_val or 50
+        query = query.offset((page_val - 1) * eff_limit).limit(eff_limit)
+    elif limit_val is not None and limit_val > 0:
+        query = query.limit(limit_val)
 
     returns = query.all()
-    results = []
-    for ret in returns:
-        items = []
-        for d in ret.details:
-            prod = d.product
-            items.append({
-                "id": d.id,
-                "product_id": d.product_id,
-                "product_name": prod.name if prod else "-",
-                "barcode": prod.barcode if prod else "-",
-                "unit": prod.unit if prod else "PCS",
-                "return_qty": d.return_qty,
-                "buy_price": float(d.buy_price),
-                "subtotal": float(d.subtotal),
-                "tax_amount": float(getattr(d, "tax_amount", 0.0) or 0.0),
-                "reason": d.reason or "-"
-            })
-        ret_tot = float(ret.total_amount or 0.0)
-        ret_tax = float(getattr(ret, "tax_amount", 0.0) or 0.0)
-        results.append({
-            "id": ret.id,
-            "return_no": ret.return_no,
-            "receipt_id": ret.receipt_id,
-            "receipt_no": ret.goods_receipt.receipt_no if ret.goods_receipt else "-",
-            "po_id": ret.po_id,
-            "supplier_id": ret.supplier_id,
-            "supplier_code": ret.supplier.code if ret.supplier else "-",
-            "supplier_name": ret.supplier.name if ret.supplier else "-",
-            "supplier_phone": ret.supplier.phone if ret.supplier else "-",
-            "return_date": str(ret.return_date),
-            "total_amount": ret_tot,
-            "tax_percent": float(getattr(ret, "tax_percent", 0.0) or 0.0),
-            "tax_amount": ret_tax,
-            "grand_total": round(ret_tot + ret_tax, 2),
-            "reason": ret.reason or "-",
-            "notes": ret.notes or "-",
-            "processed_by": ret.user.full_name if ret.user else "-",
-            "items": items
-        })
-    if page is not None:
-        eff_limit = limit or 50
+    results = [_format_return_dict(ret) for ret in returns]
+    if page_val is not None:
+        eff_limit = limit_val or 50
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
             "total_count": total_count,
-            "page": page,
+            "page": page_val,
             "limit": eff_limit,
             "total_pages": total_pages,
             "items": results
         }
     return results
+
+@router.get("/returns/{return_id}")
+def get_purchase_return_detail(
+    return_id: int,
+    current_user: User = Depends(require_permission(["purchase_return", "report_purchase_return"])),
+    db: Session = Depends(get_db)
+):
+    ret = db.query(PurchaseReturn).options(
+        selectinload(PurchaseReturn.details).joinedload(PurchaseReturnDetail.product),
+        joinedload(PurchaseReturn.goods_receipt),
+        joinedload(PurchaseReturn.supplier),
+        joinedload(PurchaseReturn.user),
+    ).filter(PurchaseReturn.id == return_id).first()
+    if not ret:
+        raise HTTPException(status_code=404, detail=f"Dokumen Retur Pembelian #{return_id} tidak ditemukan")
+    return _format_return_dict(ret)
 
 @router.post("/returns")
 @retry_on_db_deadlock(max_retries=3, base_delay=0.05)
@@ -1843,13 +2029,6 @@ def create_purchase_return(
     supplier_id = gr.supplier_id
     po_id = gr.po_id
 
-    ret_dt = date.today()
-    if payload.return_date:
-        try:
-            ret_dt = datetime.strptime(payload.return_date.strip(), "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
-
     from app.services.document_number_service import generate_procurement_number
     max_retries = 3
 
@@ -1874,6 +2053,12 @@ def create_purchase_return(
                     ret_dt = datetime.strptime(payload.return_date.strip(), "%Y-%m-%d").date()
                 except ValueError:
                     raise HTTPException(status_code=400, detail="Format return_date tidak valid (YYYY-MM-DD)")
+
+            if ret_dt > get_today_wib():
+                raise HTTPException(status_code=400, detail="Tanggal retur tidak boleh di masa depan!")
+
+            if gr.receipt_date and ret_dt < gr.receipt_date:
+                raise HTTPException(status_code=400, detail="Tanggal retur tidak boleh mendahului tanggal penerimaan barang (BPB)!")
 
             total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
 
@@ -1984,6 +2169,11 @@ def create_purchase_return(
                     AccountsPayable.goods_receipt_id == new_ret.receipt_id,
                     AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
                 ).with_for_update().first()
+                if not ap_rec and new_ret.po_id:
+                    ap_rec = db.query(AccountsPayable).filter(
+                        AccountsPayable.purchase_order_id == new_ret.po_id,
+                        AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+                    ).with_for_update().first()
                 if ap_rec:
                     ap_ret_curr = float(ap_rec.return_deduction_amount or 0.0)
                     ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
@@ -2000,6 +2190,7 @@ def create_purchase_return(
 
             return {
                 "message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!",
+                "id": new_ret.id,
                 "return_no": return_no,
                 "tax_percent": ret_tax_percent,
                 "tax_amount": ret_tax_amount,

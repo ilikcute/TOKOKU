@@ -6,6 +6,7 @@ from desktop.navigation_registry import (
     MENU_CASCADES,
     SIDEBAR_ORDER,
     SIDEBAR_RULES,
+    DASHBOARD_QUICK_ACTIONS,
     TAB_DEFINITIONS,
     TAB_PERMISSION_MAP,
     get_feature,
@@ -45,14 +46,15 @@ def test_tab_definitions_derived_from_feature_registry():
 
 
 def test_sidebar_rules_derived_from_feature_registry():
-    """Memastikan SIDEBAR_RULES dihasilkan langsung dari FEATURE_REGISTRY."""
-    assert len(SIDEBAR_ORDER) == 12
-    assert len(SIDEBAR_RULES) == 12
+    """Memastikan SIDEBAR_RULES / DASHBOARD_QUICK_ACTIONS 8 kartu nyata selaras dengan FEATURE_REGISTRY."""
+    assert len(DASHBOARD_QUICK_ACTIONS) == 8, f"Dashboard Quick Action harus tepat 8 kartu, got {len(DASHBOARD_QUICK_ACTIONS)}"
+    assert len(SIDEBAR_ORDER) == 8, f"SIDEBAR_ORDER (alias DASHBOARD_QUICK_ACTIONS) harus 8, got {len(SIDEBAR_ORDER)}"
+    assert len(SIDEBAR_RULES) == 8
 
     for key in SIDEBAR_ORDER:
-        assert key in SIDEBAR_RULES, f"Tombol sidebar '{key}' tidak ada di SIDEBAR_RULES"
+        assert key in SIDEBAR_RULES, f"Kartu Quick Action '{key}' tidak ada di SIDEBAR_RULES"
         feat = FEATURE_REGISTRY.get(key)
-        assert feat is not None, f"Tombol sidebar '{key}' tidak ada di FEATURE_REGISTRY"
+        assert feat is not None, f"Kartu Quick Action '{key}' tidak ada di FEATURE_REGISTRY"
         expected_perm = feat.get("sidebar", {}).get("perm", feat.get("perm"))
         assert SIDEBAR_RULES[key] == expected_perm, (
             f"Permission di SIDEBAR_RULES untuk '{key}' ({SIDEBAR_RULES[key]}) "

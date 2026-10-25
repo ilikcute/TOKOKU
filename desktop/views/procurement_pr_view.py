@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+import uuid
+from datetime import datetime
 from desktop.locale_id import get_today_wib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -156,7 +158,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
         )
         self.ent_search_pr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_pr.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
+        self.ent_search_pr.bind("<KeyRelease>", self._on_search_key)
         attach_focus_lifecycle(self.ent_search_pr)
 
         btn_reset_pr = create_btn_secondary(tb_r2, text="↺ Reset", command=self._reset_pr_filters, size="sm")
@@ -206,7 +208,14 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         self.tree_pr.bind("<Double-1>", lambda e: self.view_selected_pr_details())
         self.tree_pr.bind("<<TreeviewSelect>>", lambda e: self._update_pr_action_buttons())
 
+    def _on_search_key(self, event=None):
+        if hasattr(self, "_search_timer") and self._search_timer:
+            self.after_cancel(self._search_timer)
+        self._search_timer = self.after(300, lambda: self.load_data(reset_page=True))
+
     def _reset_pr_filters(self):
+        if hasattr(self, "_search_timer") and self._search_timer:
+            self.after_cancel(self._search_timer)
         self.cb_pr_filter.set("ALL")
         self.cb_pr_supp_filter.set("Semua Supplier")
         self.ent_search_pr.delete(0, "end")
@@ -295,7 +304,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         eff_limit = None if self.paginator_pr.current_page_size_str == "Semua" else self.paginator_pr.page_size
 
         def _task():
-            # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
+            if self.suppliers:
+                pr_data = api_client.get_purchase_requests(
+                    store_id=store_id, status_filter=status_param, supplier_id=supp_id,
+                    q=q or None, page=page, limit=eff_limit,
+                )
+                return pr_data or {}, self.suppliers
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f_pr = pool.submit(
                     api_client.get_purchase_requests,
@@ -352,12 +366,16 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         dlg.configure(bg=BG_MODAL_HEADER)
         center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
-        # Ensure suppliers are loaded before populating dropdown
+        # Asynchronously load suppliers if not yet populated
         if not self.suppliers:
-            try:
-                self.suppliers = api_client.get_suppliers() or []
-            except Exception:
-                pass
+            def _fetch_init_supp():
+                return api_client.get_suppliers() or []
+            def _on_init_supp(supp_list):
+                if not dlg.winfo_exists(): return
+                self.suppliers = supp_list or []
+                s_choices = ["(Pilih Supplier / Bebas)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if s.get("name")]
+                cb_pr_supp.configure(values=s_choices)
+            run_in_background(_fetch_init_supp, on_done=_on_init_supp, root=dlg)
 
         # Maximize safely: grab_set must come BEFORE state("zoomed") to avoid
         # "invalid command name frame2" on Windows (internal frame destroy/recreate)
@@ -462,21 +480,15 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         checked_states = {}
 
         def _calc_suggested(prod):
-            soh = int(prod.get("total_stock", 0))
-            dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
-            dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
-            frac = int(prod.get("order_fraction", 1) or 1)
+            suggested = int(prod.get("suggested_order_qty", 0) or 0)
+            if suggested > 0:
+                return suggested
             moq = int(prod.get("min_order_qty", 1) or 1)
-            suggested = int(prod.get("suggested_order_qty", 0))
-            if suggested <= 0:
-                deficit = max(0, dyn_max - soh)
-                if soh <= dyn_min:
-                    suggested = max(int(math.ceil(deficit / frac) * frac), moq)
-                elif deficit > 0:
-                    suggested = int(math.ceil(deficit / frac) * frac)
-                else:
-                    suggested = 0
-            return suggested
+            soh = int(prod.get("total_stock", 0) or 0)
+            dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)) or 10)
+            if soh <= dyn_min:
+                return moq
+            return 0
 
         def _load_supplier_products():
             for r in tree_bulk.get_children():
@@ -570,12 +582,6 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 else:
                     lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order dari supplier ini")
 
-            # Check if matching products exist in self.products (in-memory / test fixture)
-            in_mem = [p for p in (self.products or []) if p.get("supplier_id") == selected_supp_id]
-            if in_mem:
-                _on_supp_prods_loaded(in_mem)
-                return
-
             lbl_status.configure(text="Memuat rekomendasi order untuk supplier...")
             btn_select_all.configure(state="disabled")
             btn_deselect_all.configure(state="disabled")
@@ -583,7 +589,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             def _fetch_supp_prods():
                 st_id = client_config.get("store_id", 1)
                 res = api_client.get_products(
-                    store_id=st_id, supplier_id=selected_supp_id, limit=500, include_forecasting=True
+                    store_id=st_id, supplier_id=selected_supp_id, limit=None, include_forecasting=True
                 )
                 if isinstance(res, dict):
                     return res.get("items") or []
@@ -627,6 +633,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
             tot_sub = 0.0
             tot_dpp = 0.0
+            tot_tax = 0.0
             for it in bulk_items:
                 if checked_states.get(it["product_id"], False):
                     b_p = it.get("buy_price", 0.0)
@@ -634,8 +641,9 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                     tot_sub += l_sub
                     if is_pkp and it.get("is_taxable", True):
                         tot_dpp += l_sub
+                        tot_tax += round(l_sub * 0.12, 2)
 
-            eff_tax = round(tot_dpp * 0.12, 2) if is_pkp else 0.0
+            eff_tax = round(tot_tax, 2) if is_pkp else 0.0
             grand = tot_sub + eff_tax
 
             if 'lbl_sum_subtotal' in locals() and lbl_sum_subtotal.winfo_exists():
@@ -895,7 +903,17 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             due_d = ent_due.get().strip()
             notes = ent_notes.get().strip()
 
+            if due_d:
+                try:
+                    d_val = datetime.strptime(due_d, "%Y-%m-%d").date()
+                    if d_val < get_today_wib():
+                        messagebox.showwarning("Tanggal Tidak Valid", "Tanggal dibutuhkan tidak boleh di masa lalu!", parent=dlg)
+                        return
+                except ValueError:
+                    pass
+
             payload = {
+                "idempotency_key": uuid.uuid4().hex,
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": supp_id,
                 "tax_percent": 12.0 if is_pkp else 0.0,
@@ -968,12 +986,14 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             return
 
         if messagebox.askyesno("Konfirmasi Approval", f"Setujui Pengajuan Permintaan Pembelian '{req['request_no']}'?\nSetelah disetujui, PR ini siap diterbitkan menjadi PO Supplier.", parent=self):
-            try:
-                res = api_client.approve_purchase_request(req_id, status="APPROVED")
+            def _task():
+                return api_client.approve_purchase_request(req_id, status="APPROVED")
+
+            def _on_done(res):
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
-            except Exception as e:
-                show_error("Gagal Menyetujui PR", e, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Menyetujui PR", err, parent=self), root=self)
 
     def reject_selected_pr(self):
         if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_request_approval"]):
@@ -1003,12 +1023,14 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             return
 
         if messagebox.askyesno("Konfirmasi Tolak PR", f"Yakin ingin menolak Pengajuan '{req['request_no']}'?\nPengajuan yang ditolak tidak dapat disetujui kembali.", parent=self):
-            try:
-                res = api_client.approve_purchase_request(req_id, status="REJECTED")
+            def _task():
+                return api_client.approve_purchase_request(req_id, status="REJECTED")
+
+            def _on_done(res):
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
-            except Exception as e:
-                show_error("Gagal Menolak PR", e, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Menolak PR", err, parent=self), root=self)
 
     def view_selected_pr_details(self):
         sel = self.tree_pr.selection()
@@ -1028,7 +1050,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             p_id = it.get("product_id")
             p_name = it.get("product_name", "-")
             bcode = it.get("barcode", "-")
-            q = int(it.get("requested_qty", 0) or 0)
+            raw_q = float(it.get("requested_qty", 0) or 0)
+            q = int(raw_q) if raw_q == int(raw_q) else raw_q
             unit = it.get("unit", "PCS")
 
             # Lookup buy_price
@@ -1038,7 +1061,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 if prod_obj:
                     buy_price = float(prod_obj.get("buy_price", 0.0) or 0.0)
 
-            subtotal = q * buy_price
+            subtotal = round(float(raw_q) * buy_price, 2)
             total_qty += q
             total_amount += subtotal
 
@@ -1056,7 +1079,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         for it in processed_items:
             u = it["unit"]
             unit_counts[u] = unit_counts.get(u, 0) + it["qty"]
-        unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
+        unit_summary_str = ", ".join([f"{int(qty) if qty == int(qty) else qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
 
         # Width calculation for columns
         line_w = 94
@@ -1088,7 +1111,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         # REKAPAN ATAS SESUAI PERMINTAAN USER:
         txt += ">>> REKAPAN ESTIMASI PENGADAAN (TOTAL ITEM, QTY & NILAI RUPIAH):\n"
         txt += f"  • Total Macam Item : {total_items_count} Produk\n"
-        txt += f"  • Total Kuantitas  : {total_qty} ({unit_summary_str})\n"
+        txt += f"  • Total Kuantitas  : {int(total_qty) if total_qty == int(total_qty) else total_qty} ({unit_summary_str})\n"
         txt += f"  • Subtotal Nilai   : {format_rupiah(subtotal_val)}\n"
         txt += f"  • DPP (Barang BKP) : {format_rupiah(dpp_val)}\n"
         txt += f"  • PPN Masukan (12%): {format_rupiah(tax_val)}\n"
@@ -1114,7 +1137,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         txt += sep_double + "\n"
         txt += f"Estimasi nilai dihitung dari acuan Harga Beli master item pada sistem.\n"
 
-        ReceiptDialog(self, f"Detail PR {req['request_no']}", txt, width=820, height=720)
+        ReceiptDialog(self, f"Detail PR {req['request_no']}", txt, width=820, height=720, open_drawer=False)
 
 
 # Aliases

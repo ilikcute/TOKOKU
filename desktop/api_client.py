@@ -1293,8 +1293,14 @@ class APIClient:
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/procurement/orders", params=params or None)
 
+    def get_purchase_order(self, order_id):
+        return self.request("GET", f"/api/procurement/orders/{order_id}")
+
     def create_purchase_order(self, data):
         return self.request("POST", "/api/procurement/orders", data=data)
+
+    def cancel_purchase_order(self, order_id, reason=""):
+        return self.request("PUT", f"/api/procurement/orders/{order_id}/cancel", data={"reason": reason})
 
     # Goods Receipts (BPB / LPB)
     def get_goods_receipts(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, page=None, limit=None):
@@ -1307,6 +1313,9 @@ class APIClient:
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/procurement/receipts", params=params or None)
+
+    def get_goods_receipt(self, receipt_id):
+        return self.request("GET", f"/api/procurement/receipts/{receipt_id}")
 
     def create_goods_receipt(self, data):
         return self.request("POST", "/api/procurement/receipts", data=data)
@@ -1346,6 +1355,9 @@ class APIClient:
                 break
             page += 1
         return items
+
+    def get_purchase_return(self, return_id):
+        return self.request("GET", f"/api/procurement/returns/{return_id}")
 
     def create_purchase_return(self, data):
         return self.request("POST", "/api/procurement/returns", data=data)

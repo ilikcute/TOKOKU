@@ -612,8 +612,7 @@ class MainWindow(tk.Tk):
         self.content_container = tk.Frame(self.body_frame, bg=BG_MAIN_CANVAS)
         self.content_container.pack(fill="both", expand=True)
 
-        self.nav_buttons = {}
-        self.nav_items_def = []
+        self.nav_buttons = {}  # Legacy stub dict untuk kompatibilitas test suite
 
         # Content Topbar (Navigation bar when view is open)
         self.content_topbar = tk.Frame(
@@ -846,14 +845,20 @@ class MainWindow(tk.Tk):
             deny_msg="Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
         ):
             return
-        self.switch_to_tab("procurement")
         proc_view = self.views.get("procurement")
-        if proc_view and hasattr(proc_view, "notebook"):
-            if 0 <= sub_tab_idx < len(proc_view.notebook.tabs()):
+        if proc_view:
+            if hasattr(proc_view, "select_tab"):
                 try:
-                    proc_view.notebook.select(sub_tab_idx)
+                    proc_view.select_tab(sub_tab_idx)
                 except Exception as e:
-                    logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
+                    logger.debug(f"Gagal memilih sub-tab procurement {sub_tab_idx}: {e}")
+            elif hasattr(proc_view, "notebook") and hasattr(proc_view.notebook, "tabs"):
+                if isinstance(sub_tab_idx, int) and 0 <= sub_tab_idx < len(proc_view.notebook.tabs()):
+                    try:
+                        proc_view.notebook.select(sub_tab_idx)
+                    except Exception as e:
+                        logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
+        self.switch_to_tab("procurement")
 
     def _open_procurement_po(self):
         """⚡ Navigasi ke Purchase Order (PO Supplier Resmi)."""
@@ -956,11 +961,9 @@ class MainWindow(tk.Tk):
         elif tab_name == "shift":
             if hasattr(view, "refresh_shift_ui"):
                 view.refresh_shift_ui()
-        elif tab_name == "procurement":
-            if hasattr(view, "load_all_data"):
-                view.load_all_data()
         elif hasattr(view, "load_data"):
             view.load_data()
+
 
 
 

@@ -1,11 +1,11 @@
-# GEMINI.md — Master Blueprint, Alur Kerja AI Coding Agent, Design System UX/UI, & Standar Engineering TOKOKU (Super Final Edition)
+# GEMINI.md — Master Blueprint, Alur Kerja AI Coding Agent, Design System UX/UI, & Standar Engineering TOKOKU 
 
 > **Dokumen Acuan Tunggal (*Single Source of Truth*) untuk AI Coding Agent (Gemini CLI / Antigravity CLI & MCP)**
 >
 > * **Proyek**: **TOKOKU** — Aplikasi **Desktop** Enterprise Retail POS Kasir, Inventori, Pengadaan, & Akuntansi Berpasangan (*Double-Entry General Ledger*). **Bukan web app**.
 > * **Stack Utama**: Python 3, FastAPI, SQLAlchemy 2.0 ORM, PyMySQL + SQLite Mirror, bcrypt, PyJWT, Cryptography (Ed25519 & Fernet), Tkinter + CustomTkinter + ttkbootstrap, openpyxl.
 > * **Prinsip Tertinggi**: **`code-as-source-of-truth`**. Selalu verifikasi klaim terhadap kode sumber aktual dan skema database nyata melalui MCP/CLI; jangan pernah menebak atau mengandalkan asumsi.
-> * **Cakupan Terpadu**: Dokumen ini merupakan sintesis terbaik dan terlengkap dari `WORKFLOW.md`, `GEMINI.md`, `BACKEND.md`, `FRONTEND.md`, `DESIGN_SYSTEM.md`, `ISTILAHAKUNTANSI.md`, `PLAN_LAPORAN_KEUANGAN_BACKOFFICE.md`, dan `BACKUP_RESTORE_RUNBOOK.md`.
+> * **Cakupan Terpadu**: Dokumen ini merupakan sintesis terbaik dan terlengkap dari `ERD.md`, `GEMINI.md`, `PRD.md`, `ROUTING_MAP.md`.
 
 ## 1. Goal Utama Penulisan, Edit, & Pengembangan Kode (Core Engineering Mandate)
 
@@ -15,10 +15,10 @@ Setiap penulisan kode baru, *refactoring*, perbaikan *bug*, maupun penambahan fi
    * **Optimasi Query & Database ($O(1)$ Query Round-Trips)**: Dilarang keras melakukan *N+1 query* di dalam perulangan Python. Gunakan operasi *set-based SQL* (`UPDATE ... JOIN`, agregasi `SUM/CASE WHEN` di tingkat database), *batch pre-fetching* (`WHERE id IN (...)`), serta streaming `yield_per(1000)` untuk tabel berskala besar (100.000+ SKU dan jutaan baris mutasi stok/jurnal). Pastikan setiap filter memanfaatkan indeks komposit yang tersedia (`migrations/migrate_indexes.py`).
    * **Antarmuka Desktop Non-Blocking**: Seluruh komunikasi HTTP (`APIClient`), pembacaan/penulisan file, ekspor Excel (`openpyxl`), dan pencetakan struk/label wajib dieksekusi di *background thread* via `run_in_background()`. Pada `ttk.Treeview`, hanya render baris yang tampil pada halaman aktif (`TablePaginator`), jangan pernah memuat ribuan baris sekaligus ke memori widget UI.
    * **Lazy Loading & Caching Cerdas**: Pertahankan pola `LazyViewRegistry` (komponen halaman hanya diinisialisasi saat pertama kali dibuka), manfaatkan `TTLCache` pada `APIClient` untuk data master, dan hindari *polling* berulang yang tidak perlu saat jendela tidak aktif.
-
+   
 2. **Kode Ramping, Bersih, & Tidak Gemuk (Lean, DRY, & Zero Code Bloat)**:
-   * **Prinsip DRY (*Don't Repeat Yourself*)**: Dilarang menduplikasi blok kode, fungsi format, atau konstruksi widget yang sama di banyak file. Gunakan komponen dan builder terpusat yang sudah ada (`UIButton`, `StandardModal`, `TablePaginator`, `DatePickerModal`, `ds_label`, `ds_entry`, `build_page_container`, `build_card`, `card_inner`, `build_toolbar`, `build_tree_card`, `format_rupiah`, `parse_rupiah_input`).
    * **Modular & Fokus (*Single Responsibility*)**: Tulis fungsi yang ringkas, langsung ke tujuan, dan mudah dibaca. Hindari *over-engineering*, abstraksi berlapis yang tidak perlu, atau penulisan kode bertele-tele.
+   * **Gunakan MCP ponytail**: /ponytail sebagai acuan penulisan code yang irit tetapi tetap berfungsi dengan baik.
    * **Eliminasi Kode Mati (*Zero Dead Code*)**: Setiap kali memperbaiki atau mengganti logika lama, langsung bersihkan impor yang tidak terpakai, variabel yatim, fungsi duplikat, dan komentar kode usang agar ukuran file tetap ramping.
 
 3. **Kepatuhan Penuh pada Best Practice Industri (Clean Architecture & Enterprise Reliability)**:
@@ -113,7 +113,7 @@ TOKOKU/
 │     └─ timezone.py            # Helper standar Waktu Indonesia Barat (now_wib, today_wib)
 ├─ desktop/                     # LAYER FRONTEND (Desktop GUI Tkinter + CustomTkinter + ttkbootstrap)
 │  ├─ main_window.py            # MainWindow(tk.Tk): menubar 11 cascade, full-width kanvas (zero-sidebar), LazyViewRegistry, singleton report
-│  ├─ navigation_registry.py    # FEATURE_REGISTRY (68+ fitur), MENU_CASCADES (11), SIDEBAR_ORDER/RULES (12), TAB_PERMISSION_MAP
+│  ├─ navigation_registry.py    # FEATURE_REGISTRY (68+ fitur), MENU_CASCADES (11), DASHBOARD_QUICK_ACTIONS (8 kartu), TAB_PERMISSION_MAP
 │  ├─ api_client.py             # APIClient (161+ metode HTTP), Retry session, run_in_background(), _UI_QUEUE & _pump()
 │  ├─ styles.py                 # Semantic color tokens WCAG, typography tokens, focus lifecycle, zebra striping
 │  ├─ design_system.py          # Reusable UI builders (build_page_container, build_card, ds_label, ds_entry, DashedGridCell)
@@ -330,8 +330,8 @@ Seluruh laporan keuangan dihitung secara *read-only* dari `journal_entries` (`st
 ### 7.1 Invarian Navigasi & Registri Fitur (`desktop/navigation_registry.py` & `desktop/main_window.py`)
 > **PERINGATAN KERAS TEST INVARIAN (`tests/test_feature_registry_single_source_of_truth.py`)**:
 > * Jumlah cascade menubar atas **WAJIB tetap 11** (`len(MENU_CASCADES) == 11`).
-> * Jumlah entri aturan navigasi/hak akses cepat **WAJIB tetap 12** (`len(SIDEBAR_ORDER) == len(SIDEBAR_RULES) == 12`) untuk menjaga integritas pemetaan izin RBAC.
-> * Saat menambah fitur/halaman baru, daftarkan ke `FEATURE_REGISTRY` dan sisipkan sebagai sub-item di salah satu dari 11 cascade yang sudah ada (misal `menu_accounting` atau `menu_reports`). **Jangan pernah menambah cascade ke-12 atau entri ke-13 pada aturan navigasi!**
+> * Jumlah kartu Quick Action Dashboard **WAJIB tetap 8** (len(DASHBOARD_QUICK_ACTIONS) == 8). SIDEBAR_ORDER adalah alias yang menunjuk ke DASHBOARD_QUICK_ACTIONS.
+> * Saat menambah fitur/halaman baru, daftarkan ke FEATURE_REGISTRY dan sisipkan sebagai sub-item di salah satu dari 11 cascade yang sudah ada (misal menu_accounting atau menu_reports). **Jangan pernah menambah cascade ke-12 atau mengubah 8 kartu Quick Action tanpa menyesuaikan DashboardView._build_quick_actions!**
 
 * **Kontrak View Standar**: Setiap halaman adalah subclass `tk.Frame` (atau `ctk.CTkFrame`) dengan signature `__init__(self, parent, main_app)`, metode `_build_ui()`, dan metode `load_data()` yang dipanggil otomatis oleh `switch_to_tab()` melalui `LazyViewRegistry`.
 * **Granular Menu Lockout**: `AutoNumberedMenuBar` dan `AutoNumberedMenu` mengevaluasi `self.has_permission(perm_keys)`. Item menu yang tidak diizinkan untuk role aktif otomatis diset `state="disabled"` (abu-abu). Jika seluruh sub-item dalam sebuah cascade tidak diizinkan, cascade utama tersebut otomatis dinonaktifkan.

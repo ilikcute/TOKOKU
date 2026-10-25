@@ -123,7 +123,7 @@ graph TD
 
 | Lapisan | Teknologi | Detail |
 |---|---|---|
-| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 63 view/dialog di `desktop/views/`, desain *Modern POS.NET Retail Theme*, komponen rounded, mode fullscreen sidebar, tombol aksi terstandarisasi (`md`) |
+| Frontend Desktop | Python `customtkinter` + `tkinter/ttk` | 63 view/dialog di `desktop/views/`, desain *Modern POS.NET Retail Theme*, komponen rounded, tata letak Full-Width (Zero-Sidebar Reflow) & mode kiosk kasir, tombol aksi terstandarisasi (`md`) |
 | Backend API | `fastapi` + `uvicorn` | 16 router REST JSON (170 endpoint aktif), Swagger/OpenAPI otomatis, 100% granular RBAC |
 | ORM / Model | `sqlalchemy` 2.x | Model terpusat di `app/models.py`, 43 tabel aktif |
 | Database Utama | MySQL 8.0+ / MariaDB 10.4+ (InnoDB) | DB `pos_inventory_db`, charset `utf8mb4`, 43 tabel domain operasional |
@@ -157,7 +157,7 @@ graph TD
 - **POS.NET Modern Retail Theme**: palet warna profesional, bersih dari emoji visual yang membingungkan kasir, dan kontras tinggi memenuhi standar WCAG AA.
 - **Standarisasi Action Button Factories**: seluruh tombol aksi dialog dan view memakai fungsi pembuat tombol terpusat (`create_btn_primary`, `create_btn_success`, dll.) dengan ukuran default seragam `size="md"`.
 - **Skala Spasi & Tipografi Konsisten**: kepatuhan terhadap `desktop/spacing.py` (termasuk `SP_12`, `SP_14`, `SP_16`) dan responsif penuh pada resolusi ritel 1366×768 (tidak ada tombol terpotong).
-- **Fleksibilitas Layout**: tombol toggle `☰` untuk menyembunyikan sidebar dan masuk mode kasir penuh/kiosk `[F11]`; navigasi cepat `⬅️ Kembali ke Halaman Utama` di tiap halaman.
+- **Fleksibilitas Layout**: navigasi Full-Width responsif (Zero-Sidebar Reflow), mode kasir penuh/kiosk `[F11]`, dan navigasi cepat `⬅️ Kembali ke Halaman Utama` di tiap halaman.
 - **Design system terpusat**: `desktop/styles.py` (token warna/font), `desktop/views/modal_helper.py` (`StandardModal`), `button_helper.py` (varian tombol), `pagination_helper.py` (`TablePaginator` dengan compact mode).
 
 ---
@@ -529,7 +529,7 @@ python desktop_app.py
 | `F4` | Pilih metode pembayaran Tunai (Cash) |
 | `F8` | Pilih metode pembayaran QRIS |
 | `F9` | Pilih metode pembayaran Kartu Debit / EDC (di layar POS: fokus kolom pelanggan/member) |
-| `F11` | Toggle mode kiosk / layar penuh (sembunyikan sidebar) |
+| `F11` | Toggle mode kiosk / layar penuh kasir |
 | `F12` / `Enter` | Eksekusi selesaikan pembayaran transaksi |
 | `Delete` | Hapus item terpilih di keranjang belanja |
 | `Esc` | Tutup dialog modal / kembali ke halaman utama |

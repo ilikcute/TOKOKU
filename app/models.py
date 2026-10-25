@@ -1028,8 +1028,10 @@ class PurchaseRequestDetail(Base):
     id = Column(Integer, primary_key=True, index=True)
     request_id = Column(Integer, ForeignKey("purchase_requests.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    requested_qty = Column(Integer, nullable=False)
-    approved_qty = Column(Integer, default=0)
+    requested_qty = Column(Numeric(12, 3), nullable=False)
+    approved_qty = Column(Numeric(12, 3), default=0.000)
+    buy_price = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    subtotal = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     notes = Column(String(255), nullable=True)
 
     request = relationship("PurchaseRequest", back_populates="details")

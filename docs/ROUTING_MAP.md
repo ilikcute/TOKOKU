@@ -2,12 +2,12 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 71 fitur menu · 100 kelas form/view · 173 method `api_client` · 180 endpoint di 16 router · 49 model tabel.
+**Ringkasan:** 71 fitur menu · 100 kelas form/view · 177 method `api_client` · 184 endpoint di 16 router · 49 model tabel.
 
 ## 0. Alur satu klik
 
 ```
-Menu / Sidebar        desktop/navigation_registry.py   FEATURE_REGISTRY  (judul, izin, target)
+Menu / Quick Action   desktop/navigation_registry.py   FEATURE_REGISTRY  (judul, izin, target)
    │  klik
    ▼
 MainWindow            desktop/main_window.py           switch_to_tab(tab) / _open_*_dialog()
@@ -30,7 +30,7 @@ Model / Tabel         app/models.py                    class Xxx(Base): __tablen
 1. *Desktop* memakai **permission key** (`perm` di `FEATURE_REGISTRY`, daftar di `app/permissions_registry.py`) → menentukan menu & form mana yang tampil / aktif.
 2. *Backend* menegakkan **permission key** yang sama lewat `require_permission(...)` di tiap endpoint (Role Admin otomatis memiliki hak akses penuh). Pengguna dan role kustom yang dikonfigurasi melalui modul Hak Akses Desktop langsung berlaku secara granular di backend API.
 
-## 1. Peta per menu (Menu bar & Sidebar)
+## 1. Peta per menu (Menu bar & Quick Action Launcher)
 
 Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibuka dari dalamnya; **Endpoint** = jumlah endpoint unik yang bisa dipanggil dari form utama + form anak.
 
@@ -82,11 +82,11 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
-|  Pengajuan Permintaan Pembelian (PR) <br>`procurement_pr` | `purchase_request` | `views/procurement_pr_view.py:50` **ProcurementPRView** | DatePickerModal, ReceiptDialog | 5 |  |
-|  Purchase Order (PO Supplier Resmi) <br>`procurement_po` | `purchase_order` | `views/procurement_po_view.py:67` **ProcurementPOView** | DatePickerModal, ReceiptDialog | 5 |  |
-|  Penerimaan Barang Supplier (BPB / LPB) <br>`procurement_gr` | `purchase_receipt` | `views/procurement_gr_view.py:58` **ProcurementGRView** | DatePickerModal, ReceiptDialog | 5 |  |
-|  Retur Pembelian ke Supplier <br>`procurement_return` | `purchase_return` | `views/procurement_return_view.py:54` **ProcurementReturnView** | ReceiptDialog | 4 |  |
-|  Pengadaan & Siklus Pembelian Barang <br>`procurement` | `purchase_request`, `purchase_order`, `purchase_receipt`, `purchase_return` | `views/procurement_view.py:38` **ProcurementView** | DatePickerModal, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReceiptDialog | 12 |  |
+|  Pengajuan Permintaan Pembelian (PR) <br>`procurement_pr` | `purchase_request` | `views/procurement_pr_view.py:52` **ProcurementPRView** | DatePickerModal, ReceiptDialog | 5 |  |
+|  Purchase Order (PO Supplier Resmi) <br>`procurement_po` | `purchase_order` | `views/procurement_po_view.py:69` **ProcurementPOView** | DatePickerModal, ReceiptDialog | 6 |  |
+|  Penerimaan Barang Supplier (BPB / LPB) <br>`procurement_gr` | `purchase_receipt` | `views/procurement_gr_view.py:59` **ProcurementGRView** | DatePickerModal, ReceiptDialog | 5 |  |
+|  Retur Pembelian ke Supplier <br>`procurement_return` | `purchase_return` | `views/procurement_return_view.py:54` **ProcurementReturnView** | ReceiptDialog | 5 |  |
+|  Pengadaan & Siklus Pembelian Barang <br>`procurement` | `purchase_request`, `purchase_order`, `purchase_receipt`, `purchase_return` | `views/procurement_view.py:38` **ProcurementView** | DatePickerModal, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReceiptDialog | 14 |  |
 
 ### Keuangan
 
@@ -154,22 +154,20 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Lihat Log Aktivitas Program <br>`log_viewer` | _bebas_ | `views/log_viewer_dialog.py:58` **LogViewerDialog** | — | — |  |
 |  Buka Folder File Log (logs/) <br>`log_folder` | _bebas_ | — (aksi langsung, tanpa form) | — | — |  |
 
-### Sidebar (urutan tombol kiri)
+### Shortcut Quick Action Dashboard (12 Aturan Hak Akses Cepat)
 
-| # | Tombol | Fitur | Tujuan |
+> Catatan: Sidebar navigasi fisik ditiadakan (Zero-Sidebar Reflow). 12 entri ini menjadi pintasan cepat (Quick Action) di Dashboard utama serta Single Source of Truth penguncian RBAC pintasan.
+
+| # | Pintasan Quick Action | Fitur | Tujuan |
 |---|---|---|---|
-| 1 | LOGIN | `login` | LoginDialog  |
-| 2 | DASHBOARD | `dashboard` | DashboardView  |
-| 3 | PENJUALAN [F1] | `pos` | POSView  |
-| 4 | RETUR PENJUALAN [F6] | `retur_sales` | POSSalesReturnView — Sidebar 'RETUR PENJUALAN' memanggil open_pos_sales_return() -> tab sales_return. |
-| 5 | PEMBELIAN (PO) | `pembelian` | ProcurementView — Sidebar 'PEMBELIAN (PO)' membuka tab Pengadaan lalu memilih sub-tab ke-3 (PO) — lihat MainWindow._open_procurement_tab(2). |
-| 6 | RETUR PEMBELIAN | `retur_buy` | ProcurementView — Sidebar 'RETUR PEMBELIAN' membuka tab Pengadaan lalu memilih sub-tab ke-4 (Retur) — lihat MainWindow._open_procurement_tab(3). |
-| 7 | STOK & INVENTORI | `inventory` | InventoryView  |
-| 8 | MASTER DATA | `master_data` | MasterProductView — Sidebar 'MASTER DATA' langsung membuka tab master_products. |
-| 9 | LABEL HARGA | `pricetag` | PriceTagView  |
-| 10 | SESI SHIFT | `shift` | ShiftView  |
-| 11 | TUTUP HARI (EOD) | `eod` | EODView  |
-| 12 | KELUAR | `keluar` | SupervisorOverrideDialog  |
+| 1 | KASIR PENJUALAN [F1] | `pos` | POSView  |
+| 2 | RETUR PENJUALAN | `sales_return` | POSSalesReturnView  |
+| 3 | BUKA / TUTUP SHIFT | `shift` | ShiftView  |
+| 4 | TUTUP HARIAN (EOD) | `eod` | EODView  |
+| 5 | MASTER PRODUK | `master_products` | MasterProductView  |
+| 6 | PEMBELIAN & PO | `procurement` | ProcurementView  |
+| 7 | STOK OPNAME (KKSO) | `inventory` | InventoryView  |
+| 8 | PEMBUATAN PROMOSI | `master_promos` | MasterPromoView  |
 
 ## 2. Katalog form / view (per kelas)
 
@@ -338,9 +336,9 @@ _Dialog untuk menambahkan produk ke antrean cetak barcode secara manual:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
-| `search_products_light()` | `GET /api/products/search` | `product_router.py:998` search_products_light() | (semua login) | products |
+| `get_all_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
+| `search_products_light()` | `GET /api/products/search` | `product_router.py:999` search_products_light() | (semua login) | products |
 
 **BarcodePrintPreviewDialog** — Dialog / Modal · baris 1399 · turunan dari `tk.Toplevel`
 _Dialog Preview & Eksekusi Cetak Barcode Produk / Handbook Kasir A4_
@@ -438,9 +436,9 @@ _Halaman Khusus Penutupan Bulan Toko (Month End / EOM / Tutup Buku Bulanan)_
 |---|---|---|---|---|
 | `cancel_stock_opname()` | `POST /api/inventory/opname/{session_id}/cancel` | `inventory_router.py:1228` cancel_stock_opname_session() | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions |
 | `get_active_stock_opname()` | `GET /api/inventory/opname/active` | `inventory_router.py:260` get_active_stock_opname_session() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
 | `get_low_stock_alerts()` | `GET /api/inventory/low-stock-alerts` | `inventory_router.py:1383` get_low_stock_alerts() | (semua login) | categories, product_stocks, products |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
 | `stock_opname()` | `POST /api/inventory/stock-opname` | `inventory_router.py:1247` stock_opname() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, stock_movements, stock_opname_sessions |
 
@@ -545,10 +543,10 @@ _⚡ Modul Master Data Kategori Barang Toko:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_category()` | `POST /api/products/categories` | `product_router.py:78` create_category() | master_categories | categories, category_audit_logs |
-| `delete_category()` | `DELETE /api/products/categories/{cat_id}` | `product_router.py:229` delete_category() | master_categories | categories, category_audit_logs, products |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
-| `update_category()` | `PUT /api/products/categories/{cat_id}` | `product_router.py:134` update_category() | master_categories | categories, category_audit_logs, products |
+| `create_category()` | `POST /api/products/categories` | `product_router.py:79` create_category() | master_categories | categories, category_audit_logs |
+| `delete_category()` | `DELETE /api/products/categories/{cat_id}` | `product_router.py:230` delete_category() | master_categories | categories, category_audit_logs, products |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
+| `update_category()` | `PUT /api/products/categories/{cat_id}` | `product_router.py:135` update_category() | master_categories | categories, category_audit_logs, products |
 
 ### `desktop/views/master_customer_view.py`
 
@@ -570,17 +568,17 @@ _⚡ Modul Master Data Kategori Barang Toko:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `bulk_import_products()` | `POST /api/products/bulk-import` | `product_router.py:1955` bulk_import_products() | master_products | MovementTypeEnum, PriceTagStatusEnum, categories, price_tag_queues, product_price_histories, product_stocks, products, racks_shelves, stock_movements, suppliers, units |
-| `create_product()` | `POST /api/products` | `product_router.py:1503` create_product() | master_products | MovementTypeEnum, categories, product_stocks, products, stock_movements, units |
-| `delete_product()` | `DELETE /api/products/{product_id}` | `product_router.py:1829` delete_product() | master_products | product_stocks, products |
-| `get_all_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
+| `bulk_import_products()` | `POST /api/products/bulk-import` | `product_router.py:1961` bulk_import_products() | master_products | MovementTypeEnum, PriceTagStatusEnum, categories, price_tag_queues, product_price_histories, product_stocks, products, racks_shelves, stock_movements, suppliers, units |
+| `create_product()` | `POST /api/products` | `product_router.py:1509` create_product() | master_products | MovementTypeEnum, categories, product_stocks, products, stock_movements, units |
+| `delete_product()` | `DELETE /api/products/{product_id}` | `product_router.py:1835` delete_product() | master_products | product_stocks, products |
+| `get_all_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
 | `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:51` get_ppn_config() | (semua login) | — |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
-| `get_units()` | `GET /api/products/units` | `product_router.py:266` list_units() | (semua login) | units |
-| `update_product()` | `PUT /api/products/{product_id}` | `product_router.py:1677` update_product() | master_products | PriceTagStatusEnum, price_tag_queues, product_price_histories, products, units |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `get_units()` | `GET /api/products/units` | `product_router.py:267` list_units() | (semua login) | units |
+| `update_product()` | `PUT /api/products/{product_id}` | `product_router.py:1683` update_product() | master_products | PriceTagStatusEnum, price_tag_queues, product_price_histories, products, units |
 
 ### `desktop/views/master_promo_view.py`
 
@@ -589,15 +587,15 @@ _⚡ Modul Master Data Kategori Barang Toko:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_promotion()` | `POST /api/products/promotions` | `product_router.py:822` create_promotion() | master_promos | PriceTagStatusEnum, PromotionTypeEnum, price_tag_queues, products, promotions |
-| `delete_promotion()` | `DELETE /api/products/promotions/{promo_id}` | `product_router.py:979` delete_promotion() | master_promos | promotions |
-| `get_all_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:605` list_promotions() | (semua login) | products, promotions |
-| `search_products_light()` | `GET /api/products/search` | `product_router.py:998` search_products_light() | (semua login) | products |
-| `simulate_promotion()` | `POST /api/products/promotions/simulate` | `product_router.py:688` simulate_promotion() | (semua login) | products |
-| `update_promotion()` | `PUT /api/products/promotions/{promo_id}` | `product_router.py:917` update_promotion() | master_promos | PromotionTypeEnum, promotions |
+| `create_promotion()` | `POST /api/products/promotions` | `product_router.py:823` create_promotion() | master_promos | PriceTagStatusEnum, PromotionTypeEnum, price_tag_queues, products, promotions |
+| `delete_promotion()` | `DELETE /api/products/promotions/{promo_id}` | `product_router.py:980` delete_promotion() | master_promos | promotions |
+| `get_all_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:606` list_promotions() | (semua login) | products, promotions |
+| `search_products_light()` | `GET /api/products/search` | `product_router.py:999` search_products_light() | (semua login) | products |
+| `simulate_promotion()` | `POST /api/products/promotions/simulate` | `product_router.py:689` simulate_promotion() | (semua login) | products |
+| `update_promotion()` | `PUT /api/products/promotions/{promo_id}` | `product_router.py:918` update_promotion() | master_promos | PromotionTypeEnum, promotions |
 
 ### `desktop/views/master_rack_view.py`
 
@@ -619,10 +617,10 @@ _⚡ Modul Master Data Rak & Planogram Toko/Gudang:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_supplier()` | `POST /api/procurement/suppliers` | `procurement_router.py:201` create_supplier() | master_suppliers | supplier_audit_logs, suppliers |
-| `delete_supplier()` | `DELETE /api/procurement/suppliers/{supplier_id}` | `procurement_router.py:354` delete_supplier() | master_suppliers | DebtStatusEnum, POStatusEnum, accounts_payable, purchase_orders, supplier_audit_logs, suppliers |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
-| `update_supplier()` | `PUT /api/procurement/suppliers/{supplier_id}` | `procurement_router.py:268` update_supplier() | master_suppliers | supplier_audit_logs, suppliers |
+| `create_supplier()` | `POST /api/procurement/suppliers` | `procurement_router.py:202` create_supplier() | master_suppliers | supplier_audit_logs, suppliers |
+| `delete_supplier()` | `DELETE /api/procurement/suppliers/{supplier_id}` | `procurement_router.py:355` delete_supplier() | master_suppliers | DebtStatusEnum, POStatusEnum, accounts_payable, purchase_orders, supplier_audit_logs, suppliers |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `update_supplier()` | `PUT /api/procurement/suppliers/{supplier_id}` | `procurement_router.py:269` update_supplier() | master_suppliers | supplier_audit_logs, suppliers |
 
 ### `desktop/views/master_unit_view.py`
 
@@ -631,10 +629,10 @@ _⚡ Modul Master Data Satuan Produk:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_unit()` | `POST /api/products/units` | `product_router.py:306` create_unit() | master_units | units |
-| `delete_unit()` | `DELETE /api/products/units/{unit_id}` | `product_router.py:410` delete_unit() | master_units | products, units |
-| `get_units()` | `GET /api/products/units` | `product_router.py:266` list_units() | (semua login) | units |
-| `update_unit()` | `PUT /api/products/units/{unit_id}` | `product_router.py:341` update_unit() | master_units | products, units |
+| `create_unit()` | `POST /api/products/units` | `product_router.py:307` create_unit() | master_units | units |
+| `delete_unit()` | `DELETE /api/products/units/{unit_id}` | `product_router.py:411` delete_unit() | master_units | products, units |
+| `get_units()` | `GET /api/products/units` | `product_router.py:267` list_units() | (semua login) | units |
+| `update_unit()` | `PUT /api/products/units/{unit_id}` | `product_router.py:342` update_unit() | master_units | products, units |
 
 ### `desktop/views/modal_helper.py`
 
@@ -679,7 +677,7 @@ _Modal Dialog Pencarian Produk & Katalog Luas & Lebar (Tombol Cepat [F1])._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
 
 **ChangeReturnModal** — Dialog / Modal · baris 331 · turunan dari `tk.Toplevel`
 _Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal Hitam)._
@@ -698,8 +696,8 @@ _Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret)
 | `checkout()` | `POST /api/pos/checkout` | `pos_router.py:736` pos_checkout() | pos | CustomerTierEnum, DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customers, daily_stock_balances, product_stocks, shift_logs, stock_movements, transaction_details, transaction_payments, transactions |
 | `get_customers()` | `GET /api/customers` | `customer_router.py:75` list_customers() | (semua login) | CustomerTierEnum, customers |
 | `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:51` get_ppn_config() | (semua login) | — |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:605` list_promotions() | (semua login) | products, promotions |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:606` list_promotions() | (semua login) | products, promotions |
 | `preview_checkout()` | `POST /api/pos/checkout/preview` | `pos_router.py:675` pos_checkout_preview() | pos | — |
 | `scan_product()` | `GET /api/pos/scan` | `pos_router.py:83` scan_product() | pos | goods_receipt_details, product_stocks, products |
 
@@ -715,13 +713,13 @@ _Modul Cetak Price Tag (Label Harga Rak Barang Minimarket & Supermarket)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `clear_completed_price_tags()` | `DELETE /api/products/price-tags/clear-completed` | `product_router.py:573` clear_completed_price_tags() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
-| `delete_price_tag_queue()` | `DELETE /api/products/price-tags/queue/{queue_id}` | `product_router.py:561` delete_price_tag_queue() | pricetag_manage | price_tag_queues |
+| `clear_completed_price_tags()` | `DELETE /api/products/price-tags/clear-completed` | `product_router.py:574` clear_completed_price_tags() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
+| `delete_price_tag_queue()` | `DELETE /api/products/price-tags/queue/{queue_id}` | `product_router.py:562` delete_price_tag_queue() | pricetag_manage | price_tag_queues |
 | `get_customer_tiers_summary()` | `GET /api/customers/tiers/summary` | `customer_router.py:61` get_customer_tiers_summary() | (semua login) | customers |
 | `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:51` get_ppn_config() | (semua login) | — |
-| `get_price_tag_queue()` | `GET /api/products/price-tags/queue` | `product_router.py:442` get_price_tag_queue() | pricetag_manage | price_tag_queues, products |
-| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:605` list_promotions() | (semua login) | products, promotions |
-| `mark_price_tags_printed()` | `POST /api/products/price-tags/mark-printed` | `product_router.py:538` mark_price_tags_printed() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
+| `get_price_tag_queue()` | `GET /api/products/price-tags/queue` | `product_router.py:443` get_price_tag_queue() | pricetag_manage | price_tag_queues, products |
+| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:606` list_promotions() | (semua login) | products, promotions |
+| `mark_price_tags_printed()` | `POST /api/products/price-tags/mark-printed` | `product_router.py:539` mark_price_tags_printed() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
 
 **PriceTagPrintPreviewDialog** — Dialog / Modal · baris 1534 · turunan dari `StandardModal`
 _⚡ Modern StandardModal: Dialog Preview Cetak Price Tag._
@@ -738,68 +736,70 @@ _⚡ Modern StandardModal: Dialog Tambah Produk Manual ke Antrean Cetak Price Ta
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `add_to_price_tag_queue()` | `POST /api/products/price-tags/queue` | `product_router.py:511` add_to_price_tag_queue() | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products |
+| `add_to_price_tag_queue()` | `POST /api/products/price-tags/queue` | `product_router.py:512` add_to_price_tag_queue() | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products |
 | `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:51` get_ppn_config() | (semua login) | — |
-| `search_products_light()` | `GET /api/products/search` | `product_router.py:998` search_products_light() | (semua login) | products |
+| `search_products_light()` | `GET /api/products/search` | `product_router.py:999` search_products_light() | (semua login) | products |
 
 ### `desktop/views/procurement_gr_view.py`
 
-**ProcurementGRView** — View (halaman) · baris 58 · turunan dari `SupplierResolverMixin, tk.Frame`
+**ProcurementGRView** — View (halaman) · baris 59 · turunan dari `SupplierResolverMixin, SearchDebounceMixin, tk.Frame`
 _Halaman Penerimaan Barang Supplier (BPB / LPB)_
 - Dibuka dari: `ProcurementView`
 - Membuka: `DatePickerModal`, `ReceiptDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_goods_receipt()` | `POST /api/procurement/receipts` | `procurement_router.py:1282` create_goods_receipt() | purchase_receipt | DebtStatusEnum, MovementTypeEnum, POStatusEnum, PaymentTermEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_order_details, purchase_orders, stock_movements, suppliers |
-| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1149` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
-| `get_purchase_orders()` | `GET /api/procurement/orders` | `procurement_router.py:865` list_purchase_orders() | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users |
-| `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `create_goods_receipt()` | `POST /api/procurement/receipts` | `procurement_router.py:1439` create_goods_receipt() | purchase_receipt | DebtStatusEnum, MovementTypeEnum, POStatusEnum, PaymentTermEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_order_details, purchase_orders, stock_movements, suppliers |
+| `get_goods_receipt()` | `GET /api/procurement/receipts/{receipt_id}` | `procurement_router.py:1420` get_goods_receipt_detail() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts |
+| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1286` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
+| `get_purchase_orders()` | `GET /api/procurement/orders` | `procurement_router.py:897` list_purchase_orders() | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/procurement_po_view.py`
 
-**ProcurementPOView** — View (halaman) · baris 67 · turunan dari `SupplierResolverMixin, tk.Frame`
+**ProcurementPOView** — View (halaman) · baris 69 · turunan dari `SupplierResolverMixin, tk.Frame`
 _View Manajemen Purchase Order (PO) Supplier dengan Filter, Pagination, & Quick Actions._
 - Dibuka dari: `ProcurementView`
 - Membuka: `DatePickerModal`, `ReceiptDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_purchase_order()` | `POST /api/procurement/orders` | `procurement_router.py:1006` create_purchase_order() | purchase_order | POStatusEnum, PRStatusEnum, PaymentTermEnum, purchase_order_details, purchase_orders, purchase_requests, suppliers |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_purchase_orders()` | `GET /api/procurement/orders` | `procurement_router.py:865` list_purchase_orders() | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users |
-| `get_purchase_requests()` | `GET /api/procurement/requests` | `procurement_router.py:550` list_purchase_requests() | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `cancel_purchase_order()` | `PUT /api/procurement/orders/{order_id}/cancel` | `procurement_router.py:1061` cancel_purchase_order() | purchase_order | POStatusEnum, PRStatusEnum, purchase_orders, purchase_requests |
+| `create_purchase_order()` | `POST /api/procurement/orders` | `procurement_router.py:1098` create_purchase_order() | purchase_order | POStatusEnum, PRStatusEnum, PaymentTermEnum, products, purchase_order_details, purchase_orders, purchase_requests, suppliers |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_purchase_orders()` | `GET /api/procurement/orders` | `procurement_router.py:897` list_purchase_orders() | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users |
+| `get_purchase_requests()` | `GET /api/procurement/requests` | `procurement_router.py:551` list_purchase_requests() | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/procurement_pr_view.py`
 
-**ProcurementPRView** — View (halaman) · baris 50 · turunan dari `SupplierResolverMixin, tk.Frame`
+**ProcurementPRView** — View (halaman) · baris 52 · turunan dari `SupplierResolverMixin, tk.Frame`
 _Halaman Terpisah: Pengajuan Permintaan Pembelian (Purchase Request / PR)_
 - Dibuka dari: `ProcurementView`
 - Membuka: `DatePickerModal`, `ReceiptDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `approve_purchase_request()` | `PUT /api/procurement/requests/{request_id}/approve` | `procurement_router.py:786` approve_purchase_request() | purchase_request_approval | PRStatusEnum, purchase_request_details, purchase_requests |
-| `create_purchase_request()` | `POST /api/procurement/requests` | `procurement_router.py:668` create_purchase_request() | purchase_request | PRStatusEnum, products, purchase_request_details, purchase_requests |
-| `get_products()` | `GET /api/products` | `product_router.py:1069` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
-| `get_purchase_requests()` | `GET /api/procurement/requests` | `procurement_router.py:550` list_purchase_requests() | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `approve_purchase_request()` | `PUT /api/procurement/requests/{request_id}/approve` | `procurement_router.py:806` approve_purchase_request() | purchase_request_approval | PRStatusEnum, purchase_requests |
+| `create_purchase_request()` | `POST /api/procurement/requests` | `procurement_router.py:673` create_purchase_request() | purchase_request | PRStatusEnum, products, purchase_request_details, purchase_requests |
+| `get_products()` | `GET /api/products` | `product_router.py:1070` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_purchase_requests()` | `GET /api/procurement/requests` | `procurement_router.py:551` list_purchase_requests() | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/procurement_return_view.py`
 
-**ProcurementReturnView** — View (halaman) · baris 54 · turunan dari `SupplierResolverMixin, tk.Frame`
+**ProcurementReturnView** — View (halaman) · baris 54 · turunan dari `SupplierResolverMixin, SearchDebounceMixin, tk.Frame`
 _Halaman Terpisah: Retur Pembelian ke Supplier (Purchase Return)_
 - Dibuka dari: `ProcurementView`
 - Membuka: `ReceiptDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_purchase_return()` | `POST /api/procurement/returns` | `procurement_router.py:1758` create_purchase_return() | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, stock_movements |
-| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1149` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
-| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1624` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `create_purchase_return()` | `POST /api/procurement/returns` | `procurement_router.py:1944` create_purchase_return() | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, stock_movements |
+| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1286` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
+| `get_purchase_return()` | `GET /api/procurement/returns/{return_id}` | `procurement_router.py:1927` get_purchase_return_detail() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns |
+| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1830` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/procurement_view.py`
 
@@ -945,8 +945,8 @@ _Halaman Laporan Pembelian & Penerimaan Barang (BPB / LPB)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1149` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1286` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/report_purchase_return_view.py`
 
@@ -960,9 +960,9 @@ _📊 View Laporan Retur Pembelian ke Supplier (Purchase Return Report)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1624` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
-| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1624` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
-| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:92` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `get_all_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1830` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:1830` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:93` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/report_sales_return_view.py`
 
@@ -998,7 +998,7 @@ _Halaman Laporan Penjualan & Transaksi Kasir Toko_
 | `get_all_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:1932` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
 | `get_all_pos_transactions()` | `GET /api/pos/transactions` | `pos_router.py:1480` list_transactions() | pos_history, report_sales, pos | customers, shift_logs, transaction_details, transactions, users |
 | `get_all_pos_transactions_details()` | `GET /api/pos/transactions/details` | `pos_router.py:1794` list_transaction_details() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_categories()` | `GET /api/products/categories` | `product_router.py:37` list_categories() | (semua login) | categories |
+| `get_categories()` | `GET /api/products/categories` | `product_router.py:38` list_categories() | (semua login) | categories |
 | `get_customers()` | `GET /api/customers` | `customer_router.py:75` list_customers() | (semua login) | CustomerTierEnum, customers |
 | `get_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:1932` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
 | `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2321` get_transaction_receipt() | pos, pos_history, report_sales | CustomerTierEnum, transaction_details, transactions |
@@ -1016,7 +1016,7 @@ _📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)_
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_stock_card()` | `GET /api/inventory/stock-card` | `inventory_router.py:1469` get_stock_card() | report_stock_card, inventory_opname | — |
-| `search_products_light()` | `GET /api/products/search` | `product_router.py:998` search_products_light() | (semua login) | products |
+| `search_products_light()` | `GET /api/products/search` | `product_router.py:999` search_products_light() | (semua login) | products |
 
 ### `desktop/views/report_tax_recap_view.py`
 
@@ -1283,53 +1283,57 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/procurement/suppliers` | `list_suppliers()` :92 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | MasterProductView, MasterSupplierView, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReportPurchaseBPBView, ReportPurchaseReturnView |
-| `GET /api/procurement/suppliers/{supplier_id}` | `get_supplier()` :183 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | — (tidak dipanggil desktop) |
-| `POST /api/procurement/suppliers` | `create_supplier()` :201 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
-| `PUT /api/procurement/suppliers/{supplier_id}` | `update_supplier()` :268 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
-| `DELETE /api/procurement/suppliers/{supplier_id}` | `delete_supplier()` :354 | master_suppliers | DebtStatusEnum, POStatusEnum, accounts_payable, purchase_orders, supplier_audit_logs, suppliers | MasterSupplierView |
-| `GET /api/procurement/suppliers/{supplier_id}/audit-logs` | `get_supplier_audit_logs()` :400 | master_suppliers | supplier_audit_logs, suppliers | — (tidak dipanggil desktop) |
-| `GET /api/procurement/requests` | `list_purchase_requests()` :550 | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users | ProcurementPOView, ProcurementPRView |
-| `POST /api/procurement/requests` | `create_purchase_request()` :668 | purchase_request | PRStatusEnum, products, purchase_request_details, purchase_requests | ProcurementPRView |
-| `PUT /api/procurement/requests/{request_id}/approve` | `approve_purchase_request()` :786 | purchase_request_approval | PRStatusEnum, purchase_request_details, purchase_requests | ProcurementPRView |
-| `GET /api/procurement/orders` | `list_purchase_orders()` :865 | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users | ProcurementGRView, ProcurementPOView |
-| `POST /api/procurement/orders` | `create_purchase_order()` :1006 | purchase_order | POStatusEnum, PRStatusEnum, PaymentTermEnum, purchase_order_details, purchase_orders, purchase_requests, suppliers | ProcurementPOView |
-| `GET /api/procurement/receipts` | `list_goods_receipts()` :1149 | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers | ProcurementGRView, ProcurementReturnView, ReportPurchaseBPBView |
-| `POST /api/procurement/receipts` | `create_goods_receipt()` :1282 | purchase_receipt | DebtStatusEnum, MovementTypeEnum, POStatusEnum, PaymentTermEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_order_details, purchase_orders, stock_movements, suppliers | ProcurementGRView |
-| `GET /api/procurement/returns` | `list_purchase_returns()` :1624 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users | ProcurementReturnView, ReportPurchaseReturnView |
-| `POST /api/procurement/returns` | `create_purchase_return()` :1758 | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, stock_movements | ProcurementReturnView |
+| `GET /api/procurement/suppliers` | `list_suppliers()` :93 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | MasterProductView, MasterSupplierView, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReportPurchaseBPBView, ReportPurchaseReturnView |
+| `GET /api/procurement/suppliers/{supplier_id}` | `get_supplier()` :184 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | — (tidak dipanggil desktop) |
+| `POST /api/procurement/suppliers` | `create_supplier()` :202 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
+| `PUT /api/procurement/suppliers/{supplier_id}` | `update_supplier()` :269 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
+| `DELETE /api/procurement/suppliers/{supplier_id}` | `delete_supplier()` :355 | master_suppliers | DebtStatusEnum, POStatusEnum, accounts_payable, purchase_orders, supplier_audit_logs, suppliers | MasterSupplierView |
+| `GET /api/procurement/suppliers/{supplier_id}/audit-logs` | `get_supplier_audit_logs()` :401 | master_suppliers | supplier_audit_logs, suppliers | — (tidak dipanggil desktop) |
+| `GET /api/procurement/requests` | `list_purchase_requests()` :551 | purchase_request, purchase_order | PRStatusEnum, products, purchase_request_details, purchase_requests, suppliers, users | ProcurementPOView, ProcurementPRView |
+| `POST /api/procurement/requests` | `create_purchase_request()` :673 | purchase_request | PRStatusEnum, products, purchase_request_details, purchase_requests | ProcurementPRView |
+| `PUT /api/procurement/requests/{request_id}/approve` | `approve_purchase_request()` :806 | purchase_request_approval | PRStatusEnum, purchase_requests | ProcurementPRView |
+| `GET /api/procurement/orders` | `list_purchase_orders()` :897 | purchase_order, purchase_receipt | POStatusEnum, goods_receipts, purchase_order_details, purchase_orders, suppliers, users | ProcurementGRView, ProcurementPOView |
+| `GET /api/procurement/orders/{order_id}` | `get_purchase_order_detail()` :1043 | purchase_order, purchase_receipt | purchase_order_details, purchase_orders | — (tidak dipanggil desktop) |
+| `PUT /api/procurement/orders/{order_id}/cancel` | `cancel_purchase_order()` :1061 | purchase_order | POStatusEnum, PRStatusEnum, purchase_orders, purchase_requests | ProcurementPOView |
+| `POST /api/procurement/orders` | `create_purchase_order()` :1098 | purchase_order | POStatusEnum, PRStatusEnum, PaymentTermEnum, products, purchase_order_details, purchase_orders, purchase_requests, suppliers | ProcurementPOView |
+| `GET /api/procurement/receipts` | `list_goods_receipts()` :1286 | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers | ProcurementGRView, ProcurementReturnView, ReportPurchaseBPBView |
+| `GET /api/procurement/receipts/{receipt_id}` | `get_goods_receipt_detail()` :1420 | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts | ProcurementGRView |
+| `POST /api/procurement/receipts` | `create_goods_receipt()` :1439 | purchase_receipt | DebtStatusEnum, MovementTypeEnum, POStatusEnum, PaymentTermEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_order_details, purchase_orders, stock_movements, suppliers | ProcurementGRView |
+| `GET /api/procurement/returns` | `list_purchase_returns()` :1830 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users | ProcurementReturnView, ReportPurchaseReturnView |
+| `GET /api/procurement/returns/{return_id}` | `get_purchase_return_detail()` :1927 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns | ProcurementReturnView |
+| `POST /api/procurement/returns` | `create_purchase_return()` :1944 | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, stock_movements | ProcurementReturnView |
 
 ### `app/routers/product_router.py`
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/products/categories` | `list_categories()` :37 | (semua login) | categories | AddManualBarcodeDialog, InventoryView, MasterCategoryView, MasterProductView, MasterPromoView, ReportSalesView |
-| `POST /api/products/categories` | `create_category()` :78 | master_categories | categories, category_audit_logs | MasterCategoryView |
-| `PUT /api/products/categories/{cat_id}` | `update_category()` :134 | master_categories | categories, category_audit_logs, products | MasterCategoryView |
-| `DELETE /api/products/categories/{cat_id}` | `delete_category()` :229 | master_categories | categories, category_audit_logs, products | MasterCategoryView |
-| `GET /api/products/units` | `list_units()` :266 | (semua login) | units | MasterProductView, MasterUnitView |
-| `POST /api/products/units` | `create_unit()` :306 | master_units | units | MasterUnitView |
-| `PUT /api/products/units/{unit_id}` | `update_unit()` :341 | master_units | products, units | MasterUnitView |
-| `DELETE /api/products/units/{unit_id}` | `delete_unit()` :410 | master_units | products, units | MasterUnitView |
-| `GET /api/products/price-tags/queue` | `get_price_tag_queue()` :442 | pricetag_manage | price_tag_queues, products | PriceTagView |
-| `POST /api/products/price-tags/queue` | `add_to_price_tag_queue()` :511 | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products | AddPriceTagQueueDialog |
-| `POST /api/products/price-tags/mark-printed` | `mark_price_tags_printed()` :538 | pricetag_manage | PriceTagStatusEnum, price_tag_queues | PriceTagView |
-| `DELETE /api/products/price-tags/queue/{queue_id}` | `delete_price_tag_queue()` :561 | pricetag_manage | price_tag_queues | PriceTagView |
-| `DELETE /api/products/price-tags/clear-completed` | `clear_completed_price_tags()` :573 | pricetag_manage | PriceTagStatusEnum, price_tag_queues | PriceTagView |
-| `GET /api/products/units/list` | `list_standard_units()` :595 | (semua login) | units | — (tidak dipanggil desktop) |
-| `GET /api/products/promotions/list` | `list_promotions()` :605 | (semua login) | products, promotions | MasterPromoView, POSView, PriceTagView |
-| `POST /api/products/promotions/simulate` | `simulate_promotion()` :688 | (semua login) | products | MasterPromoView |
-| `POST /api/products/promotions` | `create_promotion()` :822 | master_promos | PriceTagStatusEnum, PromotionTypeEnum, price_tag_queues, products, promotions | MasterPromoView |
-| `PUT /api/products/promotions/{promo_id}` | `update_promotion()` :917 | master_promos | PromotionTypeEnum, promotions | MasterPromoView |
-| `DELETE /api/products/promotions/{promo_id}` | `delete_promotion()` :979 | master_promos | promotions | MasterPromoView |
-| `GET /api/products/search` | `search_products_light()` :998 | (semua login) | products | AddManualBarcodeDialog, AddPriceTagQueueDialog, MasterPromoView, ReportStockCardView |
-| `GET /api/products` | `list_products()` :1069 | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units | AddManualBarcodeDialog, InventoryView, MasterProductView, MasterPromoView, POSView, ProcurementPOView, ProcurementPRView, ProductSearchModal |
-| `GET /api/products/{product_id}` | `get_product()` :1384 | (semua login) | product_stocks, products, transaction_details, transactions | — (tidak dipanggil desktop) |
-| `POST /api/products` | `create_product()` :1503 | master_products | MovementTypeEnum, categories, product_stocks, products, stock_movements, units | MasterProductView |
-| `PUT /api/products/{product_id}` | `update_product()` :1677 | master_products | PriceTagStatusEnum, price_tag_queues, product_price_histories, products, units | MasterProductView |
-| `DELETE /api/products/{product_id}` | `delete_product()` :1829 | master_products | product_stocks, products | MasterProductView |
-| `POST /api/products/bulk-set-taxable` | `bulk_set_product_taxable()` :1857 | master_products, master_categories | categories, category_audit_logs, products | — (tidak dipanggil desktop) |
-| `POST /api/products/bulk-import` | `bulk_import_products()` :1955 | master_products | MovementTypeEnum, PriceTagStatusEnum, categories, price_tag_queues, product_price_histories, product_stocks, products, racks_shelves, stock_movements, suppliers, units | MasterProductView |
+| `GET /api/products/categories` | `list_categories()` :38 | (semua login) | categories | AddManualBarcodeDialog, InventoryView, MasterCategoryView, MasterProductView, MasterPromoView, ReportSalesView |
+| `POST /api/products/categories` | `create_category()` :79 | master_categories | categories, category_audit_logs | MasterCategoryView |
+| `PUT /api/products/categories/{cat_id}` | `update_category()` :135 | master_categories | categories, category_audit_logs, products | MasterCategoryView |
+| `DELETE /api/products/categories/{cat_id}` | `delete_category()` :230 | master_categories | categories, category_audit_logs, products | MasterCategoryView |
+| `GET /api/products/units` | `list_units()` :267 | (semua login) | units | MasterProductView, MasterUnitView |
+| `POST /api/products/units` | `create_unit()` :307 | master_units | units | MasterUnitView |
+| `PUT /api/products/units/{unit_id}` | `update_unit()` :342 | master_units | products, units | MasterUnitView |
+| `DELETE /api/products/units/{unit_id}` | `delete_unit()` :411 | master_units | products, units | MasterUnitView |
+| `GET /api/products/price-tags/queue` | `get_price_tag_queue()` :443 | pricetag_manage | price_tag_queues, products | PriceTagView |
+| `POST /api/products/price-tags/queue` | `add_to_price_tag_queue()` :512 | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products | AddPriceTagQueueDialog |
+| `POST /api/products/price-tags/mark-printed` | `mark_price_tags_printed()` :539 | pricetag_manage | PriceTagStatusEnum, price_tag_queues | PriceTagView |
+| `DELETE /api/products/price-tags/queue/{queue_id}` | `delete_price_tag_queue()` :562 | pricetag_manage | price_tag_queues | PriceTagView |
+| `DELETE /api/products/price-tags/clear-completed` | `clear_completed_price_tags()` :574 | pricetag_manage | PriceTagStatusEnum, price_tag_queues | PriceTagView |
+| `GET /api/products/units/list` | `list_standard_units()` :596 | (semua login) | units | — (tidak dipanggil desktop) |
+| `GET /api/products/promotions/list` | `list_promotions()` :606 | (semua login) | products, promotions | MasterPromoView, POSView, PriceTagView |
+| `POST /api/products/promotions/simulate` | `simulate_promotion()` :689 | (semua login) | products | MasterPromoView |
+| `POST /api/products/promotions` | `create_promotion()` :823 | master_promos | PriceTagStatusEnum, PromotionTypeEnum, price_tag_queues, products, promotions | MasterPromoView |
+| `PUT /api/products/promotions/{promo_id}` | `update_promotion()` :918 | master_promos | PromotionTypeEnum, promotions | MasterPromoView |
+| `DELETE /api/products/promotions/{promo_id}` | `delete_promotion()` :980 | master_promos | promotions | MasterPromoView |
+| `GET /api/products/search` | `search_products_light()` :999 | (semua login) | products | AddManualBarcodeDialog, AddPriceTagQueueDialog, MasterPromoView, ReportStockCardView |
+| `GET /api/products` | `list_products()` :1070 | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units | AddManualBarcodeDialog, InventoryView, MasterProductView, MasterPromoView, POSView, ProcurementPOView, ProcurementPRView, ProductSearchModal |
+| `GET /api/products/{product_id}` | `get_product()` :1390 | (semua login) | product_stocks, products, transaction_details, transactions | — (tidak dipanggil desktop) |
+| `POST /api/products` | `create_product()` :1509 | master_products | MovementTypeEnum, categories, product_stocks, products, stock_movements, units | MasterProductView |
+| `PUT /api/products/{product_id}` | `update_product()` :1683 | master_products | PriceTagStatusEnum, price_tag_queues, product_price_histories, products, units | MasterProductView |
+| `DELETE /api/products/{product_id}` | `delete_product()` :1835 | master_products | product_stocks, products | MasterProductView |
+| `POST /api/products/bulk-set-taxable` | `bulk_set_product_taxable()` :1863 | master_products, master_categories | categories, category_audit_logs, products | — (tidak dipanggil desktop) |
+| `POST /api/products/bulk-import` | `bulk_import_products()` :1961 | master_products | MovementTypeEnum, PriceTagStatusEnum, categories, price_tag_queues, product_price_histories, product_stocks, products, racks_shelves, stock_movements, suppliers, units | MasterProductView |
 
 ### `app/routers/settings_router.py`
 
@@ -1358,7 +1362,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/stores/racks` | `list_racks()` :24 | (semua login) | product_stocks, products, racks_shelves | InventoryView, MasterProductView, MasterRackView, ProcurementGRView |
+| `GET /api/stores/racks` | `list_racks()` :24 | (semua login) | product_stocks, products, racks_shelves | InventoryView, MasterProductView, MasterRackView |
 | `GET /api/stores/racks/{rack_id}/planogram` | `get_rack_planogram()` :98 | (semua login) | product_stocks, products, racks_shelves | MasterRackView |
 | `POST /api/stores/racks` | `create_rack()` :192 | master_racks | racks_shelves, warehouses_stores | MasterRackView |
 | `PUT /api/stores/racks/{rack_id}` | `update_rack()` :240 | master_racks | racks_shelves, warehouses_stores | MasterRackView |
@@ -1406,16 +1410,16 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/eod/monthly/preview → eod_router.py:772 preview_monthly_closing()
     - GET /api/inventory/movements → inventory_router.py:1344 list_stock_movements()
     - GET /api/inventory/mobile/opname → inventory_router.py:1431 get_mobile_opname_page()
-    - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:183 get_supplier()
-    - GET /api/products/units/list → product_router.py:595 list_standard_units()
-    - GET /api/products/{product_id} → product_router.py:1384 get_product()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 173 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+    - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:184 get_supplier()
+    - GET /api/products/units/list → product_router.py:596 list_standard_units()
+    - GET /api/products/{product_id} → product_router.py:1390 get_product()
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 177 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 
 1. **Izin** — tambah entri di `app/permissions_registry.py` (`APP_MODULE_PERMISSIONS`) supaya muncul di form Hak Akses.
 2. **Registry** — tambah fitur di `FEATURE_REGISTRY` (`desktop/navigation_registry.py`): `perm`, `tab`, `view{module,class_name}` atau `action`.
-3. **Menu** — daftarkan key-nya di `MENU_CASCADES` (menu bar) dan/atau `SIDEBAR_ORDER` + blok `sidebar` (tombol kiri).
+3. **Menu** — daftarkan key-nya di `MENU_CASCADES` (menu bar) dan/atau `SIDEBAR_ORDER` + blok `sidebar` (pintasan Quick Action Dashboard).
 4. **View** — buat kelas di `desktop/views/xxx_view.py` (perlu method `load_data()` agar otomatis refresh saat tab dibuka).
 5. **api_client** — tambah method di `desktop/api_client.py` (`self.request(METHOD, '/api/...')`).
 6. **Router** — tambah endpoint di `app/routers/xxx_router.py` (+ `include_router` di `main.py` bila router baru) dan atur `require_role([...])`.

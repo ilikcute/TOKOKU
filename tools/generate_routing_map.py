@@ -4,7 +4,7 @@ generate_routing_map.py — Peta Routing & Mapping Form TOKOKU (dibuat otomatis 
 
 Menelusuri rantai lengkap:
 
-    Menu / Sidebar (desktop/navigation_registry.py)
+    Menu Bar & Quick Action (desktop/navigation_registry.py)
       -> MainWindow.switch_to_tab / _open_*            (desktop/main_window.py)
       -> View / Dialog                                 (desktop/views/*.py)
       -> api_client.<method>                           (desktop/api_client.py)
@@ -309,10 +309,10 @@ def build():
     # fitur -> kelas target
     features = {}
     special_notes = {
-        "pembelian": ("procurement", "Sidebar 'PEMBELIAN (PO)' membuka tab Pengadaan lalu memilih sub-tab ke-3 (PO) — lihat MainWindow._open_procurement_tab(2)."),
-        "retur_buy": ("procurement", "Sidebar 'RETUR PEMBELIAN' membuka tab Pengadaan lalu memilih sub-tab ke-4 (Retur) — lihat MainWindow._open_procurement_tab(3)."),
-        "master_data": ("master_products", "Sidebar 'MASTER DATA' langsung membuka tab master_products."),
-        "retur_sales": ("sales_return", "Sidebar 'RETUR PENJUALAN' memanggil open_pos_sales_return() -> tab sales_return."),
+        "pembelian": ("procurement", "Pintasan Quick Action 'PEMBELIAN (PO)' membuka tab Pengadaan lalu memilih sub-tab ke-2 (PO) — lihat MainWindow._open_procurement_tab(1)."),
+        "retur_buy": ("procurement", "Pintasan Quick Action 'RETUR PEMBELIAN' membuka tab Pengadaan lalu memilih sub-tab ke-4 (Retur) — lihat MainWindow._open_procurement_tab(3)."),
+        "master_data": ("master_products", "Pintasan Quick Action 'MASTER DATA' langsung membuka tab master_products."),
+        "retur_sales": ("sales_return", "Pintasan Quick Action 'RETUR PENJUALAN' memanggil open_pos_sales_return() -> tab sales_return."),
         "report_accounting_ap": ("accounting_ap", "Sama dengan tab accounting_ap (menu Keuangan)."),
         "report_accounting_ar": ("accounting_ar", "Sama dengan tab accounting_ar (menu Keuangan)."),
         "report_stock_inventory": ("inventory", "Membuka tab inventory (halaman Stok & Inventori)."),
@@ -346,7 +346,7 @@ def build():
             kind = "submenu"
         features[key] = dict(
             key=key, title=f.get("title", key), icon=f.get("icon", ""), perm=f.get("perm"),
-            category=cat_of.get(key, "Sidebar / lainnya" if f.get("sidebar") else "-"),
+            category=cat_of.get(key, "Quick Action / lainnya" if f.get("sidebar") else "-"),
             tab=f.get("tab"), action=act, kind=kind, roots=roots, note=note,
             sidebar=(f.get("sidebar") or {}).get("title"), sidebar_order=(f.get("sidebar") or {}).get("order"),
             admin_only=bool(f.get("admin_only")),
@@ -518,7 +518,7 @@ def to_markdown(J):
     A(f"**Ringkasan:** {S['features']} fitur menu · {S['classes']} kelas form/view · {S['api_methods']} method `api_client` · {S['endpoints']} endpoint di {S['routers']} router · {S['tables']} model tabel.\n")
     A("## 0. Alur satu klik\n")
     A("```")
-    A("Menu / Sidebar        desktop/navigation_registry.py   FEATURE_REGISTRY  (judul, izin, target)")
+    A("Menu / Quick Action   desktop/navigation_registry.py   FEATURE_REGISTRY  (judul, izin, target)")
     A("   │  klik")
     A("   ▼")
     A("MainWindow            desktop/main_window.py           switch_to_tab(tab) / _open_*_dialog()")
@@ -540,7 +540,7 @@ def to_markdown(J):
     A("2. *Backend* menegakkan **permission key** yang sama lewat `require_permission(...)` di tiap endpoint (Role Admin otomatis memiliki hak akses penuh). Pengguna dan role kustom yang dikonfigurasi melalui modul Hak Akses Desktop langsung berlaku secara granular di backend API.\n")
 
     # ---- 1. per menu
-    A("## 1. Peta per menu (Menu bar & Sidebar)\n")
+    A("## 1. Peta per menu (Menu bar & Quick Action Launcher)\n")
     A("Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibuka dari dalamnya; **Endpoint** = jumlah endpoint unik yang bisa dipanggil dari form utama + form anak.\n")
 
     def cls_ref(ck):
@@ -563,8 +563,9 @@ def to_markdown(J):
                 note = (note + " " if note else "") + "Khusus Admin."
             A(f"| {f['icon']} {md_escape(f['title'])} <br>`{k}` | {perm} | {'<br>'.join(roots)} | {md_escape(', '.join(kids)) or '—'} | {len(f['ep_ids']) or '—'} | {md_escape(note)} |")
         A("")
-    A("### Sidebar (urutan tombol kiri)\n")
-    A("| # | Tombol | Fitur | Tujuan |")
+    A("### Shortcut Quick Action Dashboard (12 Aturan Hak Akses Cepat)\n")
+    A("> Catatan: Sidebar navigasi fisik ditiadakan (Zero-Sidebar Reflow). 12 entri ini menjadi pintasan cepat (Quick Action) di Dashboard utama serta Single Source of Truth penguncian RBAC pintasan.\n")
+    A("| # | Pintasan Quick Action | Fitur | Tujuan |")
     A("|---|---|---|---|")
     for i, k in enumerate(J["sidebar"], 1):
         f = F[k]
@@ -627,7 +628,7 @@ def to_markdown(J):
     A("## 5. Checklist menambah form / menu baru\n")
     A("1. **Izin** — tambah entri di `app/permissions_registry.py` (`APP_MODULE_PERMISSIONS`) supaya muncul di form Hak Akses.")
     A("2. **Registry** — tambah fitur di `FEATURE_REGISTRY` (`desktop/navigation_registry.py`): `perm`, `tab`, `view{module,class_name}` atau `action`.")
-    A("3. **Menu** — daftarkan key-nya di `MENU_CASCADES` (menu bar) dan/atau `SIDEBAR_ORDER` + blok `sidebar` (tombol kiri).")
+    A("3. **Menu** — daftarkan key-nya di `MENU_CASCADES` (menu bar) dan/atau `SIDEBAR_ORDER` + blok `sidebar` (pintasan Quick Action Dashboard).")
     A("4. **View** — buat kelas di `desktop/views/xxx_view.py` (perlu method `load_data()` agar otomatis refresh saat tab dibuka).")
     A("5. **api_client** — tambah method di `desktop/api_client.py` (`self.request(METHOD, '/api/...')`).")
     A("6. **Router** — tambah endpoint di `app/routers/xxx_router.py` (+ `include_router` di `main.py` bila router baru) dan atur `require_role([...])`.")
@@ -730,7 +731,7 @@ let tab = "menu", q = "";
 $("#stats").innerHTML = [["fitur menu", DATA.stats.features],["form/kelas", DATA.stats.classes],["method api_client", DATA.stats.api_methods],["endpoint", DATA.stats.endpoints],["router", DATA.stats.routers],["tabel", DATA.stats.tables]]
   .map(([l,v]) => `<span class="chip"><b>${v}</b> ${l}</span>`).join("");
 const flow = [
-  ["Menu / Sidebar","desktop/navigation_registry.py","FEATURE_REGISTRY: judul, izin, target"],
+  ["Menu / Quick Action","desktop/navigation_registry.py","FEATURE_REGISTRY: judul, izin, target"],
   ["MainWindow","desktop/main_window.py","switch_to_tab() / _open_*_dialog()"],
   ["View / Dialog","desktop/views/*.py","kelas …View / …Dialog"],
   ["api_client","desktop/api_client.py","self.request(METHOD, '/api/…')"],
@@ -756,7 +757,7 @@ function match(text){ return !q || text.toLowerCase().includes(q); }
 function renderMenu(){
   let html = "", any = false;
   const groups = DATA.menus.map(m => [m.label, m.items]);
-  groups.push(["Sidebar (tombol kiri)", DATA.sidebar]);
+  groups.push(["Quick Action Launcher (Dashboard)", DATA.sidebar]);
   for(const [label, items] of groups){
     let inner = "";
     for(const k of items){
@@ -765,7 +766,7 @@ function renderMenu(){
       if(!match(hay)) continue; any = true;
       const roots = f.roots.map(r => C[r]);
       const kids = f.all_classes.filter(c => !f.roots.includes(c));
-      inner += `<details><summary><span>${esc(f.icon)}</span><span class="ttl">${esc(f.sidebar && label.startsWith("Sidebar") ? f.sidebar : f.title)}</span><span class="key">${esc(k)}</span>
+      inner += `<details><summary><span>${esc(f.icon)}</span><span class="ttl">${esc(f.sidebar && (label.startsWith("Sidebar") || label.includes("Quick Action")) ? f.sidebar : f.title)}</span><span class="key">${esc(k)}</span>
         <span class="badge">${f.kind}</span>${f.ep_ids.length?`<span class="badge k">${f.ep_ids.length} endpoint</span>`:""}${f.admin_only?'<span class="badge warn">khusus Admin</span>':""}</summary>
         <div class="body">
           <div class="sec"><h4>Izin (perm)</h4>${(f.perm||[]).length ? f.perm.map(p=>`<code>${esc(p)}</code>`).join(" ") : "bebas (semua login)"}</div>
